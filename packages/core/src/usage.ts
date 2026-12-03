@@ -75,37 +75,46 @@ export type Queryable = Pick<DbClient, "execute">;
 
 const ts = (date: Date) => sql`${date.toISOString()}::timestamptz`;
 
-/** The round (aliased `r`) has at least one successful call. */
-const readOk = sql`exists (select 1 from ocr_calls c where c.receipt_id = r.receipt_id and c.round = r.round and c.status = 'ok')`;
-/** The round has no calls yet: waiting or running (or died, until it ages out). */
-const noCalls = sql`not exists (select 1 from ocr_calls c where c.receipt_id = r.receipt_id and c.round = r.round)`;
 /**
- * The round's own job is queued or running (waiting, or between automatic
- * retries): in flight whatever calls it has made, so neither a backlog nor a
- * failed first attempt makes room in the quota. Only an orphaned job (nothing
- * has drained its kind for 5 minutes, or its lease expired 5 minutes ago,
- * see `liveReceiptJob`) stops counting; a job waiting behind a backlog, its
- * owner's cap or a pause keeps holding quota.
+ * One row per round `which` (over `r`) selects since `since`: `counted` (read successfully, or in
+ * flight, see the rules above) and `failed_paid` (over, called a model, none succeeded). Each round's
+ * calls are read once through a LATERAL aggregate, which probes `ocr_calls_receipt_round_attempt_step_idx`.
+ * Keep it an aggregate: an `exists` inside an `or` may be planned as a hashed subplan that scans every
+ * successful call on the platform. `pendingSince` null leaves rounds in flight out (admin lists).
+ *
+ * A round's job is live while it is queued or running (waiting, or between automatic retries): in
+ * flight whatever calls it has made, so neither a backlog nor a failed first attempt makes room in
+ * the quota. Only an orphaned job (see `liveReceiptJob`) stops counting; a job waiting behind a
+ * backlog, its owner's cap or a pause keeps holding quota. A round with no calls yet
+ * is in flight while it is younger than `pendingSince` (waiting or running, or died, until it ages out).
  */
-const liveJobForRound = sql`exists (select 1 from jobs j where j.receipt_id = r.receipt_id and ${liveReceiptJob("j")} and (j.payload->>'round')::int = r.round)`;
-/** The round is over, called a model and none succeeded: paid for, nothing read. */
-const failedPaid = sql`(not ${readOk} and not ${liveJobForRound} and exists (select 1 from ocr_calls c where c.receipt_id = r.receipt_id and c.round = r.round and c.model is not null))`;
-
-/**
- * "Used" (see the rules above) for the rounds `which` selects, as a scalar
- * subquery. `pendingSince` null leaves rounds in flight out (admin lists).
- */
-const usedSql = (which: SQL, since: Date, pendingSince: Date | null) => {
+const roundOutcomes = (which: SQL, since: Date, pendingSince: Date | null) => {
   const inFlight =
     pendingSince === null
       ? sql`false`
-      : sql`(${liveJobForRound} or (r.created_at >= ${ts(pendingSince)} and ${noCalls}))`;
-  const mine = sql`${which} and r.created_at >= ${ts(since)}`;
-  return sql<number>`((select count(distinct r.receipt_id) from ocr_rounds r where ${mine} and (${readOk} or ${inFlight}))
-    + greatest(0, (select count(*) from ocr_rounds r where ${mine} and ${failedPaid}) - ${FREE_FAILED_ROUNDS}))::int`;
+      : sql`(rj.live or (r.created_at >= ${ts(pendingSince)} and rc.calls = 0))`;
+  return sql`select r.receipt_id, r.created_at,
+      (rc.ok or ${inFlight}) as counted,
+      (not rc.ok and not rj.live and rc.paid) as failed_paid
+    from ocr_rounds r
+    cross join lateral (
+      select coalesce(bool_or(c.status = 'ok'), false) as ok, count(*) as calls,
+        coalesce(bool_or(c.model is not null), false) as paid
+      from ocr_calls c where c.receipt_id = r.receipt_id and c.round = r.round
+    ) rc
+    cross join lateral (
+      select count(*) > 0 as live from jobs j
+      where j.receipt_id = r.receipt_id and ${liveReceiptJob("j")} and (j.payload->>'round')::int = r.round
+    ) rj
+    where ${which} and r.created_at >= ${ts(since)}`;
 };
 
 const NULL_INT = sql`null::int`;
+
+/** "Used" over `roundOutcomes` rows (aliased `m`) that `within` keeps. */
+const usedOf = (within: SQL) =>
+  sql<number>`(count(distinct m.receipt_id) filter (where m.counted and ${within})
+    + greatest(0, count(*) filter (where m.failed_paid and ${within}) - ${FREE_FAILED_ROUNDS}))::int`;
 
 export async function countUsage(
   db: Queryable,
@@ -113,6 +122,8 @@ export async function countUsage(
   window: UsageWindow,
 ): Promise<UsageCounts> {
   const { userId, organizationId } = subject;
+  const earliest =
+    window.monthStart && window.monthStart < window.dayStart ? window.monthStart : window.dayStart;
   const whose =
     window.scope === "workspace"
       ? sql`(r.organization_id = ${organizationId} or (r.organization_id is null and r.user_id = ${userId})) and r.plan = ${window.plan}`
@@ -125,13 +136,17 @@ export async function countUsage(
       plan_day: number | null;
       global_day: number | null;
     }>(
+      // The day and the month come from one pass over the month's rounds.
       sql`select
     (select count(*)::int from ocr_rounds r
       where r.user_id = ${userId} and r.created_at >= ${ts(window.minuteStart)}) as user_minute,
-    ${usedSql(whose, window.dayStart, window.pendingSince)} as day,
-    ${window.monthStart ? usedSql(whose, window.monthStart, window.pendingSince) : NULL_INT} as month,
+    u.day, u.month,
     ${window.includePlanPool ? planRoundsSince(window.plan, window.dayStart) : NULL_INT} as plan_day,
-    ${window.includeGlobal ? roundsSince(window.dayStart) : NULL_INT} as global_day`,
+    ${window.includeGlobal ? roundsSince(window.dayStart) : NULL_INT} as global_day
+  from (select
+      ${usedOf(sql`m.created_at >= ${ts(window.dayStart)}`)} as day,
+      ${window.monthStart ? usedOf(sql`m.created_at >= ${ts(window.monthStart)}`) : NULL_INT} as month
+    from (${roundOutcomes(whose, earliest, window.pendingSince)}) m) u`,
     )
     .then((r) => r.rows);
   const row = rows[0];
@@ -166,7 +181,7 @@ export async function lockQuota(db: Queryable, subject: UsageSubject, pooled: bo
 
 /** Per-user "used today" for admin lists, every plan: the quota's rule without rounds in flight. */
 export const receiptsReadSince = (userColumn: SQL, since: Date) =>
-  usedSql(sql`r.user_id = ${userColumn}`, since, null);
+  sql<number>`(select ${usedOf(sql`true`)} from (${roundOutcomes(sql`r.user_id = ${userColumn}`, since, null)}) m)`;
 
 /** A plan's daily pool: rounds of that plan started since `since`, every user, failed ones included. */
 const planRoundsSince = (plan: PlanId, since: Date) =>
