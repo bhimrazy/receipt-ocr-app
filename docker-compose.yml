@@ -70,9 +70,12 @@ services:
           *) echo "bucket create failed: HTTP $$code" >&2; exit 1 ;;
         esac
 
-  # Applies drizzle migrations, then exits. Runs automatically before `app`,
-  # or on its own: `docker compose run --rm migrate`.
+  # Applies drizzle migrations, then exits. Runs automatically before `app` and
+  # `app-dev`, or on its own: `docker compose run --rm migrate`. Profiled so a
+  # plain `docker compose up` doesn't build the production image; on the host,
+  # `bun run db:migrate` does the same job.
   migrate:
+    profiles: ["app", "dev"]
     build:
       context: .
       dockerfile: docker/Dockerfile.prod
@@ -148,11 +151,13 @@ services:
       - /repo/apps/web/.next
       - /repo/packages/ai/node_modules
       - /repo/packages/bench/node_modules
+      - /repo/packages/calendar/node_modules
       - /repo/packages/core/node_modules
       - /repo/packages/db/node_modules
       - /repo/packages/email/node_modules
       - /repo/packages/storage/node_modules
       - /repo/packages/ui/node_modules
+      - /repo/packages/vision/node_modules
 
 volumes:
   postgres18-data:
