@@ -29,7 +29,7 @@ import {
   user,
 } from "@receipt-ocr/db";
 import { Context, Effect, Layer } from "effect";
-import { DbError, InvalidInput } from "./errors";
+import { Conflict, DbError, InvalidInput } from "./errors";
 import { liveReceiptJob, STALE_AFTER_MS } from "./jobs/live";
 import { enqueueJob } from "./jobs/queue";
 import { PRIORITY_INTERACTIVE, receiptExtractJob } from "./jobs/receipt-extract-job";
@@ -46,6 +46,7 @@ import {
   type UsageWindow,
 } from "./usage";
 import { isUuid } from "./ids";
+import { LOCK_NAMESPACES } from "./locks";
 import { merchantKey } from "./merchant-key";
 import { storedExtraction } from "./extraction-fields";
 import {
@@ -262,6 +263,8 @@ const REVIEW_FILTER_SQL: Record<ReviewFilter, SQL> = {
  */
 export { STALE_AFTER_MS } from "./jobs/live";
 export const STALE_MESSAGE = "Reading this receipt took too long. Try again.";
+const STILL_READING_MESSAGE =
+  "This receipt is still being read. Wait until it finishes, then make your changes.";
 export const EXTRACTION_FAILED_MESSAGE =
   "We couldn't read this receipt. It may be blurry, cropped or too dark. Try again, or upload a clearer copy.";
 
@@ -546,13 +549,14 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
      * Saving a completed receipt also marks it reviewed, as `setReviewed` does; false when nothing matched or the
      * caller may not edit it. Clearing the date clears the calendar. Fails
      * InvalidInput for a date that isn't a real day from 2000 on or is after the day the receipt was uploaded, and
-     * for a calendar on a receipt with no date.
+     * for a calendar on a receipt with no date. Fails Conflict while the receipt is still being
+     * read, since that round's result would overwrite the edit.
      */
     readonly update: (
       id: string,
       scope: ReceiptScope,
       patch: ReceiptPatch,
-    ) => Effect.Effect<boolean, DbError | InvalidInput>;
+    ) => Effect.Effect<boolean, DbError | InvalidInput | Conflict>;
     /**
      * Marks a completed receipt reviewed by the caller (now), or clears that.
      * While impersonating, the admin (`impersonatedBy`) is recorded as the
@@ -667,6 +671,11 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       complete: (id, scope, attempt, extraction, model, calls) =>
         use((db) =>
           db.transaction(async (tx) => {
+            // The duplicate probes below read only committed rows: without this, two copies
+            // completing at once each miss the other and neither is flagged.
+            await tx.execute(
+              sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.duplicates}, hashtext(${scope.organizationId}))`,
+            );
             await recordCalls(tx, calls);
             const [current] = await tx
               .select({ createdAt: receipts.createdAt })
@@ -951,6 +960,14 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                 .where(writable(id, scope))
                 .for("update");
               if (!row) return false;
+              if (row.status === "uploaded" || row.status === "processing") {
+                // `complete` writes every field. A stale round has no live job left to do that.
+                const [read] = await tx
+                  .select({ stale: isStale })
+                  .from(receipts)
+                  .where(eq(receipts.id, id));
+                if (!read?.stale) return "still-reading" as const;
+              }
               if (date != null && date > latestReceiptDay(row.createdAt)) {
                 return "date-after-upload" as const;
               }
@@ -985,16 +1002,18 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
               return true;
             });
           }),
-          (result) =>
-            result === "date-after-upload"
-              ? Effect.fail(
-                  new InvalidInput({
-                    message: "The date can't be after the day the receipt was uploaded.",
-                  }),
-                )
-              : result === "calendar-without-date"
-                ? Effect.fail(new InvalidInput({ message: "Set the date before its calendar." }))
-                : Effect.succeed(result),
+          (result): Effect.Effect<boolean, InvalidInput | Conflict> =>
+            result === "still-reading"
+              ? Effect.fail(new Conflict({ message: STILL_READING_MESSAGE }))
+              : result === "date-after-upload"
+                ? Effect.fail(
+                    new InvalidInput({
+                      message: "The date can't be after the day the receipt was uploaded.",
+                    }),
+                  )
+                : result === "calendar-without-date"
+                  ? Effect.fail(new InvalidInput({ message: "Set the date before its calendar." }))
+                  : Effect.succeed(result),
         );
       },
 

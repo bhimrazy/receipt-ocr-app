@@ -91,6 +91,17 @@ const bill = (overrides: Partial<ReceiptExtraction>): ReceiptExtraction => {
 };
 
 describe.skipIf(!enabled)("possible duplicates and the recheck job", () => {
+  it("flags one of two copies that finish reading at the same moment", async () => {
+    const a = await createUser("twins");
+    const twin = bill({ merchant: "Twin Bakery", total: 42.5, invoiceNumber: "TB-7" });
+    const [first, second] = [await upload(a), await upload(a)];
+    await Promise.all([complete(a, first, twin), complete(a, second, twin)]);
+    const flagged = [await reasons(a, first), await reasons(a, second)].filter((r) =>
+      r.includes("possible_duplicate"),
+    );
+    expect(flagged).toHaveLength(1);
+  });
+
   it("flags the newer copy by bill number and seller tax id, or by merchant, total and date", async () => {
     const a = await createUser("ana");
     const vat = bill({ invoiceNumber: "SI-0042", merchantTaxId: "601 234 567", total: 3701.6 });
