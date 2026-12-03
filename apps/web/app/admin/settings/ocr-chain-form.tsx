@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { withStepUp } from "@/components/step-up/step-up";
 import type { OcrModel, OcrProvider } from "@receipt-ocr/ai/models";
 import { Badge } from "@receipt-ocr/ui/components/badge";
@@ -80,7 +81,7 @@ export function OcrChainForm({
     setPending(true);
     setError(null);
     setWarnings([]);
-    const result = await withStepUp(() => saveOcrAction({ chain }));
+    const result = await withStepUp(() => settleAction(saveOcrAction({ chain })));
     if (!result.ok) {
       setPending(false);
       setError(result.error);

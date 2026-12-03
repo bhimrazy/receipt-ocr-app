@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiRequest, OFFLINE_MESSAGE } from "@/lib/api-request";
+import {
+  apiRequest,
+  NETWORK_ERROR,
+  OFFLINE_MESSAGE,
+  settle,
+  settleAction,
+} from "@/lib/api-request";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -37,6 +43,34 @@ describe("apiRequest", () => {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: '{"tip":"1"}',
+    });
+  });
+});
+
+describe("settle", () => {
+  it("passes a Better Auth result through, refusal or not", async () => {
+    const refused = { data: null, error: { code: "INVALID_TOKEN", status: 400 } };
+    expect(await settle(Promise.resolve(refused))).toBe(refused);
+    expect(await settle(Promise.resolve({ data: { ok: true }, error: null }))).toEqual({
+      data: { ok: true },
+      error: null,
+    });
+  });
+
+  it("turns a thrown network error into the connection message", async () => {
+    expect(await settle(Promise.reject(new TypeError("Failed to fetch")))).toEqual({
+      data: null,
+      error: { code: NETWORK_ERROR, message: OFFLINE_MESSAGE, status: 0, statusText: "" },
+    });
+  });
+});
+
+describe("settleAction", () => {
+  it("passes the action's answer through and turns a throw into a refusal", async () => {
+    expect(await settleAction(Promise.resolve({ ok: true as const }))).toEqual({ ok: true });
+    expect(await settleAction(Promise.reject(new Error("An unexpected response")))).toEqual({
+      ok: false,
+      error: OFFLINE_MESSAGE,
     });
   });
 });

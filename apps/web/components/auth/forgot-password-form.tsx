@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
+import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import {
   AuthError,
@@ -34,11 +35,13 @@ export function ForgotPasswordForm() {
       return;
     }
     setPending(true);
-    const { error: resetError } = await authClient.requestPasswordReset({
-      email: email.trim(),
-      redirectTo: "/reset-password",
-      fetchOptions: turnstile.fetchOptions,
-    });
+    const { error: resetError } = await settle(
+      authClient.requestPasswordReset({
+        email: email.trim(),
+        redirectTo: "/reset-password",
+        fetchOptions: turnstile.fetchOptions,
+      }),
+    );
     turnstile.reset();
     setPending(false);
     if (resetError) {

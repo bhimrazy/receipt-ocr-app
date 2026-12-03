@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { stopImpersonatingAction } from "@/lib/impersonation-actions";
 import { clearSharedFiles } from "@/lib/share-target";
 import { Button } from "@receipt-ocr/ui/components/button";
@@ -34,7 +35,7 @@ export function ImpersonationBanner({ email }: { email: string }) {
   async function stop() {
     setPending(true);
     await clearSharedFiles();
-    const result = await stopImpersonatingAction();
+    const result = await settleAction(stopImpersonatingAction());
     if (result && !result.ok) setPending(false);
   }
 
