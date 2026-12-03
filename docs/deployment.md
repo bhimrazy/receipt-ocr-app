@@ -186,15 +186,18 @@ it, and previews never do.
 
 `production.yml` never deploys code whose migrations may not be applied. On its automatic path it compares
 `apps/web/drizzle/` between the commit CI tested and the commit production runs
-(`.github/scripts/last-deployed-sha.sh`: the commit the live site reports at `/api/health`; if that can't be read the gate skips; CI creates no git tags). If anything changed there,
-or no such run is found, it skips the deploy and the run
-summary says what to do. A manual run instead checks that CI passed on the commit and that the newest successful
+(`.github/scripts/last-deployed-sha.sh`: the commit the live site reports at `/api/health`; if that can't be read the
+gate skips). If anything changed there, it skips the deploy and the run summary says what to do. It also skips a
+commit that is not newer than production (a CI re-run on an older commit), so the automatic path only moves forward.
+After deploying, the job fails if `/api/health` doesn't report the new commit within two minutes (see runbook.md,
+Production did not move). A manual run instead checks that CI passed on the commit and that the newest successful
 **Database Migration** run for `production-db` had the same `apps/web/drizzle/`; otherwise it refuses: "main has
 migrations production hasn't run: run Database Migration for production-db first."
 
 ```text
-push to main → CI → production.yml: no migration changes → deploy, move the tag
-                                    migration changes   → skip ("run Database Migration ...")
+push to main → CI → production.yml: newer than production, no migration changes → deploy
+                                    migration changes                         → skip ("run Database Migration ...")
+                                    older than production                     → skip
 ```
 
 How the migration job behaves:
@@ -204,8 +207,9 @@ How the migration job behaves:
   `SET LOCAL lock_timeout` ([db.md](architecture/db.md#design-principles-and-invariants)).
 - `drizzle-kit migrate` applies all pending files in **one transaction**, so a failed run leaves that database exactly
   as it was.
-- A `preflight` job runs before the environment's approval. It fails, rather than skips, when started from any ref
-  but `main`. For `production-db` it also requires the newest successful `staging-db` run to have the same
+- A `preflight` job runs before the environment's approval. It requires a successful CI run for a push of this
+  commit (wait for CI after merging), and it fails, rather than skips, when started from any ref but `main`. For
+  `production-db` it also requires the newest successful `staging-db` run to have the same
   `apps/web/drizzle/` as this commit ("run staging first on this commit"). Runs are named `Migrate <environment>`,
   which is how these lookups find them; any lookup that fails refuses the run.
 - The URL isn't printed: GitHub masks the secret, the check step validates its shape without echoing it and also
@@ -355,7 +359,8 @@ A release without migration changes deploys by itself after CI. For one with mig
 ### Rolling back
 
 - **Code:** in Vercel, open Deployments and promote the previous production deployment. On Docker, run the previous
-  image tag.
+  image tag. After a Vercel rollback, new deploys don't go live until one is promoted: promote the fix-forward deploy
+  with `vercel promote <deployment-url>` (runbook.md, Rollback).
 - **Database:** migrations only go forward. Old code runs against the newer schema, so a code rollback normally
   needs nothing else. If a migration damaged data, restore the backup from step 3.
 - **Password hashes:** from the release that introduced `$scrypt$` hashes (`apps/web/lib/password.ts`), roll forward
