@@ -44,6 +44,31 @@ describe("cleanDisplayName", () => {
   });
 });
 
+describe("cleanDisplayName size and blank names", () => {
+  it("caps code points too, however many marks a grapheme carries", () => {
+    const heavy = `a${char(0x301).repeat(5000)}`;
+    const capped = cleanDisplayName(heavy.repeat(100));
+    // The first grapheme alone is past the cap, so nothing fits.
+    expect(capped).toBe("");
+    const light = cleanDisplayName(`${"a".repeat(10)}${COMBINING.repeat(70)}`);
+    expect(Array.from(light).length).toBeLessThanOrEqual(320);
+    expect(light).toBe(`${"a".repeat(10)}${COMBINING.repeat(70)}`);
+    const mixed = cleanDisplayName(`${"b".repeat(79)}${heavy}`);
+    expect(mixed).toBe("b".repeat(79));
+  });
+
+  it("treats a name of only joiners or blank-looking fillers as empty", () => {
+    for (const code of [0x200c, 0x200d, 0x3164, 0x2800, 0x115f, 0x1160, 0xffa0]) {
+      expect(cleanDisplayName(`${char(code)} ${char(code)}`)).toBe("");
+    }
+    expect(cleanDisplayName(`A${char(0x3164)}`)).toBe(`A${char(0x3164)}`);
+    expect(nameOnUpdate({ name: char(0x3164, 0x200d) })).toBeNull();
+    expect(nameOnCreate({ name: char(0x2800), email: "asha@example.com" })).toEqual({
+      data: { name: "asha" },
+    });
+  });
+});
+
 describe("nameOnCreate", () => {
   it("returns only the cleaned name", () => {
     expect(nameOnCreate({ name: ` A${RIGHT_TO_LEFT_OVERRIDE}b `, email: "a@example.com" })).toEqual(
