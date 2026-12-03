@@ -11,12 +11,16 @@ const guardFormula = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` :
  * =, +, -, or @ is executed as a formula by Excel and Sheets, and receipt
  * merchant names come from OCR of an untrusted image. Plain numbers are left
  * alone so refunds (-5.00) stay numeric.
+ *
+ * Excel in locales whose list separator is `;` splits on it and ignores our
+ * quotes mid-line, so each `;`-separated segment is guarded the same way.
  */
 function cell(value: unknown): string {
   if (value === null || value === undefined) return "";
   let text = String(value);
   if (/^[=+\-@\t\r]/.test(text) && !PLAIN_NUMBER.test(text)) text = `'${text}`;
-  if (/[",\n\r]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
+  text = text.replace(/;([\s"]*)(?=[=+\-@\t\r])/g, ";$1'");
+  if (/[",;\n\r]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
   return text;
 }
 

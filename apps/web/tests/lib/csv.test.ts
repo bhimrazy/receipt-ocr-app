@@ -143,7 +143,7 @@ describe("receiptsToCsv", () => {
     expect(value("merchant_tax_id")).toBe("601234567");
     expect(value("discount")).toBe("5.00");
     expect(value("service_charge")).toBe("10.00");
-    expect(value("review_reasons")).toBe("no_date; totals_mismatch");
+    expect(value("review_reasons")).toBe('"no_date; totals_mismatch"');
   });
 
   it("appends who added and reviewed each receipt, and when, after the existing columns", () => {
@@ -175,6 +175,16 @@ describe("receiptsToCsv", () => {
     expect(open!.split(",").slice(-3)).toEqual(["", "", ""]);
   });
 
+  it("guards each ;-separated segment, for Excel in locales that split on ;", () => {
+    const csv = receiptsToCsv([row({ merchant: "Cafe;=HYPERLINK(A1);", uploaderName: 'A; "@x' })]);
+    expect(csv).toContain(`"Cafe;'=HYPERLINK(A1);"`);
+    expect(csv).toContain(`"A; ""'@x"`);
+    // Read as Excel does with ; as the list separator: no segment may start a formula.
+    for (const segment of csv.split(/[;\n]/)) {
+      expect(segment.trimStart()).not.toMatch(/^"*[=+\-@]/);
+    }
+  });
+
   it("leaves negative amounts numeric so refunds still add up (L7)", () => {
     const csv = receiptsToCsv([row({ total: "-5.00", tax: "-0.40" })]);
     expect(csv).toContain(",-5.00,");
@@ -199,6 +209,21 @@ describe("receiptItemsToCsv", () => {
       .split("\n");
     expect(lines[0]).toMatch(/^receipt_id,merchant,receipt_date,receipt_date_bs,item,/);
     for (const line of lines.slice(1)) expect(line).toContain(",2023-07-25,2080.04.09,");
+  });
+
+  it("neutralises formulas after a ; in merchant and item names, in both locales", () => {
+    const csv = receiptItemsToCsv(
+      receipt({
+        merchant: "Cafe;=HYPERLINK(A1);",
+        items: [{ ...receipt().items[0]!, name: "Tea; +1+1;-2" }],
+      }),
+    );
+    // Comma locales read one quoted cell; ; locales read guarded segments.
+    expect(csv).toContain(`r1,"Cafe;'=HYPERLINK(A1);",`);
+    expect(csv).toContain(`"Tea; '+1+1;'-2"`);
+    for (const segment of csv.split(/[;\n]/)) {
+      expect(segment.trimStart()).not.toMatch(/^"*[=+\-@]/);
+    }
   });
 
   it("still emits totals when there are no line items", () => {
