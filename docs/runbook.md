@@ -181,6 +181,10 @@ touched; if production failed, staging already has the migration.
 
 1. Open the failed run and find the failing step.
    - **Require main** (preflight) failed: the run wasn't started from `main`. Start it again from `main`.
+   - **Require CI on this commit** (preflight) failed: CI hasn't passed on this `main` commit, or is still running.
+     Wait for it, or fix it. If CI failed only on a known flake (the migrations and integration jobs passed), re-run
+     the failed CI jobs first. If that can't wait, start **Database Migration** again with **skip_ci_check** ticked;
+     the run says in its summary that it skipped the check and who started it.
    - **Require staging on this commit** (preflight, `production-db` only) failed: the newest successful `staging-db`
      run has different migrations from this commit, or none was found. Run **Database Migration** for `staging-db` on
      the current `main`, check staging, then run `production-db` again.
@@ -225,7 +229,7 @@ The **Vercel Production Deployment** run is green but `deploy-production` was sk
 ### Production did not move
 
 `deploy-production` is red at **Check production serves this commit**: the deploy succeeded, but `/api/health` still
-reports the old commit after two minutes. Usually production was rolled back in Vercel, which stops new deploys from
+reports the old commit after about three minutes. Usually production was rolled back in Vercel, which stops new deploys from
 taking the production domain. Promote the new deployment (below), and check `/api/health` reports it.
 
 ### Manual deploy refused
@@ -237,6 +241,15 @@ A manual **Vercel Production Deployment** run is red at `gate`, with "Production
 - **"main has migrations production hasn't run"** or **"Can't find a successful production-db migration"**: run
   **Database Migration** for `staging-db`, then `production-db` on the current `main`, then deploy again.
 - **"Can't check CI"** or **"Can't compare"**: the GitHub API or the history lookup failed; nothing deployed. Re-run.
+
+`deploy-production` itself can also refuse, at **Refuse to roll production back**, on any run including re-runs:
+
+- **"is not newer than production"**: the run would deploy an older commit than the live one, for example a re-run
+  of an old run. Start a new run from `main` instead. For a deliberate rollback, run the workflow by hand with
+  **allow_rollback** ticked (or promote an older deployment in Vercel; see [Rollback](#rollback)).
+- **"Can't tell whether … is newer"** or **"Can't tell which commit production runs"**: the history or `/api/health`
+  lookup failed; nothing deployed. Re-run, or start the workflow by hand from `main`, which deploys even when
+  `/api/health` is down.
 
 ### Leaked secret
 

@@ -188,9 +188,10 @@ it, and previews never do.
 `apps/web/drizzle/` between the commit CI tested and the commit production runs
 (`.github/scripts/last-deployed-sha.sh`: the commit the live site reports at `/api/health`; if that can't be read the
 gate skips). If anything changed there, it skips the deploy and the run summary says what to do. It also skips a
-commit that is not newer than production (a CI re-run on an older commit), so the automatic path only moves forward.
-After deploying, the job fails if `/api/health` doesn't report the new commit within two minutes (see runbook.md,
-Production did not move). A manual run instead checks that CI passed on the commit and that the newest successful
+commit that is not newer than production (a CI re-run on an older commit). `deploy-production` repeats that check
+on every run, re-runs included, so no path deploys an older commit unless a manual run sets `allow_rollback`.
+After deploying, the job fails if `/api/health` doesn't report the new commit within about three minutes (see
+runbook.md, Production did not move). A manual run instead checks that CI passed on the commit and that the newest successful
 **Database Migration** run for `production-db` had the same `apps/web/drizzle/`; otherwise it refuses: "main has
 migrations production hasn't run: run Database Migration for production-db first."
 
