@@ -280,4 +280,73 @@ describe.skipIf(!enabled)("quota statement against Postgres", () => {
     // The admin count is every plan, every workspace.
     expect(await usedByAdmin(s, dayStart)).toBe(4);
   });
+
+  it("a receipt read in rounds on both sides of the day start counts once in the day and once in the month", async () => {
+    const s = await subject("across-days");
+    const id = await read(s, { at: new Date(dayStart.getTime() - HOUR) });
+    await round(s, { at: ago(HOUR), receiptId: id, round: 2 });
+    await call(s, id, { round: 2 });
+    expect(await usage(s)).toMatchObject({ day: 1, month: 1 });
+  });
+
+  it("an orphaned job's round with failed model calls is a paid failure, counted past the allowance", async () => {
+    const s = await subject("orphan-paid");
+    for (let i = 0; i < FREE_FAILED_ROUNDS + 1; i++) {
+      const id = await failedPaid(s, { at: ago(HOUR) });
+      await job(id, { state: "running", lockedUntil: ago(HOUR) });
+    }
+    expect(await usage(s)).toMatchObject({ day: 1, month: 1 });
+    expect(await usedByAdmin(s, dayStart)).toBe(1);
+  });
+
+  it("the admin list counts each listed user's own rounds through the correlated column", async () => {
+    const a = await subject("list-a");
+    const b = await subject("list-b");
+    const c = await subject("list-c");
+    await read(a, { at: ago(HOUR) });
+    await read(a, { at: ago(HOUR), plan: "free" });
+    await read(b, { at: ago(HOUR) });
+    for (let i = 0; i < FREE_FAILED_ROUNDS + 1; i++) await failedPaid(b, { at: ago(HOUR) });
+    // A read before the window.
+    await read(c, { at: new Date(dayStart.getTime() - HOUR) });
+    const ids = [a.userId, b.userId, c.userId];
+    const rows = await db((d) =>
+      d
+        .execute<{ id: string; used: number }>(
+          sql`select u.id, ${receiptsReadSince(sql.raw("u.id"), dayStart)} as used from "user" u
+            where u.id in (${sql.join(
+              ids.map((id) => sql`${id}`),
+              sql`, `,
+            )}) order by u.id`,
+        )
+        .then((r) => r.rows),
+    );
+    expect(rows.map((r) => [r.id, r.used])).toEqual([
+      [a.userId, 2],
+      [b.userId, 2],
+      [c.userId, 0],
+    ]);
+  });
+
+  it("counts the burst minute, the plan's daily pool and the global cap, failures and retries included", async () => {
+    const s = await subject("pools");
+    const pools = { includePlanPool: true, includeGlobal: true };
+    const before = await usage(s, pools);
+    // A Pro round that failed twice with a model, then once before calling one.
+    const id = await round(s, { at: new Date() });
+    await call(s, id, { attempt: 1, ok: false });
+    await call(s, id, { attempt: 2, ok: false });
+    await call(s, id, { attempt: 3, ok: false, model: null });
+    await round(s, { at: new Date(), plan: "free" });
+    // Outside the minute, inside the day.
+    await round(s, { at: ago(2 * MINUTE) });
+    const after = await usage(s, pools);
+    expect(before.userMinute).toBe(0);
+    expect(after.userMinute).toBe(2);
+    // The two Pro rounds; other suites' rows are in both readings.
+    expect(after.planDay! - before.planDay!).toBe(2);
+    // Three rounds, plus the one retry attempt that called a model.
+    expect(after.globalDay! - before.globalDay!).toBe(4);
+    expect(await usage(s)).toMatchObject({ planDay: null, globalDay: null });
+  });
 });
