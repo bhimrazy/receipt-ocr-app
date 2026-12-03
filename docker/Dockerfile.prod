@@ -26,8 +26,8 @@ RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lock
 
 COPY . .
 # Read by next.config.ts at build: a valid DSN builds browser error reporting in (a DSN is
-# public); the commit names the release. Both optional, and kept to this stage: the runtime
-# image takes SENTRY_DSN from its own environment for server reporting.
+# public); the commit names the release. Both optional. The runtime image takes SENTRY_DSN from
+# its own environment for server reporting; the commit is copied into it below.
 #   docker build --build-arg SENTRY_DSN=... --build-arg GIT_COMMIT_SHA=$(git rev-parse HEAD) ...
 ARG SENTRY_DSN=""
 ARG GIT_COMMIT_SHA=""
@@ -41,10 +41,13 @@ RUN bun run --filter @receipt-ocr/web build
 # `output: "standalone"` emits a self-contained server plus only the
 # node_modules it reaches, which keeps the runtime image small.
 FROM base AS runner
+# /api/health reports this commit; empty reports none.
+ARG GIT_COMMIT_SHA=""
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
-    HOSTNAME=0.0.0.0
+    HOSTNAME=0.0.0.0 \
+    GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
 
 RUN addgroup -S -g 1001 nextjs && adduser -S -u 1001 -G nextjs nextjs
 
