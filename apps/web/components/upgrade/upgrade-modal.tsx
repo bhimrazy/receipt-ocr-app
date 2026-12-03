@@ -143,7 +143,8 @@ export function UpgradeModal({ offer, plan }: { offer: UpgradeOffer | null; plan
 
   // Paddle reported a problem in its overlay (ours is closed then; server errors show inside it).
   useEffect(() => {
-    if (state === "error" && overlay.current && checkout.error) notify.error(checkout.error);
+    if (state === "error" && overlay.current && checkout.error)
+      notify.error(checkout.error, { id: "checkout-error" });
   }, [state, checkout.error]);
 
   async function startCheckout() {

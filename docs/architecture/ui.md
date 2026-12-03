@@ -65,7 +65,7 @@ variant="destructive"`), and are read at once. An error inside an open dialog, s
 - **Copy:** success starts with a past-tense verb and names the target ("Deleted 3 receipts"), no full stop after a
   one-line title. Errors give the cause, then the next step ("Couldn't retry the scan" + "Check your connection and try
   again.").
-- **Toasts go through `notify`** from [`toast.tsx`](../../packages/ui/src/components/toast.tsx), never `toast.add`:
+- **Toasts go through `notify`** (pass an `id` where the same failure can repeat, so it updates in place) from [`toast.tsx`](../../packages/ui/src/components/toast.tsx), never `toast.add`:
   errors are assertive (`priority: "high"`) and stay; success and info are polite and last 5 s; warnings and toasts
   with an action last 10 s; timers pause on hover and focus. Toasts render only in the `/app` and `/admin` layouts.
 - **Testing an error toast:** its text is in the page twice (the toast and Base UI's hidden `role="alert"` copy),

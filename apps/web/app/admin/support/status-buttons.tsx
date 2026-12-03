@@ -40,7 +40,11 @@ export function StatusButtons({
         startTransition(async () => {
           const result = await withStepUp(() => setSupportStatusAction({ messageId, status: to }));
           if (result.ok) notify.success(`${done} the message from ${sender}`);
-          else notify.error("Couldn't change the status", { description: result.error });
+          else
+            notify.error("Couldn't change the status", {
+              description: result.error,
+              id: `support-status-${messageId}`,
+            });
         })
       }
       size="sm"

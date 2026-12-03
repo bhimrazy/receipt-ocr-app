@@ -217,7 +217,9 @@ export function ReceiptEditor({
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (entry && "error" in entry) {
-      // The reason is already under the field; send the user there rather than repeat it.
+      // The reason is already under the field; send the user there rather than repeat it, and
+      // drop an earlier server error that no longer applies.
+      setError(null);
       document.getElementById("receiptDate")?.focus();
       return;
     }

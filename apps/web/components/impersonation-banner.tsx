@@ -38,7 +38,10 @@ export function ImpersonationBanner({ email }: { email: string }) {
     const result = await stopImpersonatingAction();
     if (result && !result.ok) {
       setPending(false);
-      notify.error("Couldn't stop impersonating", { description: result.error });
+      notify.error("Couldn't stop impersonating", {
+        description: result.error,
+        id: "stop-impersonating",
+      });
     }
   }
 

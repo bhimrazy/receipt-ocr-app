@@ -95,6 +95,7 @@ export function ReceiptReviewProvider({
       setReview(previous);
       notify.error(reviewed ? "Couldn't mark this receipt reviewed" : "Couldn't undo the review", {
         description: reviewFailure(status),
+        id: `review-${receipt.id}`,
       });
       return;
     }
@@ -149,7 +150,7 @@ export function DuplicateNotice({
     if (status === null || status >= 400) {
       notify.error(
         dismissed ? "Couldn't mark it as not a duplicate" : "Couldn't undo Not a duplicate",
-        { description: reviewFailure(status) },
+        { description: reviewFailure(status), id: `duplicate-${receiptId}` },
       );
       return;
     }

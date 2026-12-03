@@ -193,6 +193,7 @@ replaces the form or lands on a page that says what happened. No `<Toaster>` is 
 | Actions            | At most one, two words or fewer: Undo, View, Retry, "Open Plan and billing". The action is a shortcut; what it does must also be possible somewhere else, except Undo.  |
 | Placement          | Bottom right from `sm` up; bottom centre on phones, above the tab bar (`--app-bottom-inset`).                                                                          |
 | Stacking           | Base UI's limit of 3, newest in front; the stack expands on hover or focus. F6 moves focus into the stack.                                                              |
+| Repeats            | A failure the user can trigger again (retry, export, copy, a status button) passes a stable `id`, so Base UI updates the one toast in place instead of stacking copies. |
 | Where it is mounted | `/app` and `/admin` layouts only. Auth and public pages have no toasts. A toast fired just before a redirect to the other area is lost, so don't fire one.             |
 | Close button       | Labelled "Dismiss notification".                                                                                                                                        |
 

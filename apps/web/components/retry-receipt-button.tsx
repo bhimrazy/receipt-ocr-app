@@ -19,6 +19,7 @@ export function useRetryReceipt(receiptId: string) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         notify.error("Couldn't retry the scan", {
           description: body?.error ?? "Try again in a moment.",
+          id: `retry-${receiptId}`,
         });
         return;
       }
@@ -26,6 +27,7 @@ export function useRetryReceipt(receiptId: string) {
     } catch {
       notify.error("Couldn't retry the scan", {
         description: "Check your connection and try again.",
+        id: `retry-${receiptId}`,
       });
     } finally {
       setPending(false);

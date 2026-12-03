@@ -49,6 +49,11 @@ const ROLES = [
   { value: "member", label: "Member" },
 ];
 const label = (role: string) => ROLES.find((r) => r.value === role)?.label ?? role;
+/** "an owner", "a manager": the role in lower case with its article. */
+const aRole = (role: string) => {
+  const name = label(role).toLowerCase();
+  return `${/^[aeiou]/.test(name) ? "an" : "a"} ${name}`;
+};
 
 async function settle(call: () => Promise<ActionResult>, success: string): Promise<string | void> {
   const result = await withStepUp(call);
@@ -109,7 +114,7 @@ export function MembersTable({
                   onValueChange={(next) => {
                     if (!next || next === m.role) return;
                     ask({
-                      title: `Make ${m.email} ${next === "admin" ? "an" : "a"} ${label(next).toLowerCase()} of ${workspaceName}?`,
+                      title: `Make ${m.email} ${aRole(next)} of ${workspaceName}?`,
                       description:
                         next === "owner"
                           ? "Owners can delete the workspace and manage every member."
@@ -125,7 +130,7 @@ export function MembersTable({
                               memberId: m.memberId,
                               role: next,
                             }),
-                          `Made ${m.email} ${next === "admin" ? "an" : "a"} ${label(next).toLowerCase()}`,
+                          `Made ${m.email} ${aRole(next)}`,
                         ),
                     });
                   }}

@@ -30,6 +30,7 @@ export function useCopyLink() {
       setCopiedKey(null);
       notify.error("Couldn't copy the link", {
         description: "Your browser didn't allow it. Try again, or select the link and copy it.",
+        id: "copy-link",
       });
     }
   }

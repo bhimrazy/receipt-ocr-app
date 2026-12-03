@@ -219,7 +219,8 @@ function useExport(organizationId: string, filters: HistoryFilters, view: ListVi
     setBusy(true);
     const error = await exportSelection(organizationId, [...selection.ids], view.sort);
     setBusy(false);
-    if (error) notify.error("Couldn't export the receipts", { description: error });
+    if (error)
+      notify.error("Couldn't export the receipts", { description: error, id: "export-error" });
   }
   return { busy, run };
 }
