@@ -125,4 +125,35 @@ describe.skipIf(!enabled)("admin endpoints need a proved second factor", () => {
     const stop = await call(member.cookie, "/admin/stop-impersonating", {});
     expect(((await stop.json()) as { code?: string }).code).not.toBe("ADMIN_VERIFY_REQUIRED");
   });
+
+  it("lets a real impersonation session end itself", async () => {
+    const admin = await newUser("admin-impersonate");
+    const target = await newUser("target-impersonate");
+    await db
+      .update(user)
+      .set({ role: "admin", twoFactorEnabled: true })
+      .where(eq(user.id, admin.id));
+    await db
+      .update(session)
+      .set({ stepUpAt: new Date(), stepUpMethod: "totp" })
+      .where(eq(session.userId, admin.id));
+
+    const started = await call(admin.cookie, "/admin/impersonate-user", { userId: target.id });
+    expect(started.status).toBe(200);
+    // The impersonation session plus the signed cookie that remembers the admin's own session.
+    const cookies = started.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0]!)
+      .filter((c) => !c.endsWith("="))
+      .join("; ");
+    const stopped = await call(cookies, "/admin/stop-impersonating", {});
+    expect(stopped.status).toBe(200);
+  });
+
+  it("gates the same roles the admin plugin treats as admin", async () => {
+    const { ADMIN_ROLES } = await import("@/lib/step-up-paths");
+    const plugin = auth.options.plugins?.find((p) => p.id === "admin") as
+      { options?: { adminRoles?: string[] } } | undefined;
+    expect(plugin?.options?.adminRoles).toEqual([...ADMIN_ROLES]);
+  });
 });

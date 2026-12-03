@@ -11,6 +11,7 @@ import {
 } from "@receipt-ocr/core";
 import { adminMfaEnforced } from "./env";
 import { logger } from "./log";
+import { hasAdminRole } from "./step-up-paths";
 import { runtime } from "./runtime";
 
 /** The error code a refused request carries, from server actions and Better Auth alike. */
@@ -30,7 +31,7 @@ export const STEP_UP_MESSAGES: Record<StepUpRefusal, string> = {
 };
 
 export const subjectOf = (row: StepUpSessionRow) => ({
-  isAdmin: row.role.split(",").includes("admin"),
+  isAdmin: hasAdminRole(row.role),
   twoFactorEnabled: row.twoFactorEnabled,
   passkeys: row.passkeys,
 });

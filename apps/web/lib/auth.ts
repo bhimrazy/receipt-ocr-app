@@ -54,7 +54,8 @@ import {
   twoFactorUserUpdated,
 } from "./auth-two-factor";
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
-import { withCleanName } from "./display-name";
+import { nameOnCreate, nameOnUpdate } from "./display-name";
+import { ADMIN_ROLES } from "./step-up-paths";
 import {
   assertCanCreateWorkspace,
   assertBuyerStays,
@@ -561,7 +562,7 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (user) => withCleanName(user),
+        before: async (user) => nameOnCreate(user),
         after: async (user, ctx) => {
           // Personal workspace + owner membership, in one transaction.
           await runtime.runPromise(ensurePersonalWorkspace(user));
@@ -588,7 +589,11 @@ export const auth = betterAuth({
         },
       },
       update: {
-        before: async (data) => withCleanName(data),
+        before: async (data) => {
+          const cleaned = nameOnUpdate(data);
+          if (cleaned === null) throw new APIError("BAD_REQUEST", { message: "Enter your name." });
+          return cleaned;
+        },
         after: twoFactorUserUpdated(deliver),
       },
     },
@@ -699,6 +704,8 @@ export const auth = betterAuth({
     }),
     admin({
       defaultRole: "user",
+      // The same list the admin second-factor gate checks (hasAdminRole).
+      adminRoles: [...ADMIN_ROLES],
     }),
     twoFactorPlugin(),
     passkeyPlugin(authEnv.betterAuthUrl),

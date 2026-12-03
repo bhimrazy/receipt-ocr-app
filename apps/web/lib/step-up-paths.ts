@@ -17,9 +17,12 @@ const ADMIN_READS = new Set([
 export const isAdminEndpoint = (path: string) =>
   path.startsWith("/admin/") && path !== "/admin/stop-impersonating";
 
+/** The admin plugin's `adminRoles` (lib/auth.ts), so the gate and the plugin agree on who is an admin. */
+export const ADMIN_ROLES = ["admin"] as const;
+
 /** Better Auth stores several roles comma-separated. */
 export const hasAdminRole = (role: string | null | undefined) =>
-  (role ?? "").split(",").includes("admin");
+  (role ?? "").split(",").some((part) => (ADMIN_ROLES as readonly string[]).includes(part.trim()));
 
 export const ADMIN_VERIFY_REQUIRED = "ADMIN_VERIFY_REQUIRED";
 export const ADMIN_VERIFY_MESSAGE =
