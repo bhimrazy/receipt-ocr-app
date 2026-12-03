@@ -181,6 +181,22 @@ export const claimStepUpAttempt = (
     return { ok: true, attemptId: row!.id };
   });
 
+/** Takes back a claimed attempt whose code was never judged (an infrastructure error), so it isn't a guess. */
+export const releaseStepUpAttempt = (userId: string, attemptId: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use((db) =>
+      db
+        .delete(stepUpEvents)
+        .where(
+          and(
+            eq(stepUpEvents.id, attemptId),
+            eq(stepUpEvents.userId, userId),
+            eq(stepUpEvents.outcome, "failed"),
+          ),
+        ),
+    ),
+  );
+
 /** True when a verified TOTP step-up already used this time step or a later one (replay). */
 export const totpStepUsed = (userId: string, counter: number) =>
   Effect.flatMap(Db, ({ use }) => use((db) => totpStepUsedIn(db, userId, counter)));

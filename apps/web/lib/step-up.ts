@@ -6,6 +6,7 @@ import {
   loadTotpSecret,
   markStepUp,
   recordStepUpEvent,
+  releaseStepUpAttempt,
   stepUpMethods,
   STEP_UP_CODE_TTL_MS,
   stepUpLockedFor,
@@ -186,26 +187,42 @@ export async function verifyStepUp(
     method: input.method,
     ip: caller.ip,
   };
-  // Counted as a failure before the code is checked; a pass rewrites it.
+  // Counted as a failure before the code is checked; a pass rewrites it, an error takes it back.
   const attempt = await runtime.runPromise(claimStepUpAttempt(event));
   if (!attempt.ok) return { ok: false, error: wait(attempt.lockedFor), locked: true };
 
-  const checked =
-    input.method === "totp"
-      ? await verifyTotp(caller.user.id, input.code)
-      : input.method === "backup_code"
-        ? await verifyBackupCode(caller.headers, input.code)
-        : await verifyEmailCode(caller.session.id, input.code);
-  let result: StepUpResult = checked.ok ? { ok: true } : checked;
-  if (checked.ok) {
-    const marked = await runtime.runPromise(
-      markStepUp({
-        ...event,
-        attemptId: attempt.attemptId,
-        totpCounter: checked.totpCounter ?? null,
-      }),
-    );
-    if (!marked) result = { ok: false, error: TOTP_USED };
+  let result: StepUpResult;
+  try {
+    const checked =
+      input.method === "totp"
+        ? await verifyTotp(caller.user.id, input.code)
+        : input.method === "backup_code"
+          ? await verifyBackupCode(caller.headers, input.code)
+          : await verifyEmailCode(caller.session.id, input.code);
+    result = checked.ok ? { ok: true } : checked;
+    if (checked.ok) {
+      const marked = await runtime.runPromise(
+        markStepUp({
+          ...event,
+          attemptId: attempt.attemptId,
+          totpCounter: checked.totpCounter ?? null,
+        }),
+      );
+      if (!marked) result = { ok: false, error: TOTP_USED };
+    }
+  } catch (error) {
+    // A database or crypto failure judged nothing: give the guess back, then fail as before.
+    await runtime
+      .runPromise(releaseStepUpAttempt(caller.user.id, attempt.attemptId))
+      .catch((releaseError: unknown) =>
+        logger.error({
+          event: "auth.step_up_release_failed",
+          unit: "log",
+          user_id: caller.user.id,
+          error: errorFields(releaseError),
+        }),
+      );
+    throw error;
   }
 
   logger.info({

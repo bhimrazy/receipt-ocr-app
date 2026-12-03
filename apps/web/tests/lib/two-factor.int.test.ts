@@ -315,6 +315,32 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
     expect(marked.filter(Boolean)).toHaveLength(1);
   });
 
+  it("counts a malformed code as a guess, but not an attempt that errored", async () => {
+    const account = await signUp("errored");
+    const { headers } = await enrol(account.headers);
+    const who = await caller(headers);
+    const failures = async () =>
+      (
+        await db
+          .select({ id: stepUpEvents.id })
+          .from(stepUpEvents)
+          .where(and(eq(stepUpEvents.userId, account.userId), eq(stepUpEvents.outcome, "failed")))
+      ).length;
+    const attempt = (code: string) =>
+      stepUp.verifyStepUp(who, { action: "account.change_password", method: "totp", code });
+
+    expect(await attempt("abc")).toMatchObject({ ok: false });
+    expect(await failures()).toBe(1);
+
+    // A secret that can't be decrypted: the check errors before judging the code.
+    await db
+      .update(twoFactor)
+      .set({ secret: "not-a-sealed-secret" })
+      .where(eq(twoFactor.userId, account.userId));
+    await expect(attempt("123456")).rejects.toThrow();
+    expect(await failures()).toBe(1);
+  });
+
   it("emails a hashed, session-bound code to a user without 2FA, and locks after 5 failures", async () => {
     const account = await signUp("email");
     const who = await caller(account.headers);
