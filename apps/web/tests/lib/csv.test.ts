@@ -185,6 +185,20 @@ describe("receiptsToCsv", () => {
     }
   });
 
+  it("keeps every receipt on one line, with line breaks inside a cell turned into spaces", () => {
+    const csv = receiptsToCsv([
+      row({ merchant: "Cafe\n=1+1", uploaderName: "A\r\n@x\rB" }),
+      row({ id: "r2" }),
+    ]);
+    const lines = csv.trimEnd().split(/\r\n|[\r\n]/);
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain(",Cafe =1+1,");
+    expect(lines[1]).toContain(",A @x B,");
+    for (const segment of csv.split(/[;\r\n]/)) {
+      expect(segment.trimStart()).not.toMatch(/^"*[=+\-@]/);
+    }
+  });
+
   it("leaves negative amounts numeric so refunds still add up (L7)", () => {
     const csv = receiptsToCsv([row({ total: "-5.00", tax: "-0.40" })]);
     expect(csv).toContain(",-5.00,");
@@ -222,6 +236,23 @@ describe("receiptItemsToCsv", () => {
     expect(csv).toContain(`r1,"Cafe;'=HYPERLINK(A1);",`);
     expect(csv).toContain(`"Tea; '+1+1;'-2"`);
     for (const segment of csv.split(/[;\n]/)) {
+      expect(segment.trimStart()).not.toMatch(/^"*[=+\-@]/);
+    }
+  });
+
+  it("turns line breaks in merchant and item names into spaces", () => {
+    const csv = receiptItemsToCsv(
+      receipt({
+        merchant: "Cafe\r\n=HYPERLINK(A1)",
+        items: [{ ...receipt().items[0]!, name: "Tea\n+1+1" }],
+      }),
+    );
+    const lines = csv.trimEnd().split(/\r\n|[\r\n]/);
+    // Header, one item, six totals rows.
+    expect(lines).toHaveLength(8);
+    expect(lines[1]).toContain("r1,Cafe =HYPERLINK(A1),");
+    expect(lines[1]).toContain(",Tea +1+1,");
+    for (const segment of csv.split(/[;\r\n]/)) {
       expect(segment.trimStart()).not.toMatch(/^"*[=+\-@]/);
     }
   });
