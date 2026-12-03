@@ -87,6 +87,7 @@ const ts = (date: Date) => sql`${date.toISOString()}::timestamptz`;
  * the quota. Only an orphaned job (see `liveReceiptJob`) stops counting; a job waiting behind a
  * backlog, its owner's cap or a pause keeps holding quota. A round with no calls yet
  * is in flight while it is younger than `pendingSince` (waiting or running, or died, until it ages out).
+ * A round that read is counted whatever its job, so its job isn't looked up (`live` is false).
  */
 const roundOutcomes = (which: SQL, since: Date, pendingSince: Date | null) => {
   const inFlight =
@@ -104,7 +105,7 @@ const roundOutcomes = (which: SQL, since: Date, pendingSince: Date | null) => {
     ) rc
     cross join lateral (
       select count(*) > 0 as live from jobs j
-      where j.receipt_id = r.receipt_id and ${liveReceiptJob("j")} and (j.payload->>'round')::int = r.round
+      where not rc.ok and j.receipt_id = r.receipt_id and ${liveReceiptJob("j")} and (j.payload->>'round')::int = r.round
     ) rj
     where ${which} and r.created_at >= ${ts(since)}`;
 };
