@@ -68,6 +68,8 @@ variant="destructive"`), and are read at once. An error inside an open dialog, s
 - **Toasts go through `notify`** from [`toast.tsx`](../../packages/ui/src/components/toast.tsx), never `toast.add`:
   errors are assertive (`priority: "high"`) and stay; success and info are polite and last 5 s; warnings and toasts
   with an action last 10 s; timers pause on hover and focus. Toasts render only in the `/app` and `/admin` layouts.
+- **Testing an error toast:** its text is in the page twice (the toast and Base UI's hidden `role="alert"` copy),
+  so assert through `getByRole("region", { name: "Notifications" })` or `getByRole("alert")`, not a bare `getByText`.
 
 ## How to test it
 
