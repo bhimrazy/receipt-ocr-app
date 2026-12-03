@@ -231,6 +231,37 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
     ]);
   });
 
+  it("counts parallel wrong TOTP codes one at a time, so the lockout holds", async () => {
+    const account = await signUp("race");
+    const { key, headers } = await enrol(account.headers);
+    const who = await caller(headers);
+    const valid = new Set([-1, 0, 1, 2].map((offset) => codeAt(key, offset)));
+    const wrong = Array.from({ length: 40 }, (_, i) => String(i).padStart(6, "0"))
+      .filter((code) => !valid.has(code))
+      .slice(0, 20);
+    const results = await Promise.all(
+      wrong.map((code) =>
+        stepUp.verifyStepUp(who, { action: "account.change_password", method: "totp", code }),
+      ),
+    );
+    const checked = results.filter((r) => !r.ok && !r.locked);
+    expect(checked).toHaveLength(5);
+    expect(results.filter((r) => !r.ok && r.locked)).toHaveLength(15);
+    const failed = await db
+      .select({ id: stepUpEvents.id })
+      .from(stepUpEvents)
+      .where(and(eq(stepUpEvents.userId, account.userId), eq(stepUpEvents.outcome, "failed")));
+    expect(failed).toHaveLength(5);
+    // Locked: even the right code is not checked.
+    expect(
+      await stepUp.verifyStepUp(who, {
+        action: "account.change_password",
+        method: "totp",
+        code: codeAt(key),
+      }),
+    ).toMatchObject({ ok: false, locked: true });
+  });
+
   it("emails a hashed, session-bound code to a user without 2FA, and locks after 5 failures", async () => {
     const account = await signUp("email");
     const who = await caller(account.headers);

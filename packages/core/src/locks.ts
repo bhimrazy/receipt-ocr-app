@@ -9,4 +9,5 @@ export const LOCK_NAMESPACES = {
   subscription: 7_303,
   support: 7_304,
   groups: 7_305,
+  stepUp: 7_306,
 } as const;

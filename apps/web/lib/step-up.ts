@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  claimStepUpAttempt,
   consumeStepUpCode,
   issueStepUpCode,
   loadTotpSecret,
@@ -77,14 +78,14 @@ async function admit(caller: Caller, method: StepUpMethod, action: StepUpAction)
   if (!methods.includes(method)) {
     return { error: "That way of confirming isn't available for your account." } as const;
   }
-  const lockedFor = await runtime.runPromise(stepUpLockedFor(caller.user.id));
-  if (lockedFor > 0) return { error: wait(lockedFor), locked: true } as const;
   return { ok: true } as const;
 }
 
 export async function sendStepUpCode(caller: Caller, action: StepUpAction): Promise<StepUpResult> {
   const admitted = await admit(caller, "email", action);
   if (!("ok" in admitted)) return { ok: false, ...admitted };
+  const lockedFor = await runtime.runPromise(stepUpLockedFor(caller.user.id));
+  if (lockedFor > 0) return { ok: false, error: wait(lockedFor), locked: true };
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const issued = await runtime.runPromise(
     issueStepUpCode({
@@ -178,6 +179,16 @@ export async function verifyStepUp(
   }
   const admitted = await admit(caller, input.method, input.action);
   if (!("ok" in admitted)) return { ok: false, ...admitted };
+  const event = {
+    userId: caller.user.id,
+    sessionId: caller.session.id,
+    action: input.action,
+    method: input.method,
+    ip: caller.ip,
+  };
+  // Counted as a failure before the code is checked; a pass rewrites it.
+  const attempt = await runtime.runPromise(claimStepUpAttempt(event));
+  if (!attempt.ok) return { ok: false, error: wait(attempt.lockedFor), locked: true };
 
   const result =
     input.method === "totp"
@@ -186,13 +197,6 @@ export async function verifyStepUp(
         ? await verifyBackupCode(caller.headers, input.code)
         : await verifyEmailCode(caller.session.id, input.code);
 
-  const event = {
-    userId: caller.user.id,
-    sessionId: caller.session.id,
-    action: input.action,
-    method: input.method,
-    ip: caller.ip,
-  };
   logger.info({
     event: "auth.step_up",
     unit: "log",
@@ -201,12 +205,9 @@ export async function verifyStepUp(
     kind: input.method,
     outcome: result.ok ? "verified" : "failed",
   });
-  if (!result.ok) {
-    await runtime.runPromise(recordStepUpEvent({ ...event, outcome: "failed" }));
-    return result;
-  }
+  if (!result.ok) return result;
   await runtime.runPromise(
-    markStepUp({ ...event, outcome: "verified", totpCounter: result.totpCounter ?? null }),
+    markStepUp({ ...event, attemptId: attempt.attemptId, totpCounter: result.totpCounter ?? null }),
   );
   return { ok: true };
 }
