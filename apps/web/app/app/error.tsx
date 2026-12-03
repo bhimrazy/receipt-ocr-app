@@ -21,10 +21,10 @@ import { reportBoundaryError } from "@/lib/telemetry/client-errors";
  */
 export default function AppError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     console.error(
@@ -52,7 +52,7 @@ export default function AppError({
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-3">
-          <Button onClick={reset}>
+          <Button onClick={() => retry()}>
             <RotateCw aria-hidden="true" />
             Try again
           </Button>
