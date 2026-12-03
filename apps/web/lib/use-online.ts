@@ -28,6 +28,22 @@ export function loadsAnotherPage(
 }
 
 /**
+ * The link a plain left click is about to follow to another page of the site, or null. Listen in
+ * the capture phase to hold it: next/link skips clicks that are already default-prevented.
+ */
+export function pageLinkClicked(event: MouseEvent): HTMLAnchorElement | null {
+  if (event.defaultPrevented || event.button !== 0) return null;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+  const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+  if (!(link instanceof HTMLAnchorElement)) return null;
+  const leaves = loadsAnotherPage(link.href, window.location.href, {
+    target: link.target,
+    download: link.hasAttribute("download"),
+  });
+  return leaves ? link : null;
+}
+
+/**
  * The browser's online flag. `false` means certainly offline; `true` only means a network is
  * there, so requests can still fail. The server render assumes online.
  */

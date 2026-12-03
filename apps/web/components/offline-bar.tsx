@@ -3,7 +3,7 @@
 import { WifiOff } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { loadsAnotherPage, useOnline } from "@/lib/use-online";
+import { pageLinkClicked, useOnline } from "@/lib/use-online";
 
 /**
  * A slim bar under the app bar while the device is offline. The screen stays as it is: a tap on
@@ -19,18 +19,7 @@ export function OfflineBar() {
   useEffect(() => {
     if (online) return;
     const hold = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0) return;
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (!(link instanceof HTMLAnchorElement)) return;
-      if (
-        !loadsAnotherPage(link.href, window.location.href, {
-          target: link.target,
-          download: link.hasAttribute("download"),
-        })
-      )
-        return;
-      // Capture phase, before React: next/link skips clicks that are already default-prevented.
+      if (!pageLinkClicked(event)) return;
       event.preventDefault();
       setHeldOn(window.location.pathname);
     };

@@ -43,6 +43,7 @@ import { browserCameraSupport, wantsCamera, type CameraSupport } from "@/lib/cap
 import { postReceipt } from "@/lib/capture/upload-request";
 import { useHydrated } from "@/lib/use-hydrated";
 import { useOnline } from "@/lib/use-online";
+import { UploadLeaveGuard } from "@/components/upload-leave-guard";
 import { ACCEPT, UPLOAD_LIMIT_BYTES, acceptedType, prepareFile } from "@/lib/upload-prep";
 import { SharedFilesNotice } from "@/components/shared-files-notice";
 import { UpgradeTrigger } from "@/components/upgrade/upgrade-trigger";
@@ -700,7 +701,10 @@ export function UploadPanel({
             ? "border-primary bg-primary/5"
             : "border-input/60 bg-card hover:border-primary/50",
         )}
-        onClick={() => {
+        onClick={(event) => {
+          // The file inputs sit inside this card, so their own clicks (the camera-app fallback)
+          // bubble here; opening the plain picker as well would replace the camera.
+          if (event.target instanceof HTMLInputElement) return;
           if (!locked) inputRef.current?.click();
         }}
         onDragLeave={() => setDragging(false)}
@@ -989,6 +993,10 @@ export function UploadPanel({
           onUpload={reviewed}
         />
       ) : null}
+      <UploadLeaveGuard
+        dropping={items.filter((i) => i.status === "waiting").length + reviewing.length}
+        uploading={busy}
+      />
     </div>
   );
 }
