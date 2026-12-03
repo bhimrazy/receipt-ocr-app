@@ -214,6 +214,7 @@ deletes data past its retention period, each table in turn:
 | `session`                 | 1 day after `expires_at` (its `step_up_codes` cascade)                                                                                           | `purgeExpiredSessions` (`retention.ts`)       |
 | `step_up_events`          | 90 days after `created_at`; the lockout reads 15 minutes and the replay check the current TOTP step                                              | `purgeStepUpEvents` (`retention.ts`)          |
 | `invitation`              | 30 days after `expires_at`, any status (queries only read `pending` ones)                                                                        | `purgeInvitations` (`retention.ts`)           |
+| `verification`            | 1 day after `expires_at` (Better Auth deletes a row only when it reads it, so unopened links and lapsed trusted devices stayed)                  | `purgeVerifications` (`retention.ts`)         |
 | `admin_audit_log`         | 2 years after `created_at`                                                                                                                       | `purgeAdminAuditLog` (`retention.ts`)         |
 | `app_rate_limits`         | 2 days after `window_start` (the longest window is a day)                                                                                        | `purgeRateLimits` (`workspace.ts`)            |
 | `account`, tokens only    | Nulls Google and GitHub tokens on any row that has one (written by an older release during a deploy, or a path the account hooks miss)           | `clearProviderTokens` (`account-security.ts`) |
@@ -222,7 +223,9 @@ Each delete repeats its predicate on the locked rows, so a row changed meanwhile
 re-ran) is kept. Deleting a finished job frees no idempotency key: keys only dedupe against live jobs, and an email's
 provider key is `job:<id>`, a random id never reused. The one reader of finished jobs is `enqueueWelcomeEmail`
 (welcome a user once ever), so `email.welcome` jobs stay while their user exists; account deletion nulls `user_id` and
-they go with the rest. The run's event has `counts` per table.
+they go with the rest. The run's event has `counts` per table. A table whose purge fails (a batch past the statement
+timeout) doesn't stop the others: the run purges every table, names the failed ones in `failed_tables`, queues the
+orphan sweep, and then fails so the retry runs them again. Each table's purge column is indexed (`0014`).
 
 It runs once a day. The app has no scheduler of its own, so `drainQueue` (the drain route) first inserts the next day's
 run, due 00:00 UTC by the database clock and keyed `maintenance.purge:<that day>`; the key dedupes against the queued

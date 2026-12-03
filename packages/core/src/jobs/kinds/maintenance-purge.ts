@@ -1,5 +1,5 @@
 import { sql } from "@receipt-ocr/db";
-import { Effect } from "effect";
+import { Effect, Either } from "effect";
 import { z } from "zod";
 import { clearProviderTokens } from "../../account-security";
 import {
@@ -7,7 +7,9 @@ import {
   purgeExpiredSessions,
   purgeInvitations,
   purgeStepUpEvents,
+  purgeVerifications,
 } from "../../retention";
+import type { DbError } from "../../errors";
 import { Db } from "../../services";
 import { purgeRateLimits } from "../../workspace";
 import { purgeStepUpCodes } from "../../step-up/store";
@@ -80,17 +82,38 @@ const queueOrphanSweep = Effect.flatMap(Db, ({ use }) =>
   }),
 );
 
-/** Runs one table's purge until a batch comes back short or the run's batch budget is spent. */
-const inBatches = <E, R>(purge: (limit: number) => Effect.Effect<number, E, R>) =>
+/**
+ * Runs one table's purge until a batch comes back short or the run's batch budget is spent. A failed
+ * batch ends this table's purge and is returned with the rows deleted before it.
+ */
+const inBatches = <R>(purge: (limit: number) => Effect.Effect<number, DbError, R>) =>
   Effect.gen(function* () {
-    let total = 0;
+    let deleted = 0;
     for (let batch = 0; batch < PURGE_MAX_BATCHES; batch++) {
-      const deleted = yield* purge(PURGE_BATCH);
-      total += deleted;
-      if (deleted < PURGE_BATCH) break;
+      const result = yield* Effect.either(purge(PURGE_BATCH));
+      if (Either.isLeft(result)) return { deleted, error: result.left };
+      deleted += result.right;
+      if (result.right < PURGE_BATCH) break;
     }
-    return total;
+    return { deleted, error: undefined };
   });
+
+/** In run order; the keys name the tables in the run's `counts` and `failed_tables`. */
+const PURGES = {
+  support_messages: purgeSupportMessages,
+  step_up_codes: purgeStepUpCodes,
+  jobs_succeeded: (n: number) => purgeFinishedJobs("succeeded", n),
+  jobs_failed: (n: number) => purgeFinishedJobs("failed", n),
+  sessions: purgeExpiredSessions,
+  step_up_events: purgeStepUpEvents,
+  invitations: purgeInvitations,
+  verifications: purgeVerifications,
+  admin_audit_log: purgeAdminAuditLog,
+  rate_limits: purgeRateLimits,
+  provider_tokens: clearProviderTokens,
+} satisfies Record<string, (limit: number) => Effect.Effect<number, DbError, Db>>;
+
+type PurgeTable = keyof typeof PURGES;
 
 /** Deletes data past its retention period, in batches; a retry after a partial run is safe. */
 export const maintenancePurge: JobDefinition<MaintenancePurgePayload, Db> = {
@@ -102,23 +125,26 @@ export const maintenancePurge: JobDefinition<MaintenancePurgePayload, Db> = {
 
   run: () =>
     Effect.gen(function* () {
-      const deleted = {
-        support_messages: yield* inBatches(purgeSupportMessages),
-        step_up_codes: yield* inBatches(purgeStepUpCodes),
-        jobs_succeeded: yield* inBatches((n) => purgeFinishedJobs("succeeded", n)),
-        jobs_failed: yield* inBatches((n) => purgeFinishedJobs("failed", n)),
-        sessions: yield* inBatches(purgeExpiredSessions),
-        step_up_events: yield* inBatches(purgeStepUpEvents),
-        invitations: yield* inBatches(purgeInvitations),
-        admin_audit_log: yield* inBatches(purgeAdminAuditLog),
-        rate_limits: yield* inBatches(purgeRateLimits),
-        provider_tokens: yield* inBatches(clearProviderTokens),
-      };
+      const deleted = {} as Record<PurgeTable, number>;
+      const failed: PurgeTable[] = [];
+      let firstError: DbError | undefined;
+      // A table that fails (a batch past the statement timeout) must not stop the tables after it.
+      for (const table of Object.keys(PURGES) as PurgeTable[]) {
+        const result = yield* inBatches(PURGES[table]);
+        deleted[table] = result.deleted;
+        if (result.error) {
+          failed.push(table);
+          firstError ??= result.error;
+        }
+      }
       yield* annotateEvent({
         count: Object.values(deleted).reduce((sum, n) => sum + n, 0),
         counts: deleted,
+        ...(failed.length > 0 && { failed_tables: failed }),
       });
       yield* queueOrphanSweep;
+      // Failing after the other tables ran lets the retry redo the failed ones; every purge is safe to repeat.
+      if (firstError) return yield* Effect.fail(firstError);
       return deleted;
     }).pipe(
       Effect.catchTag("DbError", (error) =>
