@@ -26,8 +26,15 @@ import { emailContext, resetPasswordUrl } from "./env";
 import { errorFields, logger } from "./log";
 import { runtime } from "./runtime";
 import { clientIp } from "./http";
-import { checkStepUp, STEP_UP_MESSAGES, STEP_UP_REQUIRED } from "./step-up-check";
-import { isImpersonationBlocked, stepUpActionFor } from "./step-up-paths";
+import { checkStepUp, loadAdminAccess, STEP_UP_MESSAGES, STEP_UP_REQUIRED } from "./step-up-check";
+import {
+  ADMIN_VERIFY_MESSAGE,
+  ADMIN_VERIFY_REQUIRED,
+  hasAdminRole,
+  isAdminEndpoint,
+  isImpersonationBlocked,
+  stepUpActionFor,
+} from "./step-up-paths";
 
 /**
  * The name authenticator apps and passkey managers show. Each entry keeps the label it was
@@ -152,7 +159,8 @@ export async function stepUpGate(ctx: HookContext): Promise<StepUpAction | null>
   if (BLOCKED.has(ctx.path)) throw new APIError("NOT_FOUND");
   const action = stepUpActionFor(ctx.path, ctx.body);
   const blocked = isImpersonationBlocked(ctx.path);
-  if (!action && !blocked) return null;
+  const admin = isAdminEndpoint(ctx.path);
+  if (!action && !blocked && !admin) return null;
   const session = await getSessionFromCtx(ctx);
   if (!session) return null; // the endpoint answers 401 (or runs a sign-in step) itself
   if (blocked && session.session.impersonatedBy) {
@@ -160,6 +168,24 @@ export async function stepUpGate(ctx: HookContext): Promise<StepUpAction | null>
       message: STEP_UP_MESSAGES.impersonating,
       code: "IMPERSONATING",
     });
+  }
+  // The same second-factor gate requireAdmin applies to /admin pages, for reads too. Non-admins
+  // are refused by the admin plugin itself.
+  if (admin && hasAdminRole(session.user.role)) {
+    const access = await loadAdminAccess(session.session.id);
+    if (access !== "ok") {
+      logger.info({
+        event: "auth.step_up_required",
+        unit: "log",
+        user_id: session.user.id,
+        action: `admin.${ctx.path.slice("/admin/".length)}`,
+        outcome: access,
+      });
+      throw new APIError("FORBIDDEN", {
+        message: ADMIN_VERIFY_MESSAGE,
+        code: ADMIN_VERIFY_REQUIRED,
+      });
+    }
   }
   if (!action) return null;
   const check = await checkStepUp(session.session.id, action);
@@ -175,6 +201,17 @@ export async function stepUpGate(ctx: HookContext): Promise<StepUpAction | null>
     message: STEP_UP_MESSAGES[check.reason],
     code: STEP_UP_REQUIRED,
   });
+}
+
+/**
+ * For `hooks.after`: drops each session's token from an admin session list sent over HTTP. Server
+ * code calling `auth.api` directly (no request) keeps it, since revoking a session needs it.
+ */
+export function hideSessionTokens(ctx: AfterContext & { request?: Request }) {
+  if (ctx.path !== "/admin/list-user-sessions" || !ctx.request) return;
+  const returned = ctx.context.returned as { sessions?: unknown } | undefined;
+  if (!returned || isAPIError(returned) || !Array.isArray(returned.sessions)) return;
+  for (const listed of returned.sessions as Record<string, unknown>[]) delete listed.token;
 }
 
 const AFTER_PATHS = new Set([

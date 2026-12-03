@@ -1,12 +1,15 @@
 import "server-only";
 import {
+  adminAccess,
   loadStepUpSession,
   stepUpFresh,
   stepUpMethods,
+  type AdminAccess,
   type StepUpAction,
   type StepUpMethod,
   type StepUpSessionRow,
 } from "@receipt-ocr/core";
+import { adminMfaEnforced } from "./env";
 import { logger } from "./log";
 import { runtime } from "./runtime";
 
@@ -31,6 +34,22 @@ export const subjectOf = (row: StepUpSessionRow) => ({
   twoFactorEnabled: row.twoFactorEnabled,
   passkeys: row.passkeys,
 });
+
+/** Whether this admin session may use admin tools: enrolled, and a factor proved this session. */
+export async function loadAdminAccess(sessionId: string): Promise<AdminAccess> {
+  if (!adminMfaEnforced) return "ok";
+  const row = await runtime.runPromise(loadStepUpSession(sessionId));
+  return adminAccess({
+    enforce: adminMfaEnforced,
+    subject: {
+      isAdmin: true,
+      twoFactorEnabled: row?.twoFactorEnabled ?? false,
+      passkeys: row?.passkeys ?? 0,
+    },
+    authMethod: row?.authMethod ?? null,
+    stepUpMethod: row?.stepUpMethod ?? null,
+  });
+}
 
 /** Whether this session passed a "verify it's you" check recently enough, read from the database. */
 export async function checkStepUp(
