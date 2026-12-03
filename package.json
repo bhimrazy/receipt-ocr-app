@@ -2,7 +2,7 @@
   "name": "receipt-ocr-app",
   "private": true,
   "license": "UNLICENSED",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "workspaces": [
     "apps/*",
     "packages/*"
