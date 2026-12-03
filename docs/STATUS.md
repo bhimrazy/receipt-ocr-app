@@ -207,11 +207,8 @@ On or after 2026-12-06: drop `--ignore=GHSA-ghv9-86vm-4v8m` from the root `audit
 Windows-only command injection, reached only through eslint.
 
 Migration `0014_purge_indexes` (fix/purge-indexes, closes #293 and the 2026-12-03 database review's P1-1, P2-3,
-P2-4): needs the owner's go and the usual rollout (staging-db, then production-db, then the production deploy). The
-same PR makes `maintenance.purge` purge every table even when one fails, and purges `verification` (P3-6).
-
-After 2026-11-18: bump CI's `postgres:17.10-alpine` to `17.11-alpine` (index digest), and update
-[db.md](architecture/db.md) and [decisions.md](decisions.md).
+P2-4): needs the owner's go and the usual rollout, off-peak. The same PR makes `maintenance.purge` go on past a
+failing table (stopping after two in a row or 30 s), and purges `verification` (P3-6).
 
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).

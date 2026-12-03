@@ -30,6 +30,7 @@ export function GroupPicker({
   busyId,
   onPick,
   onCreate,
+  error,
 }: {
   groups: ReceiptGroupRef[];
   mode: "toggle" | "action";
@@ -39,8 +40,11 @@ export function GroupPicker({
   busyId?: string | null;
   onPick: (group: ReceiptGroupRef, checked: boolean) => void;
   onCreate: (name: string) => void;
+  /** Why the last pick or create failed; shown under the search box while the picker is open. */
+  error?: string | null;
 }) {
   const searchId = useId();
+  const errorId = useId();
   const listId = useId();
   const [query, setQuery] = useState("");
   const wanted = normalise(query);
@@ -65,6 +69,7 @@ export function GroupPicker({
       </Label>
       <Input
         aria-controls={listId}
+        aria-describedby={error ? errorId : undefined}
         autoComplete="off"
         id={searchId}
         maxLength={GROUP_NAME_MAX + 20}
@@ -74,6 +79,11 @@ export function GroupPicker({
         type="search"
         value={query}
       />
+      {error ? (
+        <p className="text-xs text-destructive" id={errorId} role="alert">
+          {error}
+        </p>
+      ) : null}
       <ul aria-label="Groups" className="-mx-1 flex max-h-64 flex-col overflow-y-auto" id={listId}>
         {shown.map((group) => {
           const checked = selected?.has(group.id) ?? false;

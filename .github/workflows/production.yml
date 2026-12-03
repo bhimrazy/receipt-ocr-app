@@ -11,8 +11,16 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      allow_rollback:
+        description: Deploy even if production runs a newer commit (a deliberate rollback).
+        type: boolean
+        default: false
 
 permissions: {}
+
+env:
+  PRODUCTION_HEALTH_URL: https://receipt-ocr.bhimraj.com.np/api/health
 
 concurrency:
   group: vercel-production
@@ -48,7 +56,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
-          PRODUCTION_HEALTH_URL: https://receipt-ocr.bhimraj.com.np/api/health
         run: |
           skip() {
             echo "deploy=false" >> "$GITHUB_OUTPUT"
@@ -62,10 +69,7 @@ jobs:
             exit 1
           }
           if [ "$EVENT" = "workflow_dispatch" ]; then
-            passed=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f head_sha="$HEAD_SHA" -f event=push -f status=success --jq '.total_count') ||
-              refuse "Can't check CI for ${HEAD_SHA:0:12}."
-            [ "$passed" -gt 0 ] || refuse "CI hasn't passed on ${HEAD_SHA:0:12} (a push to main)."
+            reason=$(.github/scripts/ci-passed.sh "$HEAD_SHA" 2>&1) || refuse "$reason"
             migrated=$(.github/scripts/last-migrated-sha.sh production-db) ||
               refuse "Can't find a successful production-db migration on main: run Database Migration for production-db first."
             changed=$(git diff --name-only "$migrated" "$HEAD_SHA" -- apps/web/drizzle/) ||
@@ -84,6 +88,18 @@ jobs:
           fi
           if ! git cat-file -e "$last^{commit}" 2>/dev/null; then
             skip "The last production deploy (${last:0:12}) isn't in this checkout's history; can't compare migrations."
+            exit 0
+          fi
+          # Deploy only forward: a re-run of an older commit's CI, or a late event, must not roll
+          # production back. A commit counts as its own ancestor; the shipped-files check skips it.
+          # deploy-production checks again, for re-runs that skip this job.
+          rc=0
+          reason=$(.github/scripts/forward-only.sh "$last" "$HEAD_SHA" 2>&1) || rc=$?
+          if [ "$rc" -eq 1 ]; then
+            skip "$reason Not deployed. To roll back on purpose, see docs/runbook.md, Rollback."
+            exit 0
+          elif [ "$rc" -ne 0 ]; then
+            skip "$reason Not deployed; run this workflow by hand from main."
             exit 0
           fi
           changed=$(git diff --name-only "$last" "$HEAD_SHA" -- apps/web/drizzle/)
@@ -123,7 +139,46 @@ jobs:
         with:
           # The commit CI tested, not whatever main points at now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # Full history, to compare with the commit production runs.
+          fetch-depth: 0
           persist-credentials: false
+
+      # Here as well as in the gate: "Re-run failed jobs" reuses the gate's old answer, so a re-run
+      # of an older run would otherwise deploy its older commit over a newer production.
+      - name: Refuse to roll production back
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
+        run: |
+          refuse() {
+            printf '### Production deploy refused\n\n%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$1"
+            exit 1
+          }
+          if ! last=$(.github/scripts/last-deployed-sha.sh); then
+            # A site that 500s can't report its commit, and a manual run is how it gets fixed.
+            if [ "$EVENT" = "workflow_dispatch" ]; then
+              echo "::warning::Can't tell which commit production runs; a manual run deploys anyway."
+              exit 0
+            fi
+            refuse "Can't tell which commit production runs, so a rollback can't be ruled out. Run this workflow by hand from main."
+          fi
+          rc=0
+          reason=$(.github/scripts/forward-only.sh "$last" "$HEAD_SHA" 2>&1) || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            exit 0
+          fi
+          if [ "$rc" -eq 1 ] && [ "$EVENT" = "workflow_dispatch" ] && [ "$ALLOW_ROLLBACK" = "true" ]; then
+            msg="Rolling production back from ${last:0:12} to ${HEAD_SHA:0:12} (allow_rollback)."
+            printf '### Production rollback\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::$msg"
+            exit 0
+          fi
+          if [ "$rc" -eq 1 ]; then
+            refuse "$reason Not deployed. For a deliberate rollback, run this workflow by hand with allow_rollback."
+          fi
+          refuse "$reason Not deployed."
       - uses: ./.github/actions/setup-bun
 
       - name: Install Vercel and Sentry CLIs (pinned, own lockfile)
@@ -244,3 +299,26 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           "$VERCEL_BIN" deploy --prebuilt --prod --archive=tgz
+
+      # After a Vercel rollback, Vercel stops pointing the production domain at new deploys until a
+      # deployment is promoted, and the deploy above still succeeds. Fail instead of staying green.
+      # The query string skips the 10 s edge cache. The loop takes at most 12 × (5 s + 10 s), inside
+      # the step's timeout, so the summary is always written.
+      - name: Check production serves this commit
+        timeout-minutes: 5
+        env:
+          COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          want=${COMMIT_SHA:0:7}
+          for _ in $(seq 1 12); do
+            live=$(curl -fsS --max-time 5 "$PRODUCTION_HEALTH_URL?commit=$want" | jq -r '.commit // empty' || true)
+            if [ "$live" = "$want" ]; then
+              echo "Production serves $want."
+              exit 0
+            fi
+            sleep 10
+          done
+          msg="Deployed $want, but production still serves ${live:-an unreadable commit}. If production was rolled back in Vercel, promote this deployment (docs/runbook.md, Rollback)."
+          printf '### Production did not move\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$msg"
+          exit 1

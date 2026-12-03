@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@receipt-ocr/ui/components/select";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Ban, KeyRound, LogIn, MailCheck, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ReasonDialog } from "@/components/admin/reason-dialog";
@@ -64,11 +64,14 @@ const BAN_LENGTHS = [
 const n = (value: number) => value.toLocaleString("en-US");
 const plural = (count: number, one: string) => `${n(count)} ${one}${count === 1 ? "" : "s"}`;
 
-/** Toast on success; the error string keeps a dialog open and shows inline. */
-async function settle(call: () => Promise<ActionResult>, success: string): Promise<string | void> {
+/**
+ * Toast on success; the error string keeps a dialog open and shows inline. No `success` when the
+ * action redirects out of the admin panel, where the toast would be lost.
+ */
+async function settle(call: () => Promise<ActionResult>, success?: string): Promise<string | void> {
   const result = await withStepUp(call);
   if (!result.ok) return result.error;
-  toast.add({ title: success, type: "success" });
+  if (success) notify.success(success);
 }
 
 function Row({
@@ -128,7 +131,10 @@ export function AccountControls({
                     : `Their workspaces go back to Free unless they have their own subscription: ${allowance(limits)}, ${allowanceOwner(limits)}, and ${n(limits.workspaces)} owned ${limits.workspaces === 1 ? "workspace" : "workspaces"}. Paid subscriptions aren't touched.`,
                 confirmLabel: "Change plan",
                 onConfirm: () =>
-                  settle(() => setPlanAction({ userId: user.id, plan: next }), "Plan changed."),
+                  settle(
+                    () => setPlanAction({ userId: user.id, plan: next }),
+                    `Moved ${who} to ${next === "pro" ? "Pro" : "Free"}`,
+                  ),
               });
             }}
             value={user.plan}
@@ -170,7 +176,7 @@ export function AccountControls({
                 onConfirm: () =>
                   settle(
                     () => setRoleAction({ userId: user.id, role: next as "user" | "admin" }),
-                    "Role changed.",
+                    toAdmin ? `Made ${who} an admin` : `Removed admin access for ${who}`,
                   ),
               });
             }}
@@ -209,7 +215,7 @@ export function AccountControls({
                   onConfirm: () =>
                     settle(
                       () => resendVerificationAction({ userId: user.id }),
-                      "Verification email sent.",
+                      `Sent a verification email to ${who}`,
                     ),
                 })
               }
@@ -303,7 +309,7 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
                   description: "They can sign in again straight away.",
                   confirmLabel: "Lift ban",
                   onConfirm: () =>
-                    settle(() => unbanUserAction({ userId: user.id }), "Ban lifted."),
+                    settle(() => unbanUserAction({ userId: user.id }), `Lifted the ban on ${who}`),
                 })
               }
               size="sm"
@@ -355,7 +361,7 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
                 onConfirm: (typed) =>
                   settle(
                     () => deleteUserAction({ userId: user.id, confirm: typed }),
-                    "User deleted.",
+                    `Deleted ${who}`,
                   ),
               })
             }
@@ -384,7 +390,7 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
                 reason,
                 days: banDays ? (Number(banDays) as 1 | 7 | 30) : null,
               }),
-            `${who} is banned.`,
+            `Banned ${who}`,
           )
         }
         open={banOpen}
@@ -423,7 +429,7 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
         onSubmit={(reason) =>
           settle(
             () => resetTwoFactorAction({ userId: user.id, reason }),
-            `Two-step sign-in reset for ${who}.`,
+            `Reset two-step sign-in for ${who}`,
           )
         }
         open={resetOpen}
@@ -438,9 +444,8 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
         minLength={10}
         onOpenChange={setImpersonateOpen}
         onSubmit={(reason) =>
-          settle(
-            () => clearSharedFiles().then(() => impersonateUserAction({ userId: user.id, reason })),
-            "Signed in.",
+          settle(() =>
+            clearSharedFiles().then(() => impersonateUserAction({ userId: user.id, reason })),
           )
         }
         open={impersonateOpen}
