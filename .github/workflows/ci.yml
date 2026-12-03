@@ -28,8 +28,6 @@ jobs:
       app: ${{ steps.diff.outputs.app }}
       # Anything under .github/: the workflow audit.
       workflows: ${{ steps.diff.outputs.workflows }}
-      # The Docker files, manifests, lockfile or Next config: the production image build.
-      docker: ${{ steps.diff.outputs.docker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +36,7 @@ jobs:
           persist-credentials: false
       - id: diff
         run: |
-          code=true app=true workflows=true docker=true
+          code=true app=true workflows=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
             if [ -n "$files" ]; then
@@ -50,15 +48,12 @@ jobs:
               [ -n "$rest" ] || app=false
               rest=$(echo "$files" | grep -E '^\.github/' || true)
               [ -n "$rest" ] || workflows=false
-              rest=$(echo "$files" | grep -E '^docker/|^docker-compose[^/]*\.ya?ml$|^\.dockerignore$|(^|/)package\.json$|^bun\.lock$|^bunfig\.toml$|^apps/web/next\.config\.ts$|^\.github/workflows/ci\.yml$' || true)
-              [ -n "$rest" ] || docker=false
             fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
-          echo "docker=$docker" >> "$GITHUB_OUTPUT"
-          echo "code=$code app=$app docker=$docker"
+          echo "code=$code app=$app"
 
   static:
     name: Lint, format, dependencies
@@ -400,17 +395,17 @@ jobs:
           retention-days: 7
 
   # Builds docker/Dockerfile.prod (no push) and starts it, because nothing else builds the image: it
-  # broke for weeks unnoticed. Runs on every push to main and on PRs that touch what the image reads.
+  # broke for weeks unnoticed. Runs whenever code changed; it takes about 2.5 minutes.
   docker:
     name: Docker image
     needs: changes
-    if: needs.changes.outputs.docker == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     services:
       postgres:
-        # postgres:18.6-alpine, same digest as docker-compose.yml (the self-hosted stack).
-        image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+        # postgres:18.7-alpine, same digest as docker-compose.yml (the self-hosted stack).
+        image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -421,8 +416,8 @@ jobs:
           --health-cmd "pg_isready -U postgres -d receipt_ocr"
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
-        # rustfs/rustfs:1.0.4, same digest as docker-compose.yml.
-        image: rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
+        # rustfs/rustfs:1.0.6, same digest as docker-compose.yml.
+        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin
@@ -469,19 +464,31 @@ jobs:
             -e DATABASE_URL -e BETTER_AUTH_URL -e BETTER_AUTH_SECRET -e OCR_PROVIDER -e TRUSTED_IP_HEADERS \
             -e S3_ENDPOINT -e S3_REGION -e S3_BUCKET -e S3_ACCESS_KEY_ID -e S3_SECRET_ACCESS_KEY -e S3_FORCE_PATH_STYLE \
             receipt-ocr-web
-      # Ready means the database and storage answer. public/ isn't in Next's standalone output, so
-      # files from it are checked too.
+      # Ready means the database and storage answer; its body is printed either way, since a 503
+      # says which check failed. A page and one of its _next/static assets prove the static copy;
+      # public/ isn't in Next's standalone output, so files from it are checked too.
       - name: Smoke test
         run: |
           base=http://localhost:3000
+          code=000
           for _ in $(seq 1 30); do
-            if curl -fsS "$base/api/health/ready" -o ready.json; then break; fi
+            code=$(curl -sS -o ready.json -w '%{http_code}' "$base/api/health/ready") || true
+            if [ "$code" = 200 ]; then break; fi
             sleep 2
           done
-          cat ready.json
+          echo "/api/health/ready answered HTTP $code:"
+          cat ready.json || true
+          echo
           jq -e --arg sha "${GITHUB_SHA:0:7}" '.ok == true and .commit == $sha' ready.json
-          for path in /sw.js /offline.html /icons/icon-192.png /manifest.webmanifest; do
+          curl -fsS -o sign-in.html "$base/sign-in" || { echo "::error::/sign-in did not load"; exit 1; }
+          asset=$(grep -oE '/_next/static/[^"]+\.(css|js)' sign-in.html | sed -n 1p)
+          if [ -z "$asset" ]; then
+            echo "::error::/sign-in links no /_next/static CSS or JS"
+            exit 1
+          fi
+          for path in "$asset" /sw.js /offline.html /icons/icon-192.png /manifest.webmanifest; do
             curl -fsS -o /dev/null "$base$path" || { echo "::error::$path is not served by the image"; exit 1; }
+            echo "ok $path"
           done
       - name: Container logs
         if: failure()

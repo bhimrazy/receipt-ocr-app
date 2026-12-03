@@ -41,15 +41,17 @@ RUN bun run --filter @receipt-ocr/web build
 # `output: "standalone"` emits a self-contained server plus only the
 # node_modules it reaches, which keeps the runtime image small.
 FROM base AS runner
-# /api/health reports this commit; empty reports none.
-ARG GIT_COMMIT_SHA=""
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
-    HOSTNAME=0.0.0.0 \
-    GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
+    HOSTNAME=0.0.0.0
 
 RUN addgroup -S -g 1001 nextjs && adduser -S -u 1001 -G nextjs nextjs
+
+# /api/health reports this commit; empty reports none. Declared after the user layer, which then
+# stays cached across commits.
+ARG GIT_COMMIT_SHA=""
+ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
 
 COPY --from=builder --chown=nextjs:nextjs /repo/apps/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nextjs /repo/apps/web/.next/static ./apps/web/.next/static
