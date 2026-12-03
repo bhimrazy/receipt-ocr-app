@@ -10,6 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { authErrorMessage, passkeyErrorMessage } from "@/lib/auth-errors";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 import { authClient } from "@/lib/auth-client";
+import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
 import {
   AuthDivider,
@@ -311,7 +312,7 @@ export function CredentialsForm({
             autoComplete="name"
             id="auth-name"
             label="Name"
-            maxLength={100}
+            maxLength={DISPLAY_NAME_MAX}
             onChange={(event) => setName(event.target.value)}
             required
             value={name}

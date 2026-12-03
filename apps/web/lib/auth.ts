@@ -44,6 +44,7 @@ import {
   authMethodSessionField,
   factorChangedAfter,
   guardPasskeyName,
+  hideSessionTokens,
   rememberRemovedPasskey,
   replaceSessionOnSignIn,
   trustDeviceIdentifier,
@@ -53,6 +54,7 @@ import {
   twoFactorUserUpdated,
 } from "./auth-two-factor";
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
+import { withCleanName } from "./display-name";
 import {
   assertCanCreateWorkspace,
   assertBuyerStays,
@@ -468,6 +470,7 @@ export const auth = betterAuth({
     after: createAuthMiddleware(async (ctx) => {
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
+      hideSessionTokens(ctx);
       if (ctx.path === "/sign-in/email") {
         // Only a successful sign-in (the real password) resets the count.
         const email = signInEmail(ctx.body);
@@ -558,6 +561,7 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
+        before: async (user) => withCleanName(user),
         after: async (user, ctx) => {
           // Personal workspace + owner membership, in one transaction.
           await runtime.runPromise(ensurePersonalWorkspace(user));
@@ -583,7 +587,10 @@ export const auth = betterAuth({
           });
         },
       },
-      update: { after: twoFactorUserUpdated(deliver) },
+      update: {
+        before: async (data) => withCleanName(data),
+        after: twoFactorUserUpdated(deliver),
+      },
     },
     account: {
       create: {
