@@ -22,7 +22,7 @@ test("each Settings password field can be shown and hidden", async ({ page }) =>
     await toggle.click();
     await expect(input).toHaveAttribute("type", "password");
   }
-  await expect(page.getByText("Password changed.")).toHaveCount(0);
+  await expect(page.getByText("Changed your password")).toHaveCount(0);
 });
 
 test("without a second factor, a password change right after sign-up asks for the emailed code", async ({
@@ -42,10 +42,10 @@ test("without a second factor, a password change right after sign-up asks for th
   await expect(dialog.getByLabel(/password/i)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Password changed.")).toHaveCount(0);
+  await expect(page.getByText("Changed your password")).toHaveCount(0);
 
   // The e2e build has no mailer; with the check recorded as passed, the change goes through.
   await markSteppedUp(email);
   await changePassword(page, PASSWORD, `${PASSWORD}-2`);
-  await expect(page.getByText("Password changed.")).toBeVisible();
+  await expect(page.getByText("Changed your password")).toBeVisible();
 });

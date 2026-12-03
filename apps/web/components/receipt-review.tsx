@@ -2,7 +2,7 @@
 
 import type { ReceiptWithItems } from "@receipt-ocr/core";
 import { Button, buttonVariants } from "@receipt-ocr/ui/components/button";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Check, CircleCheck, Copy, ExternalLink, Pencil, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -93,10 +93,8 @@ export function ReceiptReviewProvider({
     if (status === null || status >= 400) {
       focusAfter.current = true;
       setReview(previous);
-      toast.add({
-        title: reviewed ? "Couldn't mark this receipt reviewed" : "Couldn't undo the review",
+      notify.error(reviewed ? "Couldn't mark this receipt reviewed" : "Couldn't undo the review", {
         description: reviewFailure(status),
-        type: "error",
       });
       return;
     }
@@ -149,17 +147,14 @@ export function DuplicateNotice({
       .catch(() => null);
     setSaving(false);
     if (status === null || status >= 400) {
-      toast.add({
-        title: dismissed ? "Couldn't save that" : "Couldn't undo that",
-        description: reviewFailure(status),
-        type: "error",
-      });
+      notify.error(
+        dismissed ? "Couldn't mark it as not a duplicate" : "Couldn't undo Not a duplicate",
+        { description: reviewFailure(status) },
+      );
       return;
     }
     if (dismissed) {
-      toast.add({
-        title: "Marked as not a duplicate",
-        type: "success",
+      notify.success("Marked as not a duplicate", {
         actionProps: { children: "Undo", onClick: () => void setDismissed(false) },
       });
     }

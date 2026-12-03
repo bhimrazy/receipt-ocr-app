@@ -16,7 +16,7 @@ Package exports ([`package.json`](../../packages/ui/package.json)):
 
 Components in [`src/components`](../../packages/ui/src/components): accordion, alert, alert-dialog, badge, button,
 card, confirm-dialog, dialog, dropdown-menu, field, input, label, select, separator, skeleton, switch, table,
-textarea, toast, tooltip.
+textarea, toast (with the `notify` helper), tooltip.
 
 ## How the theme reaches a page
 
@@ -46,6 +46,28 @@ flowchart LR
   in `apps/web/components` and are built from these primitives.
 - **No prototype styles.** The Claude Design prototype is the visual target, but its inline styles and tweak panel
   are not copied ([AGENTS.md](../../AGENTS.md)).
+
+## Feedback messages
+
+How the app says that something happened. The audit and the reasons are in the
+[2026-12-03 review](../reviews/2026-12-03-feedback-messages.md).
+
+- **Form and field errors stay inline**, next to the field (`FieldError`) or at the form edge (`Alert
+variant="destructive"`), and are read at once. An error inside an open dialog, sheet or picker is a form error.
+- **A failure that blocks the task is inline** where the work happens (failed scan, stopped upload, a page that didn't
+  load), never a toast.
+- **A toast is for a result away from where the user is looking**: bulk actions, background work, retry, a delete that
+  navigates, a closed dialog, a row that disappears, a save that leaves the form unchanged. If the page shows the new
+  state next to the control, add nothing.
+- **An error from a one-click action with no form** is an error toast that stays until dismissed.
+- **Never a toast and inline text for the same event.** A status label on the item is state and may sit beside a toast.
+- **Destructive actions confirm** in `ConfirmDialog`; where the data can be put back, the result toast offers Undo.
+- **Copy:** success starts with a past-tense verb and names the target ("Deleted 3 receipts"), no full stop after a
+  one-line title. Errors give the cause, then the next step ("Couldn't retry the scan" + "Check your connection and try
+  again.").
+- **Toasts go through `notify`** from [`toast.tsx`](../../packages/ui/src/components/toast.tsx), never `toast.add`:
+  errors are assertive (`priority: "high"`) and stay; success and info are polite and last 5 s; warnings and toasts
+  with an action last 10 s; timers pause on hover and focus. Toasts render only in the `/app` and `/admin` layouts.
 
 ## How to test it
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, type ButtonProps } from "@receipt-ocr/ui/components/button";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Loader2, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -17,19 +17,15 @@ export function useRetryReceipt(receiptId: string) {
       const res = await fetch(`/api/receipts/${receiptId}/retry`, { method: "POST" });
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        toast.add({
-          title: "Couldn't retry",
+        notify.error("Couldn't retry the scan", {
           description: body?.error ?? "Try again in a moment.",
-          type: "error",
         });
         return;
       }
       router.refresh();
     } catch {
-      toast.add({
-        title: "Couldn't retry",
+      notify.error("Couldn't retry the scan", {
         description: "Check your connection and try again.",
-        type: "error",
       });
     } finally {
       setPending(false);

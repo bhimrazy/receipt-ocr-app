@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@receipt-ocr/ui/components/select";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { useState } from "react";
 import { ROLE_ITEMS, ROLES, type Role } from "./roles";
 
@@ -14,7 +15,10 @@ export function inviteUrl(id: string) {
   return `${window.location.origin}/accept-invitation/${id}`;
 }
 
-/** Copies a link and remembers which one for two seconds, for a "Copied" label. */
+/**
+ * Copies a link and remembers which one for two seconds, for a "Copied" label (render it in an
+ * `aria-live` span so it is announced). A refused copy says so; the label alone would just not change.
+ */
 export function useCopyLink() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   async function copy(key: string, link: string) {
@@ -24,6 +28,9 @@ export function useCopyLink() {
       setTimeout(() => setCopiedKey((current) => (current === key ? null : current)), 2000);
     } catch {
       setCopiedKey(null);
+      notify.error("Couldn't copy the link", {
+        description: "Your browser didn't allow it. Try again, or select the link and copy it.",
+      });
     }
   }
   return { copiedKey, copy };

@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@receipt-ocr/ui/components/select";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Trash2, UserMinus, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -53,7 +53,7 @@ const label = (role: string) => ROLES.find((r) => r.value === role)?.label ?? ro
 async function settle(call: () => Promise<ActionResult>, success: string): Promise<string | void> {
   const result = await withStepUp(call);
   if (!result.ok) return result.error;
-  toast.add({ title: success, type: "success" });
+  notify.success(success);
 }
 
 function useConfirm() {
@@ -125,7 +125,7 @@ export function MembersTable({
                               memberId: m.memberId,
                               role: next,
                             }),
-                          "Role changed.",
+                          `Made ${m.email} ${next === "admin" ? "an" : "a"} ${label(next).toLowerCase()}`,
                         ),
                     });
                   }}
@@ -162,7 +162,7 @@ export function MembersTable({
                       onConfirm: () =>
                         settle(
                           () => removeMemberAction({ organizationId, memberId: m.memberId }),
-                          "Member removed.",
+                          `Removed ${m.email} from ${workspaceName}`,
                         ),
                     })
                   }
@@ -225,7 +225,7 @@ export function InvitationsList({
                   onConfirm: () =>
                     settle(
                       () => cancelInvitationAction({ organizationId, invitationId: inv.id }),
-                      "Invitation cancelled.",
+                      `Cancelled the invitation for ${inv.email}`,
                     ),
                 })
               }
@@ -268,7 +268,7 @@ export function DeleteWorkspace({
             onConfirm: (typed) =>
               settle(
                 () => deleteWorkspaceAction({ organizationId, confirm: typed }),
-                "Workspace deleted.",
+                `Deleted ${name}`,
               ),
           })
         }

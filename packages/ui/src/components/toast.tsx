@@ -16,6 +16,53 @@ import {
 
 const toast = ToastPrimitive.createToastManager();
 
+type ToastKind = "success" | "info" | "warning" | "error" | "loading";
+type ToastAddOptions = Parameters<typeof toast.add>[0];
+type NotifyOptions = Omit<ToastAddOptions, "title" | "type" | "priority">;
+
+/**
+ * Milliseconds a toast stays up; 0 means until dismissed. Base UI pauses the timer while the
+ * toasts are hovered or focused (F6) and while the window is in the background.
+ */
+const TOAST_TIMEOUT = { short: 5_000, long: 10_000, sticky: 0 } as const;
+
+/**
+ * The feedback rule in docs/architecture/ui.md, in one place: errors are announced at once
+ * (Base UI's `priority: "high"` adds a hidden `role="alert"` copy) and stay until dismissed,
+ * because a failure must not vanish before it is read; everything else is polite. A toast with
+ * an action, or a warning about something that didn't happen, stays long enough to act on.
+ */
+function toastOptions(
+  type: ToastKind,
+  title: string,
+  options: NotifyOptions = {},
+): ToastAddOptions {
+  const timeout =
+    type === "error" || type === "loading"
+      ? TOAST_TIMEOUT.sticky
+      : options.actionProps || type === "warning"
+        ? TOAST_TIMEOUT.long
+        : TOAST_TIMEOUT.short;
+  return { timeout, ...options, title, type, priority: type === "error" ? "high" : "low" };
+}
+
+/** App code shows toasts through this, never `toast.add`, so roles and durations stay consistent. */
+const notify = {
+  success: (title: string, options?: NotifyOptions) =>
+    toast.add(toastOptions("success", title, options)),
+  info: (title: string, options?: NotifyOptions) => toast.add(toastOptions("info", title, options)),
+  warning: (title: string, options?: NotifyOptions) =>
+    toast.add(toastOptions("warning", title, options)),
+  error: (title: string, options?: NotifyOptions) =>
+    toast.add(toastOptions("error", title, options)),
+  loading: (title: string, options?: NotifyOptions) =>
+    toast.add(toastOptions("loading", title, options)),
+  /** Turns an existing toast (a loading one, say) into another kind, with that kind's timing. */
+  update: (id: string, type: ToastKind, title: string, options?: NotifyOptions) =>
+    toast.update(id, toastOptions(type, title, options)),
+  close: (id?: string) => toast.close(id),
+};
+
 function ToastProvider({ ...props }: ToastPrimitive.Provider.Props) {
   return <ToastPrimitive.Provider {...props} />;
 }
@@ -121,7 +168,7 @@ function ToastClose({
   return (
     <ToastPrimitive.Close
       data-slot="toast-close"
-      aria-label="Close toast"
+      aria-label="Dismiss notification"
       render={render}
       className={cn(
         "relative shrink-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:text-foreground",
@@ -216,7 +263,10 @@ export {
   ToastProvider,
   ToastTitle,
   ToastViewport,
+  TOAST_TIMEOUT,
   createToastManager,
+  notify,
   toast,
+  toastOptions,
   useToastManager,
 };

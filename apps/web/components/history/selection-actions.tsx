@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@receipt-ocr/ui/components/dialog";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Download, FolderPlus, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -72,9 +72,13 @@ export function SelectionDialogs({
   const { setSelection, organizationId } = useSelection();
   const [groups, setGroups] = useState(initialGroups);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pickerError, setPickerError] = useState<string | null>(null);
   // Keeps the title and count while a dialog animates closed.
   const [shown, setShown] = useState(pending);
-  if (pending && pending !== shown) setShown(pending);
+  if (pending && pending !== shown) {
+    setShown(pending);
+    setPickerError(null);
+  }
   const target = (pending ?? shown)?.target ?? NOTHING;
   const fromSelection = (pending ?? shown)?.source === "selection";
   const n = selectedCount(target);
@@ -83,28 +87,30 @@ export function SelectionDialogs({
     const result = await deleteRequest(organizationId, target, filters);
     if (!result.ok) return result.error;
     const { deleted, skipped, notFound } = result.data;
-    toast.add({
-      title: deleted > 0 ? `Deleted ${receiptCount(deleted)}` : "Nothing was deleted",
-      description: sentence([
-        skipped > 0 &&
-          `${receiptCount(skipped)} skipped: only the person who uploaded a receipt, or a workspace owner or admin, can delete it`,
-        notFound > 0 && `${receiptCount(notFound)} had already been deleted`,
-      ]),
-      type: skipped > 0 || deleted === 0 ? "warning" : "success",
-    });
+    notify[skipped > 0 || deleted === 0 ? "warning" : "success"](
+      deleted > 0 ? `Deleted ${receiptCount(deleted)}` : "Nothing was deleted",
+      {
+        description: sentence([
+          skipped > 0 &&
+            `${receiptCount(skipped)} skipped: only the person who uploaded a receipt, or a workspace owner or admin, can delete it`,
+          notFound > 0 && `${receiptCount(notFound)} had already been deleted`,
+        ]),
+      },
+    );
     setSelection((current) => withoutDeleted(current, target));
     router.refresh();
   }
 
   async function addTo(group: ReceiptGroupRef) {
     setBusyId(group.id);
+    setPickerError(null);
     let ids: string[];
     let truncated = false;
     if (target.kind === "all") {
       const matching = await matchingIdsRequest(organizationId, filters);
       if (!matching.ok) {
         setBusyId(null);
-        toast.add({ title: matching.error, type: "error" });
+        setPickerError(matching.error);
         return;
       }
       ({ ids, truncated } = matching.data);
@@ -116,13 +122,11 @@ export function SelectionDialogs({
       const result = await addReceiptsRequest(group.id, ids.slice(i, i + MAX_RECEIPTS_PER_CALL));
       if (!result.ok) {
         setBusyId(null);
-        toast.add({
-          title: result.error,
-          description: total.changed
-            ? `${receiptCount(total.changed)} were added first.`
-            : undefined,
-          type: "error",
-        });
+        setPickerError(
+          total.changed
+            ? `${result.error} ${receiptCount(total.changed)} were added first.`
+            : result.error,
+        );
         router.refresh();
         return;
       }
@@ -131,16 +135,17 @@ export function SelectionDialogs({
       }
     }
     setBusyId(null);
-    toast.add({
-      title: `Added ${receiptCount(total.changed)} to ${group.name}`,
-      description: sentence([
-        total.unchanged > 0 && `${receiptCount(total.unchanged)} already in it`,
-        total.atLimit > 0 &&
-          `${receiptCount(total.atLimit)} skipped: already in ${MAX_GROUPS_PER_RECEIPT} groups`,
-        truncated && `Only the first ${receiptCount(ids.length)} that match were added`,
-      ]),
-      type: total.atLimit || truncated ? "warning" : "success",
-    });
+    notify[total.atLimit || truncated ? "warning" : "success"](
+      `Added ${receiptCount(total.changed)} to ${group.name}`,
+      {
+        description: sentence([
+          total.unchanged > 0 && `${receiptCount(total.unchanged)} already in it`,
+          total.atLimit > 0 &&
+            `${receiptCount(total.atLimit)} skipped: already in ${MAX_GROUPS_PER_RECEIPT} groups`,
+          truncated && `Only the first ${receiptCount(ids.length)} that match were added`,
+        ]),
+      },
+    );
     onClose();
     if (fromSelection) setSelection(NOTHING);
     router.refresh();
@@ -148,10 +153,11 @@ export function SelectionDialogs({
 
   async function create(name: string) {
     setBusyId("new");
+    setPickerError(null);
     const created = await createGroupRequest(name, nextGroupColor(groups.length));
     if (!created.ok) {
       setBusyId(null);
-      toast.add({ title: created.error, type: "error" });
+      setPickerError(created.error);
       return;
     }
     setGroups((current) => [...current, created.data.group]);
@@ -188,6 +194,7 @@ export function SelectionDialogs({
           </DialogHeader>
           <GroupPicker
             busyId={busyId}
+            error={pickerError}
             groups={groups}
             mode="action"
             onCreate={create}
@@ -212,7 +219,7 @@ function useExport(organizationId: string, filters: HistoryFilters, view: ListVi
     setBusy(true);
     const error = await exportSelection(organizationId, [...selection.ids], view.sort);
     setBusy(false);
-    if (error) toast.add({ title: error, type: "error" });
+    if (error) notify.error("Couldn't export the receipts", { description: error });
   }
   return { busy, run };
 }

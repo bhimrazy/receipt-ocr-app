@@ -64,7 +64,7 @@ test("add a passkey, confirm a change with it, sign in with it by autofill, then
   const dialog = page.getByRole("dialog", { name: "Confirm it's you" });
   await dialog.getByRole("button", { name: "Use your passkey" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Password changed.")).toBeVisible();
+  await expect(page.getByText("Changed your password")).toBeVisible();
 
   // Without user verification (no PIN or biometric) the passkey is refused, autofill included.
   await signOut(page);

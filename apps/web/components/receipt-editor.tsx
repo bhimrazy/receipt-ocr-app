@@ -14,6 +14,7 @@ import {
 } from "@receipt-ocr/ui/components/card";
 import { Input } from "@receipt-ocr/ui/components/input";
 import { Alert } from "@receipt-ocr/ui/components/alert";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Field, FieldDescription, FieldLabel } from "@receipt-ocr/ui/components/field";
 import {
   Select,
@@ -216,7 +217,8 @@ export function ReceiptEditor({
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (entry && "error" in entry) {
-      setError(entry.error);
+      // The reason is already under the field; send the user there rather than repeat it.
+      document.getElementById("receiptDate")?.focus();
       return;
     }
     const final = { ...draft, receiptDate: entry ? (entry.ad ?? "") : draft.receiptDate };
@@ -244,6 +246,14 @@ export function ReceiptEditor({
       setError(result.error);
       return;
     }
+    // Saving a scanned receipt also marks it reviewed (core's updateReceipt), which shows only
+    // in the header, away from this form.
+    notify.success(
+      "Saved your changes",
+      receipt.status === "completed" && !receipt.reviewedAt
+        ? { description: "The receipt is marked reviewed." }
+        : undefined,
+    );
     onClose();
     router.refresh();
   }
