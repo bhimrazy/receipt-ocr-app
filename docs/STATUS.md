@@ -202,6 +202,10 @@ Nightly database backups (#131) were closed for now; the `ops/db-backups` branch
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).
 
+On or after 2026-12-06: drop `--ignore=GHSA-ghv9-86vm-4v8m` from the root `audit` script and add a `cross-spawn`
+`7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day cooldown then). The advisory is
+Windows-only command injection, reached only through eslint.
+
 After 2026-11-18: bump CI's `postgres:17.10-alpine` to `17.11-alpine` (index digest), and update
 [db.md](architecture/db.md) and [decisions.md](decisions.md).
 
