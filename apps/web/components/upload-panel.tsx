@@ -66,7 +66,8 @@ const BUSY_NOTICE = "Wait for the current upload to finish before scanning more 
 const noSubscription = () => () => {};
 
 /** A file ready to upload, carried by its queue item. */
-type Queued = { file: File; preview: string };
+/** `organizationId`: the workspace shown when the file was added, sent with its upload. */
+type Queued = { file: File; preview: string; organizationId?: string };
 
 /** Rejects what the server would reject anyway, before spending a round trip on it. */
 function typeRejection(file: File): string | null {
@@ -456,17 +457,12 @@ export function UploadPanel({
   const [preparing, setPreparing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ count: number; receiptId?: string } | null>(null);
-  // Read at send time: a switch in this tab re-renders with the new workspace.
-  const workspaceRef = useRef(organizationId);
-  useEffect(() => {
-    workspaceRef.current = organizationId;
-  }, [organizationId]);
   // The queue owns the list: each row's file, preview and upload state.
   const [queue] = useState(() =>
     createBatchQueue<Queued, "instant" | "queued">({
       mode: "queued",
       upload: async (item, mode, onProgress) => {
-        const outcome = await postReceipt(item.file, mode, onProgress, workspaceRef.current);
+        const outcome = await postReceipt(item.file, mode, onProgress, item.organizationId);
         if (!outcome.ok && outcome.storage === "no-fit") {
           notify.warning(`Skipped ${item.file.name}`, { description: outcome.error });
         }
@@ -573,7 +569,7 @@ export function UploadPanel({
       }
       const preview = acceptedType(file) === "application/pdf" ? "" : URL.createObjectURL(file);
       if (preview) previews.current.add(preview);
-      accepted.push({ id: crypto.randomUUID(), payload: { file, preview } });
+      accepted.push({ id: crypto.randomUUID(), payload: { file, preview, organizationId } });
     }
     queue.add(accepted);
     return accepted.length;
