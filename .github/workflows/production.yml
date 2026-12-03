@@ -14,6 +14,9 @@ on:
 
 permissions: {}
 
+env:
+  PRODUCTION_HEALTH_URL: https://receipt-ocr.bhimraj.com.np/api/health
+
 concurrency:
   group: vercel-production
   cancel-in-progress: false
@@ -48,7 +51,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
-          PRODUCTION_HEALTH_URL: https://receipt-ocr.bhimraj.com.np/api/health
         run: |
           skip() {
             echo "deploy=false" >> "$GITHUB_OUTPUT"
@@ -62,10 +64,7 @@ jobs:
             exit 1
           }
           if [ "$EVENT" = "workflow_dispatch" ]; then
-            passed=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f head_sha="$HEAD_SHA" -f event=push -f status=success --jq '.total_count') ||
-              refuse "Can't check CI for ${HEAD_SHA:0:12}."
-            [ "$passed" -gt 0 ] || refuse "CI hasn't passed on ${HEAD_SHA:0:12} (a push to main)."
+            reason=$(.github/scripts/ci-passed.sh "$HEAD_SHA" 2>&1) || refuse "$reason"
             migrated=$(.github/scripts/last-migrated-sha.sh production-db) ||
               refuse "Can't find a successful production-db migration on main: run Database Migration for production-db first."
             changed=$(git diff --name-only "$migrated" "$HEAD_SHA" -- apps/web/drizzle/) ||
@@ -84,6 +83,12 @@ jobs:
           fi
           if ! git cat-file -e "$last^{commit}" 2>/dev/null; then
             skip "The last production deploy (${last:0:12}) isn't in this checkout's history; can't compare migrations."
+            exit 0
+          fi
+          # Deploy only forward: a re-run of an older commit's CI, or a late event, must not roll
+          # production back. A commit counts as its own ancestor; the shipped-files check skips it.
+          if ! git merge-base --is-ancestor "$last" "$HEAD_SHA"; then
+            skip "${HEAD_SHA:0:12} is not newer than production (${last:0:12}), so it isn't deployed. To roll back on purpose, see docs/runbook.md, Rollback."
             exit 0
           fi
           changed=$(git diff --name-only "$last" "$HEAD_SHA" -- apps/web/drizzle/)
@@ -244,3 +249,25 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           "$VERCEL_BIN" deploy --prebuilt --prod --archive=tgz
+
+      # After a Vercel rollback, Vercel stops pointing the production domain at new deploys until a
+      # deployment is promoted, and the deploy above still succeeds. Fail instead of staying green.
+      # The query string skips the 10 s edge cache.
+      - name: Check production serves this commit
+        timeout-minutes: 3
+        env:
+          COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          want=${COMMIT_SHA:0:7}
+          for _ in $(seq 1 12); do
+            live=$(curl -fsS --max-time 10 "$PRODUCTION_HEALTH_URL?commit=$want" | jq -r '.commit // empty' || true)
+            if [ "$live" = "$want" ]; then
+              echo "Production serves $want."
+              exit 0
+            fi
+            sleep 10
+          done
+          msg="Deployed $want, but production still serves ${live:-an unreadable commit}. If production was rolled back in Vercel, promote this deployment (docs/runbook.md, Rollback)."
+          printf '### Production did not move\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$msg"
+          exit 1

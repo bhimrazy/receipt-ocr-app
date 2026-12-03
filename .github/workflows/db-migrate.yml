@@ -28,10 +28,22 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.environment == 'production-db'
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Migrations only go forward, so a schema from a commit that failed CI (a broken migration
+      # test, a bad snapshot) could leave the database ahead of any deployable code.
+      - name: Require CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.environment }}
+        run: |
+          if ! reason=$(.github/scripts/ci-passed.sh "$GITHUB_SHA" 2>&1); then
+            printf '### Migration refused\n\n%s Wait for CI on this main commit, then run %s again.\n' "$reason" "$TARGET" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$reason"
+            exit 1
+          fi
 
       # Production only gets migrations staging already ran: the newest successful staging-db run
       # must have the same apps/web/drizzle as this commit. Fails closed if the lookup fails.
