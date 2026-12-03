@@ -14,7 +14,7 @@ import {
   DrawerDescription,
   DrawerTitle,
 } from "@receipt-ocr/ui/components/drawer";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { ArrowRight, CircleAlert, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -120,22 +120,17 @@ export function UpgradeModal({ offer, plan }: { offer: UpgradeOffer | null; plan
   const name = last?.workspaceName ?? "this workspace";
   useEffect(() => {
     if (state === "paid" && !toastId.current) {
-      toastId.current = toast.add({
-        title: "Payment received. Turning on Pro for this workspace…",
-        type: "loading",
-        timeout: 0,
-      });
+      toastId.current = notify.loading("Payment received. Turning on Pro for this workspace…");
       return;
     }
     const id = toastId.current;
     if (!id) return;
     if (state === "done") {
-      toast.update(id, { title: `Pro is on for ${name}.`, type: "success", timeout: 6000 });
+      notify.update(id, "success", `Turned on Pro for ${name}`);
       toastId.current = null;
     } else if (state === "slow") {
-      toast.update(id, {
-        title: SLOW_WEBHOOK,
-        type: "info",
+      // Stays up: it says what to do if Pro never switches on.
+      notify.update(id, "info", SLOW_WEBHOOK, {
         timeout: 0,
         actionProps: {
           children: "Open Plan and billing",
@@ -149,7 +144,7 @@ export function UpgradeModal({ offer, plan }: { offer: UpgradeOffer | null; plan
   // Paddle reported a problem in its overlay (ours is closed then; server errors show inside it).
   useEffect(() => {
     if (state === "error" && overlay.current && checkout.error)
-      toast.add({ title: checkout.error, type: "error" });
+      notify.error(checkout.error, { id: "checkout-error" });
   }, [state, checkout.error]);
 
   async function startCheckout() {

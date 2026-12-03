@@ -3,7 +3,7 @@
 import { Button, buttonVariants } from "@receipt-ocr/ui/components/button";
 import { Alert } from "@receipt-ocr/ui/components/alert";
 import { Card } from "@receipt-ocr/ui/components/card";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import {
   Camera,
@@ -460,11 +460,7 @@ export function UploadPanel({
       upload: async (item, mode, onProgress) => {
         const outcome = await postReceipt(item.file, mode, onProgress);
         if (!outcome.ok && outcome.storage === "no-fit") {
-          toast.add({
-            title: `Skipped ${item.file.name}`,
-            description: outcome.error,
-            type: "warning",
-          });
+          notify.warning(`Skipped ${item.file.name}`, { description: outcome.error });
         }
         return outcome;
       },

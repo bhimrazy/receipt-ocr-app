@@ -154,7 +154,7 @@ export function InviteForm({ organizationId, room }: { organizationId: string; r
               </code>
               <Button onClick={() => copy("new", link)} size="sm" variant="outline">
                 {copiedKey === "new" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                {copiedKey === "new" ? "Copied" : "Copy link"}
+                <span aria-live="polite">{copiedKey === "new" ? "Copied" : "Copy link"}</span>
               </Button>
             </div>
           </Alert>

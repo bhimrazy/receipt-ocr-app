@@ -19,7 +19,7 @@ import {
 } from "@receipt-ocr/ui/components/dialog";
 import { Field, FieldError, FieldLabel } from "@receipt-ocr/ui/components/field";
 import { Input } from "@receipt-ocr/ui/components/input";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { FolderOpen, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -41,7 +41,7 @@ export function GroupsManager({ groups }: { groups: ReceiptGroup[] }) {
   async function remove(group: ReceiptGroup): Promise<string | void> {
     const result = await deleteGroupRequest(group.id);
     if (!result.ok) return result.error;
-    toast.add({ title: `Deleted ${group.name}. Its receipts are kept.`, type: "success" });
+    notify.success(`Deleted ${group.name}`, { description: "Its receipts are kept." });
     router.refresh();
   }
 
@@ -139,7 +139,7 @@ function CreateGroupForm({ count }: { count: number }) {
       setError(result.error);
       return;
     }
-    toast.add({ title: `Created ${result.data.group.name}`, type: "success" });
+    notify.success(`Created ${result.data.group.name}`);
     setName("");
     setColor(nextGroupColor(count + 1));
     router.refresh();
@@ -224,7 +224,7 @@ function EditGroupForm({ group, onClose }: { group: ReceiptGroup; onClose: () =>
       setError(result.error);
       return;
     }
-    toast.add({ title: "Group saved", type: "success" });
+    notify.success(`Saved ${name.trim()}`);
     onClose();
     router.refresh();
   }
