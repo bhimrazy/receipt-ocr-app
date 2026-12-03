@@ -1,3 +1,4 @@
 [install]
-# Owner policy: only install releases at least 7 days old.
-minimumReleaseAge = "7d"
+# Owner policy: only install releases at least 7 days old. In seconds, because Dependabot's Bun
+# rejects the "7d" form.
+minimumReleaseAge = 604800
