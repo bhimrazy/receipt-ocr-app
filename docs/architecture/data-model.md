@@ -116,11 +116,13 @@ erDiagram
 `two_factor` is the twoFactor plugin's table: the secret and backup codes are sealed with the auth secret
 (XChaCha20-Poly1305, versioned with `BETTER_AUTH_SECRETS`), never hashed, because the plugin must read them back.
 `step_up_events` is the "confirm it's you" audit trail and also feeds the lockout and TOTP replay checks; it keeps rows
-when the session ends (`session_id` set null) and goes with the user. It holds the client IP of each check. There is
-`maintenance.purge` deletes them after 90 days. `step_up_codes` holds only an HMAC of each
+when the session ends (`session_id` set null, served by the partial `step_up_events_session_id_idx`) and goes with the
+user. It holds the client IP of each check. `maintenance.purge` deletes them after 90 days
+(`step_up_events_created_at_idx`). `step_up_codes` holds only an HMAC of each
 emailed code; `step_up_codes_expires_idx` (`expires_at`) serves deleting expired codes.
 
-Also owned by Better Auth, with no foreign keys: `verification` (hashed email-verification and reset tokens) and
+Also owned by Better Auth, with no foreign keys: `verification` (hashed email-verification and reset tokens, deleted
+by `maintenance.purge` a day after expiry) and
 `rate_limit` (fixed-window counters for auth endpoints). The app's own limiters (`hitRateLimit`) count in
 `app_rate_limits` (`key`, `count`, `window_start` in epoch milliseconds): Better Auth deletes every `rate_limit` row
 older than its longest window (an hour), which would cut a day-long cap short. `maintenance.purge` deletes a
