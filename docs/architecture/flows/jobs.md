@@ -224,14 +224,17 @@ re-ran) is kept. Deleting a finished job frees no idempotency key: keys only ded
 provider key is `job:<id>`, a random id never reused. The one reader of finished jobs is `enqueueWelcomeEmail`
 (welcome a user once ever), so `email.welcome` jobs stay while their user exists; account deletion nulls `user_id` and
 they go with the rest. The run's event has `counts` per table. A table whose purge fails (a batch past the statement
-timeout) doesn't stop the others: the run purges every table, names the failed ones in `failed_tables`, queues the
-orphan sweep, and then fails so the retry runs them again. Each table's purge column is indexed (`0014`).
+timeout) doesn't stop the others: the run goes on, names the failed ones in `failed_tables`, and then fails so the
+retry runs them again. Two tables failing in a row (the database is likely down) end the run there, and no batch
+starts after 30 s, so a run ends inside the drain route's 60 s and the 120 s lease; tables not reached are missing
+from `counts`. Each table's purge column is indexed (`0014`).
 
 It runs once a day. The app has no scheduler of its own, so `drainQueue` (the drain route) first inserts the next day's
 run, due 00:00 UTC by the database clock and keyed `maintenance.purge:<that day>`; the key dedupes against the queued
 job, so every later drain's insert is a no-op, and keying by the next day stops a second run on the day one finished.
 Deletes go 500 rows per statement, at most 20 statements per table a run (10,000 rows); the rest waits for the next
-day. Then it queues the day's [orphan sweep](#orphan-sweep). Priority 9, 5 attempts, payload `{}`.
+day. Then it queues the day's [orphan sweep](#orphan-sweep): on the attempt that succeeds, or on the last attempt
+if none does, so failing attempts don't queue a sweep each. Priority 9, 5 attempts, payload `{}`.
 
 Cancelling a queued `maintenance.purge` doesn't stick: the key is free again, so the next drain queues it again. To stop
 it, pause the kind in `/admin/jobs`. After a rollback to a release without the kind, a due `maintenance.purge` job is

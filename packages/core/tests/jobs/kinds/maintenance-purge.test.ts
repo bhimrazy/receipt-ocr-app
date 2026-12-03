@@ -1,8 +1,12 @@
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, TestClock, TestContext } from "effect";
 import { describe, expect, it } from "vitest";
 import { DbError } from "../../../src/errors";
 import type { Job } from "../../../src/jobs/definition";
-import { maintenancePurge, PURGE_BATCH } from "../../../src/jobs/kinds/maintenance-purge";
+import {
+  maintenancePurge,
+  PURGE_BATCH,
+  PURGE_BUDGET_MS,
+} from "../../../src/jobs/kinds/maintenance-purge";
 import { Db } from "../../../src/services";
 import { withWideEvent } from "../../../src/telemetry/current";
 import type { WideEvent } from "../../../src/telemetry/schema";
@@ -20,8 +24,10 @@ const TABLES = [
   "rate_limits",
   "provider_tokens",
 ];
+const LAST_ATTEMPT = 5;
 
-type Answer = number | "timeout";
+/** Rows deleted, a failed batch, or rows deleted after `ms` of (test clock) time. */
+type Answer = number | "timeout" | { rows: number; ms: number };
 
 /**
  * A Db whose `use` calls answer in order: one answer per purge batch, then the orphan-sweep queue.
@@ -35,21 +41,25 @@ const fakeDb = (answers: Answer[]) => {
     use: (() => {
       calls++;
       const next = queue.shift() ?? 0;
-      return next === "timeout"
-        ? Effect.fail(new DbError({ message: "canceling statement due to statement timeout" }))
-        : Effect.succeed(next);
+      if (next === "timeout") {
+        return Effect.fail(
+          new DbError({ message: "canceling statement due to statement timeout" }),
+        );
+      }
+      if (typeof next === "number") return Effect.succeed(next);
+      return Effect.as(TestClock.adjust(next.ms), next.rows);
     }) as never,
   });
   return { layer, calls: () => calls };
 };
 
-const run = async (answers: Answer[]) => {
+const run = async (answers: Answer[], attempt = 1) => {
   const db = fakeDb(answers);
   const wide: WideEvent = { event: "job.attempt" };
   const exit = await Effect.runPromiseExit(
     maintenancePurge
-      .run({}, { job: { id: "j" } as Job, attempt: 1, worker: "w" })
-      .pipe(withWideEvent(wide), Effect.provide(db.layer)),
+      .run({}, { job: { id: "j", maxAttempts: LAST_ATTEMPT } as Job, attempt, worker: "w" })
+      .pipe(withWideEvent(wide), Effect.provide(db.layer), Effect.provide(TestContext.TestContext)),
   );
   return { exit, wide, calls: db.calls() };
 };
@@ -59,7 +69,7 @@ const script = (byTable: Record<string, Answer[]> = {}) =>
   TABLES.flatMap((table) => byTable[table] ?? [1]);
 
 describe("maintenance.purge", () => {
-  it("purges every table and reports each one's count", async () => {
+  it("purges every table, reports each one's count and queues the orphan sweep", async () => {
     const { exit, wide, calls } = await run(script());
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(wide.counts).toEqual(Object.fromEntries(TABLES.map((t) => [t, 1])));
@@ -75,7 +85,13 @@ describe("maintenance.purge", () => {
     expect(wide.failed_tables).toEqual(["sessions"]);
     expect(wide.counts).toMatchObject({ sessions: 0, step_up_events: 1, provider_tokens: 1 });
     expect(wide.error).toMatchObject({ type: "DbError" });
-    // Every table ran and the orphan sweep was still queued.
+    // Every table ran; the sweep waits for an attempt that succeeds.
+    expect(calls).toBe(TABLES.length);
+  });
+
+  it("queues the orphan sweep on the last attempt even when it fails", async () => {
+    const { exit, calls } = await run(script({ sessions: ["timeout"] }), LAST_ATTEMPT);
+    expect(Exit.isFailure(exit)).toBe(true);
     expect(calls).toBe(TABLES.length + 1);
   });
 
@@ -86,6 +102,40 @@ describe("maintenance.purge", () => {
     expect(Exit.isFailure(exit)).toBe(true);
     expect(wide.failed_tables).toEqual(["sessions", "provider_tokens"]);
     expect(wide.counts).toMatchObject({ sessions: PURGE_BATCH, provider_tokens: 0 });
+  });
+
+  it("stops after two tables fail in a row, as when the database is down", async () => {
+    const { exit, wide, calls } = await run(
+      script({ sessions: ["timeout"], step_up_events: ["timeout"] }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(wide.failed_tables).toEqual(["sessions", "step_up_events"]);
+    expect(Object.keys(wide.counts ?? {})).toEqual(TABLES.slice(0, 6));
+    // Four tables, the two failures, and nothing after them.
+    expect(calls).toBe(6);
+  });
+
+  it("starts no batch once the time budget is spent, and still succeeds with what it did", async () => {
+    const { exit, wide, calls } = await run(
+      script({
+        jobs_succeeded: [
+          { rows: PURGE_BATCH, ms: PURGE_BUDGET_MS / 2 },
+          { rows: 2, ms: 1 },
+        ],
+        sessions: [{ rows: PURGE_BATCH, ms: PURGE_BUDGET_MS / 2 }],
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    // The budget ran out during sessions' first batch: a full batch, but no second one and no later table.
+    expect(wide.counts).toEqual({
+      support_messages: 1,
+      step_up_codes: 1,
+      jobs_succeeded: PURGE_BATCH + 2,
+      jobs_failed: 1,
+      sessions: PURGE_BATCH,
+    });
+    // Six batches over the first five tables, then the sweep.
+    expect(calls).toBe(6 + 1);
   });
 
   it("runs a table's batches until one comes back short", async () => {
