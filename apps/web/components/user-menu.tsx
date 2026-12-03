@@ -17,6 +17,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from "@receipt-ocr/ui/components/drawer";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import {
   ChevronsUpDown,
@@ -70,14 +71,9 @@ function SignOutIcon({ pending }: { pending: boolean }) {
   );
 }
 
-/** Stays in the menu or sheet, next to the row the user just tapped. */
-function SignOutError({ error }: { error: string | null }) {
-  return error ? (
-    <p className="px-3 pb-2 text-sm text-destructive" role="alert">
-      Couldn&apos;t sign out. {error}
-    </p>
-  ) : null;
-}
+/** A one-tap action with no form, so its failure is an error toast. */
+const signOutFailed = (message: string) =>
+  notify.error("Couldn't sign out", { description: message, id: "sign-out" });
 
 /** After the menu or sheet has closed, so it doesn't take focus back from the form. */
 const openHelp = (returnFocus: HTMLElement | null) =>
@@ -97,7 +93,7 @@ export function UserMenu({
   showAdmin: boolean;
   showHelp?: boolean;
 }) {
-  const signOut = useSignOut();
+  const signOut = useSignOut(signOutFailed);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const install = useInstallAction("menu", null);
 
@@ -155,7 +151,6 @@ export function UserMenu({
             <SignOutIcon pending={signOut.pending} />
             {signOut.pending ? "Signing out…" : "Sign out"}
           </DropdownMenuItem>
-          <SignOutError error={signOut.error} />
         </DropdownMenuContent>
       </DropdownMenu>
       {install.guide}
@@ -208,7 +203,7 @@ export function AccountSheet({
 }) {
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const signOut = useSignOut();
+  const signOut = useSignOut(signOutFailed);
   const close = () => setOpen(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const install = useInstallAction("menu", null);
@@ -311,7 +306,6 @@ export function AccountSheet({
               <SignOutIcon pending={signOut.pending} />
               {signOut.pending ? "Signing out…" : "Sign out"}
             </DrawerAction>
-            <SignOutError error={signOut.error} />
           </DrawerGroup>
         </DrawerContent>
       </Drawer>

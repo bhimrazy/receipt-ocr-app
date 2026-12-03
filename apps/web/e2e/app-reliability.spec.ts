@@ -28,9 +28,10 @@ test("a failed sign-out keeps the user signed in and says why", async ({ page })
   await page.route("**/api/auth/sign-out", (route) => route.abort("internetdisconnected"));
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Couldn't sign out." })).toContainText(
-    OFFLINE,
+  await expect(page.getByRole("region", { name: "Notifications" })).toContainText(
+    "Couldn't sign out",
   );
+  await expect(page.getByRole("region", { name: "Notifications" })).toContainText(OFFLINE);
   await expect(page).toHaveURL(/\/app/);
 
   await page.unroute("**/api/auth/sign-out");
