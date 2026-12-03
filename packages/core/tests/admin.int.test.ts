@@ -244,15 +244,16 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     const nell = await createUser("nell");
     const receipt = await upload(nell);
     const fn = `adm_fail_${Date.now()}`;
+    // On receipts: the batches delete those before the organization row.
     await db(async (d) => {
       await d.execute(
         sql.raw(`create function ${fn}() returns trigger language plpgsql as $$
-          begin if old.id = '${nell.organizationId}' then raise exception 'blocked'; end if;
+          begin if old.organization_id = '${nell.organizationId}' then raise exception 'blocked'; end if;
           return old; end $$`),
       );
       await d.execute(
         sql.raw(
-          `create trigger ${fn} before delete on organization for each row execute function ${fn}()`,
+          `create trigger ${fn} before delete on receipts for each row execute function ${fn}()`,
         ),
       );
     });
@@ -263,7 +264,7 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
       expect(Exit.isFailure(await runExit(prepareUserDeletion(nell.userId)))).toBe(true);
     } finally {
       await db(async (d) => {
-        await d.execute(sql.raw(`drop trigger if exists ${fn} on organization`));
+        await d.execute(sql.raw(`drop trigger if exists ${fn} on receipts`));
         await d.execute(sql.raw(`drop function if exists ${fn}()`));
       });
     }
@@ -271,6 +272,61 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     expect(await deleteJobs(nell.organizationId)).toEqual([]);
     expect(await objectExists(receipt.imageObjectKey!)).toBe(true);
     expect(await auditRows("workspace.delete", nell.organizationId)).toHaveLength(0);
+  });
+
+  it("deletes a large workspace's receipts in batches before the workspace", async () => {
+    const pia = await createUser("pia");
+    const count = 2 * MAX_BULK_DELETE + 500;
+    await db(async (d) => {
+      await d.execute(sql`
+        with made as (
+          insert into receipts (organization_id, user_id, status, file_name, image_object_key)
+          select ${pia.organizationId}, ${pia.userId}, 'completed', n || '.jpg', ${`${tag}/pia/`} || n || '.jpg'
+          from generate_series(1, ${count}) n
+          returning id)
+        insert into receipt_items (receipt_id, name, quantity, unit_price, total_price)
+        select id, 'Item ' || k, 1, 1, 1 from made, generate_series(1, 4) k`);
+    });
+    // Each batch's statements, not the whole workspace's, run under the statement timeout.
+    const started = Date.now();
+    expect(await run(deleteWorkspace(pia.organizationId, auditor))).toEqual({ files: count });
+    const elapsed = Date.now() - started;
+    expect(await workspaceExists(pia.organizationId)).toBe(false);
+    const [left] = await db((d) =>
+      d
+        .select({ n: sql<number>`count(*)::int` })
+        .from(receipts)
+        .where(eq(receipts.organizationId, pia.organizationId)),
+    );
+    expect(left?.n).toBe(0);
+    const sizes = (await deleteJobs(pia.organizationId)).map((job) => job.keys.length).sort();
+    expect(sizes).toEqual([500, MAX_BULK_DELETE, MAX_BULK_DELETE]);
+    expect(elapsed).toBeLessThan(30_000);
+  });
+
+  it("a refused account deletion leaves every receipt in place", async () => {
+    const rex = await createUser("rex");
+    const shared = await createUser("rex-shared");
+    // Rex owns a shared workspace alone, which blocks the deletion; his own workspace is solo.
+    await join(rex.userId, shared.organizationId, "owner");
+    await db((d) =>
+      d
+        .update(member)
+        .set({ role: "member" })
+        .where(
+          and(eq(member.organizationId, shared.organizationId), eq(member.userId, shared.userId)),
+        ),
+    );
+    await upload(rex);
+    expect(Exit.isFailure(await runExit(prepareUserDeletion(rex.userId)))).toBe(true);
+    const [kept] = await db((d) =>
+      d
+        .select({ n: sql<number>`count(*)::int` })
+        .from(receipts)
+        .where(eq(receipts.organizationId, rex.organizationId)),
+    );
+    expect(kept?.n).toBe(1);
+    expect(await deleteJobs(rex.organizationId)).toEqual([]);
   });
 
   it("splits a large workspace's files into storage.delete jobs of at most MAX_BULK_DELETE keys", async () => {
