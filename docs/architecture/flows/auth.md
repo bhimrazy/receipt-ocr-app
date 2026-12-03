@@ -199,8 +199,9 @@ sequenceDiagram
   S-->>B: { code: STEP_UP_REQUIRED }
   B->>B: withStepUp opens the dialog
   B->>V: verifyStepUpAction(method, code)
-  V->>DB: lockout check (5 failures in 15 min), TOTP step not used before
-  V->>DB: one transaction: session.step_up_at = now(), step_up_events row
+  V->>DB: under a per-user lock: lockout check (5 failures in 15 min), record the attempt as failed
+  V->>V: check the code (TOTP step not used before)
+  V->>DB: on a pass, one transaction: session.step_up_at = now(), the attempt becomes verified
   B->>S: same action again, passes
 ```
 
@@ -224,6 +225,8 @@ sequenceDiagram
   decrypted plugin secret, so the matched time step is stored and can't be replayed. Backup codes go through the
   plugin (single use, compare-and-swap). Emailed codes are `randomInt` 6 digits, stored as an HMAC under the auth
   secret and bound to the session, 10 minutes, 5 guesses, at most 3 sends per 10 minutes.
+- **Lockout.** Each guess is recorded before its code is checked, one at a time per user
+  (`claimStepUpAttempt`, advisory lock `LOCK_NAMESPACES.stepUp`), so concurrent guesses count like sequential ones.
 - **Audit.** Every send, pass and failure is a `step_up_events` row and an `auth.step_up` wide event.
 
 ## Passkeys
@@ -301,7 +304,10 @@ flowchart LR
 ```
 
 Enforced in `requireAdmin()` ([`session.ts`](../../../apps/web/lib/session.ts)), so every admin page and action
-inherits it. `ADMIN_MFA_ENFORCE=false` is the emergency off switch; it is on by default in production. Admins never
+inherits it, and by the global Better Auth `hooks.before` for every `/api/auth/admin/*` endpoint, reads included
+(`ADMIN_VERIFY_REQUIRED`, 403). Only `/admin/stop-impersonating` stays open: that session is the customer's. Both use
+`loadAdminAccess` in [`step-up-check.ts`](../../../apps/web/lib/step-up-check.ts). Session lists sent to the browser
+never carry the session token. `ADMIN_MFA_ENFORCE=false` is the emergency off switch; it is on by default in production. Admins never
 get the emailed code. An admin can reset another user's two-step sign-in (Admin → Users → user → Reset 2FA): one
 transaction removes the authenticator, trusted devices and every session and writes `user.two_factor_reset` to the
 audit log; the user is emailed.
