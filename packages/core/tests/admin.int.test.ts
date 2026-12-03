@@ -275,13 +275,13 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
   });
 
   it("deletes a large workspace's receipts in batches before the workspace", async () => {
-    const pia = await createUser("pia");
+    const pina = await createUser("pina");
     const count = 2 * MAX_BULK_DELETE + 500;
     await db(async (d) => {
       await d.execute(sql`
         with made as (
           insert into receipts (organization_id, user_id, status, file_name, image_object_key)
-          select ${pia.organizationId}, ${pia.userId}, 'completed', n || '.jpg', ${`${tag}/pia/`} || n || '.jpg'
+          select ${pina.organizationId}, ${pina.userId}, 'completed', n || '.jpg', ${`${tag}/pina/`} || n || '.jpg'
           from generate_series(1, ${count}) n
           returning id)
         insert into receipt_items (receipt_id, name, quantity, unit_price, total_price)
@@ -289,17 +289,19 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     });
     // Each batch's statements, not the whole workspace's, run under the statement timeout.
     const started = Date.now();
-    expect(await run(deleteWorkspace(pia.organizationId, auditor))).toEqual({ files: count });
+    expect(await run(deleteWorkspace(pina.organizationId, auditor))).toEqual({ files: count });
     const elapsed = Date.now() - started;
-    expect(await workspaceExists(pia.organizationId)).toBe(false);
+    expect(await workspaceExists(pina.organizationId)).toBe(false);
     const [left] = await db((d) =>
       d
         .select({ n: sql<number>`count(*)::int` })
         .from(receipts)
-        .where(eq(receipts.organizationId, pia.organizationId)),
+        .where(eq(receipts.organizationId, pina.organizationId)),
     );
     expect(left?.n).toBe(0);
-    const sizes = (await deleteJobs(pia.organizationId)).map((job) => job.keys.length).sort();
+    const sizes = (await deleteJobs(pina.organizationId))
+      .map((job) => job.keys.length)
+      .sort((x, y) => x - y);
     expect(sizes).toEqual([500, MAX_BULK_DELETE, MAX_BULK_DELETE]);
     expect(elapsed).toBeLessThan(30_000);
   });

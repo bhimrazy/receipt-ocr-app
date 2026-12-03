@@ -686,9 +686,12 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       await run(ingestUpload({ scope: member, fileName: "members.jpg", body: JPEG, limits }))
     ).receipt.id;
 
-    // Still processing: even its uploader can't review it yet.
+    // Still processing: even its uploader can't review or edit it yet.
     expect(await repo((r) => r.setReviewed(id, member, true))).toBe(false);
-    expect(await repo((r) => r.update(id, member, { category: "Other" }))).toBe(true);
+    const edit = await runExit(
+      Effect.flatMap(ReceiptRepo, (r) => r.update(id, member, { category: "Other" })),
+    );
+    expect(Exit.isFailure(edit) && JSON.stringify(edit.cause)).toContain("Conflict");
     expect((await repo((r) => r.get(id, a)))?.reviewedAt).toBeNull();
     await extract(id);
 
