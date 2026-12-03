@@ -8,19 +8,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@receipt-ocr/ui/components/card";
+import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { signOutAndClearHint } from "@/lib/auth-client";
-import { signedOutPath } from "@/lib/display-mode";
+import { useSignOut } from "@/components/use-sign-out";
 
 /** Shown to a signed-in user whose workspace could not be found or created. */
 export function NoWorkspace({ email }: { email: string }) {
   const router = useRouter();
-
-  async function handleSignOut() {
-    await signOutAndClearHint();
-    router.push(signedOutPath());
-    router.refresh();
-  }
+  const signOut = useSignOut();
 
   return (
     <main className="mx-auto flex min-h-screen max-w-lg items-center px-4 py-10">
@@ -35,9 +30,17 @@ export function NoWorkspace({ email }: { email: string }) {
         </CardHeader>
         <CardContent className="flex flex-wrap gap-3">
           <Button onClick={() => router.refresh()}>Try again</Button>
-          <Button onClick={handleSignOut} variant="outline">
+          <Button disabled={signOut.pending} onClick={signOut.signOut} variant="outline">
+            {signOut.pending ? (
+              <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            ) : null}
             Sign out
           </Button>
+          {signOut.error ? (
+            <p className="w-full text-sm text-destructive" role="alert">
+              Couldn&apos;t sign out. {signOut.error}
+            </p>
+          ) : null}
         </CardContent>
       </Card>
     </main>

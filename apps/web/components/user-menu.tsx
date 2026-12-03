@@ -22,6 +22,7 @@ import {
   ChevronsUpDown,
   CircleHelp,
   Cookie,
+  Loader2,
   LogOut,
   Settings,
   ShieldCheck,
@@ -29,11 +30,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { signOutAndClearHint } from "@/lib/auth-client";
-import { signedOutPath } from "@/lib/display-mode";
 import { InstallAppMenuItem, InstallAppSheetAction } from "@/components/install-offer";
 import { useInstallAction } from "@/components/use-install-action";
+import { useSignOut } from "@/components/use-sign-out";
 import { ThemeMenuRow, ThemeToggle } from "@/components/theme-toggle";
 import { CreateWorkspaceDialog, WorkspaceList } from "@/components/workspace-switcher";
 import { OPEN_UPGRADE } from "@/components/upgrade/upgrade-trigger";
@@ -63,18 +62,26 @@ function Avatar({ user, className }: { user: MenuUser; className?: string }) {
   );
 }
 
+function SignOutIcon({ pending }: { pending: boolean }) {
+  return pending ? (
+    <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+  ) : (
+    <LogOut aria-hidden="true" />
+  );
+}
+
+/** Stays in the menu or sheet, next to the row the user just tapped. */
+function SignOutError({ error }: { error: string | null }) {
+  return error ? (
+    <p className="px-3 pb-2 text-sm text-destructive" role="alert">
+      Couldn&apos;t sign out. {error}
+    </p>
+  ) : null;
+}
+
 /** After the menu or sheet has closed, so it doesn't take focus back from the form. */
 const openHelp = (returnFocus: HTMLElement | null) =>
   setTimeout(() => openSupportWidget("getting-started", { returnFocus }), 0);
-
-function useSignOut() {
-  const router = useRouter();
-  return async () => {
-    await signOutAndClearHint();
-    router.push(signedOutPath());
-    router.refresh();
-  };
-}
 
 /**
  * Desktop account menu at the foot of the sidebar. The server layout passes the user, so
@@ -90,7 +97,7 @@ export function UserMenu({
   showAdmin: boolean;
   showHelp?: boolean;
 }) {
-  const handleSignOut = useSignOut();
+  const signOut = useSignOut();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const install = useInstallAction("menu", null);
 
@@ -140,10 +147,15 @@ export function UserMenu({
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={handleSignOut}>
-            <LogOut aria-hidden="true" />
-            Sign out
+          <DropdownMenuItem
+            closeOnClick={false}
+            disabled={signOut.pending}
+            onClick={signOut.signOut}
+          >
+            <SignOutIcon pending={signOut.pending} />
+            {signOut.pending ? "Signing out…" : "Sign out"}
           </DropdownMenuItem>
+          <SignOutError error={signOut.error} />
         </DropdownMenuContent>
       </DropdownMenu>
       {install.guide}
@@ -196,7 +208,7 @@ export function AccountSheet({
 }) {
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const handleSignOut = useSignOut();
+  const signOut = useSignOut();
   const close = () => setOpen(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const install = useInstallAction("menu", null);
@@ -295,10 +307,11 @@ export function AccountSheet({
                 Help and feedback
               </DrawerAction>
             ) : null}
-            <DrawerAction onClick={handleSignOut}>
-              <LogOut aria-hidden="true" />
-              Sign out
+            <DrawerAction disabled={signOut.pending} onClick={signOut.signOut}>
+              <SignOutIcon pending={signOut.pending} />
+              {signOut.pending ? "Signing out…" : "Sign out"}
             </DrawerAction>
+            <SignOutError error={signOut.error} />
           </DrawerGroup>
         </DrawerContent>
       </Drawer>
