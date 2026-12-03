@@ -21,7 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@receipt-ocr/ui/components/dropdown-menu";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import {
   Download,
   LifeBuoy,
@@ -60,7 +60,7 @@ function useDeleteReceipt(receipt: ReceiptWithItems) {
       "Couldn't delete this receipt. Try again.",
     );
     if (!result.ok) return result.error;
-    toast.add({ title: "Receipt deleted", type: "success" });
+    notify.success("Deleted the receipt");
     router.push("/app/receipts");
     router.refresh();
   };

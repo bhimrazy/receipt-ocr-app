@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@receipt-ocr/ui/components/select";
 import { Switch } from "@receipt-ocr/ui/components/switch";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { ArrowDown, ArrowUp, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import type { ConnectionRow } from "@receipt-ocr/core";
@@ -88,7 +88,7 @@ export function OcrChainForm({
       return;
     }
     setSaved(chain);
-    toast.add({ title: "OCR models saved.", type: "success" });
+    notify.success("Saved the OCR models");
     // Advisory only: the save stands even if a provider is briefly down.
     setPending(false);
     setChecking(true);
@@ -294,7 +294,7 @@ export function OcrChainForm({
           className="mt-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning"
           role="status"
         >
-          <p className="font-medium">Saved, but a connection check failed.</p>
+          <p className="font-medium">A connection check failed after saving.</p>
           <ul className="mt-1 list-disc pl-5">
             {warnings.map((w) => (
               <li key={w.id}>

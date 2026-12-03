@@ -4,6 +4,7 @@ import { settleAction } from "@/lib/api-request";
 import { stopImpersonatingAction } from "@/lib/impersonation-actions";
 import { clearSharedFiles } from "@/lib/share-target";
 import { Button } from "@receipt-ocr/ui/components/button";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { UserCog } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -36,7 +37,13 @@ export function ImpersonationBanner({ email }: { email: string }) {
     setPending(true);
     await clearSharedFiles();
     const result = await settleAction(stopImpersonatingAction());
-    if (result && !result.ok) setPending(false);
+    if (result && !result.ok) {
+      setPending(false);
+      notify.error("Couldn't stop impersonating", {
+        description: result.error,
+        id: "stop-impersonating",
+      });
+    }
   }
 
   return (

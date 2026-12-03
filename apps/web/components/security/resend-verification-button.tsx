@@ -53,15 +53,14 @@ export function ResendVerificationButton({
         {sent ? "Send again" : "Resend link"}
       </Button>
       {/* min-h: the line is reserved so the message appearing doesn't move the layout. */}
-      <p
-        className={
-          message?.ok === false
-            ? "min-h-4 text-xs break-words text-destructive"
-            : "min-h-4 text-xs break-words text-success"
-        }
-        role="status"
-      >
-        {message?.text}
+      {/* Both regions stay mounted so either is announced: errors at once, the rest politely. */}
+      <p className="min-h-4 text-xs break-words">
+        <span className="text-success" role="status">
+          {message?.ok ? message.text : null}
+        </span>
+        <span className="text-destructive" role="alert">
+          {message?.ok === false ? message.text : null}
+        </span>
       </p>
     </div>
   );

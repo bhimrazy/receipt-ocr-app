@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@receipt-ocr/ui/components/card";
 import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Loader2, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -71,12 +72,14 @@ export function MembersTable({
     if (message) setError(message);
   }
 
-  async function removeMember(memberId: string): Promise<string | void> {
+  async function removeMember(member: WorkspaceMember): Promise<string | void> {
     const { error: removeError } = await authClient.organization.removeMember({
-      memberIdOrEmail: memberId,
+      memberIdOrEmail: member.id,
       organizationId,
     });
     if (removeError) return removeError.message ?? "Couldn't remove this member. Try again.";
+    // The row goes away and focus with it, so say what happened.
+    notify.success(`Removed ${member.email}`);
     router.refresh();
   }
 
@@ -89,7 +92,7 @@ export function MembersTable({
         confirmLabel: "Remove member",
         cancelLabel: "Keep",
         destructive: true,
-        onConfirm: () => removeMember(confirm.member.id),
+        onConfirm: () => removeMember(confirm.member),
       };
     }
     const label = roleLabel(confirm.role);
