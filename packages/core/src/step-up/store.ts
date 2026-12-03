@@ -76,14 +76,40 @@ export interface StepUpEventInput {
   ip?: string | null;
 }
 
+/** Serialises one user's step-up sends, attempts and passes. */
+const lockUser = (tx: Pick<Tx, "execute">, userId: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.stepUp}, hashtext(${userId}))`);
+
+/** A verified TOTP step-up already used this time step or a later one. */
+async function totpStepUsedIn(db: Pick<Tx, "select">, userId: string, counter: number) {
+  const [row] = await db
+    .select({ id: stepUpEvents.id })
+    .from(stepUpEvents)
+    .where(
+      and(
+        eq(stepUpEvents.userId, userId),
+        eq(stepUpEvents.method, "totp"),
+        eq(stepUpEvents.outcome, "verified"),
+        gte(stepUpEvents.totpCounter, counter),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
 /**
  * A passed check: marks the session fresh and turns the attempt `claimStepUpAttempt` recorded
- * into the verified audit row, together.
+ * into the verified audit row, together. Returns false, changing nothing, when a TOTP step was
+ * already used: checked again here under the user's lock, so one code passes once.
  */
 export const markStepUp = (
   input: Omit<StepUpEventInput, "outcome"> & { sessionId: string; attemptId: string },
 ) =>
   transact(async (tx) => {
+    await lockUser(tx, input.userId);
+    if (input.totpCounter != null && (await totpStepUsedIn(tx, input.userId, input.totpCounter))) {
+      return false;
+    }
     await tx
       .update(session)
       .set({ stepUpAt: new Date(), stepUpMethod: input.method })
@@ -92,6 +118,7 @@ export const markStepUp = (
       .update(stepUpEvents)
       .set({ outcome: "verified", totpCounter: input.totpCounter ?? null })
       .where(and(eq(stepUpEvents.id, input.attemptId), eq(stepUpEvents.userId, input.userId)));
+    return true;
   });
 
 export const recordStepUpEvent = (input: StepUpEventInput) =>
@@ -144,9 +171,7 @@ export const claimStepUpAttempt = (
   now = new Date(),
 ) =>
   transact(async (tx): Promise<StepUpAttempt> => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.stepUp}, hashtext(${input.userId}))`,
-    );
+    await lockUser(tx, input.userId);
     const lockedFor = await lockedForIn(tx, input.userId, now);
     if (lockedFor > 0) return { ok: false, lockedFor };
     const [row] = await tx
@@ -158,23 +183,7 @@ export const claimStepUpAttempt = (
 
 /** True when a verified TOTP step-up already used this time step or a later one (replay). */
 export const totpStepUsed = (userId: string, counter: number) =>
-  Effect.flatMap(Db, ({ use }) =>
-    use(async (db) => {
-      const [row] = await db
-        .select({ id: stepUpEvents.id })
-        .from(stepUpEvents)
-        .where(
-          and(
-            eq(stepUpEvents.userId, userId),
-            eq(stepUpEvents.method, "totp"),
-            eq(stepUpEvents.outcome, "verified"),
-            gte(stepUpEvents.totpCounter, counter),
-          ),
-        )
-        .limit(1);
-      return Boolean(row);
-    }),
-  );
+  Effect.flatMap(Db, ({ use }) => use((db) => totpStepUsedIn(db, userId, counter)));
 
 /** The sealed TOTP secret of a verified authenticator, or null. Decrypted by the caller. */
 export const loadTotpSecret = (userId: string) =>
@@ -205,9 +214,7 @@ export const issueStepUpCode = (input: {
     const now = input.now ?? new Date();
     const since = new Date(now.getTime() - STEP_UP_CODE_WINDOW_MS);
     // Serialises concurrent sends for one user, so the window count holds.
-    await tx
-      .execute(sql`select pg_advisory_xact_lock(hashtext(${`step-up:${input.userId}`}))`)
-      .then((r) => r.rows);
+    await lockUser(tx, input.userId);
     const recent = await tx
       .select({ createdAt: stepUpCodes.createdAt })
       .from(stepUpCodes)

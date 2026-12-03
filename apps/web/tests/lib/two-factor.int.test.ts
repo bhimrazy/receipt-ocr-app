@@ -262,6 +262,59 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
     ).toMatchObject({ ok: false, locked: true });
   });
 
+  it("passes one of two parallel requests with the same correct TOTP code", async () => {
+    const account = await signUp("same-code");
+    const { key, headers } = await enrol(account.headers);
+    const who = await caller(headers);
+    const code = codeAt(key, 1);
+    const results = await Promise.all(
+      [0, 1].map(() =>
+        stepUp.verifyStepUp(who, { action: "account.change_password", method: "totp", code }),
+      ),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject({
+      error: expect.stringMatching(/already used/),
+    });
+    const verified = await db
+      .select({ id: stepUpEvents.id })
+      .from(stepUpEvents)
+      .where(
+        and(
+          eq(stepUpEvents.userId, account.userId),
+          eq(stepUpEvents.method, "totp"),
+          eq(stepUpEvents.outcome, "verified"),
+        ),
+      );
+    expect(verified).toHaveLength(1);
+
+    // Both past the code check at once: recording the pass decides, so only one counts.
+    const { claimStepUpAttempt, markStepUp } = await import("@receipt-ocr/core");
+    const { runtime } = await import("@/lib/runtime");
+    const event = {
+      userId: account.userId,
+      sessionId: who.session.id,
+      action: "account.change_password",
+      method: "totp" as const,
+    };
+    const attempts = await Promise.all(
+      [0, 1].map(() => runtime.runPromise(claimStepUpAttempt(event))),
+    );
+    expect(attempts.every((attempt) => attempt.ok)).toBe(true);
+    const marked = await Promise.all(
+      attempts.map((attempt) =>
+        runtime.runPromise(
+          markStepUp({
+            ...event,
+            attemptId: attempt.ok ? attempt.attemptId : "",
+            totpCounter: totpStep() + 5,
+          }),
+        ),
+      ),
+    );
+    expect(marked.filter(Boolean)).toHaveLength(1);
+  });
+
   it("emails a hashed, session-bound code to a user without 2FA, and locks after 5 failures", async () => {
     const account = await signUp("email");
     const who = await caller(account.headers);

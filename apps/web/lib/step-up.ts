@@ -129,6 +129,8 @@ export async function sendStepUpCode(caller: Caller, action: StepUpAction): Prom
   return { ok: true };
 }
 
+const TOTP_USED = "That code was already used. Wait for the next one.";
+
 type Verified = { ok: true; totpCounter?: number } | { ok: false; error: string };
 
 async function verifyTotp(userId: string, code: string): Promise<Verified> {
@@ -138,9 +140,7 @@ async function verifyTotp(userId: string, code: string): Promise<Verified> {
   const step = matchTotpStep(await symmetricDecrypt({ key: secretConfig, data: sealed }), code);
   if (step === null)
     return { ok: false, error: "That code isn't right. Check your app and try again." };
-  if (await runtime.runPromise(totpStepUsed(userId, step))) {
-    return { ok: false, error: "That code was already used. Wait for the next one." };
-  }
+  if (await runtime.runPromise(totpStepUsed(userId, step))) return { ok: false, error: TOTP_USED };
   return { ok: true, totpCounter: step };
 }
 
@@ -190,12 +190,23 @@ export async function verifyStepUp(
   const attempt = await runtime.runPromise(claimStepUpAttempt(event));
   if (!attempt.ok) return { ok: false, error: wait(attempt.lockedFor), locked: true };
 
-  const result =
+  const checked =
     input.method === "totp"
       ? await verifyTotp(caller.user.id, input.code)
       : input.method === "backup_code"
         ? await verifyBackupCode(caller.headers, input.code)
         : await verifyEmailCode(caller.session.id, input.code);
+  let result: StepUpResult = checked.ok ? { ok: true } : checked;
+  if (checked.ok) {
+    const marked = await runtime.runPromise(
+      markStepUp({
+        ...event,
+        attemptId: attempt.attemptId,
+        totpCounter: checked.totpCounter ?? null,
+      }),
+    );
+    if (!marked) result = { ok: false, error: TOTP_USED };
+  }
 
   logger.info({
     event: "auth.step_up",
@@ -205,9 +216,5 @@ export async function verifyStepUp(
     kind: input.method,
     outcome: result.ok ? "verified" : "failed",
   });
-  if (!result.ok) return result;
-  await runtime.runPromise(
-    markStepUp({ ...event, attemptId: attempt.attemptId, totpCounter: result.totpCounter ?? null }),
-  );
-  return { ok: true };
+  return result;
 }
