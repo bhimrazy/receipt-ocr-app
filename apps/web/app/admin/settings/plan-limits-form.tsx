@@ -13,7 +13,7 @@ import {
 } from "@receipt-ocr/core/plans";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Input } from "@receipt-ocr/ui/components/input";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { savePlansAction } from "../actions";
@@ -139,7 +139,7 @@ export function PlanLimitsForm({ current, defaults }: { current: PlanTable; defa
       return;
     }
     setSaved(draft);
-    toast.add({ title: "Plan limits saved.", type: "success" });
+    notify.success("Saved the plan limits");
   }
 
   return (

@@ -5,7 +5,7 @@ import { Badge } from "@receipt-ocr/ui/components/badge";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@receipt-ocr/ui/components/card";
 import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Monitor, ShieldX } from "lucide-react";
 import { useState } from "react";
 import { formatDateTime } from "@/lib/format";
@@ -94,10 +94,7 @@ export function SessionsList({
         : revokeUserSessionAction({ sessionId: pending.session.id, userId }),
     );
     if (!result.ok) return result.error;
-    toast.add({
-      title: pending.kind === "all" ? "Signed out on every device." : "Device signed out.",
-      type: "success",
-    });
+    notify.success(pending.kind === "all" ? "Signed out every device" : "Signed out the device");
   }
 
   const includesCurrent =

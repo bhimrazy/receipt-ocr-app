@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
 import { Check, Copy } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { authClient } from "@/lib/auth-client";
 import { formatDate } from "@/lib/format";
 import { inviteUrl, useCopyLink } from "./role-select";
@@ -23,9 +24,13 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
   const [cancelling, setCancelling] = useState<WorkspaceInvitation | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  async function cancelInvite(invitationId: string): Promise<string | void> {
-    const { error } = await authClient.organization.cancelInvitation({ invitationId });
+  async function cancelInvite(invitation: WorkspaceInvitation): Promise<string | void> {
+    const { error } = await authClient.organization.cancelInvitation({
+      invitationId: invitation.id,
+    });
     if (error) return error.message ?? "Couldn't cancel the invite. Try again.";
+    // The row goes away and focus with it, so say what happened.
+    notify.success(`Cancelled the invite for ${invitation.email}`);
     router.refresh();
   }
 
@@ -61,7 +66,7 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
                     ) : (
                       <Copy aria-hidden="true" />
                     )}
-                    {copiedKey === inv.id ? "Copied" : "Copy link"}
+                    <span aria-live="polite">{copiedKey === inv.id ? "Copied" : "Copy link"}</span>
                   </Button>
                   <Button
                     onClick={() => {
@@ -85,7 +90,7 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
           confirmLabel="Cancel invite"
           description="Their invite link stops working. You can invite them again later."
           destructive
-          onConfirm={() => cancelInvite(cancelling.id)}
+          onConfirm={() => cancelInvite(cancelling)}
           onOpenChange={setConfirmOpen}
           open={confirmOpen}
           title={`Cancel the invite for ${cancelling.email}?`}

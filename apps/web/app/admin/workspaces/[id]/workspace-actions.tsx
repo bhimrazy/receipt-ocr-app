@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@receipt-ocr/ui/components/select";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Trash2, UserMinus, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -49,11 +49,16 @@ const ROLES = [
   { value: "member", label: "Member" },
 ];
 const label = (role: string) => ROLES.find((r) => r.value === role)?.label ?? role;
+/** "an owner", "a manager": the role in lower case with its article. */
+const aRole = (role: string) => {
+  const name = label(role).toLowerCase();
+  return `${/^[aeiou]/.test(name) ? "an" : "a"} ${name}`;
+};
 
 async function settle(call: () => Promise<ActionResult>, success: string): Promise<string | void> {
   const result = await withStepUp(call);
   if (!result.ok) return result.error;
-  toast.add({ title: success, type: "success" });
+  notify.success(success);
 }
 
 function useConfirm() {
@@ -109,7 +114,7 @@ export function MembersTable({
                   onValueChange={(next) => {
                     if (!next || next === m.role) return;
                     ask({
-                      title: `Make ${m.email} ${next === "admin" ? "an" : "a"} ${label(next).toLowerCase()} of ${workspaceName}?`,
+                      title: `Make ${m.email} ${aRole(next)} of ${workspaceName}?`,
                       description:
                         next === "owner"
                           ? "Owners can delete the workspace and manage every member."
@@ -125,7 +130,7 @@ export function MembersTable({
                               memberId: m.memberId,
                               role: next,
                             }),
-                          "Role changed.",
+                          `Made ${m.email} ${aRole(next)}`,
                         ),
                     });
                   }}
@@ -162,7 +167,7 @@ export function MembersTable({
                       onConfirm: () =>
                         settle(
                           () => removeMemberAction({ organizationId, memberId: m.memberId }),
-                          "Member removed.",
+                          `Removed ${m.email} from ${workspaceName}`,
                         ),
                     })
                   }
@@ -225,7 +230,7 @@ export function InvitationsList({
                   onConfirm: () =>
                     settle(
                       () => cancelInvitationAction({ organizationId, invitationId: inv.id }),
-                      "Invitation cancelled.",
+                      `Cancelled the invitation for ${inv.email}`,
                     ),
                 })
               }
@@ -268,7 +273,7 @@ export function DeleteWorkspace({
             onConfirm: (typed) =>
               settle(
                 () => deleteWorkspaceAction({ organizationId, confirm: typed }),
-                "Workspace deleted.",
+                `Deleted ${name}`,
               ),
           })
         }

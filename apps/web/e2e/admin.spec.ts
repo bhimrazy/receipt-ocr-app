@@ -108,7 +108,7 @@ test("plan limits saved by an admin show on the customer's billing page", async 
     const perDay = page.getByRole("group", { name: "Receipts a day" }).getByLabel("Free plan");
     await perDay.fill("17");
     await page.getByRole("button", { name: "Save limits" }).click();
-    await expect(page.getByText("Plan limits saved.")).toBeVisible();
+    await expect(page.getByText("Saved the plan limits")).toBeVisible();
 
     await page.goto("/admin/audit?type=settings");
     await expect(page.getByText("Changed plan limits").first()).toBeVisible();
