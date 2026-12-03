@@ -530,6 +530,9 @@ From the [combined plan](plans/2026-11-06-combined-plan.md):
   in the 24/36/48 ladder after #38, profiles both, replaces the quota count with something cheaper, and runs a
   30-minute soak. The app also holds up to 10 connections against a pool max of 5. Pages emit `page.render` events
   from #52 on.
+  Step 1 of the 2026-12-03 database review's P1-2 (fix/quota-one-scan): the quota statement reads each round's calls
+  once through a LATERAL aggregate and computes the day and the month in one pass over the month's rounds. Step 2
+  (outcomes stored on `ocr_rounds`, D5) is still open.
 
 - Perf/SEO follow-ups from [the audit](reviews/2026-11-06-perf-seo.md) on files other tracks own: root layout
   preloads DM Sans with the `opsz` axis (62 KB) and JetBrains Mono (40 KB) on every page, and its `openGraph.url: "/"`
