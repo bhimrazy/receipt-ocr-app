@@ -56,9 +56,12 @@ test("marking a receipt reviewed replaces its checks with who reviewed it, and U
       : route.continue(),
   );
   await card.getByRole("button", { name: "Looks right" }).click();
+  // The error toast, and the hidden role="alert" copy Base UI adds so it is read at once.
+  const failure = "This receipt was deleted, or you can no longer change it";
   await expect(
-    page.getByText("This receipt was deleted, or you can no longer change it"),
+    page.getByRole("region", { name: "Notifications" }).getByText(failure),
   ).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: failure })).toHaveCount(1);
   await expect(card).toBeVisible();
   await expect(card.getByRole("button", { name: "Looks right" })).toBeFocused();
   await expect(page.getByText("Reviewed by E2E User")).toHaveCount(0);

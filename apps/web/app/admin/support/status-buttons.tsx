@@ -2,7 +2,7 @@
 
 import { withStepUp } from "@/components/step-up/step-up";
 import { Button } from "@receipt-ocr/ui/components/button";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Check, Inbox, RotateCcw } from "lucide-react";
 import { useTransition } from "react";
 import { setSupportStatusAction } from "../actions";
@@ -12,7 +12,7 @@ type Move = { to: Status; label: string; done: string; icon: typeof Check };
 
 const close: Move = { to: "closed", label: "Close", done: "Closed", icon: Check };
 const MOVES: Record<Status, Move[]> = {
-  new: [{ to: "open", label: "Mark open", done: "Marked open", icon: Inbox }, close],
+  new: [{ to: "open", label: "Mark open", done: "Opened", icon: Inbox }, close],
   open: [close],
   closed: [{ to: "open", label: "Reopen", done: "Reopened", icon: RotateCcw }],
 };
@@ -39,8 +39,12 @@ export function StatusButtons({
       onClick={() =>
         startTransition(async () => {
           const result = await withStepUp(() => setSupportStatusAction({ messageId, status: to }));
-          if (result.ok) toast.add({ title: done, type: "success" });
-          else toast.add({ title: result.error, type: "error" });
+          if (result.ok) notify.success(`${done} the message from ${sender}`);
+          else
+            notify.error("Couldn't change the status", {
+              description: result.error,
+              id: `support-status-${messageId}`,
+            });
         })
       }
       size="sm"

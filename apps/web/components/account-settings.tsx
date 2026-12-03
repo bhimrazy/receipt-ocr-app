@@ -5,6 +5,7 @@ import { Card, CardContent } from "@receipt-ocr/ui/components/card";
 import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
 import { Input } from "@receipt-ocr/ui/components/input";
 import { Alert } from "@receipt-ocr/ui/components/alert";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { Field, FieldDescription, FieldLabel } from "@receipt-ocr/ui/components/field";
 import { Check, Loader2, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -16,6 +17,7 @@ import { withStepUp } from "@/components/step-up/step-up";
 import { cancelSubscriptionFirst, soleOwnerMessage } from "@/lib/account-deletion";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { authClient } from "@/lib/auth-client";
+import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 
 function Status({ ok, error, id }: { ok: string | null; error: string | null; id?: string }) {
   if (error) {
@@ -40,12 +42,11 @@ function ProfileCard({ initialName }: { initialName: string }) {
   const router = useRouter();
   const [name, setName] = useState(initialName);
   const [pending, setPending] = useState(false);
-  const [ok, setOk] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // The form looks the same after a save, so success is a toast; errors stay with the field.
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setOk(null);
     const trimmed = name.trim();
     if (!trimmed) {
       setError("Enter your name.");
@@ -53,7 +54,7 @@ function ProfileCard({ initialName }: { initialName: string }) {
     }
     if (trimmed === initialName) {
       setError(null);
-      setOk("Your name is already saved.");
+      notify.info("No changes to save");
       return;
     }
     setPending(true);
@@ -64,7 +65,7 @@ function ProfileCard({ initialName }: { initialName: string }) {
       setError(updateError.message ?? "Couldn't save your profile. Try again.");
       return;
     }
-    setOk("Profile updated.");
+    notify.success("Saved your name");
     router.refresh();
   }
 
@@ -79,12 +80,13 @@ function ProfileCard({ initialName }: { initialName: string }) {
               aria-invalid={error ? true : undefined}
               autoComplete="name"
               id="name"
+              maxLength={DISPLAY_NAME_MAX}
               onChange={(event) => setName(event.target.value)}
               placeholder="Your name"
               value={name}
             />
           </Field>
-          <Status error={error} id="name-error" ok={ok} />
+          <Status error={error} id="name-error" ok={null} />
           <div>
             <Button disabled={pending} type="submit">
               {pending ? (
@@ -184,12 +186,10 @@ function PasswordCard() {
   const [next, setNext] = useState("");
   const [revokeOthers, setRevokeOthers] = useState(true);
   const [pending, setPending] = useState(false);
-  const [ok, setOk] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setOk(null);
     if (!current) {
       setError("Enter your current password.");
       return;
@@ -216,7 +216,7 @@ function PasswordCard() {
     }
     setCurrent("");
     setNext("");
-    setOk("Password changed.");
+    notify.success("Changed your password");
   }
 
   return (
@@ -253,7 +253,7 @@ function PasswordCard() {
             />
             Sign out other devices
           </label>
-          <Status error={error} id="password-error" ok={ok} />
+          <Status error={error} id="password-error" ok={null} />
           <div>
             <Button disabled={pending} type="submit">
               {pending ? (

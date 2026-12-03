@@ -2,9 +2,9 @@
 
 import type { ReceiptGroupRef } from "@receipt-ocr/core/group-rules";
 import { Button } from "@receipt-ocr/ui/components/button";
-import { toast } from "@receipt-ocr/ui/components/toast";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { FolderPlus } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createGroupRequest, setReceiptInGroupRequest } from "./api";
 import { GroupChip } from "./group-chip";
 import { nextGroupColor } from "./group-colors";
@@ -30,7 +30,10 @@ export function ReceiptGroups({
   const [groups, setGroups] = useState(initialGroups);
   const [inGroups, setInGroups] = useState(initialIn);
   const [open, setOpen] = useState(false);
+  // Read after an await, so it must be the picker's state when the request fails, not when it began.
+  const openRef = useRef(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pickerError, setPickerError] = useState<string | null>(null);
   const selected = new Set(inGroups.map((g) => g.id));
 
   async function setMembership(group: ReceiptGroupRef, add: boolean) {
@@ -38,11 +41,22 @@ export function ReceiptGroups({
     const before = inGroups;
     setInGroups(add ? [...before, group] : before.filter((g) => g.id !== group.id));
     setBusyId(group.id);
+    setPickerError(null);
     const result = await setReceiptInGroupRequest(receiptId, group.id, add);
     setBusyId(null);
     if (!result.ok) {
       setInGroups(before);
-      toast.add({ title: result.error, type: "error" });
+      // In the open picker the error sits under the search box; with it closed (a chip's
+      // remove, or closed mid-request) there is no form to hold it.
+      if (openRef.current) setPickerError(result.error);
+      else
+        notify.error(
+          add ? `Couldn't add it to ${group.name}` : `Couldn't remove it from ${group.name}`,
+          {
+            description: result.error,
+            id: `receipt-group-${receiptId}`,
+          },
+        );
       return;
     }
     setInGroups(result.data.groups);
@@ -50,10 +64,11 @@ export function ReceiptGroups({
 
   async function create(name: string) {
     setBusyId("new");
+    setPickerError(null);
     const created = await createGroupRequest(name, nextGroupColor(groups.length));
     if (!created.ok) {
       setBusyId(null);
-      toast.add({ title: created.error, type: "error" });
+      setPickerError(created.error);
       return;
     }
     const group = created.data.group;
@@ -78,7 +93,11 @@ export function ReceiptGroups({
       ))}
       <ResponsivePanel
         description="Groups collect receipts for a trip, a client or a year. A receipt can be in several."
-        onOpenChange={setOpen}
+        onOpenChange={(next) => {
+          openRef.current = next;
+          setOpen(next);
+          setPickerError(null);
+        }}
         open={open}
         title="Add to group"
         trigger={
@@ -90,6 +109,7 @@ export function ReceiptGroups({
       >
         <GroupPicker
           busyId={busyId}
+          error={pickerError}
           groups={groups}
           mode="toggle"
           onCreate={create}
