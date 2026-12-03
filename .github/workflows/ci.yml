@@ -28,6 +28,8 @@ jobs:
       app: ${{ steps.diff.outputs.app }}
       # Anything under .github/: the workflow audit.
       workflows: ${{ steps.diff.outputs.workflows }}
+      # The Docker files, manifests, lockfile or Next config: the production image build.
+      docker: ${{ steps.diff.outputs.docker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,7 +38,7 @@ jobs:
           persist-credentials: false
       - id: diff
         run: |
-          code=true app=true workflows=true
+          code=true app=true workflows=true docker=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
             if [ -n "$files" ]; then
@@ -48,12 +50,15 @@ jobs:
               [ -n "$rest" ] || app=false
               rest=$(echo "$files" | grep -E '^\.github/' || true)
               [ -n "$rest" ] || workflows=false
+              rest=$(echo "$files" | grep -E '^docker/|^docker-compose[^/]*\.ya?ml$|^\.dockerignore$|(^|/)package\.json$|^bun\.lock$|^bunfig\.toml$|^apps/web/next\.config\.ts$|^\.github/workflows/ci\.yml$' || true)
+              [ -n "$rest" ] || docker=false
             fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
-          echo "code=$code app=$app"
+          echo "docker=$docker" >> "$GITHUB_OUTPUT"
+          echo "code=$code app=$app docker=$docker"
 
   static:
     name: Lint, format, dependencies
@@ -394,11 +399,99 @@ jobs:
             apps/web/test-results/
           retention-days: 7
 
+  # Builds docker/Dockerfile.prod (no push) and starts it, because nothing else builds the image: it
+  # broke for weeks unnoticed. Runs on every push to main and on PRs that touch what the image reads.
+  docker:
+    name: Docker image
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        # postgres:18.6-alpine, same digest as docker-compose.yml (the self-hosted stack).
+        image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: receipt_ocr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d receipt_ocr"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      rustfs:
+        # rustfs/rustfs:1.0.4, same digest as docker-compose.yml.
+        image: rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
+        env:
+          RUSTFS_ACCESS_KEY: rustfsadmin
+          RUSTFS_SECRET_KEY: rustfsadmin
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -fsS http://localhost:9000/health || exit 1"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    # Passed into the containers by name (`docker run -e NAME`). They reach the services on the
+    # runner's localhost through --network host.
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/receipt_ocr
+      DIRECT_URL: postgres://postgres:postgres@localhost:5432/receipt_ocr
+      BETTER_AUTH_URL: http://localhost:3000
+      BETTER_AUTH_SECRET: ci-secret-not-for-production-000000000
+      OCR_PROVIDER: fixture
+      TRUSTED_IP_HEADERS: x-forwarded-for
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: receipt-ocr
+      S3_ACCESS_KEY_ID: rustfsadmin
+      S3_SECRET_ACCESS_KEY: rustfsadmin
+      S3_FORCE_PATH_STYLE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The builder stage is what compose's `migrate` service runs. Same build arg in both builds, so
+      # the second reuses the first's layers.
+      - name: Build the image
+        run: |
+          docker build -f docker/Dockerfile.prod --target builder --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" -t receipt-ocr-builder .
+          docker build -f docker/Dockerfile.prod --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" -t receipt-ocr-web .
+      - name: Create the S3 bucket
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 \
+            --user rustfsadmin:rustfsadmin -X PUT http://localhost:9000/receipt-ocr)
+          case "$code" in 200|409) ;; *) echo "bucket create failed: HTTP $code" >&2; exit 1 ;; esac
+      - name: Migrate with the builder stage
+        run: docker run --rm --network host -e DATABASE_URL -e DIRECT_URL receipt-ocr-builder bun run db:migrate
+      - name: Start the image
+        run: |
+          docker run -d --name web --network host \
+            -e DATABASE_URL -e BETTER_AUTH_URL -e BETTER_AUTH_SECRET -e OCR_PROVIDER -e TRUSTED_IP_HEADERS \
+            -e S3_ENDPOINT -e S3_REGION -e S3_BUCKET -e S3_ACCESS_KEY_ID -e S3_SECRET_ACCESS_KEY -e S3_FORCE_PATH_STYLE \
+            receipt-ocr-web
+      # Ready means the database and storage answer. public/ isn't in Next's standalone output, so
+      # files from it are checked too.
+      - name: Smoke test
+        run: |
+          base=http://localhost:3000
+          for _ in $(seq 1 30); do
+            if curl -fsS "$base/api/health/ready" -o ready.json; then break; fi
+            sleep 2
+          done
+          cat ready.json
+          jq -e --arg sha "${GITHUB_SHA:0:7}" '.ok == true and .commit == $sha' ready.json
+          for path in /sw.js /offline.html /icons/icon-192.png /manifest.webmanifest; do
+            curl -fsS -o /dev/null "$base$path" || { echo "::error::$path is not served by the image"; exit 1; }
+          done
+      - name: Container logs
+        if: failure()
+        run: docker logs web || true
+
   # The one check to require: a skipped job (docs-only PR) passes, a failed or cancelled one fails.
   # A matrix job reports failure when any leg fails, so both Postgres majors must pass.
   ci-ok:
     name: CI OK
-    needs: [changes, static, zizmor, checks, integration, e2e, e2e-turnstile]
+    needs: [changes, static, zizmor, checks, integration, e2e, e2e-turnstile, docker]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 2
