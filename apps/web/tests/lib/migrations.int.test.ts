@@ -66,7 +66,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     await admin.end();
   });
 
-  it("is the baseline, billing, receipt review, receipt fields, billing checkouts, billing plan, support messages, the dropped plan default, support retention, cleared OAuth tokens, the Data API grants, the app rate-limit table, the receipt duplicates and the storage cap", () => {
+  it("is the baseline, billing, receipt review, receipt fields, billing checkouts, billing plan, support messages, the dropped plan default, support retention, cleared OAuth tokens, the Data API grants, the app rate-limit table, the receipt duplicates, the storage cap and the purge indexes", () => {
     const journal = JSON.parse(readFileSync(path.join(dir, "meta", "_journal.json"), "utf8"));
     expect(journal.entries.map((e: { tag: string }) => e.tag)).toEqual([
       "0000_baseline",
@@ -83,6 +83,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "0011_app_rate_limits",
       "0012_receipt_duplicates",
       "0013_storage_cap",
+      "0014_purge_indexes",
     ]);
   });
 
@@ -176,6 +177,23 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "(COALESCE(closed_at, GREATEST(created_at, updated_at)))",
     );
     expect(def("step_up_codes_expires_idx")).toMatch(/\(expires_at\)$/);
+    for (const index of [
+      "session_expires_at_idx",
+      "invitation_expires_at_idx",
+      "verification_expires_at_idx",
+    ]) {
+      expect(def(index)).toMatch(/\(expires_at\)$/);
+    }
+    expect(def("step_up_events_created_at_idx")).toMatch(/\(created_at\)$/);
+    // The set-null on every session delete, and on the user foreign keys an account deletion walks.
+    for (const [index, column] of [
+      ["step_up_events_session_id_idx", "session_id"],
+      ["receipt_group_members_added_by_idx", "added_by"],
+      ["receipt_groups_created_by_idx", "created_by"],
+      ["billing_subscriptions_user_id_idx", "user_id"],
+    ]) {
+      expect(def(index!)).toMatch(new RegExp(`\\(${column}\\) WHERE \\(${column} IS NOT NULL\\)$`));
+    }
   });
 
   it("types receipt_date as a date with a workspace index, and indexes the foreign keys deletes walk", async () => {
