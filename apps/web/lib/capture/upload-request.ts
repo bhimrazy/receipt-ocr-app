@@ -10,10 +10,13 @@ export function postReceipt(
   file: File,
   mode: "instant" | "queued",
   onProgress: (fraction: number) => void = () => {},
+  /** The workspace the page shows; the server refuses the upload if the session moved on. */
+  organizationId?: string,
 ): Promise<UploadOutcome> {
   const form = new FormData();
   form.set("file", file);
   form.set("mode", mode);
+  if (organizationId) form.set("organizationId", organizationId);
   setUploadInfo(form, uploadInfo(file));
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();

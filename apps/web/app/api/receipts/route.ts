@@ -32,6 +32,9 @@ import { imageFields, readUploadInfo } from "@/lib/upload-telemetry";
  */
 export const maxDuration = 300;
 
+const UPLOAD_WORKSPACE_CHANGED =
+  "You switched workspace in another tab. Reload this page to upload to the workspace you're in now.";
+
 export const POST = withRequestEvent({ event: "receipt.upload", route: "/api/receipts" }, upload);
 
 async function upload(request: Request, _context: unknown, event: WideEvent) {
@@ -57,6 +60,11 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
   if (form instanceof Response) return form;
   const file = form.get("file");
   if (!(file instanceof File)) return jsonError(400, "A receipt file is required");
+  // Optional: older clients and the load test send none, and then the session's workspace counts.
+  const shownWorkspace = form.get("organizationId");
+  if (typeof shownWorkspace === "string" && shownWorkspace !== scope.organizationId) {
+    return jsonError(409, UPLOAD_WORKSPACE_CHANGED);
+  }
   const mode = form.get("mode") === "queued" ? "queued" : "instant";
   event.mode = mode;
   Object.assign(event, readUploadInfo(form));

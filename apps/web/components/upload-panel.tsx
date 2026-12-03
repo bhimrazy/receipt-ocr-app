@@ -431,9 +431,12 @@ export function UploadPanel({
   usage,
   resetsIn,
   batchMax,
+  organizationId,
   plan = { plan: "pro", owner: false, manages: false, pro: null, offer: null },
 }: {
   usage: Usage | null;
+  /** The workspace this page was rendered for, sent with each upload. */
+  organizationId?: string;
   plan?: LimitPlan;
   /** "in 6 hours", computed on the server so it matches what was rendered. */
   resetsIn: string;
@@ -453,12 +456,17 @@ export function UploadPanel({
   const [preparing, setPreparing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ count: number; receiptId?: string } | null>(null);
+  // Read at send time: a switch in this tab re-renders with the new workspace.
+  const workspaceRef = useRef(organizationId);
+  useEffect(() => {
+    workspaceRef.current = organizationId;
+  }, [organizationId]);
   // The queue owns the list: each row's file, preview and upload state.
   const [queue] = useState(() =>
     createBatchQueue<Queued, "instant" | "queued">({
       mode: "queued",
       upload: async (item, mode, onProgress) => {
-        const outcome = await postReceipt(item.file, mode, onProgress);
+        const outcome = await postReceipt(item.file, mode, onProgress, workspaceRef.current);
         if (!outcome.ok && outcome.storage === "no-fit") {
           toast.add({
             title: `Skipped ${item.file.name}`,

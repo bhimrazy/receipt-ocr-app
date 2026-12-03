@@ -10,7 +10,10 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: vi.fn(),
 }));
-vi.mock("@receipt-ocr/core", () => ({ MAX_UPLOAD_BYTES: 10 * 1024 * 1024 }));
+vi.mock("@receipt-ocr/core", () => ({
+  MAX_UPLOAD_BYTES: 10 * 1024 * 1024,
+  sniffMediaType: () => "image/png",
+}));
 vi.mock("@/lib/jobs", () => ({ drainJobs: vi.fn(), ROUTE_BUDGET_MS: 1, runJobNow: vi.fn() }));
 vi.mock("@/lib/quota", () => ({ enforceUploadQuota: vi.fn() }));
 vi.mock("@/lib/log", () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
@@ -92,5 +95,38 @@ describe("POST /api/receipts before the body is read (audit L1)", () => {
     const res = await POST(request);
     expect(readFormData).toHaveBeenCalledOnce();
     expect(res.status).toBe(413);
+  });
+});
+
+describe("POST /api/receipts and the workspace the page showed", () => {
+  const form = (fields: Record<string, string>) => {
+    const data = new FormData();
+    data.set("file", new File([new Uint8Array(4)], "r.png", { type: "image/png" }));
+    for (const [key, value] of Object.entries(fields)) data.set(key, value);
+    return data;
+  };
+
+  beforeEach(() => {
+    state.session = { user: { id: "u1" }, session: {} };
+    state.scope = { organizationId: "o1", userId: "u1", role: "owner" };
+  });
+
+  it("refuses an upload made for another workspace than the session's (409)", async () => {
+    readFormData.mockResolvedValue(form({ organizationId: "o2", mode: "queued" }));
+    const res = await POST(upload().request);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/switched workspace/);
+  });
+
+  it("goes on when the workspace matches, or when none was sent", async () => {
+    const { Effect } = await import("effect");
+    const { enforceUploadQuota } = await import("@/lib/quota");
+    vi.mocked(enforceUploadQuota).mockReturnValue(Effect.never as never);
+    const { runRoute } = await import("@/lib/http");
+    vi.mocked(runRoute).mockResolvedValue(new Response(null, { status: 202 }));
+    readFormData.mockResolvedValueOnce(form({ organizationId: "o1", mode: "queued" }));
+    expect((await POST(upload().request)).status).toBe(202);
+    readFormData.mockResolvedValueOnce(form({ mode: "queued" }));
+    expect((await POST(upload().request)).status).toBe(202);
   });
 });

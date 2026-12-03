@@ -225,6 +225,7 @@ async function UploadSection() {
         <SectionBoundary label="Upload">
           <UploadPanel
             batchMax={policy.batchMax}
+            organizationId={scope?.organizationId}
             plan={limitPlan}
             resetsIn={resetsIn}
             usage={usage}
