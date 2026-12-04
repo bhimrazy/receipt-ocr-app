@@ -62,6 +62,7 @@ const closeSplit = (text: string) =>
 
 const DATE_LIKE = /\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}/g;
 const TIME_LIKE = /\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?/gi;
+const CURRENCY_PREFIX = /\b(?:NRs|Rs|Rp|RM|INR|NPR|IDR|MYR|USD|EUR|GBP)\.?(?=\d)/g;
 const PERCENT = /\d+(?:[.,]\d+)?\s*%/g;
 
 /**
@@ -71,7 +72,11 @@ const PERCENT = /\d+(?:[.,]\d+)?\s*%/g;
  */
 export function amountsIn(text: string, threeDecimal = false): AmountToken[] {
   const clean = closeSplit(
-    text.replace(PERCENT, " ").replace(DATE_LIKE, " ").replace(TIME_LIKE, " "),
+    text
+      .replace(CURRENCY_PREFIX, " ")
+      .replace(PERCENT, " ")
+      .replace(DATE_LIKE, " ")
+      .replace(TIME_LIKE, " "),
   );
   const out: AmountToken[] = [];
   for (const match of clean.matchAll(/(?<![\w.,])\d[\d.,]*\d(?!\w)|(?<![\w.,])\d(?!\w)/g)) {

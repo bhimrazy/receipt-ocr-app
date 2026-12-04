@@ -156,10 +156,10 @@ describe("a lone dot before three digits", () => {
     );
     const grouped = guess([
       shop,
-      ["Fee", "12.000"],
-      ["Fee", "13.000"],
-      ["Fee", "14.000"],
-      ["TOTAL", "39.000"],
+      ["Fee", "1.200.000"],
+      ["Fee", "1.300.000"],
+      ["Fee", "1.400.000"],
+      ["TOTAL", "3.900.000"],
     ]);
     expect(grouped.total?.confidence).toBeGreaterThan(0.8);
   });
