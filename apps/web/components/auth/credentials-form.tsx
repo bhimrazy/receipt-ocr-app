@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { authErrorMessage, passkeyErrorMessage } from "@/lib/auth-errors";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
+import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
@@ -120,15 +121,17 @@ export function CredentialsForm({
     setPending("credentials");
     const trimmedEmail = email.trim();
     if (isSignUp) {
-      const { data, error: authError } = await authClient.signUp.email({
-        name: name.trim(),
-        email: trimmedEmail,
-        password,
-        callbackURL,
-        // Read by the sign-up hook, which mails a confirmation link; the box alone subscribes nobody.
-        ...(productUpdates && updates ? { newsletter: true } : {}),
-        fetchOptions: turnstile.fetchOptions,
-      } as Parameters<typeof authClient.signUp.email>[0]);
+      const { data, error: authError } = await settle(
+        authClient.signUp.email({
+          name: name.trim(),
+          email: trimmedEmail,
+          password,
+          callbackURL,
+          // Read by the sign-up hook, which mails a confirmation link; the box alone subscribes nobody.
+          ...(productUpdates && updates ? { newsletter: true } : {}),
+          fetchOptions: turnstile.fetchOptions,
+        } as Parameters<typeof authClient.signUp.email>[0]),
+      );
       turnstile.reset();
       if (authError) {
         setError({
@@ -145,13 +148,15 @@ export function CredentialsForm({
         return;
       }
     } else {
-      const { data, error: authError } = await authClient.signIn.email({
-        email: trimmedEmail,
-        password,
-        // Also the target of the confirmation link Better Auth emails to unconfirmed accounts.
-        callbackURL,
-        fetchOptions: turnstile.fetchOptions,
-      });
+      const { data, error: authError } = await settle(
+        authClient.signIn.email({
+          email: trimmedEmail,
+          password,
+          // Also the target of the confirmation link Better Auth emails to unconfirmed accounts.
+          callbackURL,
+          fetchOptions: turnstile.fetchOptions,
+        }),
+      );
       turnstile.reset();
       if (authError) {
         setPending(null);
@@ -181,7 +186,7 @@ export function CredentialsForm({
     let live = true;
     void PublicKeyCredential.isConditionalMediationAvailable?.().then(async (available) => {
       if (!available || !live) return;
-      const { error: autofillError } = await authClient.signIn.passkey({ autoFill: true });
+      const { error: autofillError } = await settle(authClient.signIn.passkey({ autoFill: true }));
       // Aborted when the button starts its own prompt, or simply never used: stay quiet.
       if (!autofillError && live) {
         router.push(redirectTo);
@@ -197,7 +202,7 @@ export function CredentialsForm({
     setError(null);
     setCallbackError(undefined);
     setPending("passkey");
-    const { error: passkeyError } = await authClient.signIn.passkey();
+    const { error: passkeyError } = await settle(authClient.signIn.passkey());
     if (passkeyError) {
       setPending(null);
       setError({ message: passkeyErrorMessage(passkeyError) });
@@ -211,11 +216,13 @@ export function CredentialsForm({
     setError(null);
     setCallbackError(undefined);
     setPending(provider);
-    const { error: authError } = await authClient.signIn.social({
-      provider,
-      callbackURL: redirectTo,
-      errorCallbackURL: callbackURL,
-    });
+    const { error: authError } = await settle(
+      authClient.signIn.social({
+        provider,
+        callbackURL: redirectTo,
+        errorCallbackURL: callbackURL,
+      }),
+    );
     if (authError) {
       setError({ message: authErrorMessage(authError) });
       setPending(null);

@@ -10,3 +10,8 @@ export function reportBoundaryError(error: Error & { digest?: string }): void {
     .then((sentry) => sentry.captureBoundaryError(error))
     .catch(() => {});
 }
+
+/** A throw a component caught and survived (a call that failed for a reason other than the network). */
+export function reportCaughtError(error: unknown): void {
+  reportBoundaryError(error instanceof Error ? error : new Error("A call threw a non-Error value"));
+}

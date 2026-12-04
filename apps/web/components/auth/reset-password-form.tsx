@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import {
   AuthError,
@@ -69,10 +70,12 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
     setMismatch(false);
     setPending(true);
     setError(null);
-    const { error: resetError } = await authClient.resetPassword({
-      newPassword: password,
-      token: token ?? undefined,
-    });
+    const { error: resetError } = await settle(
+      authClient.resetPassword({
+        newPassword: password,
+        token: token ?? undefined,
+      }),
+    );
     if (resetError) {
       setPending(false);
       if (resetError.code === "INVALID_TOKEN" || resetError.code === "TOKEN_EXPIRED") {

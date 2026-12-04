@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { settle } from "@/lib/api-request";
 import { authClient, signOutAndClearHint } from "@/lib/auth-client";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
 import { AuthError, AuthMessage, AuthNotice, authCardClass } from "./auth-field";
@@ -54,9 +55,9 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
     if (!signedIn) return;
     let cancelled = false;
     (async () => {
-      const { data, error: fetchError } = await authClient.organization.getInvitation({
-        query: { id: invitationId },
-      });
+      const { data, error: fetchError } = await settle(
+        authClient.organization.getInvitation({ query: { id: invitationId } }),
+      );
       if (cancelled) return;
       if (fetchError || !data) setProblem(problemFromCode(fetchError?.code));
       else setInvitation(data);
@@ -69,9 +70,9 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
   async function handleAccept() {
     setAction("accept");
     setError(null);
-    const { data, error: acceptError } = await authClient.organization.acceptInvitation({
-      invitationId,
-    });
+    const { data, error: acceptError } = await settle(
+      authClient.organization.acceptInvitation({ invitationId }),
+    );
     if (acceptError || !data) {
       setError(authErrorMessage(acceptError));
       setAction(null);
@@ -79,7 +80,9 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
     }
     // Make the joined workspace active before dropping the user into the app.
     if (data.invitation?.organizationId) {
-      await authClient.organization.setActive({ organizationId: data.invitation.organizationId });
+      await settle(
+        authClient.organization.setActive({ organizationId: data.invitation.organizationId }),
+      );
     }
     router.push(DEFAULT_REDIRECT);
     router.refresh();
@@ -88,7 +91,9 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
   async function handleReject() {
     setAction("reject");
     setError(null);
-    const { error: rejectError } = await authClient.organization.rejectInvitation({ invitationId });
+    const { error: rejectError } = await settle(
+      authClient.organization.rejectInvitation({ invitationId }),
+    );
     if (rejectError) {
       setError(authErrorMessage(rejectError));
       setAction(null);
@@ -99,7 +104,13 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
 
   async function switchAccount() {
     setAction("sign-out");
-    await signOutAndClearHint();
+    setError(null);
+    const { error: signOutError } = await signOutAndClearHint();
+    if (signOutError) {
+      setAction(null);
+      setError(signOutError);
+      return;
+    }
     router.replace(`/sign-in?redirect=${encodeURIComponent(returnPath)}`);
     router.refresh();
   }
@@ -108,10 +119,9 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
     if (!session) return;
     setAction("verify");
     setError(null);
-    const { error: sendError } = await authClient.sendVerificationEmail({
-      email: session.user.email,
-      callbackURL: returnPath,
-    });
+    const { error: sendError } = await settle(
+      authClient.sendVerificationEmail({ email: session.user.email, callbackURL: returnPath }),
+    );
     setAction(null);
     if (sendError) setError(authErrorMessage(sendError));
     else setVerificationSent(true);

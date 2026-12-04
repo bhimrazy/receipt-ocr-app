@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { withStepUp } from "@/components/step-up/step-up";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { ConfirmDialog, type ConfirmDialogProps } from "@receipt-ocr/ui/components/confirm-dialog";
@@ -55,8 +56,11 @@ const aRole = (role: string) => {
   return `${/^[aeiou]/.test(name) ? "an" : "a"} ${name}`;
 };
 
-async function settle(call: () => Promise<ActionResult>, success: string): Promise<string | void> {
-  const result = await withStepUp(call);
+async function runAdminAction(
+  call: () => Promise<ActionResult>,
+  success: string,
+): Promise<string | void> {
+  const result = await withStepUp(() => settleAction(call()));
   if (!result.ok) return result.error;
   notify.success(success);
 }
@@ -123,7 +127,7 @@ export function MembersTable({
                             : "Members can upload and see every receipt, and delete only their own.",
                       confirmLabel: "Change role",
                       onConfirm: () =>
-                        settle(
+                        runAdminAction(
                           () =>
                             setMemberRoleAction({
                               organizationId,
@@ -165,7 +169,7 @@ export function MembersTable({
                       confirmLabel: "Remove member",
                       destructive: true,
                       onConfirm: () =>
-                        settle(
+                        runAdminAction(
                           () => removeMemberAction({ organizationId, memberId: m.memberId }),
                           `Removed ${m.email} from ${workspaceName}`,
                         ),
@@ -228,7 +232,7 @@ export function InvitationsList({
                   cancelLabel: "Keep it",
                   destructive: true,
                   onConfirm: () =>
-                    settle(
+                    runAdminAction(
                       () => cancelInvitationAction({ organizationId, invitationId: inv.id }),
                       `Cancelled the invitation for ${inv.email}`,
                     ),
@@ -271,7 +275,7 @@ export function DeleteWorkspace({
             confirmText: name,
             destructive: true,
             onConfirm: (typed) =>
-              settle(
+              runAdminAction(
                 () => deleteWorkspaceAction({ organizationId, confirm: typed }),
                 `Deleted ${name}`,
               ),

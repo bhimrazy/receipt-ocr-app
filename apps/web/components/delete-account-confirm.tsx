@@ -7,6 +7,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { NETWORK_ERROR, settle, UNEXPECTED_ERROR } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { clearSharedFiles } from "@/lib/share-target";
 import { clearSignedInHint } from "@/lib/signed-in-hint";
@@ -28,11 +29,14 @@ export function DeleteAccountConfirm({ token }: { token: string | null }) {
     if (!token) return;
     setPending(true);
     setError(null);
-    const { error: deleteError } = await authClient.deleteUser({ token });
+    const { error: deleteError } = await settle(authClient.deleteUser({ token }));
     if (deleteError) {
       setPending(false);
-      // Rate limits, a workspace that still needs another owner and a live subscription leave the link usable.
+      // A request that never arrived or threw, rate limits, a workspace that still needs another owner and a
+      // live subscription leave the link usable.
       if (
+        deleteError.code === NETWORK_ERROR ||
+        deleteError.code === UNEXPECTED_ERROR ||
         deleteError.status === 429 ||
         deleteError.code === WORKSPACE_NEEDS_OWNER ||
         deleteError.code === WORKSPACE_HAS_SUBSCRIPTION

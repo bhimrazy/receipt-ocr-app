@@ -5,6 +5,7 @@ import { Loader2, MailCheck } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
+import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { isStandaloneDisplay } from "@/lib/display-mode";
 import { AuthError, AuthMessage } from "./auth-field";
@@ -50,11 +51,13 @@ export function CheckEmail({
       return;
     }
     setSending(true);
-    const { error: sendError } = await authClient.sendVerificationEmail({
-      email,
-      callbackURL,
-      fetchOptions: turnstile.fetchOptions,
-    });
+    const { error: sendError } = await settle(
+      authClient.sendVerificationEmail({
+        email,
+        callbackURL,
+        fetchOptions: turnstile.fetchOptions,
+      }),
+    );
     turnstile.reset();
     setSending(false);
     if (sendError) {

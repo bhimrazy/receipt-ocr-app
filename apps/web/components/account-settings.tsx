@@ -11,6 +11,7 @@ import { Check, Loader2, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { settle } from "@/lib/api-request";
 import { SettingsSection } from "@/components/settings-section";
 import { PasswordInput } from "@/components/password-input";
 import { withStepUp } from "@/components/step-up/step-up";
@@ -59,7 +60,7 @@ function ProfileCard({ initialName }: { initialName: string }) {
     }
     setPending(true);
     setError(null);
-    const { error: updateError } = await authClient.updateUser({ name: trimmed });
+    const { error: updateError } = await settle(authClient.updateUser({ name: trimmed }));
     setPending(false);
     if (updateError) {
       setError(updateError.message ?? "Couldn't save your profile. Try again.");
@@ -112,7 +113,7 @@ function EmailCard({ email, emailVerified }: { email: string; emailVerified: boo
     setError(null);
     setOk(null);
     const { error: changeError } = await withStepUp(
-      () => authClient.changeEmail({ newEmail, callbackURL: "/app/settings" }),
+      () => settle(authClient.changeEmail({ newEmail, callbackURL: "/app/settings" })),
       "account.change_email",
     );
     setPending(false);
@@ -202,11 +203,13 @@ function PasswordCard() {
     setError(null);
     const { error: changeError } = await withStepUp(
       () =>
-        authClient.changePassword({
-          currentPassword: current,
-          newPassword: next,
-          revokeOtherSessions: revokeOthers,
-        }),
+        settle(
+          authClient.changePassword({
+            currentPassword: current,
+            newPassword: next,
+            revokeOtherSessions: revokeOthers,
+          }),
+        ),
       "account.change_password",
     );
     setPending(false);
@@ -294,7 +297,7 @@ function DangerCard({
     setNotice(null);
     setError(null);
     const { error: requestError } = await withStepUp(
-      () => authClient.deleteUser({}),
+      () => settle(authClient.deleteUser({})),
       "account.delete",
     );
     if (requestError) return authErrorMessage(requestError);

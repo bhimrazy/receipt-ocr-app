@@ -17,11 +17,13 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from "@receipt-ocr/ui/components/drawer";
+import { notify } from "@receipt-ocr/ui/components/toast";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import {
   ChevronsUpDown,
   CircleHelp,
   Cookie,
+  Loader2,
   LogOut,
   Settings,
   ShieldCheck,
@@ -29,11 +31,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { signOutAndClearHint } from "@/lib/auth-client";
-import { signedOutPath } from "@/lib/display-mode";
 import { InstallAppMenuItem, InstallAppSheetAction } from "@/components/install-offer";
 import { useInstallAction } from "@/components/use-install-action";
+import { useSignOut } from "@/components/use-sign-out";
 import { ThemeMenuRow, ThemeToggle } from "@/components/theme-toggle";
 import { CreateWorkspaceDialog, WorkspaceList } from "@/components/workspace-switcher";
 import { OPEN_UPGRADE } from "@/components/upgrade/upgrade-trigger";
@@ -63,18 +63,21 @@ function Avatar({ user, className }: { user: MenuUser; className?: string }) {
   );
 }
 
+function SignOutIcon({ pending }: { pending: boolean }) {
+  return pending ? (
+    <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+  ) : (
+    <LogOut aria-hidden="true" />
+  );
+}
+
+/** A one-tap action with no form, so its failure is an error toast. */
+const signOutFailed = (message: string) =>
+  notify.error("Couldn't sign out", { description: message, id: "sign-out" });
+
 /** After the menu or sheet has closed, so it doesn't take focus back from the form. */
 const openHelp = (returnFocus: HTMLElement | null) =>
   setTimeout(() => openSupportWidget("getting-started", { returnFocus }), 0);
-
-function useSignOut() {
-  const router = useRouter();
-  return async () => {
-    await signOutAndClearHint();
-    router.push(signedOutPath());
-    router.refresh();
-  };
-}
 
 /**
  * Desktop account menu at the foot of the sidebar. The server layout passes the user, so
@@ -90,7 +93,7 @@ export function UserMenu({
   showAdmin: boolean;
   showHelp?: boolean;
 }) {
-  const handleSignOut = useSignOut();
+  const signOut = useSignOut(signOutFailed);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const install = useInstallAction("menu", null);
 
@@ -140,9 +143,13 @@ export function UserMenu({
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={handleSignOut}>
-            <LogOut aria-hidden="true" />
-            Sign out
+          <DropdownMenuItem
+            closeOnClick={false}
+            disabled={signOut.pending}
+            onClick={signOut.signOut}
+          >
+            <SignOutIcon pending={signOut.pending} />
+            {signOut.pending ? "Signing out…" : "Sign out"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -196,7 +203,7 @@ export function AccountSheet({
 }) {
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const handleSignOut = useSignOut();
+  const signOut = useSignOut(signOutFailed);
   const close = () => setOpen(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const install = useInstallAction("menu", null);
@@ -295,9 +302,9 @@ export function AccountSheet({
                 Help and feedback
               </DrawerAction>
             ) : null}
-            <DrawerAction onClick={handleSignOut}>
-              <LogOut aria-hidden="true" />
-              Sign out
+            <DrawerAction disabled={signOut.pending} onClick={signOut.signOut}>
+              <SignOutIcon pending={signOut.pending} />
+              {signOut.pending ? "Signing out…" : "Sign out"}
             </DrawerAction>
           </DrawerGroup>
         </DrawerContent>

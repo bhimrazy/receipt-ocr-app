@@ -9,6 +9,7 @@ import { Input } from "@receipt-ocr/ui/components/input";
 import { Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { settle } from "@/lib/api-request";
 import { withStepUp } from "@/components/step-up/step-up";
 import { authClient } from "@/lib/auth-client";
 import { authErrorMessage, passkeyErrorMessage } from "@/lib/auth-errors";
@@ -48,10 +49,9 @@ function RenameForm({ row, onDone }: { row: PasskeyRow; onDone: (renamed: boolea
     const trimmed = name.trim();
     if (!trimmed) return setError("Give it a name.");
     setPending(true);
-    const { error: updateError } = await authClient.passkey.updatePasskey({
-      id: row.id,
-      name: trimmed.slice(0, 60),
-    });
+    const { error: updateError } = await settle(
+      authClient.passkey.updatePasskey({ id: row.id, name: trimmed.slice(0, 60) }),
+    );
     setPending(false);
     if (updateError) return setError(authErrorMessage(updateError));
     onDone(true);
@@ -148,7 +148,7 @@ export function PasskeysCard({
     setError(null);
     setNotice(null);
     const { error: addError } = await withStepUp(
-      () => authClient.passkey.addPasskey({ name: name.trim().slice(0, 60) || undefined }),
+      () => settle(authClient.passkey.addPasskey({ name: name.trim().slice(0, 60) || undefined })),
       "passkey.add",
     );
     setPending(false);
@@ -163,7 +163,7 @@ export function PasskeysCard({
   async function remove(): Promise<string | void> {
     if (!removing) return;
     const { error: removeError } = await withStepUp(
-      () => authClient.passkey.deletePasskey({ id: removing.id }),
+      () => settle(authClient.passkey.deletePasskey({ id: removing.id })),
       "passkey.remove",
     );
     if (removeError) return authErrorMessage(removeError);
