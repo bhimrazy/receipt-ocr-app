@@ -15,6 +15,7 @@ import {
   scheduleRecheck,
   tick,
 } from "../src/jobs";
+import { LOCK_NAMESPACES } from "../src/locks";
 import { ingestUpload } from "../src/pipeline";
 import { recheckBatch } from "../src/recheck";
 import { ReceiptRepo, type ReceiptScope } from "../src/repository";
@@ -95,7 +96,26 @@ describe.skipIf(!enabled)("possible duplicates and the recheck job", () => {
     const a = await createUser("twins");
     const twin = bill({ merchant: "Twin Bakery", total: 42.5, invoiceNumber: "TB-7" });
     const [first, second] = [await upload(a), await upload(a)];
-    await Promise.all([complete(a, first, twin), complete(a, second, twin)]);
+    // Holds the workspace's duplicates lock until both completions are queued behind it, so
+    // they always overlap: without the lock each would miss the other's uncommitted row.
+    const done = await db((d) =>
+      d.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.duplicates}, hashtext(${a.organizationId}))`,
+        );
+        const both = Promise.all([complete(a, first, twin), complete(a, second, twin)]);
+        for (let waiting = 0; waiting < 2;) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          const { rows } = await tx.execute<{ n: number }>(
+            sql`select count(*)::int as n from pg_locks
+                where locktype = 'advisory' and classid = ${LOCK_NAMESPACES.duplicates} and not granted`,
+          );
+          waiting = Number(rows[0]?.n ?? 0);
+        }
+        return { both };
+      }),
+    );
+    await done.both;
     const flagged = [await reasons(a, first), await reasons(a, second)].filter((r) =>
       r.includes("possible_duplicate"),
     );
