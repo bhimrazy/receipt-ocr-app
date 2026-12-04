@@ -43,6 +43,15 @@ describe("guessFields", () => {
     expect(g.tax).toMatchObject({ value: "6.82", lineIndex: 7, rule: "label" });
     expect(g.total).toMatchObject({ value: "100.42", lineIndex: 11, rule: "label" });
     expect(g.currency).toEqual({ code: null, symbol: "$" });
+    expect(g.tax?.amountLineIndex).toBe(8);
+    expect(g.total?.amountLineIndex).toBe(12);
+  });
+
+  it("names no separate amount line when the label's own box prints the amount", () => {
+    const g = guess([["Shop"], ["Subtotal 10.00"], ["Tax 0.50"], ["TOTAL 10.50"]]);
+    expect(g.total).toMatchObject({ value: "10.50", lineIndex: 3 });
+    expect(g.total).not.toHaveProperty("amountLineIndex");
+    expect(g.tax).not.toHaveProperty("amountLineIndex");
   });
 
   describe("amounts", () => {
