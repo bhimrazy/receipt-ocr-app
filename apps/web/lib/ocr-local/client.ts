@@ -1,4 +1,10 @@
-import type { ErrorKind, PageResult, WorkerReply, WorkerRequest } from "@receipt-ocr/ocr-local";
+import {
+  errorDetail,
+  type ErrorKind,
+  type PageResult,
+  type WorkerReply,
+  type WorkerRequest,
+} from "@receipt-ocr/ocr-local";
 
 export type ClientErrorKind = ErrorKind | "timeout" | "disposed";
 
@@ -91,14 +97,25 @@ export function createLocalOcr({
         s.warm ? warmTimeoutMs : firstTimeoutMs,
       ) as unknown as number;
       s.pending.set(id, { resolve, reject, timer });
-      s.worker.postMessage(request(id), transfer);
+      try {
+        s.worker.postMessage(request(id), transfer);
+      } catch (error) {
+        // Nothing reached the worker (a detached or closed bitmap cannot be cloned), so the
+        // worker is healthy: drop this request without letting its timer kill the worker.
+        clearTimeout(timer);
+        s.pending.delete(id);
+        reject(new LocalOcrError("image", errorDetail(error)));
+      }
     });
   }
 
-  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  function enqueue<T>(task: () => Promise<T>, dropped?: () => void): Promise<T> {
     const queuedIn = generation;
     const run = queue.then(() => {
-      if (queuedIn !== generation) throw new LocalOcrError("disposed");
+      if (queuedIn !== generation) {
+        dropped?.();
+        throw new LocalOcrError("disposed");
+      }
       return task();
     });
     queue = run.catch(() => undefined);
@@ -112,13 +129,23 @@ export function createLocalOcr({
         const reply = await send((id) => ({ type: "init", id }));
         return reply.type === "ready" ? reply.initMs : 0;
       }),
-    /** Reads one image. The bitmap is transferred to the worker and unusable afterwards. */
+    /**
+     * Reads one image. The client owns the bitmap from here: it is transferred to the worker, or
+     * closed if the read never reaches it (closing a transferred bitmap does nothing).
+     */
     read: (bitmap: ImageBitmap) =>
-      enqueue(async () => {
-        const reply = await send((id) => ({ type: "read", id, bitmap }), [bitmap]);
-        if (reply.type !== "result") throw new LocalOcrError("runtime");
-        return { result: reply.result as PageResult, decodeMs: reply.decodeMs };
-      }),
+      enqueue(
+        async () => {
+          try {
+            const reply = await send((id) => ({ type: "read", id, bitmap }), [bitmap]);
+            if (reply.type !== "result") throw new LocalOcrError("runtime");
+            return { result: reply.result as PageResult, decodeMs: reply.decodeMs };
+          } finally {
+            bitmap.close();
+          }
+        },
+        () => bitmap.close(),
+      ),
     /** Stops the worker; requests in flight or queued fail with `disposed`. */
     dispose() {
       generation++;

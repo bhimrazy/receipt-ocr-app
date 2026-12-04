@@ -5,7 +5,13 @@ import { createLocalOcr, LocalOcrError } from "@/lib/ocr-local/client";
 class FakeWorker extends EventTarget {
   posted: WorkerRequest[] = [];
   terminated = false;
+  /** Set to make the next postMessage throw, as a real one does for an uncloneable message. */
+  refuse = false;
   postMessage(message: WorkerRequest) {
+    if (this.refuse) {
+      this.refuse = false;
+      throw new DOMException("could not be cloned", "DataCloneError");
+    }
     this.posted.push(message);
   }
   terminate() {
@@ -22,7 +28,7 @@ class FakeWorker extends EventTarget {
   }
 }
 
-const bitmap = () => ({}) as ImageBitmap;
+const bitmap = () => ({ close: vi.fn() }) as unknown as ImageBitmap & { close: () => void };
 const result = (lines: number) => ({ lines: Array(lines).fill(null) }) as unknown as PageResult;
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
@@ -137,8 +143,9 @@ describe("createLocalOcr", () => {
   it("dispose fails the request in flight and the ones queued behind it", async () => {
     const t = setup();
     await warmUp(t);
+    const queued = bitmap();
     const a = t.ocr.read(bitmap());
-    const b = t.ocr.read(bitmap());
+    const b = t.ocr.read(queued);
     const failedA = expect(a).rejects.toMatchObject({ kind: "disposed" });
     const failedB = expect(b).rejects.toMatchObject({ kind: "disposed" });
     await flush();
@@ -147,5 +154,25 @@ describe("createLocalOcr", () => {
     await failedB;
     expect(t.workers).toHaveLength(1);
     expect(t.workers[0]!.terminated).toBe(true);
+    // The queued read never reached a worker, so its bitmap is released here.
+    expect(queued.close).toHaveBeenCalled();
+  });
+
+  it("fails a read whose message cannot be sent, closes its bitmap and keeps the worker", async () => {
+    const t = setup();
+    await warmUp(t);
+    const w = t.workers[0]!;
+    w.refuse = true;
+    const image = bitmap();
+    await expect(t.ocr.read(image)).rejects.toMatchObject({ kind: "image" });
+    expect(image.close).toHaveBeenCalled();
+    // No stale timer is left to kill the healthy worker later.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(w.terminated).toBe(false);
+    const next = t.ocr.read(bitmap());
+    await flush();
+    w.reply({ type: "result", id: w.last().id, result: result(1), decodeMs: 0 });
+    await expect(next).resolves.toBeDefined();
+    expect(t.workers).toHaveLength(1);
   });
 });
