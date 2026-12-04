@@ -389,6 +389,40 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     expect(await auditRows("user.delete", stan.userId)).toHaveLength(1);
   });
 
+  it("a member joining while the deletion check starts is seen by it: the workspace stays", async () => {
+    const uma = await createUser("uma");
+    const joiner = await createUser("uma-joiner");
+    const receipt = await upload(uma);
+    // The accept's member insert is uncommitted and holds the workspace row's key-share lock, so
+    // the check's workspace lock must queue behind it. Without the lock first, the member read
+    // would see Uma alone and the batches would delete the receipts of a workspace with two owners.
+    const pending = await db((d) =>
+      d.transaction(async (tx) => {
+        await tx.insert(member).values({
+          id: `${tag}-m-uma-joiner`,
+          userId: joiner.userId,
+          organizationId: uma.organizationId,
+          role: "owner",
+          createdAt: new Date(),
+        });
+        const deletion = runExit(prepareUserDeletion(uma.userId, auditor));
+        for (let waiting = 0; waiting === 0;) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          const { rows } = await tx.execute<{ n: number }>(
+            sql`select count(*)::int as n from pg_locks where not granted`,
+          );
+          waiting = Number(rows[0]?.n ?? 0);
+        }
+        return { deletion };
+      }),
+    );
+    expect(Exit.isSuccess(await pending.deletion)).toBe(true);
+    expect(await workspaceExists(uma.organizationId)).toBe(true);
+    expect(await workspaceExists(joiner.organizationId)).toBe(true);
+    expect(await objectExists(receipt.imageObjectKey!)).toBe(true);
+    expect(await auditRows("user.delete_started", uma.userId)).toHaveLength(0);
+  });
+
   it("a refusal at the final check is audited with what the batches deleted", async () => {
     const tess = await createUser("tess");
     const shared = await createUser("tess-shared");
