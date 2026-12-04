@@ -26,7 +26,7 @@ const valueProps = (freeAllowance: string | null) => [
     title: "Export a CSV",
     desc: freeAllowance
       ? `Free plan: ${freeAllowance}, no card required.`
-      : "Download your receipts as a CSV, or copy the JSON.",
+      : "Download your receipts as a CSV.",
   },
 ];
 

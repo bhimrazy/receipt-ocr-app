@@ -59,7 +59,7 @@ const features = [
   {
     icon: Download,
     title: "Export anywhere",
-    desc: "Export any receipt as CSV or copy it as JSON, or download your whole filtered history as one CSV for your spreadsheet.",
+    desc: "Export any receipt as CSV, or download your whole filtered history as one CSV for your spreadsheet.",
   },
   {
     icon: Search,
@@ -76,7 +76,7 @@ const features = [
 const stats: Array<[string, string]> = [
   ["Line items", "Scanned too, not just the total"],
   ["Checks", "Lines and totals that don't add up"],
-  ["CSV + JSON", "Export as CSV, copy as JSON"],
+  ["CSV export", "Per receipt or your whole history"],
   ["$0", "To start, no card required"],
 ];
 
@@ -111,7 +111,7 @@ const useCases: Array<{ icon: typeof Users; title: string; href?: string; desc: 
   {
     icon: Code2,
     title: "Developers",
-    desc: "Receipts in, clean JSON out, ready for your own scripts and spreadsheets.",
+    desc: "Receipts in, clean CSV out, ready for your own spreadsheets.",
   },
   {
     icon: Users,

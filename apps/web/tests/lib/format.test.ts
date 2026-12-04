@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { formatReceiptDate, formatTimeUntil, money, pct, receiptDateParts } from "@/lib/format";
+import {
+  formatAmount,
+  formatReceiptDate,
+  formatTimeUntil,
+  money,
+  pct,
+  receiptDateParts,
+} from "@/lib/format";
 
 describe("money", () => {
   it("formats decimal strings from numeric columns", () => {
@@ -15,6 +22,13 @@ describe("money", () => {
     expect(money(null)).toBe("$0.00");
     expect(money(undefined)).toBe("$0.00");
     expect(money("not a number")).toBe("$0.00");
+  });
+});
+
+describe("formatAmount", () => {
+  it("writes a plain amount with no symbol, and nothing for no amount", () => {
+    expect(formatAmount("1234.5")).toBe("1,234.50");
+    expect(formatAmount(null)).toBeNull();
   });
 });
 

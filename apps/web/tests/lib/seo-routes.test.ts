@@ -114,11 +114,10 @@ describe("home title and description", () => {
     expect(homeDescription.length).toBeLessThanOrEqual(155);
   });
 
-  it("name only outputs the product has (CSV and JSON, never Excel) and the free plan", () => {
+  it("name only outputs the product has (CSV, never JSON or Excel) and the free plan", () => {
     for (const text of [homeTitle, homeDescription]) {
       expect(text).toMatch(/CSV/);
-      expect(text).toMatch(/JSON/);
-      expect(text).not.toMatch(/excel|xlsx|\bapi\b/i);
+      expect(text).not.toMatch(/json|excel|xlsx|\bapi\b/i);
     }
     expect(homeDescription).toMatch(/\bfree\b/i);
   });
@@ -166,9 +165,8 @@ describe("home JSON-LD", () => {
     const features = app.featureList as string[];
     expect(features.length).toBeGreaterThan(0);
     expect(features.every((f) => typeof f === "string" && f.length > 0)).toBe(true);
-    expect(features).toEqual(
-      expect.arrayContaining([expect.stringMatching(/CSV/), expect.stringMatching(/JSON/)]),
-    );
+    expect(features).toEqual(expect.arrayContaining([expect.stringMatching(/CSV/)]));
+    expect(features.join(" ")).not.toMatch(/JSON/);
     expect(app.offers).toEqual({
       "@type": "Offer",
       name: "Free plan",
