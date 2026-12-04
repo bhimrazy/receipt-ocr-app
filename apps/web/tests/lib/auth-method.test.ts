@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { authMethodFor } from "@/lib/auth-method";
-import { isImpersonationBlocked, stepUpActionFor } from "@/lib/step-up-paths";
+import {
+  hasAdminRole,
+  isAdminEndpoint,
+  isImpersonationBlocked,
+  stepUpActionFor,
+} from "@/lib/step-up-paths";
 
 describe("authMethodFor", () => {
   it.each([
@@ -100,5 +105,31 @@ describe("stepUpActionFor", () => {
     ["/admin/stop-impersonating", false],
   ])("blocks %s while impersonating: %s", (path, expected) => {
     expect(isImpersonationBlocked(path)).toBe(expected);
+  });
+});
+
+describe("isAdminEndpoint", () => {
+  it.each([
+    ["/admin/list-users", true],
+    ["/admin/get-user", true],
+    ["/admin/list-user-sessions", true],
+    ["/admin/has-permission", true],
+    ["/admin/ban-user", true],
+    // The impersonation session is the customer's; ending it must always work.
+    ["/admin/stop-impersonating", false],
+    ["/administrator", false],
+    ["/get-session", false],
+  ])("%s → %s", (path, expected) => {
+    expect(isAdminEndpoint(path)).toBe(expected);
+  });
+
+  it.each([
+    ["admin", true],
+    ["user,admin", true],
+    ["user", false],
+    ["administrator", false],
+    [null, false],
+  ])("role %o is admin: %s", (role, expected) => {
+    expect(hasAdminRole(role)).toBe(expected);
   });
 });

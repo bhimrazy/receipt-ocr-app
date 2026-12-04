@@ -15,6 +15,10 @@ on:
         type: choice
         options: [staging-db, production-db]
         required: true
+      skip_ci_check:
+        description: Migrate even though CI hasn't passed on this commit (flaky CI only; see docs/runbook.md).
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -28,10 +32,30 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.environment == 'production-db'
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Migrations only go forward, so a schema from a commit that failed CI (a broken migration
+      # test, a bad snapshot) could leave the database ahead of any deployable code. skip_ci_check is
+      # for a CI failure known to be a flake; the run says so in its log and summary.
+      - name: Require CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.environment }}
+          SKIP_CI_CHECK: ${{ inputs.skip_ci_check }}
+        run: |
+          if [ "$SKIP_CI_CHECK" = "true" ]; then
+            msg="CI check skipped by request (skip_ci_check) for ${GITHUB_SHA:0:12}, started by $GITHUB_ACTOR."
+            printf '### CI check skipped\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::$msg"
+            exit 0
+          fi
+          if ! reason=$(.github/scripts/ci-passed.sh "$GITHUB_SHA" 2>&1); then
+            printf '### Migration refused\n\n%s Wait for CI on this main commit, then run %s again.\n' "$reason" "$TARGET" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$reason"
+            exit 1
+          fi
 
       # Production only gets migrations staging already ran: the newest successful staging-db run
       # must have the same apps/web/drizzle as this commit. Fails closed if the lookup fails.

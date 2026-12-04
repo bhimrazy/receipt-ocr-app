@@ -89,7 +89,7 @@ connections, per-statement times and the app's wide events. Details: [`packages/
 
 ```mermaid
 flowchart TD
-  base[oven/bun:1.4.4-alpine<br/>pinned by digest] --> builder
+  base[oven/bun:1.4.5-alpine<br/>pinned by digest] --> builder
   builder[builder stage<br/>frozen install, next build standalone] --> runner
   builder -. "also runs" .-> migrate[migrate service<br/>bun run db:migrate]
   runner[runner stage<br/>bun apps/web/server.js, user nextjs]
@@ -101,17 +101,19 @@ flowchart TD
 | [`docker/Dockerfile.dev`](../../docker/Dockerfile.dev)   | `bun run docker:dev`: `next dev` with the repo bind-mounted                                               |
 | [`docker-compose.yml`](../../docker-compose.yml)         | Postgres 18 on 5433, RustFS on 9000, a bucket-creating one-shot, a migrate one-shot, and the app profiles |
 
-Images are pinned by digest. Containers have no restart policy, so they stay stopped until `bun run docker:up`.
+Images are pinned by digest. Containers have no restart policy, so they stay stopped until `bun run docker:up`, which
+starts only Postgres, RustFS and the bucket one-shot: `migrate` is in the `app` and `dev` profiles. CI's `docker` job builds
+`Dockerfile.prod`, migrates with its `builder` stage, starts it and checks readiness and files from `public/`.
 
 ## CI workflows
 
-| Workflow                                                   | Trigger                                                  | Jobs                                                                                                                                                                                                                                                                                                            |
-| ---------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`ci.yml`](../../.github/workflows/ci.yml)                 | Every PR, every push to `main`                           | `changes` (which files the PR touched), `static` (format, lint, deps, knip, audit), `checks` (typecheck, unit tests, build), `integration` (migrations and the integration suites, on Postgres 17 and 18), `e2e` (Postgres 17 and RustFS services, migrations, build, Playwright), `e2e-turnstile`, and `ci-ok` |
-| [`preview.yml`](../../.github/workflows/preview.yml)       | PR opened, pushed, ready for review or labelled          | Vercel preview deploy and a PR comment with its URL, only when the PR needs one (see below)                                                                                                                                                                                                                     |
-| [`production.yml`](../../.github/workflows/production.yml) | CI succeeded on a push to `main`, or by hand from `main` | Deploys the exact commit CI tested to Vercel production; the automatic run skips when migrations changed since the last successful production deploy run                                                                                                                                                        |
-| [`db-migrate.yml`](../../.github/workflows/db-migrate.yml) | By hand from `main` only                                 | `bun run db:migrate` against `staging-db` or `production-db` (GitHub environments holding `DIRECT_URL`), one run per database at a time                                                                                                                                                                         |
-| [`load.yml`](../../.github/workflows/load.yml)             | By hand only (workflow_dispatch)                         | Builds the image, runs `scripts/load.sh` with the chosen scenarios and limits, uploads the report. No secrets                                                                                                                                                                                                   |
+| Workflow                                                   | Trigger                                                  | Jobs                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ci.yml`](../../.github/workflows/ci.yml)                 | Every PR, every push to `main`                           | `changes` (which files the PR touched), `static` (format, lint, deps, knip, audit), `checks` (typecheck, unit tests, build), `integration` (migrations and the integration suites, on Postgres 17 and 18), `e2e` (Postgres 17 and RustFS services, migrations, build, Playwright), `e2e-turnstile`, `docker` (builds and starts the production image whenever code changed), and `ci-ok` |
+| [`preview.yml`](../../.github/workflows/preview.yml)       | PR opened, pushed, ready for review or labelled          | Vercel preview deploy and a PR comment with its URL, only when the PR needs one (see below)                                                                                                                                                                                                                                                                                              |
+| [`production.yml`](../../.github/workflows/production.yml) | CI succeeded on a push to `main`, or by hand from `main` | Deploys the exact commit CI tested to Vercel production; the automatic run skips when migrations changed since the commit `/api/health` reports, or when the tested commit is not newer than it                                                                                                                                                                                          |
+| [`db-migrate.yml`](../../.github/workflows/db-migrate.yml) | By hand from `main` only                                 | `bun run db:migrate` against `staging-db` or `production-db` (GitHub environments holding `DIRECT_URL`) once CI passed on the commit, one run per database at a time                                                                                                                                                                                                                     |
+| [`load.yml`](../../.github/workflows/load.yml)             | By hand only (workflow_dispatch)                         | Builds the image, runs `scripts/load.sh` with the chosen scenarios and limits, uploads the report. No secrets                                                                                                                                                                                                                                                                            |
 
 ### CI speed
 
@@ -150,6 +152,6 @@ lockfile in [`.github/vercel-cli`](../../.github/vercel-cli).
 ## Dependency rules
 
 - Exact versions only, one version per package, checked by `check:deps`.
-- Releases must be at least 7 days old: `minimumReleaseAge = "7d"` in [`bunfig.toml`](../../bunfig.toml).
+- Releases must be at least 7 days old: `minimumReleaseAge = 604800` (seconds) in [`bunfig.toml`](../../bunfig.toml).
 - Installs use `--frozen-lockfile` in CI and Docker.
 - `bun audit --audit-level=high` fails CI on high or critical advisories.

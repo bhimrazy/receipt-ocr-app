@@ -261,9 +261,12 @@ Add a method to the `ReceiptRepo` tag type and its `Live` implementation. Start 
 
 ### Change a quota rule
 
-Change `usedSql` or `countUsage` in [`usage.ts`](../../packages/core/src/usage.ts) and the decision in
-`decideQuota` ([`quota.ts`](../../packages/core/src/quota.ts)). Keep counting from the ledger, not `receipts`. Update
-[`quota.test.ts`](../../packages/core/tests/quota.test.ts), the receipts integration test, and the table above.
+Change `roundOutcomes` (what each round is: counted, a paid failure) or `usedOf` (how a window adds them up) in
+[`usage.ts`](../../packages/core/src/usage.ts), and the decision in `decideQuota`
+([`quota.ts`](../../packages/core/src/quota.ts)). Keep counting from the ledger, not `receipts`, and keep each round's
+calls read through the LATERAL aggregate, so the plan probes the round's calls and never scans the platform's. Update
+[`quota.test.ts`](../../packages/core/tests/quota.test.ts), [`usage.int.test.ts`](../../packages/core/tests/usage.int.test.ts),
+the receipts integration test, and the table above.
 
 ### Add a failure kind that should fall back
 

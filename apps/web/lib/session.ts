@@ -1,18 +1,13 @@
 import "server-only";
-import {
-  adminAccess,
-  ensurePersonalWorkspace,
-  loadStepUpSession,
-  resolveScope,
-} from "@receipt-ocr/core";
+import { ensurePersonalWorkspace, resolveScope } from "@receipt-ocr/core";
 import { Effect } from "effect";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { auth, authEnabled, type Session } from "./auth";
-import { adminMfaEnforced } from "./env";
 import { REQUESTED_PATH_HEADER } from "./redirect";
 import { runtime } from "./runtime";
+import { loadAdminAccess } from "./step-up-check";
 
 /**
  * Single place for server-side session lookups, deduplicated per request.
@@ -53,19 +48,7 @@ export const ADMIN_VERIFY_PATH = "/app/settings/security/verify";
 export const ADMIN_ENROL_PATH = "/app/settings/security?required=admin";
 
 /** Whether this admin session may use /admin: enrolled, and a factor proved this session. */
-export const adminSessionAccess = cache(async (session: Session) => {
-  const row = await runtime.runPromise(loadStepUpSession(session.session.id));
-  return adminAccess({
-    enforce: adminMfaEnforced,
-    subject: {
-      isAdmin: true,
-      twoFactorEnabled: row?.twoFactorEnabled ?? false,
-      passkeys: row?.passkeys ?? 0,
-    },
-    authMethod: row?.authMethod ?? null,
-    stepUpMethod: row?.stepUpMethod ?? null,
-  });
-});
+export const adminSessionAccess = cache((session: Session) => loadAdminAccess(session.session.id));
 
 /**
  * For admin pages and server actions: requires a signed-in admin. Redirects

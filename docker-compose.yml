@@ -15,8 +15,8 @@ name: receipt-ocr
 
 services:
   postgres:
-    # Pinned by digest (multi-arch index of postgres:18.6-alpine, built 2026-10-21).
-    image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    # Pinned by digest (multi-arch index of postgres:18.7-alpine, pushed 2026-11-21).
+    image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -34,9 +34,9 @@ services:
 
   # S3-compatible storage. The app is R2-first but speaks plain S3, so RustFS
   # stands in locally with no code changes — only env. Pinned by digest
-  # (multi-arch index of rustfs/rustfs:1.0.4, pushed 2026-10-25).
+  # (multi-arch index of rustfs/rustfs:1.0.6, pushed 2026-11-15).
   rustfs:
-    image: rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
+    image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
     environment:
       RUSTFS_ACCESS_KEY: rustfsadmin
       RUSTFS_SECRET_KEY: rustfsadmin
@@ -55,7 +55,7 @@ services:
   # One-shot: creates the bucket the app expects, then exits. The image has no
   # S3 CLI, so this is a SigV4-signed PUT; it also succeeds on re-runs.
   rustfs-init:
-    image: rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
+    image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
     depends_on:
       rustfs:
         condition: service_healthy
@@ -70,9 +70,12 @@ services:
           *) echo "bucket create failed: HTTP $$code" >&2; exit 1 ;;
         esac
 
-  # Applies drizzle migrations, then exits. Runs automatically before `app`,
-  # or on its own: `docker compose run --rm migrate`.
+  # Applies drizzle migrations, then exits. Runs automatically before `app` and
+  # `app-dev`, or on its own: `docker compose run --rm migrate`. Profiled so a
+  # plain `docker compose up` doesn't build the production image; on the host,
+  # `bun run db:migrate` does the same job.
   migrate:
+    profiles: ["app", "dev"]
     build:
       context: .
       dockerfile: docker/Dockerfile.prod
@@ -148,11 +151,13 @@ services:
       - /repo/apps/web/.next
       - /repo/packages/ai/node_modules
       - /repo/packages/bench/node_modules
+      - /repo/packages/calendar/node_modules
       - /repo/packages/core/node_modules
       - /repo/packages/db/node_modules
       - /repo/packages/email/node_modules
       - /repo/packages/storage/node_modules
       - /repo/packages/ui/node_modules
+      - /repo/packages/vision/node_modules
 
 volumes:
   postgres18-data:

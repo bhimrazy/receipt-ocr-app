@@ -9,6 +9,7 @@ export const LOCK_NAMESPACES = {
   subscription: 7_303,
   support: 7_304,
   groups: 7_305,
+  stepUp: 7_306,
   /** `complete` in one workspace, so two copies read at once see each other. */
-  duplicates: 7_306,
+  duplicates: 7_307,
 } as const;
