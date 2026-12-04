@@ -216,8 +216,8 @@ How the ledger is used:
   any model ran (no stored file, nothing configured). A step skipped before any request (`unsupported-file`, e.g.
   HEIC on Claude) also has a null model, with its provider and step kept: `model is not null` means "a model was
   called" to quota, the global cap, latency and cost rollups, and a skip costs nothing.
-- `ocr_rounds.plan` is the plan of the workspace when the round was accepted (`free` by default). Free usage counts a
-  user's `free` rounds across all workspaces; Pro usage counts a workspace's `pro` rounds. See
+- `ocr_rounds.plan` is the plan of the workspace when the round was accepted (`free` by default). Usage is per
+  workspace on both plans (`DEFAULT_PLANS`): a workspace's `free` or `pro` rounds, whoever uploaded them. See
   [Plans and limits](flows/billing.md#plans-and-limits).
 - Quota, the global daily cap and cost rollups read only these two tables. See
   [core: quota ledger semantics](core.md#design-principles-and-invariants).

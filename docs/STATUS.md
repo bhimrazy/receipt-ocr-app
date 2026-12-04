@@ -1,7 +1,7 @@
 # Status and handoff
 
 Where the project stands, what is in flight, and what needs a decision. Read this first when picking the work up on a
-new machine; keep it current when something merges or a decision is made. Last updated 2026-11-14.
+new machine; keep it current when something merges or a decision is made. Last updated 2026-12-04.
 
 How the system is built (every app and package, the main flows and the data model) is in
 [architecture](architecture/README.md).
@@ -198,6 +198,19 @@ Production runs `main`, and migrations `0000`-`0007` are applied on staging and 
 
 Nightly database backups (#131) were closed for now; the `ops/db-backups` branch is kept.
 
+## Shipped 2026-12-03 to 2026-12-04
+
+- #302 Turbo's local cache capped at 10 GB and 14 days.
+- #303 dependency pins (engine.io, ws) and a Windows-only advisory ignored until its fix clears the cooldown.
+- #304 one rule for feedback messages (toasts, inline errors, announcements).
+- #305 full code audit 2026-12-03 (architecture, database, frontend, AI/OCR, CI/infra) and summary.
+- #306 admin second-factor gate and step-up counting hardening; CSV and display-name hardening.
+- #308 forward-only deploys and CI before migrations.
+- #310 the production Docker image builds again, and CI builds it.
+- #311 the quota statement reads each round's calls once, day and month in one pass.
+
+Pending: #307 (migration `0014`, awaiting the owner's go); #309 and #312 (reliability).
+
 ## In flight
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).
@@ -221,7 +234,7 @@ derived and shown only for receipts printed in BS; BS wins over a disagreeing AD
 empty. Edge detection: auto-crop only when confident, then the benchmarked redesign.
 
 Owner decisions (2026-11-13, from the [billing review round](reviews/2026-11-13-billing-design.md)): Free is 30 scans a
-month per person (20 a day stays), for everyone, with no dated or phased offers. Upgrade surfaces only from 80% used, none in the account menu, one
+month per person (20 a day stays; superseded 2026-11-14: Free is now 50 a month and 20 a day per workspace, see the plan table below), for everyone, with no dated or phased offers. Upgrade surfaces only from 80% used, none in the account menu, one
 "Plan and billing" page, subscription state before checkout state, members of a Pro workspace see plan and usage only.
 Every wrong marketing claim from the CEO review is fixed.
 

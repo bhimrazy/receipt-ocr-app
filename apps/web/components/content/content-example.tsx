@@ -50,9 +50,8 @@ export function ContentExampleView({ example }: { example: ContentExample }) {
     n === null ? "—" : (formatMoney(n, receipt.currency) ?? "—");
   const noun = example.fileName.toLowerCase().endsWith(".pdf") ? "PDF" : "photo";
   const checks = exampleChecks(receipt, example.fileName);
-  const exportLabel = example.exportView === "json" ? "Copy JSON" : "Receipts CSV export";
-  const exportText =
-    example.exportView === "json" ? JSON.stringify(receipt, null, 2) : exampleCsv(example);
+  const exportLabel = "Receipts CSV export";
+  const exportText = exampleCsv(example);
 
   return (
     <figure className="flex flex-col gap-4">

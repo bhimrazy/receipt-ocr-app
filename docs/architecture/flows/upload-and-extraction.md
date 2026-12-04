@@ -206,13 +206,13 @@ flowchart TD
   time -- no --> fail
   time -- yes --> model["Call the model<br/>timeout = min(step timeout, time left)<br/>1 retry inside the call"]
   model -- ok --> success([extraction + attempts])
-  model -- "timeout, rate-limited,<br/>provider-error, not-configured,<br/>refused, unsupported-file" --> next
-  model -- "invalid-output, bad-image" --> fail
+  model -- "timeout, rate-limited,<br/>provider-error, not-configured,<br/>refused, unsupported-file,<br/>invalid-output" --> next
+  model -- "bad-image" --> fail
 ```
 
 - Each step's default timeout is 30 s (`DEFAULT_STEP_TIMEOUT_MS`), settable from 5 to 50 s per step in Admin →
   Settings.
-- Image problems stop the chain because a second model would usually fail the same way and cost a second call.
+- A bad image stops the chain because a second model would usually fail the same way and cost a second call. A reply that breaks the schema (`invalid-output`) goes on to the next model.
 - One model call is [packages/ai](../ai.md)'s `extractReceipt`; it classifies the error into a kind and returns any
   token usage the provider reported, even on failure.
 
@@ -237,7 +237,7 @@ How these rows become "used today" is in [core: quota ledger semantics](../core.
 
 [`app/app/receipts/[id]/page.tsx`](../../../apps/web/app/app/receipts/[id]/page.tsx) loads the receipt through
 `getReceiptForWorkspace`, which runs core's `getReceiptWithImage`: the scoped row with its items, plus a signed image URL valid for 10 minutes. A receipt with
-overall confidence under 0.9 is flagged "needs review" (`NEEDS_REVIEW_BELOW`). Users correct fields through
+any `review_reasons` (missing merchant, date, total or currency, totals that don't add up, an unclear date, a possible duplicate) is flagged "needs review" until someone marks it reviewed. Users correct fields through
 `PATCH /api/receipts/:id`; members may edit only their own uploads, owners and admins any.
 
 ## Failure cases

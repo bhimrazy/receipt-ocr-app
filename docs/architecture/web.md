@@ -280,7 +280,7 @@ no MDX and no new dependency.
 | [`components/content/content-page.tsx`](../../apps/web/components/content/content-page.tsx)         | `ContentPageView` and `ContentHubView`: the landing page's header, footer and styling, breadcrumbs, native `<details>` FAQ, related cards and a sign-up CTA                                                                  |
 | [`components/content/content-sections.tsx`](../../apps/web/components/content/content-sections.tsx) | Section layouts and the fact tiles under the hero                                                                                                                                                                            |
 | [`components/content/content-art.tsx`](../../apps/web/components/content/content-art.tsx)           | Inline SVG hero art (`pipeline`, `trip`, `client`, `tax-year`, `team`), tile diagrams and field-map connectors; decorative, `aria-hidden`, theme tokens only                                                                 |
-| [`components/content/content-example.tsx`](../../apps/web/components/content/content-example.tsx)   | A sample receipt laid out like the receipt page (its checks, Details, Line items), with Copy JSON or the Receipts CSV from the real `receiptsToCsv`                                                                          |
+| [`components/content/content-example.tsx`](../../apps/web/components/content/content-example.tsx)   | A sample receipt laid out like the receipt page (its checks, Details, Line items), with the Receipts CSV from the real `receiptsToCsv`                                                                                       |
 
 A section's `paragraphs` render at reading width; its `layout` then adds `steps` (numbered icon cards), `tiles` (icon
 cards with an optional chip and three-node diagram), `does-doesnt` (two lists) or `fieldmap` (printed receipt lines
@@ -310,8 +310,8 @@ Rules, checked by [`tests/lib/content/content.test.ts`](../../apps/web/tests/lib
 - 500 to 900 words of visible copy (prose, steps, tiles, lists and FAQs), 3 to 5 FAQs, step bodies of at most 25
   words, 3 to 5 items in each does / doesn't list, related links that resolve, and low word overlap between pages, so a
   page can't be a keyword-swapped copy of another.
-- Only what the product does: no Excel or .xlsx, no API, no integrations. "Needs review" means overall confidence
-  below 90% (`NEEDS_REVIEW_BELOW`); line and totals checks are on the receipt page. Sample receipts must add up the way
+- Only what the product does: no Excel or .xlsx, no API, no integrations. "Needs review" means the receipt has
+  review reasons (missing fields, totals that don't add up, an unclear date) and is not yet marked reviewed; line and totals checks are on the receipt page. Sample receipts must add up the way
   the receipt page checks them.
 
 ## Queue drain route

@@ -373,7 +373,7 @@ function PipelineArt() {
         .csv
       </text>
       <text className={LABEL} fontSize="8" textAnchor="middle" x="276" y="184">
-        CSV or JSON
+        CSV export
       </text>
     </>
   );

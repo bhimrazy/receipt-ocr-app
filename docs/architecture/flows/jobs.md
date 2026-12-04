@@ -167,7 +167,7 @@ never the address or content).
 `billing.apply_event` ([`kinds/billing-apply.ts`](../../../packages/core/src/jobs/kinds/billing-apply.ts)) applies one
 stored Paddle webhook (`billing_events` row) to `billing_subscriptions`. The payload is the event row id only. It is
 enqueued in the same transaction that stores the event, with the idempotency key `billing:event:<id>`, and started with
-`after()` right after the webhook response. Up to 8 attempts (30 s lease, backoff 5 s doubling to 10 min). A database
+`after()` right after the webhook response. Up to 8 attempts (30 s lease, backoff 5 s doubling to 30 min). A database
 error retries; the outcome (`applied`, `stale`, `ignored`, `unmatched`) is logged. See [Billing](billing.md).
 
 `billing.refund_wait_check` ([`kinds/billing-refund-check.ts`](../../../packages/core/src/jobs/kinds/billing-refund-check.ts))

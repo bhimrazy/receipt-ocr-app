@@ -93,6 +93,17 @@ describe("ReceiptResult", () => {
     expect(html).not.toContain("Raw extraction");
   });
 
+  it("shows no currency, and no symbol on amounts, when none was read", () => {
+    const html = render(receipt({ currency: null, total: "12.50", subtotal: "10.00" }));
+    expect(html).not.toContain("USD");
+    expect(html).not.toContain("$");
+    expect(html).toContain("12.50");
+    expect(html).toMatch(/Currency<\/dt><dd[^>]*><span[^>]*>Not found/);
+
+    expect(render(receipt({ currency: "EUR", total: "12.50" }))).toContain("12.50");
+    expect(render(receipt({ currency: "USD", total: "12.50" }))).toContain("$12.50");
+  });
+
   it("shows only the optional fields the receipt has", () => {
     const sparse = render(receipt());
     for (const label of ["Merchant", "Date", "Category", "Currency", "Total"])
