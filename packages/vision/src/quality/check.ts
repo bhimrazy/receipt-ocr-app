@@ -1,0 +1,102 @@
+import type { Detection } from "../detect/detect-quad";
+import type { Pixels, Quad } from "../geometry";
+import { exposure, type Exposure } from "./exposure";
+import { glare, type Glare } from "./glare";
+import { QUALITY_EDGE, toLuma, toRgba } from "./luma";
+import { quadMask } from "./mask";
+import { sharpness, type Sharpness } from "./sharpness";
+
+/** In the order they are reported: how much each hurts OCR, worst first. */
+export const PHOTO_ISSUES = ["blurry", "dark", "glare", "overexposed", "no_outline"] as const;
+export type PhotoIssue = (typeof PHOTO_ISSUES)[number];
+
+export type PhotoThresholds = {
+  /** Warn "blurry" below this contrast-normalised Laplacian variance. */
+  minSharpness: number;
+  /** Warn "dark" when the masked luma p95 (the paper's tone) is below this. */
+  maxDarkP95: number;
+  /** Warn "overexposed" when more than this share is clipped and contrast is under `minContrast`. */
+  maxClipped: number;
+  minContrast: number;
+  /** Warn "glare" when the largest highlight covers more than this share of the receipt. */
+  maxGlareShare: number;
+};
+
+/**
+ * Starting values, set so that a missed bad photo is preferred to a warning on a good one.
+ * They are not calibrated on real photos yet (see docs/research on photo check).
+ */
+export const PHOTO_THRESHOLDS: PhotoThresholds = {
+  minSharpness: 0.08,
+  maxDarkP95: 90,
+  maxClipped: 0.5,
+  minContrast: 50,
+  maxGlareShare: 0.05,
+};
+
+/** Bump when an algorithm or threshold changes, so telemetry compares like with like. */
+export const PHOTO_CHECK_VERSION = "q1";
+
+/** Floor for the contrast a Laplacian score is divided by, so a blank receipt doesn't blow it up. */
+const MIN_RANGE = 40;
+
+export type PhotoCheck = {
+  version: string;
+  /** Ordered by how much each hurts OCR. */
+  issues: PhotoIssue[];
+  sharpness: Sharpness & {
+    /** `score` over the squared print contrast: faded print in focus is not blur. */
+    normalised: number;
+  };
+  exposure: Exposure;
+  glare: Glare;
+};
+
+const FULL: Quad = [
+  { x: 0, y: 0 },
+  { x: 1, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+];
+
+/**
+ * Checks a photo of a receipt without a model. `rgb` is the crop box, at most about
+ * `QUALITY_EDGE` on its long edge (larger input is area-averaged down first). `quad` is the
+ * receipt's outline in 0..1 of that box (null: the whole box). `level` is the detector's, and
+ * `expectOutline` says a missing outline is worth a warning (a camera photo the user did not
+ * crop by hand).
+ */
+export function checkPhoto(
+  rgb: Pixels,
+  quad: Quad | null,
+  level: Detection["level"],
+  { expectOutline = false, thresholds = PHOTO_THRESHOLDS } = {} as {
+    expectOutline?: boolean;
+    thresholds?: PhotoThresholds;
+  },
+): PhotoCheck {
+  const small = toRgba(rgb, QUALITY_EDGE);
+  const grey = toLuma(small, QUALITY_EDGE);
+  const mask = quadMask(quad ?? FULL, grey.width, grey.height);
+  const sharp = sharpness(grey, mask);
+  const light = exposure(grey, mask);
+  const flare = glare(small, mask);
+  const range = Math.max(MIN_RANGE, light.p95 - light.p5);
+  const normalised = sharp.score / (range * range);
+
+  const issues: PhotoIssue[] = [];
+  if (sharp.tiles > 0 && normalised < thresholds.minSharpness) issues.push("blurry");
+  if (light.p95 < thresholds.maxDarkP95) issues.push("dark");
+  if (flare.largest > thresholds.maxGlareShare) issues.push("glare");
+  if (light.clipped > thresholds.maxClipped && light.p95 - light.p5 < thresholds.minContrast)
+    issues.push("overexposed");
+  if (expectOutline && level === "none") issues.push("no_outline");
+
+  return {
+    version: PHOTO_CHECK_VERSION,
+    issues,
+    sharpness: { ...sharp, normalised },
+    exposure: light,
+    glare: flare,
+  };
+}
