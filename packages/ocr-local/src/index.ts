@@ -2,7 +2,8 @@ export { ModelIntegrityError, ModelShapeError } from "./load";
 export { SUMOOCR_TINY, type ModelDescriptor, type ModelFile } from "./models";
 export {
   inputSize,
-  MAX_INPUT_SIDE,
+  MAX_INPUT_PIXELS,
+  MAX_LINE_ASPECT,
   readPage,
   type Engine,
   type OcrLine,

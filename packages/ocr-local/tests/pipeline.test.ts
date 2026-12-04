@@ -110,42 +110,75 @@ describe("readPage", () => {
     expect(result.lines).toEqual([]);
   });
 
-  it("reads a long receipt in tiles, each line once, including lines in and across overlaps", async () => {
+  it("reads a long receipt in tiles, each line once, wherever the tile edges fall", async () => {
+    // Lines in, across and next to the overlaps; shifting the page moves every edge past them.
+    const centres = [100, 700, 740, 795, 1200, 1400, 1960];
+    for (let offset = 0; offset < 60; offset += 3) {
+      const { engine, detectorInputs } = stubEngine();
+      const bars = centres.map((c) => ({ x: 50, y: offset + c - 8, w: 300, h: 16 }));
+      const result = await readPage(page(400, 2000 + offset, bars), SUMOOCR_TINY, decoder, engine);
+      expect(detectorInputs.length).toBeGreaterThan(1);
+      // Each tile is detected at its own scale, not the whole page squeezed to 1280 px tall.
+      for (const size of detectorInputs) expect(size.width).toBeGreaterThanOrEqual(384);
+      const ys = result.lines.map((l) => centreY(l.box) - offset);
+      expect(ys).toHaveLength(centres.length);
+      ys.forEach((y, i) => expect(y).toBeCloseTo(centres[i]!, -1));
+    }
+  });
+
+  it("tiles a long receipt shot sideways along its width", async () => {
     const { engine, detectorInputs } = stubEngine();
-    // Tiles of 800 px from y = 0, 700 and 1200 (see pageTiles).
-    const centres = [100, 740, 795, 1400, 1960];
-    const bars = centres.map((c) => ({ x: 50, y: c - 8, w: 300, h: 16 }));
-    const result = await readPage(page(400, 2000, bars), SUMOOCR_TINY, decoder, engine);
-    expect(detectorInputs).toHaveLength(3);
-    // Each tile is detected at its own scale, not the whole page squeezed to 1280 px tall.
-    for (const size of detectorInputs) expect(size.width).toBeGreaterThanOrEqual(384);
-    expect(result.lines).toHaveLength(centres.length);
-    result.lines.forEach((line, i) => expect(centreY(line.box)).toBeCloseTo(centres[i]!, -1));
+    const centres = [100, 740, 795, 1400, 1950];
+    const bars = centres.map((c) => ({ x: c - 20, y: 150, w: 40, h: 16 }));
+    const result = await readPage(page(2000, 400, bars), SUMOOCR_TINY, decoder, engine);
+    expect(detectorInputs.length).toBeGreaterThan(1);
+    const xs = result.lines.map((l) => l.box.reduce((sum, p) => sum + p.x, 0) / 4);
+    expect(xs).toHaveLength(centres.length);
+    xs.forEach((x, i) => expect(x).toBeCloseTo(centres[i]!, -1));
   });
 });
 
 describe("pageTiles", () => {
   it("keeps an ordinary page whole", () => {
-    expect(pageTiles(1000, 2500)).toEqual([
-      { y0: 0, y1: 2500, keepFrom: -Infinity, keepTo: Infinity },
-    ]);
+    expect(pageTiles(1000, 2500, 1280)).toEqual([{ x0: 0, y0: 0, x1: 1000, y1: 2500 }]);
+    expect(pageTiles(2500, 1000, 1280)).toEqual([{ x0: 0, y0: 0, x1: 2500, y1: 1000 }]);
+    // Long but within the detector's own limit: one pass already reads it at full size.
+    expect(pageTiles(400, 1200, 1280)).toEqual([{ x0: 0, y0: 0, x1: 400, y1: 1200 }]);
   });
 
-  it("covers a long page with overlapping tiles whose kept bands meet exactly", () => {
-    const tiles = pageTiles(1080, 6000);
-    expect(tiles[0]!.y0).toBe(0);
-    expect(tiles.at(-1)!.y1).toBe(6000);
-    for (const t of tiles) expect(t.y1 - t.y0).toBe(2160);
-    for (let i = 1; i < tiles.length; i++) {
-      expect(tiles[i]!.y0).toBeLessThan(tiles[i - 1]!.y1);
-      expect(tiles[i]!.keepFrom).toBe(tiles[i - 1]!.keepTo);
+  it("covers a long page with evenly spread tiles that overlap by a quarter width or more", () => {
+    for (const height of [2701, 4321, 6000, 6001]) {
+      const tiles = pageTiles(1080, height, 1280);
+      expect(tiles[0]!.y0).toBe(0);
+      expect(tiles.at(-1)!.y1).toBe(height);
+      const steps = tiles.slice(1).map((t, i) => t.y0 - tiles[i]!.y0);
+      for (const t of tiles) expect([t.x0, t.x1, t.y1 - t.y0]).toEqual([0, 1080, 2160]);
+      for (const step of steps) {
+        expect(step).toBeLessThanOrEqual(2160 - 270);
+        // No near-duplicate last tile.
+        expect(step).toBeGreaterThan(Math.min(...steps) - 2);
+      }
     }
+  });
+
+  it("tiles a wide page along its width", () => {
+    const tiles = pageTiles(6000, 1080, 1280);
+    expect(tiles.length).toBeGreaterThan(1);
+    for (const t of tiles) expect([t.y0, t.y1, t.x1 - t.x0]).toEqual([0, 1080, 2160]);
+    expect(tiles.at(-1)!.x1).toBe(6000);
   });
 });
 
 describe("inputSize", () => {
-  it("caps the long side at 2560 px and leaves smaller images alone", () => {
-    expect(inputSize(3024, 4032)).toEqual({ width: 1920, height: 2560 });
+  it("fits a 2560 x 2560 pixel budget and leaves smaller images alone", () => {
+    expect(inputSize(3024, 4032)).toEqual({ width: 2217, height: 2956 });
     expect(inputSize(800, 600)).toEqual({ width: 800, height: 600 });
+  });
+
+  it("keeps a long receipt's width instead of shrinking it by its length", () => {
+    expect(inputSize(420, 5429)).toEqual({ width: 420, height: 5429 });
+    const tall = inputSize(1080, 12000);
+    expect(tall.width).toBeGreaterThan(700);
+    expect(tall.width * tall.height).toBeLessThanOrEqual(2560 * 2560 + 12000);
   });
 });
