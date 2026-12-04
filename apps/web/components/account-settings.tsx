@@ -18,6 +18,7 @@ import { withStepUp } from "@/components/step-up/step-up";
 import { cancelSubscriptionFirst, soleOwnerMessage } from "@/lib/account-deletion";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { authClient } from "@/lib/auth-client";
+import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 
 function Status({ ok, error, id }: { ok: string | null; error: string | null; id?: string }) {
   if (error) {
@@ -80,6 +81,7 @@ function ProfileCard({ initialName }: { initialName: string }) {
               aria-invalid={error ? true : undefined}
               autoComplete="name"
               id="name"
+              maxLength={DISPLAY_NAME_MAX}
               onChange={(event) => setName(event.target.value)}
               placeholder="Your name"
               value={name}

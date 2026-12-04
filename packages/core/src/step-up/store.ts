@@ -17,7 +17,8 @@ import {
 } from "@receipt-ocr/db";
 import { timingSafeEqual } from "node:crypto";
 import { Effect } from "effect";
-import { insertAudit, transact, type AuditActor } from "../audit";
+import { insertAudit, transact, type AuditActor, type Tx } from "../audit";
+import { LOCK_NAMESPACES } from "../locks";
 import { Db } from "../services";
 import {
   STEP_UP_CODE_MAX_ATTEMPTS,
@@ -75,73 +76,130 @@ export interface StepUpEventInput {
   ip?: string | null;
 }
 
-/** A passed check: marks the session fresh and writes the audit row, together. */
-export const markStepUp = (input: StepUpEventInput & { sessionId: string }) =>
+/** Serialises one user's step-up sends, attempts and passes. */
+const lockUser = (tx: Pick<Tx, "execute">, userId: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.stepUp}, hashtext(${userId}))`);
+
+/** A verified TOTP step-up already used this time step or a later one. */
+async function totpStepUsedIn(db: Pick<Tx, "select">, userId: string, counter: number) {
+  const [row] = await db
+    .select({ id: stepUpEvents.id })
+    .from(stepUpEvents)
+    .where(
+      and(
+        eq(stepUpEvents.userId, userId),
+        eq(stepUpEvents.method, "totp"),
+        eq(stepUpEvents.outcome, "verified"),
+        gte(stepUpEvents.totpCounter, counter),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * A passed check: marks the session fresh and turns the attempt `claimStepUpAttempt` recorded
+ * into the verified audit row, together. Returns false, changing nothing, when a TOTP step was
+ * already used: checked again here under the user's lock, so one code passes once.
+ */
+export const markStepUp = (
+  input: Omit<StepUpEventInput, "outcome"> & { sessionId: string; attemptId: string },
+) =>
   transact(async (tx) => {
+    await lockUser(tx, input.userId);
+    if (input.totpCounter != null && (await totpStepUsedIn(tx, input.userId, input.totpCounter))) {
+      return false;
+    }
     await tx
       .update(session)
       .set({ stepUpAt: new Date(), stepUpMethod: input.method })
       .where(and(eq(session.id, input.sessionId), eq(session.userId, input.userId)));
-    await tx.insert(stepUpEvents).values({ ...input, outcome: "verified" });
+    await tx
+      .update(stepUpEvents)
+      .set({ outcome: "verified", totpCounter: input.totpCounter ?? null })
+      .where(and(eq(stepUpEvents.id, input.attemptId), eq(stepUpEvents.userId, input.userId)));
+    return true;
   });
 
 export const recordStepUpEvent = (input: StepUpEventInput) =>
   Effect.flatMap(Db, ({ use }) => use((db) => db.insert(stepUpEvents).values(input)));
+
+async function lockedForIn(db: Pick<Tx, "select">, userId: string, now: Date) {
+  const windowStart = new Date(now.getTime() - STEP_UP_LOCKOUT_MS);
+  const [pass] = await db
+    .select({ at: stepUpEvents.createdAt })
+    .from(stepUpEvents)
+    .where(and(eq(stepUpEvents.userId, userId), eq(stepUpEvents.outcome, "verified")))
+    .orderBy(desc(stepUpEvents.createdAt))
+    .limit(1);
+  // A pass clears earlier failures: only consecutive ones count.
+  const since = pass && pass.at > windowStart ? pass.at : windowStart;
+  const failures = await db
+    .select({ at: stepUpEvents.createdAt })
+    .from(stepUpEvents)
+    .where(
+      and(
+        eq(stepUpEvents.userId, userId),
+        eq(stepUpEvents.outcome, "failed"),
+        gt(stepUpEvents.createdAt, since),
+      ),
+    )
+    .orderBy(desc(stepUpEvents.createdAt))
+    .limit(STEP_UP_MAX_FAILURES);
+  if (failures.length < STEP_UP_MAX_FAILURES) return 0;
+  // Locked until the oldest of the last N failures leaves the window.
+  const oldest = failures.at(-1)!.at.getTime();
+  return Math.max(1, Math.ceil((oldest + STEP_UP_LOCKOUT_MS - now.getTime()) / 1000));
+}
 
 /**
  * Seconds until this user may try again, or 0. Counts failures since their last
  * pass, within the lockout window, across sessions and methods.
  */
 export const stepUpLockedFor = (userId: string, now = new Date()) =>
+  Effect.flatMap(Db, ({ use }) => use((db) => lockedForIn(db, userId, now)));
+
+export type StepUpAttempt = { ok: true; attemptId: string } | { ok: false; lockedFor: number };
+
+/**
+ * Spends one guess before the code is checked: under a per-user lock, refuses while locked out,
+ * else records the attempt as failed. Concurrent guesses are counted one at a time, so they can't
+ * all pass the lockout check; `markStepUp` turns the attempt into a pass.
+ */
+export const claimStepUpAttempt = (
+  input: Omit<StepUpEventInput, "outcome" | "totpCounter">,
+  now = new Date(),
+) =>
+  transact(async (tx): Promise<StepUpAttempt> => {
+    await lockUser(tx, input.userId);
+    const lockedFor = await lockedForIn(tx, input.userId, now);
+    if (lockedFor > 0) return { ok: false, lockedFor };
+    const [row] = await tx
+      .insert(stepUpEvents)
+      .values({ ...input, outcome: "failed" })
+      .returning({ id: stepUpEvents.id });
+    return { ok: true, attemptId: row!.id };
+  });
+
+/** Takes back a claimed attempt whose code was never judged (an infrastructure error), so it isn't a guess. */
+export const releaseStepUpAttempt = (userId: string, attemptId: string) =>
   Effect.flatMap(Db, ({ use }) =>
-    use(async (db) => {
-      const windowStart = new Date(now.getTime() - STEP_UP_LOCKOUT_MS);
-      const [pass] = await db
-        .select({ at: stepUpEvents.createdAt })
-        .from(stepUpEvents)
-        .where(and(eq(stepUpEvents.userId, userId), eq(stepUpEvents.outcome, "verified")))
-        .orderBy(desc(stepUpEvents.createdAt))
-        .limit(1);
-      // A pass clears earlier failures: only consecutive ones count.
-      const since = pass && pass.at > windowStart ? pass.at : windowStart;
-      const failures = await db
-        .select({ at: stepUpEvents.createdAt })
-        .from(stepUpEvents)
+    use((db) =>
+      db
+        .delete(stepUpEvents)
         .where(
           and(
+            eq(stepUpEvents.id, attemptId),
             eq(stepUpEvents.userId, userId),
             eq(stepUpEvents.outcome, "failed"),
-            gt(stepUpEvents.createdAt, since),
           ),
-        )
-        .orderBy(desc(stepUpEvents.createdAt))
-        .limit(STEP_UP_MAX_FAILURES);
-      if (failures.length < STEP_UP_MAX_FAILURES) return 0;
-      // Locked until the oldest of the last N failures leaves the window.
-      const oldest = failures.at(-1)!.at.getTime();
-      return Math.max(1, Math.ceil((oldest + STEP_UP_LOCKOUT_MS - now.getTime()) / 1000));
-    }),
+        ),
+    ),
   );
 
 /** True when a verified TOTP step-up already used this time step or a later one (replay). */
 export const totpStepUsed = (userId: string, counter: number) =>
-  Effect.flatMap(Db, ({ use }) =>
-    use(async (db) => {
-      const [row] = await db
-        .select({ id: stepUpEvents.id })
-        .from(stepUpEvents)
-        .where(
-          and(
-            eq(stepUpEvents.userId, userId),
-            eq(stepUpEvents.method, "totp"),
-            eq(stepUpEvents.outcome, "verified"),
-            gte(stepUpEvents.totpCounter, counter),
-          ),
-        )
-        .limit(1);
-      return Boolean(row);
-    }),
-  );
+  Effect.flatMap(Db, ({ use }) => use((db) => totpStepUsedIn(db, userId, counter)));
 
 /** The sealed TOTP secret of a verified authenticator, or null. Decrypted by the caller. */
 export const loadTotpSecret = (userId: string) =>
@@ -172,9 +230,7 @@ export const issueStepUpCode = (input: {
     const now = input.now ?? new Date();
     const since = new Date(now.getTime() - STEP_UP_CODE_WINDOW_MS);
     // Serialises concurrent sends for one user, so the window count holds.
-    await tx
-      .execute(sql`select pg_advisory_xact_lock(hashtext(${`step-up:${input.userId}`}))`)
-      .then((r) => r.rows);
+    await lockUser(tx, input.userId);
     const recent = await tx
       .select({ createdAt: stepUpCodes.createdAt })
       .from(stepUpCodes)

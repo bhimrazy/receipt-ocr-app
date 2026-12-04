@@ -53,8 +53,7 @@ The owner's standing decisions, and what has to happen later because of them. Op
 
 ### On a date
 
-- **After 2026-11-18:** bump CI's `postgres:17.10-alpine` to 17.11 (what Supabase runs) by digest, once it
-  clears the 7-day cooldown.
+None right now.
 
 ### When something ships
 
