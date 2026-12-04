@@ -409,7 +409,8 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
         for (let waiting = 0; waiting === 0;) {
           await new Promise((resolve) => setTimeout(resolve, 20));
           const { rows } = await tx.execute<{ n: number }>(
-            sql`select count(*)::int as n from pg_locks where not granted`,
+            // Only a backend blocked by this transaction counts, not any waiter in the cluster.
+            sql`select count(*)::int as n from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))`,
           );
           waiting = Number(rows[0]?.n ?? 0);
         }
