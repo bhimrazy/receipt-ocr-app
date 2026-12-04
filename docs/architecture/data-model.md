@@ -253,7 +253,11 @@ the values: readers show a generic line for a code they don't know.
 
 Every completed receipt shows one review state, the same in the list, the receipt page, the list's filter and Home:
 **Needs review** (above), **Not reviewed** (no reasons, `reviewed_at` null) or **Reviewed** (`reviewed_at` set).
-**Possible duplicate** shows beside any of them while `review_reasons` holds `possible_duplicate`.
+**Possible duplicate** shows beside any of them while `review_reasons` holds `possible_duplicate`. Completion takes a
+per-workspace advisory lock (`LOCK_NAMESPACES.duplicates`, 7307) before it looks for copies, so two copies of one bill
+that finish reading together run one after the other and the second is flagged. An edit is refused (409) while the
+receipt is still being read, since completion writes every field. An edit to a stale round stores it as `failed`, the
+state it already reads as, so the edit doesn't make it look live again and block Retry.
 
 **Recheck** (`receipt.recheck`, [`packages/core/src/recheck.ts`](../../packages/core/src/recheck.ts)) recomputes
 `review_reasons` for every completed receipt from its stored fields and items, with no model call: keyset batches of

@@ -7,6 +7,7 @@ import {
   member,
   organization,
   receipts,
+  sql,
   user,
 } from "@receipt-ocr/db";
 import { Effect } from "effect";
@@ -77,6 +78,90 @@ const queueFileDeletes = async (tx: Tx, organizationIds: string[]) => {
   return rows.length;
 };
 
+/**
+ * Deletes a workspace's receipts in transactions of up to MAX_BULK_DELETE, each queueing its
+ * files' `storage.delete` job, until none are left. A full workspace cascades through every
+ * receipt's items and group links, too much for one statement under the 10 s statement timeout;
+ * the organization delete that follows then cascades only small tables. Uploads that land
+ * between batches are caught by that final transaction. Returns how many files were queued.
+ */
+const deleteReceiptsInBatches = (organizationIds: string[]) =>
+  Effect.gen(function* () {
+    let files = 0;
+    for (const organizationId of organizationIds) {
+      for (;;) {
+        const deleted = yield* transact(async (tx) => {
+          const rows = await tx
+            .delete(receipts)
+            .where(
+              inArray(
+                receipts.id,
+                tx
+                  .select({ id: receipts.id })
+                  .from(receipts)
+                  .where(eq(receipts.organizationId, organizationId))
+                  .orderBy(receipts.id)
+                  .limit(MAX_BULK_DELETE),
+              ),
+            )
+            .returning({ key: receipts.imageObjectKey });
+          const keys = rows.flatMap((row) => (row.key ? [row.key] : []));
+          if (keys.length > 0) await enqueueJob(tx, storageDeleteJob(keys, organizationId));
+          return { rows: rows.length, files: keys.length };
+        });
+        files += deleted.files;
+        if (deleted.rows < MAX_BULK_DELETE) break;
+      }
+    }
+    return files;
+  });
+
+/**
+ * Opens the batch phase in the checking transaction. Locks the workspace rows, so an invitation
+ * accept (its member insert waits on the foreign key) lands either before the check or after the
+ * invitations are gone, and deletes the pending invitations so none can be accepted mid-batch.
+ * With `audit`, a `<action>_started` row records what the batches will delete, so receipts are
+ * never deleted unaudited even if the final transaction refuses or never runs.
+ */
+const startDeletion = async (
+  tx: Tx,
+  organizationIds: string[],
+  audit: AuditActor | undefined,
+  entry: {
+    action: "user.delete" | "workspace.delete";
+    targetType: "user" | "workspace";
+    targetId: string;
+    targetLabel: string;
+  },
+) => {
+  if (organizationIds.length === 0) return;
+  await tx
+    .select({ id: organization.id })
+    .from(organization)
+    .where(inArray(organization.id, organizationIds))
+    .orderBy(organization.id)
+    .for("update");
+  await tx.delete(invitation).where(inArray(invitation.organizationId, organizationIds));
+  if (!audit) return;
+  const [counts] = await tx
+    .select({
+      receipts: sql<number>`count(*)::int`,
+      files: sql<number>`count(${receipts.imageObjectKey})::int`,
+    })
+    .from(receipts)
+    .where(inArray(receipts.organizationId, organizationIds));
+  await insertAudit(tx, {
+    ...audit,
+    ...entry,
+    action: `${entry.action}_started`,
+    metadata: {
+      workspaces: organizationIds.length,
+      receipts: counts?.receipts ?? 0,
+      files: counts?.files ?? 0,
+    },
+  });
+};
+
 /** The workspace name and member email an audit row is labelled with. */
 const labels = async (tx: Tx, organizationId: string, userId: string) => {
   const [row] = await tx
@@ -88,32 +173,52 @@ const labels = async (tx: Tx, organizationId: string, userId: string) => {
   return { workspace: row?.workspace ?? organizationId, email: row?.email ?? userId };
 };
 
+/** The workspace, or a refusal: gone, or a subscription that can still charge. */
+const deletableWorkspace = async (tx: Tx, organizationId: string, lock: boolean) => {
+  const query = tx
+    .select({ name: organization.name })
+    .from(organization)
+    .where(eq(organization.id, organizationId));
+  const [org] = lock ? await query.for("update") : await query;
+  if (!org) throw new NotFound({ message: "That workspace no longer exists." });
+  if (await hasChargingSubscription(tx, organizationId)) throw subscriptionConflict([org.name]);
+  return org;
+};
+
 /**
- * Deletes a workspace (members, invitations and receipts cascade) and queues its stored files'
- * deletion in the same transaction. With `audit`, the `workspace.delete` row commits with it.
+ * Deletes a workspace: its receipts in batches first (once the checks pass), then the workspace
+ * (members, invitations and what is left cascade) with its remaining files' deletion queued in
+ * the same transaction. With `audit`, a `workspace.delete_started` row commits with the checks
+ * and the `workspace.delete` row with the delete; its `files` counts this run's files only.
  */
 export const deleteWorkspace = (organizationId: string, audit?: AuditActor) =>
-  transact(async (tx) => {
-    const [org] = await tx
-      .select({ name: organization.name })
-      .from(organization)
-      .where(eq(organization.id, organizationId))
-      .for("update");
-    if (!org) throw new NotFound({ message: "That workspace no longer exists." });
-    if (await hasChargingSubscription(tx, organizationId)) throw subscriptionConflict([org.name]);
-    const files = await queueFileDeletes(tx, [organizationId]);
-    await tx.delete(organization).where(eq(organization.id, organizationId));
-    if (audit) {
-      await insertAudit(tx, {
-        ...audit,
+  Effect.gen(function* () {
+    yield* transact(async (tx) => {
+      const org = await deletableWorkspace(tx, organizationId, true);
+      await startDeletion(tx, [organizationId], audit, {
         action: "workspace.delete",
         targetType: "workspace",
         targetId: organizationId,
         targetLabel: org.name,
-        metadata: { files },
       });
-    }
-    return { files };
+    });
+    const batched = yield* deleteReceiptsInBatches([organizationId]);
+    return yield* transact(async (tx) => {
+      const org = await deletableWorkspace(tx, organizationId, true);
+      const files = batched + (await queueFileDeletes(tx, [organizationId]));
+      await tx.delete(organization).where(eq(organization.id, organizationId));
+      if (audit) {
+        await insertAudit(tx, {
+          ...audit,
+          action: "workspace.delete",
+          targetType: "workspace",
+          targetId: organizationId,
+          targetLabel: org.name,
+          metadata: { files },
+        });
+      }
+      return { files };
+    });
   });
 
 /**
@@ -187,30 +292,82 @@ const subscriptionConflict = (names: string[]) =>
     message: `${names.join(", ")} ${names.length === 1 ? "has" : "have"} a Pro subscription that can still charge. Cancel it in Paddle first.`,
   });
 
+/**
+ * The user's solo workspaces, after the checks that refuse the deletion, under the member locks.
+ * `decided` are the workspaces the first check found solo: their receipts are already deleted, so
+ * the final transaction deletes them even if someone joined during the batches (which a pending
+ * invitation can no longer cause, see `startDeletion`), rather than leave an emptied workspace.
+ */
+const soloWorkspacesToDelete = async (tx: Tx, userId: string, decided: string[] = []) => {
+  const mine = await tx
+    .select({ organizationId: member.organizationId })
+    .from(member)
+    .where(eq(member.userId, userId));
+  const organizationIds = [...new Set(mine.map((m) => m.organizationId))];
+  const rows = organizationIds.length > 0 ? await lockMembers(tx, organizationIds) : [];
+
+  const split = splitForDeletion(
+    userId,
+    organizationIds.filter((id) => !decided.includes(id)),
+    rows,
+  );
+  const blocked = split.blocked;
+  const stillThere =
+    decided.length === 0
+      ? []
+      : await tx
+          .select({ id: organization.id })
+          .from(organization)
+          .where(inArray(organization.id, decided));
+  const solo = [...new Set([...split.solo, ...stillThere.map((row) => row.id)])];
+  if (blocked.length > 0) {
+    const names = await tx
+      .select({ name: organization.name })
+      .from(organization)
+      .where(inArray(organization.id, blocked));
+    throw new Conflict({
+      message: `This user owns ${names.map((n) => n.name).join(", ")}, which has other members. Make one of them an owner first.`,
+    });
+  }
+  const subscribed = await chargingWorkspacesOf(tx, userId);
+  if (subscribed.length > 0) throw subscriptionConflict(subscribed.map((w) => w.name));
+  return solo;
+};
+
+/**
+ * The checks run once before the solo workspaces' receipts are deleted in batches, and again
+ * under lock in the transaction that deletes the workspaces.
+ */
 export const prepareUserDeletion = (userId: string, audit?: AuditActor) =>
-  transact(async (tx) => {
-    const mine = await tx
-      .select({ organizationId: member.organizationId })
-      .from(member)
-      .where(eq(member.userId, userId));
-    const organizationIds = [...new Set(mine.map((m) => m.organizationId))];
-    const rows = organizationIds.length > 0 ? await lockMembers(tx, organizationIds) : [];
-
-    const { solo, blocked } = splitForDeletion(userId, organizationIds, rows);
-    if (blocked.length > 0) {
-      const names = await tx
-        .select({ name: organization.name })
-        .from(organization)
-        .where(inArray(organization.id, blocked));
-      throw new Conflict({
-        message: `This user owns ${names.map((n) => n.name).join(", ")}, which has other members. Make one of them an owner first.`,
+  Effect.gen(function* () {
+    const checked = yield* transact(async (tx) => {
+      const solo = await soloWorkspacesToDelete(tx, userId);
+      const [target] = await tx
+        .select({ email: user.email })
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1);
+      await startDeletion(tx, solo, audit, {
+        action: "user.delete",
+        targetType: "user",
+        targetId: userId,
+        targetLabel: target?.email ?? userId,
       });
-    }
-    // Under the member locks, so a solo workspace can't gain a member between check and delete.
-    const subscribed = await chargingWorkspacesOf(tx, userId);
-    if (subscribed.length > 0) throw subscriptionConflict(subscribed.map((w) => w.name));
+      return solo;
+    });
+    const batched = yield* deleteReceiptsInBatches(checked);
+    return yield* finishUserDeletion(userId, checked, batched, audit);
+  });
 
-    const files = solo.length > 0 ? await queueFileDeletes(tx, solo) : 0;
+const finishUserDeletion = (
+  userId: string,
+  decided: string[],
+  batched: number,
+  audit?: AuditActor,
+) =>
+  transact(async (tx) => {
+    const solo = await soloWorkspacesToDelete(tx, userId, decided);
+    const files = batched + (solo.length > 0 ? await queueFileDeletes(tx, solo) : 0);
     if (solo.length > 0) await tx.delete(organization).where(inArray(organization.id, solo));
     const [target] = await tx
       .select({ email: user.email })

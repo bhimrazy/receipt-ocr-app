@@ -206,6 +206,24 @@ describe("batch queue", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("stops once the session is in another workspace, with one message", async () => {
+    const { calls, upload } = manualUploader();
+    const q = createBatchQueue({ mode: "queued", upload, concurrency: 2 });
+    q.add(entries(["a", "b", "c"]));
+    q.start();
+    calls[0]!.settle({ ok: false, error: "Switched", status: 409, workspaceChanged: true });
+    await flush();
+    calls[1]!.settle({ ok: false, error: "Switched", status: 409, workspaceChanged: true });
+    await flush();
+    expect(statuses(q)).toEqual(["waiting", "waiting", "waiting"]);
+    expect(q.getSnapshot()).toMatchObject({
+      stopped: "Switched",
+      stoppedBy: "workspace",
+      running: false,
+    });
+    expect(calls).toHaveLength(2);
+  });
+
   it("clears finished items and ignores results for removed ones", async () => {
     const { calls, upload } = manualUploader();
     const q = createBatchQueue({ mode: "queued", upload });

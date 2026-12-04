@@ -561,13 +561,14 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
 
     const kept = await workspace("kept");
     const fn = `auth_fail_${Date.now()}`;
+    // On receipts: they are deleted in batches before the organization row.
     await db.execute(
       sql.raw(`create function ${fn}() returns trigger language plpgsql as $$
-        begin if old.id = '${kept.id}' then raise exception 'blocked'; end if; return old; end $$`),
+        begin if old.organization_id = '${kept.id}' then raise exception 'blocked'; end if; return old; end $$`),
     );
     await db.execute(
       sql.raw(
-        `create trigger ${fn} before delete on organization for each row execute function ${fn}()`,
+        `create trigger ${fn} before delete on receipts for each row execute function ${fn}()`,
       ),
     );
     try {
@@ -575,7 +576,7 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
         auth.api.deleteOrganization({ headers, body: { organizationId: kept.id } }),
       ).rejects.toThrow();
     } finally {
-      await db.execute(sql.raw(`drop trigger if exists ${fn} on organization`));
+      await db.execute(sql.raw(`drop trigger if exists ${fn} on receipts`));
       await db.execute(sql.raw(`drop function if exists ${fn}()`));
     }
     expect(await exists(kept.id)).toBe(1);

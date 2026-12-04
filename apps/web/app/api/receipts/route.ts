@@ -19,6 +19,7 @@ import {
   runRoute,
   withRequestEvent,
 } from "@/lib/http";
+import { WORKSPACE_HEADER } from "@/lib/capture/upload-request";
 import { drainJobs, ROUTE_BUDGET_MS, runJobNow } from "@/lib/jobs";
 import type { WideEvent } from "@/lib/log";
 import { enforceUploadQuota } from "@/lib/quota";
@@ -31,6 +32,11 @@ import { imageFields, readUploadInfo } from "@/lib/upload-telemetry";
  * exists, this request is what runs the job.
  */
 export const maxDuration = 300;
+
+const UPLOAD_WORKSPACE_CHANGED =
+  "You switched workspace in another tab. Reload this page to upload to the workspace you're in now.";
+const workspaceChanged = () =>
+  NextResponse.json({ error: UPLOAD_WORKSPACE_CHANGED, kind: "workspace" }, { status: 409 });
 
 export const POST = withRequestEvent({ event: "receipt.upload", route: "/api/receipts" }, upload);
 
@@ -52,11 +58,21 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
       jsonError(409, "No active workspace. Pick or create one before uploading."),
     );
   }
+  // Optional, here or in the form: older clients and the load test send none, and then the
+  // session's workspace counts.
+  const shownHeader = request.headers.get(WORKSPACE_HEADER);
+  if (shownHeader && shownHeader !== scope.organizationId) {
+    return discardBody(request, workspaceChanged());
+  }
 
   const form = await readFormData(request, MAX_UPLOAD_BYTES);
   if (form instanceof Response) return form;
   const file = form.get("file");
   if (!(file instanceof File)) return jsonError(400, "A receipt file is required");
+  const shownWorkspace = form.get("organizationId");
+  if (typeof shownWorkspace === "string" && shownWorkspace !== scope.organizationId) {
+    return workspaceChanged();
+  }
   const mode = form.get("mode") === "queued" ? "queued" : "instant";
   event.mode = mode;
   Object.assign(event, readUploadInfo(form));

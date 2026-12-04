@@ -244,15 +244,16 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     const nell = await createUser("nell");
     const receipt = await upload(nell);
     const fn = `adm_fail_${Date.now()}`;
+    // On receipts: the batches delete those before the organization row.
     await db(async (d) => {
       await d.execute(
         sql.raw(`create function ${fn}() returns trigger language plpgsql as $$
-          begin if old.id = '${nell.organizationId}' then raise exception 'blocked'; end if;
+          begin if old.organization_id = '${nell.organizationId}' then raise exception 'blocked'; end if;
           return old; end $$`),
       );
       await d.execute(
         sql.raw(
-          `create trigger ${fn} before delete on organization for each row execute function ${fn}()`,
+          `create trigger ${fn} before delete on receipts for each row execute function ${fn}()`,
         ),
       );
     });
@@ -263,7 +264,7 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
       expect(Exit.isFailure(await runExit(prepareUserDeletion(nell.userId)))).toBe(true);
     } finally {
       await db(async (d) => {
-        await d.execute(sql.raw(`drop trigger if exists ${fn} on organization`));
+        await d.execute(sql.raw(`drop trigger if exists ${fn} on receipts`));
         await d.execute(sql.raw(`drop function if exists ${fn}()`));
       });
     }
@@ -271,6 +272,143 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     expect(await deleteJobs(nell.organizationId)).toEqual([]);
     expect(await objectExists(receipt.imageObjectKey!)).toBe(true);
     expect(await auditRows("workspace.delete", nell.organizationId)).toHaveLength(0);
+  });
+
+  it("deletes a large workspace's receipts in batches before the workspace", async () => {
+    const pina = await createUser("pina");
+    const count = 2 * MAX_BULK_DELETE + 500;
+    await db(async (d) => {
+      await d.execute(sql`
+        with made as (
+          insert into receipts (organization_id, user_id, status, file_name, image_object_key)
+          select ${pina.organizationId}, ${pina.userId}, 'completed', n || '.jpg', ${`${tag}/pina/`} || n || '.jpg'
+          from generate_series(1, ${count}) n
+          returning id)
+        insert into receipt_items (receipt_id, name, quantity, unit_price, total_price)
+        select id, 'Item ' || k, 1, 1, 1 from made, generate_series(1, 4) k`);
+    });
+    // Each batch's statements, not the whole workspace's, run under the statement timeout.
+    const started = Date.now();
+    expect(await run(deleteWorkspace(pina.organizationId, auditor))).toEqual({ files: count });
+    const elapsed = Date.now() - started;
+    expect(await workspaceExists(pina.organizationId)).toBe(false);
+    const [left] = await db((d) =>
+      d
+        .select({ n: sql<number>`count(*)::int` })
+        .from(receipts)
+        .where(eq(receipts.organizationId, pina.organizationId)),
+    );
+    expect(left?.n).toBe(0);
+    const sizes = (await deleteJobs(pina.organizationId))
+      .map((job) => job.keys.length)
+      .sort((x, y) => x - y);
+    expect(sizes).toEqual([500, MAX_BULK_DELETE, MAX_BULK_DELETE]);
+    expect(elapsed).toBeLessThan(30_000);
+  });
+
+  it("a refused account deletion leaves every receipt in place", async () => {
+    const rex = await createUser("rex");
+    const shared = await createUser("rex-shared");
+    // Rex owns a shared workspace alone, which blocks the deletion; his own workspace is solo.
+    await join(rex.userId, shared.organizationId, "owner");
+    await db((d) =>
+      d
+        .update(member)
+        .set({ role: "member" })
+        .where(
+          and(eq(member.organizationId, shared.organizationId), eq(member.userId, shared.userId)),
+        ),
+    );
+    await upload(rex);
+    expect(Exit.isFailure(await runExit(prepareUserDeletion(rex.userId)))).toBe(true);
+    const [kept] = await db((d) =>
+      d
+        .select({ n: sql<number>`count(*)::int` })
+        .from(receipts)
+        .where(eq(receipts.organizationId, rex.organizationId)),
+    );
+    expect(kept?.n).toBe(1);
+    expect(await deleteJobs(rex.organizationId)).toEqual([]);
+  });
+
+  /** Runs `body` while a trigger runs `sql` once per receipt row deleted from `organizationId`. */
+  async function duringBatches<A>(organizationId: string, action: string, body: () => Promise<A>) {
+    const fn = `adm_mid_${Date.now()}`;
+    await db(async (d) => {
+      await d.execute(
+        sql.raw(`create function ${fn}() returns trigger language plpgsql as $$
+          begin if old.organization_id = '${organizationId}' then ${action} end if;
+          return old; end $$`),
+      );
+      await d.execute(
+        sql.raw(
+          `create trigger ${fn} before delete on receipts for each row execute function ${fn}()`,
+        ),
+      );
+    });
+    try {
+      return await body();
+    } finally {
+      await db(async (d) => {
+        await d.execute(sql.raw(`drop trigger if exists ${fn} on receipts`));
+        await d.execute(sql.raw(`drop function if exists ${fn}()`));
+      });
+    }
+  }
+
+  it("an invitation accepted mid-batch can't keep an emptied workspace alive", async () => {
+    const stan = await createUser("stan");
+    const joiner = await createUser("stan-joiner");
+    await upload(stan);
+    await db((d) =>
+      d.insert(invitation).values({
+        id: `${tag}-inv-stan`,
+        organizationId: stan.organizationId,
+        email: `${joiner.userId}@example.com`,
+        role: "owner",
+        expiresAt: new Date(Date.now() + 86_400_000),
+        inviterId: stan.userId,
+      }),
+    );
+    // The batches see no pending invitation (closed by the check), and the joiner arrives anyway.
+    const result = await duringBatches(
+      stan.organizationId,
+      `if exists (select 1 from invitation where organization_id = old.organization_id) then
+         raise exception 'invitation still open'; end if;
+       insert into member (id, organization_id, user_id, role, created_at)
+       select '${tag}-m-joiner', old.organization_id, '${joiner.userId}', 'owner', now()
+       where not exists (select 1 from member where id = '${tag}-m-joiner');`,
+      () => run(prepareUserDeletion(stan.userId, auditor)),
+    );
+    expect(result).toEqual({ workspacesDeleted: 1, files: 1 });
+    expect(await workspaceExists(stan.organizationId)).toBe(false);
+    expect(await workspaceExists(joiner.organizationId)).toBe(true);
+    expect(await auditRows("user.delete_started", stan.userId)).toMatchObject([
+      { metadata: { workspaces: 1, receipts: 1, files: 1 } },
+    ]);
+    expect(await auditRows("user.delete", stan.userId)).toHaveLength(1);
+  });
+
+  it("a refusal at the final check is audited with what the batches deleted", async () => {
+    const tess = await createUser("tess");
+    const shared = await createUser("tess-shared");
+    // Tess co-owns a shared workspace; mid-batch the other owner steps down, which blocks her.
+    await join(tess.userId, shared.organizationId, "owner");
+    await upload(tess);
+    const exit = await duringBatches(
+      tess.organizationId,
+      `update member set role = 'member'
+         where organization_id = '${shared.organizationId}' and user_id = '${shared.userId}';`,
+      () => runExit(prepareUserDeletion(tess.userId, auditor)),
+    );
+    expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("Conflict");
+    expect(await workspaceExists(tess.organizationId)).toBe(true);
+    expect(await auditRows("user.delete", tess.userId)).toHaveLength(0);
+    expect(await auditRows("user.delete_started", tess.userId)).toMatchObject([
+      { metadata: { workspaces: 1, receipts: 1, files: 1 } },
+    ]);
+    // The batch committed its files' deletion job; the refusal doesn't strand them.
+    expect((await deleteJobs(tess.organizationId)).flatMap((job) => job.keys)).toHaveLength(1);
   });
 
   it("splits a large workspace's files into storage.delete jobs of at most MAX_BULK_DELETE keys", async () => {

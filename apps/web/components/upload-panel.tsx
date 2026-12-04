@@ -66,7 +66,8 @@ const BUSY_NOTICE = "Wait for the current upload to finish before scanning more 
 const noSubscription = () => () => {};
 
 /** A file ready to upload, carried by its queue item. */
-type Queued = { file: File; preview: string };
+/** `organizationId`: the workspace shown when the file was added, sent with its upload. */
+type Queued = { file: File; preview: string; organizationId?: string };
 
 /** Rejects what the server would reject anyway, before spending a round trip on it. */
 function typeRejection(file: File): string | null {
@@ -431,9 +432,12 @@ export function UploadPanel({
   usage,
   resetsIn,
   batchMax,
+  organizationId,
   plan = { plan: "pro", owner: false, manages: false, pro: null, offer: null },
 }: {
   usage: Usage | null;
+  /** The workspace this page was rendered for, sent with each upload. */
+  organizationId?: string;
   plan?: LimitPlan;
   /** "in 6 hours", computed on the server so it matches what was rendered. */
   resetsIn: string;
@@ -458,7 +462,7 @@ export function UploadPanel({
     createBatchQueue<Queued, "instant" | "queued">({
       mode: "queued",
       upload: async (item, mode, onProgress) => {
-        const outcome = await postReceipt(item.file, mode, onProgress);
+        const outcome = await postReceipt(item.file, mode, onProgress, item.organizationId);
         if (!outcome.ok && outcome.storage === "no-fit") {
           notify.warning(`Skipped ${item.file.name}`, { description: outcome.error });
         }
@@ -565,7 +569,7 @@ export function UploadPanel({
       }
       const preview = acceptedType(file) === "application/pdf" ? "" : URL.createObjectURL(file);
       if (preview) previews.current.add(preview);
-      accepted.push({ id: crypto.randomUUID(), payload: { file, preview } });
+      accepted.push({ id: crypto.randomUUID(), payload: { file, preview, organizationId } });
     }
     queue.add(accepted);
     return accepted.length;
@@ -820,10 +824,12 @@ export function UploadPanel({
         <Alert className="px-4 py-3" variant="destructive">
           <CircleAlert aria-hidden="true" />
           <p>
-            {snapshot.stopped}{" "}
+            {snapshot.stopped}
             {snapshot.stoppedBy === "storage"
-              ? "These are still in the list; scan them once there's room."
-              : "The rest are still here; scan them when your limit resets."}
+              ? " These are still in the list; scan them once there's room."
+              : snapshot.stoppedBy === "limit"
+                ? " The rest are still here; scan them when your limit resets."
+                : null}
           </p>
         </Alert>
       ) : null}

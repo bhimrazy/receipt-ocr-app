@@ -3,7 +3,8 @@
  * the panel subscribes to snapshots. A 429 for the per-minute limit pauses the queue until
  * `Retry-After` and then resumes on its own; a 429 with a long wait (the daily limit) stops
  * it, leaving the rest waiting so nothing is lost. A file too big for the room left is skipped
- * and never sent again; once storage is full the queue stops, and that file waits with the rest.
+ * and never sent again; once storage is full, or the session moved to another workspace, the
+ * queue stops, and that file waits with the rest.
  */
 
 export type UploadOutcome =
@@ -15,6 +16,8 @@ export type UploadOutcome =
       retryAfterSeconds?: number;
       /** A storage refusal: the workspace is full, or only this file doesn't fit. */
       storage?: "full" | "no-fit";
+      /** The session is in another workspace than the page: every later upload would be refused. */
+      workspaceChanged?: true;
     };
 
 /** `skipped`: too big for the room left; `start()` and `retry()` leave it alone. */
@@ -35,10 +38,10 @@ export type QueueSnapshot<T = unknown> = {
   running: boolean;
   /** Set while paused for the per-minute limit: when uploads resume (epoch ms). */
   pausedUntil: number | null;
-  /** Why the queue stopped early (the daily limit, or full storage); cleared by `start()`. */
+  /** Why the queue stopped early (the daily limit, full storage, another workspace); cleared by `start()`. */
   stopped: string | null;
-  /** What stopped it: a scan limit, which resets, or storage, which doesn't. */
-  stoppedBy: "limit" | "storage" | null;
+  /** What stopped it: a scan limit, which resets; storage, which doesn't; or a workspace switch. */
+  stoppedBy: "limit" | "storage" | "workspace" | null;
 };
 
 /** `mode` is whatever the last `start()` was given (for example instant or queued). */
@@ -126,10 +129,10 @@ export function createBatchQueue<T, M>({
       patch(id, { status: "done", progress: 1, receiptId: outcome.receiptId });
     } else if (outcome.storage === "no-fit") {
       patch(id, { status: "skipped", progress: 0, error: outcome.error });
-    } else if (outcome.storage === "full") {
+    } else if (outcome.storage === "full" || outcome.workspaceChanged) {
       patch(id, { status: "waiting", progress: 0 });
       stopped = outcome.error;
-      stoppedBy = "storage";
+      stoppedBy = outcome.workspaceChanged ? "workspace" : "storage";
       wanted = false;
     } else if (outcome.status === 429) {
       const wait = outcome.retryAfterSeconds ?? MAX_AUTO_WAIT_SECONDS + 1;
