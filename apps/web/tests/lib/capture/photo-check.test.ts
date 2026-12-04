@@ -4,22 +4,24 @@ import { checkPhoto } from "@receipt-ocr/vision";
 
 describe("photoHint", () => {
   it("says nothing when the photo is fine", () => {
-    expect(photoHint([])).toBeNull();
+    expect(photoHint([], true)).toBeNull();
+    expect(photoHint([], false)).toBeNull();
   });
 
-  it("gives one line for one issue", () => {
-    expect(photoHint(["blurry"])).toBe(
-      "Looks blurry. Hold still and retake if the text is hard to read.",
-    );
-    expect(photoHint(["glare"])).toContain("Glare");
+  it("asks for a retake only when Retake is on screen", () => {
+    expect(photoHint(["dark"], true)).toBe("Photo looks dark. Retake it in more light.");
+    expect(photoHint(["dark"], false)).toBe("Photo looks dark, so some text may not be read.");
+    for (const issue of ["dark", "glare", "overexposed", "blurry"] as const) {
+      expect(photoHint([issue], false)).not.toMatch(/retake|more light|hold still/i);
+    }
   });
 
-  it("names the worst issue and counts the rest", () => {
-    expect(photoHint(["blurry", "dark"])).toBe(
-      "Looks blurry. Hold still and retake if the text is hard to read. 1 more issue found.",
+  it("names the other issues instead of counting them", () => {
+    expect(photoHint(["dark", "glare"], true)).toBe(
+      "Photo looks dark. Retake it in more light. Also: glare.",
     );
-    expect(photoHint(["dark", "glare", "overexposed"])).toMatch(
-      /^Looks dark\..* 2 more issues found\.$/,
+    expect(photoHint(["glare", "overexposed", "no_outline"], false)).toBe(
+      "Glare may hide some text. Also: too bright, no edges.",
     );
   });
 });

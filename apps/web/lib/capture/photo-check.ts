@@ -34,22 +34,38 @@ export function photoCheckInfo(check: PhotoCheck, ms: number, retaken = false): 
   };
 }
 
-const LINES: Record<PhotoIssue, string> = {
-  blurry: "Looks blurry. Hold still and retake if the text is hard to read.",
-  dark: "Looks dark. More light helps.",
-  glare: "Glare on the receipt may hide text. Tilt the receipt or the phone.",
-  overexposed: "Looks washed out. Avoid direct light.",
-  no_outline: "We couldn't find the receipt's edges. Check the whole receipt is in the photo.",
+// With Retake on screen the fix is the action, so the line is short. Without it (a picked file or
+// the phone's camera app) the line only states the risk; the screen never asks for what it can't do.
+const RETAKE: Record<PhotoIssue, string> = {
+  dark: "Photo looks dark. Retake it in more light.",
+  glare: "Glare may hide text. Tilt it and retake.",
+  overexposed: "Photo looks too bright. Retake it out of direct light.",
+  blurry: "Photo looks blurry. Hold still and retake.",
+  no_outline: "The receipt's edges weren't found. Retake with the whole receipt in view.",
+};
+const NOTE: Record<PhotoIssue, string> = {
+  dark: "Photo looks dark, so some text may not be read.",
+  glare: "Glare may hide some text.",
+  overexposed: "Photo looks too bright, so some text may not be read.",
+  blurry: "Photo looks blurry, so some text may not be read.",
+  no_outline: "The receipt's edges weren't found. Drag the corners to the receipt.",
+};
+const SHORT: Record<PhotoIssue, string> = {
+  dark: "dark",
+  glare: "glare",
+  overexposed: "too bright",
+  blurry: "blurry",
+  no_outline: "no edges",
 };
 
 /** The issues worth showing: all of them except those still only measured (see `PHOTO_WARNINGS`). */
 export const warnedIssues = (issues: readonly PhotoIssue[]) =>
   issues.filter((issue) => PHOTO_WARNINGS.includes(issue));
 
-/** One line for the worst issue, with a count of the rest; null when there is nothing to say. */
-export function photoHint(issues: readonly PhotoIssue[]): string | null {
+/** One line for the worst issue, naming the rest; null when there is nothing to say. */
+export function photoHint(issues: readonly PhotoIssue[], canRetake: boolean): string | null {
   const [first, ...rest] = issues;
   if (!first) return null;
-  if (rest.length === 0) return LINES[first];
-  return `${LINES[first]} ${rest.length} more ${rest.length === 1 ? "issue" : "issues"} found.`;
+  const line = (canRetake ? RETAKE : NOTE)[first];
+  return rest.length === 0 ? line : `${line} Also: ${rest.map((i) => SHORT[i]).join(", ")}.`;
 }

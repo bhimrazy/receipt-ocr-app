@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import {
   ArrowLeft,
+  Camera,
   ChevronDown,
   CircleAlert,
   Loader2,
@@ -41,6 +42,7 @@ import {
   detectOnBitmap,
   dropRenderCache,
   FULL_RENDER,
+  loadForCheck,
   loadImage,
   releaseCanvas,
   renderedSize,
@@ -218,6 +220,12 @@ export default function ReviewSheet({
   } | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, Checked>>({});
+  const [announcement, setAnnouncement] = useState("");
+  const announced = useRef<Record<string, string>>({});
+  const checksRef = useRef(checks);
+  useEffect(() => {
+    checksRef.current = checks;
+  });
 
   // A photo the parent replaced under the same id (Retake): forget everything about the old one.
   useEffect(() => {
@@ -419,6 +427,50 @@ export default function ReviewSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bitmap, shapeKey]);
 
+  // Checks the other photos once the shown one is done, so the batch strip can mark them before
+  // they are opened. One at a time in idle time, each from a small decode closed at once, so at
+  // most one extra bitmap exists; the run stops when the sheet closes or the photos change. The
+  // result is keyed like any check; when the photo is opened it is checked again at full size.
+  const shownChecked = current ? current.id in checks : false;
+  useEffect(() => {
+    if (!shownChecked) return;
+    let cancelled = false;
+    let cancelIdle = () => {};
+    const waitIdle = () =>
+      new Promise<void>((resolve) => {
+        cancelIdle = whenIdle(resolve);
+      });
+    (async () => {
+      for (const image of images) {
+        if (image.id === current?.id) continue;
+        await waitIdle();
+        if (cancelled) return;
+        if (checksRef.current[image.id]) continue;
+        let small: ImageBitmap | null = null;
+        try {
+          small = await loadForCheck(image.blob);
+          if (cancelled) return;
+          const started = performance.now();
+          const smallEdit = startingEdit(small);
+          const check = checkOnBitmap(small, smallEdit);
+          const info = photoCheckInfo(check, performance.now() - started, image.retaken);
+          const key = shapeKeyOf(image.id, smallEdit);
+          setChecks((all) => (all[image.id] ? all : { ...all, [image.id]: { key, check, info } }));
+        } catch {
+          // No check for this photo: it simply gets no mark.
+        } finally {
+          small?.close();
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      cancelIdle();
+    };
+    // Reruns when the photos change (a retake), not on every edit of the shown one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownChecked, images]);
+
   const entry = current ? encodes[current.id] : undefined;
   const fresh = entry && edit && entry.key === editKey(edit) ? entry : undefined;
   const chosenFile = fresh && chosen ? (fresh.files[chosen.id] ?? null) : null;
@@ -545,29 +597,40 @@ export default function ReviewSheet({
   // Same photo, new crop: the old strip stays until the new one is drawn.
   const stripThumbs = current && thumbs?.key.startsWith(`${current.id}:`) ? thumbs.urls : {};
   const choosable = plan !== null && plan.options.length > 1;
-  // Only a check made for the crop shown counts; a stale one is hidden until the new one lands.
+  // The last check of a photo stays on screen while its crop is dragged, so the text doesn't flicker
+  // and swap with the hint; upload still sends only a check made for the crop it sends.
   const warnedOf = (id: string) => {
     const made = checks[id];
-    const saved = edits[id];
-    return made && saved && made.key === shapeKeyOf(id, saved)
-      ? warnedIssues(made.check.issues)
-      : [];
+    return made ? warnedIssues(made.check.issues) : [];
   };
-  const warning = current ? photoHint(warnedOf(current.id)) : null;
   const canRetake = onRetake !== undefined && current?.source === "camera";
+  const warning = current ? photoHint(warnedOf(current.id), canRetake) : null;
+  // The live region changes only when a photo's warning text does and is never cleared between
+  // checks of the same photo, so nudging a corner doesn't repeat it.
+  const currentId = current?.id;
+  useEffect(() => {
+    if (!currentId || announced.current[currentId] === (warning ?? "")) return;
+    announced.current[currentId] = warning ?? "";
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (warning) setAnnouncement(warning);
+  }, [currentId, warning]);
   const warningRow = warning ? (
-    <div className="flex h-full items-center gap-2 overflow-hidden text-left text-warning">
-      <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+    <div
+      className="flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/5 py-1.5 pr-1.5 pl-3 text-left text-foreground motion-safe:animate-in motion-safe:duration-200 motion-safe:fade-in-0"
+      key={current?.id}
+    >
+      <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
       <p className="min-w-0 flex-1" data-testid="photo-check">
         {warning}
       </p>
       {canRetake ? (
         <Button
-          className="min-h-11 shrink-0 px-3 text-foreground"
+          className="-my-1.5 min-h-11 shrink-0 px-3"
           onClick={() => current && onRetake(current.id)}
           size="sm"
           variant="outline"
         >
+          <Camera aria-hidden="true" />
           Retake
         </Button>
       ) : null}
@@ -608,7 +671,7 @@ export default function ReviewSheet({
         {adjusting ? "Crop" : "Preview"}
       </p>
       <p aria-live="polite" className="sr-only">
-        {warning}
+        {announcement}
       </p>
       <div
         className={cn(
@@ -799,14 +862,13 @@ export default function ReviewSheet({
             data-testid="hint"
           >
             {adjusting ? (
-              warning ? (
-                <div className="pt-1">{warningRow}</div>
-              ) : (
-                <p className="pt-1">
-                  Drag a corner or the middle of a side to the edge of the receipt. You can also
-                  select one and use the arrow keys.
+              <div className="flex flex-col gap-2 pt-1">
+                {warningRow}
+                <p>
+                  Drag a corner or side to the edge of the receipt, or select one and use the arrow
+                  keys.
                 </p>
-              )
+              </div>
             ) : (
               <>
                 <div
@@ -851,7 +913,7 @@ export default function ReviewSheet({
                   </div>
                 ) : null}
                 {warning ? (
-                  <div className="h-12">{warningRow}</div>
+                  <div className="min-h-12">{warningRow}</div>
                 ) : (
                   <p className="h-12">
                     {plan?.long ? "Long receipt: sent at the highest size the model reads. " : null}
@@ -923,7 +985,7 @@ export default function ReviewSheet({
                       {warnedOf(image.id).length > 0 ? (
                         <span
                           aria-hidden="true"
-                          className="absolute top-1 right-1 size-2 rounded-full bg-warning"
+                          className="absolute -top-1 -right-1 size-2.5 rounded-full bg-warning ring-2 ring-background"
                         />
                       ) : null}
                     </button>

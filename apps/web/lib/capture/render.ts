@@ -81,6 +81,24 @@ export async function loadImage(blob: Blob): Promise<ImageBitmap> {
   return bitmap;
 }
 
+/** Long side of the small copy decoded for background checks. */
+const BACKGROUND_EDGE = 1024;
+
+/** A small decode (long side about 1024) for checking a photo that isn't on screen; close it at once. */
+export async function loadForCheck(blob: Blob): Promise<ImageBitmap> {
+  const size = await naturalSize(blob);
+  const scale = size ? BACKGROUND_EDGE / Math.max(size.width, size.height) : 1;
+  if (!size || scale >= 1) return decode(blob);
+  const width = Math.max(1, Math.round(size.width * scale));
+  const height = Math.max(1, Math.round(size.height * scale));
+  let bitmap = await decode(blob, { resizeWidth: width, resizeHeight: height });
+  if (width !== height && bitmap.width === height && bitmap.height === width) {
+    bitmap.close();
+    bitmap = await decode(blob, { resizeWidth: height, resizeHeight: width });
+  }
+  return bitmap;
+}
+
 async function decode(blob: Blob, resize: ImageBitmapOptions = {}): Promise<ImageBitmap> {
   const sized: ImageBitmapOptions = resize.resizeWidth ? { ...resize, resizeQuality: "high" } : {};
   try {
