@@ -960,7 +960,8 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                 .where(writable(id, scope))
                 .for("update");
               if (!row) return false;
-              if (row.status === "uploaded" || row.status === "processing") {
+              const reading = row.status === "uploaded" || row.status === "processing";
+              if (reading) {
                 // `complete` writes every field. A stale round has no live job left to do that.
                 const [read] = await tx
                   .select({ stale: isStale })
@@ -996,6 +997,9 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                     ? editedReasons(row.reviewReasons, { ...row, ...changes, items }, changed)
                     : row.reviewReasons,
                   ...(completed ? reviewedBy(scope) : {}),
+                  // Stored as the failure it reads as: bumping updated_at on a row still marked
+                  // processing would make it look live again and block Retry until it went stale.
+                  ...(reading ? { status: "failed" as const, errorMessage: STALE_MESSAGE } : {}),
                   updatedAt: new Date(),
                 })
                 .where(and(eq(receipts.id, id), eq(receipts.organizationId, scope.organizationId)));

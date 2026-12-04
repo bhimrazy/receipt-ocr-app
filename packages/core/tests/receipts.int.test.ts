@@ -546,6 +546,17 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
         .where(eq(receipts.id, reading)),
     );
     expect(await edit()).toMatchObject({ _tag: "Success", value: true });
+    // The edit stores it as failed, so it doesn't look live again: a second edit and Retry work.
+    const saved = await run(Effect.flatMap(ReceiptRepo, (r) => r.get(reading, a)));
+    expect([saved?.status, saved?.merchant]).toEqual(["failed", "Mine"]);
+    expect(await edit()).toMatchObject({ _tag: "Success", value: true });
+    const quota = await gate();
+    expect(
+      await run(Effect.flatMap(ReceiptRepo, (r) => r.claimRetry(reading, a, quota))),
+    ).toMatchObject({ kind: "claimed" });
+    // Being read again, it refuses edits until the new round ends.
+    const again = await edit();
+    expect(Exit.isFailure(again) && JSON.stringify(again.cause)).toContain("Conflict");
     await run(deleteReceipt({ receiptId: reading, scope: a }));
   });
 
