@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import {
   ArrowLeft,
+  Camera,
   ChevronDown,
   CircleAlert,
   Loader2,
@@ -29,11 +30,17 @@ import {
 } from "@/lib/capture/edit-state";
 import { FILTER_LABELS, FILTERS, type Filter } from "@/lib/capture/filters";
 import type { CropSource } from "@/lib/capture/crop-outcome";
+import { whenIdle } from "@/lib/capture/idle";
+import { backgroundAllowed, startBackgroundChecks } from "@/lib/capture/background-check";
 import {
+  addCheck,
+  announcementFor,
+  checkToSend,
   photoCheckInfo,
   photoHint,
+  shapeKeyOf,
   warnedIssues,
-  type PhotoCheckInfo,
+  type Checked,
 } from "@/lib/capture/photo-check";
 import { EditFailedError, encodeOptions, preparePhoto } from "@/lib/capture/prepare-photo";
 import {
@@ -41,6 +48,7 @@ import {
   detectOnBitmap,
   dropRenderCache,
   FULL_RENDER,
+  loadForCheck,
   loadImage,
   releaseCanvas,
   renderedSize,
@@ -48,7 +56,6 @@ import {
   renderPreview,
   THUMB_RENDER,
 } from "@/lib/capture/render";
-import type { PhotoCheck } from "@receipt-ocr/vision";
 import { ENCODING, TooLargeError } from "@/lib/upload-encoding";
 import {
   attachPhotoCheck,
@@ -118,25 +125,6 @@ const ENCODE_DELAY_MS = 400;
 /** Wait after a crop or turn settles before the photo check reads it. */
 const CHECK_DELAY_MS = 300;
 
-/** The edit's shape (crop and turn, not the filter): what the photo check depends on. */
-const shapeKeyOf = (id: string, edit: EditState) =>
-  `${id}:${editKey({ ...edit, filter: "original" })}`;
-
-/** The photo check of one photo's crop, tagged with the shape it was made for. */
-type Checked = { key: string; check: PhotoCheck; info: PhotoCheckInfo };
-
-/**
- * Runs `task` when the browser is idle (Safari has no idle callback); returns how to cancel it.
- * No timeout: a check forced in mid-gesture would stall the drag, and an edit cancels it anyway.
- */
-function whenIdle(task: () => void) {
-  if (typeof window.requestIdleCallback === "function") {
-    const handle = window.requestIdleCallback(task);
-    return () => window.cancelIdleCallback(handle);
-  }
-  const handle = window.setTimeout(task, 0);
-  return () => window.clearTimeout(handle);
-}
 const CAP_LABEL = (() => {
   const { value, unit } = formatSize(ENCODING.hardCapBytes);
   return `${value} ${unit}`;
@@ -218,6 +206,16 @@ export default function ReviewSheet({
   } | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, Checked>>({});
+  const [announcement, setAnnouncement] = useState("");
+  const announced = useRef<Record<string, string>>({});
+  const shownId = useRef<string | undefined>(undefined);
+  const checksRef = useRef(checks);
+  const editsRef = useRef<Record<string, EditState>>({});
+  const faded = useRef(new Set<string>());
+  useEffect(() => {
+    checksRef.current = checks;
+    editsRef.current = edits;
+  });
 
   // A photo the parent replaced under the same id (Retake): forget everything about the old one.
   useEffect(() => {
@@ -232,6 +230,8 @@ export default function ReviewSheet({
     setImages((all) => all.map((o) => changed.find((c) => c.id === o.id) ?? o));
     setEdits(drop);
     setChecks(drop);
+    for (const id of ids) delete announced.current[id];
+    setAnnouncement("");
     setEncodes(drop);
     setFailed(drop);
     setHeldBack(drop);
@@ -419,6 +419,34 @@ export default function ReviewSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bitmap, shapeKey]);
 
+  // Checks the other photos once the shown one is done, so the batch strip can mark them before
+  // they are opened. One at a time in idle time, each from a small decode closed at once, so at
+  // most one extra bitmap exists; the run stops when the sheet closes or the photos change. The
+  // result is keyed like any check; when the photo is opened it is checked again at full size.
+  const shownChecked = current ? current.id in checks : false;
+  const mayCheckOthers = backgroundAllowed({ shownChecked, working, hidden });
+  useEffect(() => {
+    if (!mayCheckOthers) return;
+    return startBackgroundChecks({
+      photos: images,
+      skipId: current?.id,
+      hasCheck: (id) => id in checksRef.current,
+      whenIdle,
+      load: (image) => loadForCheck(image.blob),
+      check: (image, small) => {
+        const started = performance.now();
+        // The crop the user already made, if any: the key then matches the real one.
+        const smallEdit = editsRef.current[image.id] ?? startingEdit(small);
+        const check = checkOnBitmap(small, smallEdit);
+        const info = photoCheckInfo(check, performance.now() - started, image.retaken);
+        const key = shapeKeyOf(image.id, smallEdit);
+        setChecks((all) => addCheck(all, image.id, { key, check, info, background: true }));
+      },
+    });
+    // Reruns when the photos change (a retake) or work starts or ends, not on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mayCheckOthers, images]);
+
   const entry = current ? encodes[current.id] : undefined;
   const fresh = entry && edit && entry.key === editKey(edit) ? entry : undefined;
   const chosenFile = fresh && chosen ? (fresh.files[chosen.id] ?? null) : null;
@@ -490,8 +518,7 @@ export default function ReviewSheet({
         setWorking(`Preparing ${i + 1} of ${images.length}…`);
         const saved = edits[image.id];
         const ready = encodes[image.id];
-        const checked = saved && checks[image.id]?.key === shapeKeyOf(image.id, saved);
-        const photoCheck = checked ? checks[image.id]!.info : undefined;
+        const photoCheck = checkToSend(checks[image.id], image.id, saved);
         if (saved && ready?.key === editKey(saved)) {
           const file = ready.files[chosenOption(ready.plan, size).id];
           if (file) {
@@ -545,29 +572,54 @@ export default function ReviewSheet({
   // Same photo, new crop: the old strip stays until the new one is drawn.
   const stripThumbs = current && thumbs?.key.startsWith(`${current.id}:`) ? thumbs.urls : {};
   const choosable = plan !== null && plan.options.length > 1;
-  // Only a check made for the crop shown counts; a stale one is hidden until the new one lands.
-  const warnedOf = (id: string) => {
+  // The last check of a photo stays on screen while its crop is dragged, so the text doesn't flicker
+  // and swap with the hint; upload still sends only a check made for the crop it sends.
+  // A check made from a small copy of an off-screen photo marks the strip, but the row for the
+  // photo on screen waits for the full-size check, so a Retake is never offered on a rougher one.
+  const warnedOf = (id: string, shown = false) => {
     const made = checks[id];
-    const saved = edits[id];
-    return made && saved && made.key === shapeKeyOf(id, saved)
-      ? warnedIssues(made.check.issues)
-      : [];
+    return made && !(shown && made.background) ? warnedIssues(made.check.issues) : [];
   };
-  const warning = current ? photoHint(warnedOf(current.id)) : null;
   const canRetake = onRetake !== undefined && current?.source === "camera";
+  const warning = current ? photoHint(warnedOf(current.id, true), canRetake, adjusting) : null;
+  // The live region changes when the photo changes or its warning text does, never on a re-check
+  // of the same text, so nudging a corner doesn't repeat it. It is cleared for a clean photo.
+  const currentId = current?.id;
+  const label = images.length > 1 ? `Photo ${Math.min(index, images.length - 1) + 1}: ` : "";
+  useEffect(() => {
+    if (!currentId) return;
+    const switched = shownId.current !== currentId;
+    shownId.current = currentId;
+    const say = announcementFor(announced.current, currentId, warning, label, switched);
+    if (say !== null) setAnnouncement(say);
+  }, [currentId, warning, label]);
+  // The row fades in once per photo: moving between steps or crop changes don't replay it.
+  useEffect(() => {
+    if (!warning || !currentId) return;
+    const timer = window.setTimeout(() => faded.current.add(currentId), 250);
+    return () => window.clearTimeout(timer);
+  }, [warning, currentId]);
   const warningRow = warning ? (
-    <div className="flex h-full items-center gap-2 overflow-hidden text-left text-warning">
-      <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+    <div
+      className={cn(
+        "flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/5 py-1.5 pr-1.5 pl-3 text-left text-foreground",
+        // eslint-disable-next-line react-hooks/refs
+        !faded.current.has(currentId ?? "") &&
+          "motion-safe:animate-in motion-safe:duration-200 motion-safe:fade-in-0",
+      )}
+    >
+      <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
       <p className="min-w-0 flex-1" data-testid="photo-check">
         {warning}
       </p>
       {canRetake ? (
         <Button
-          className="min-h-11 shrink-0 px-3 text-foreground"
+          className="relative shrink-0 px-3 max-md:h-8 after:absolute after:inset-x-0 after:-inset-y-1.5"
           onClick={() => current && onRetake(current.id)}
           size="sm"
           variant="outline"
         >
+          <Camera aria-hidden="true" />
           Retake
         </Button>
       ) : null}
@@ -608,7 +660,7 @@ export default function ReviewSheet({
         {adjusting ? "Crop" : "Preview"}
       </p>
       <p aria-live="polite" className="sr-only">
-        {warning}
+        {announcement}
       </p>
       <div
         className={cn(
@@ -795,18 +847,17 @@ export default function ReviewSheet({
 
           {/* The size line and hint: a fixed block in both steps; only the open picker adds to it. */}
           <div
-            className="min-h-[5.75rem] shrink-0 text-center text-xs text-muted-foreground md:min-h-20 md:text-left"
+            className="min-h-[5.75rem] shrink-0 text-center text-xs text-muted-foreground md:min-h-[5.75rem] md:text-left"
             data-testid="hint"
           >
             {adjusting ? (
-              warning ? (
-                <div className="pt-1">{warningRow}</div>
-              ) : (
-                <p className="pt-1">
-                  Drag a corner or the middle of a side to the edge of the receipt. You can also
-                  select one and use the arrow keys.
+              <div className="flex flex-col gap-2 pt-1">
+                <p>
+                  Drag a corner or side to the edge of the receipt, or select one and use the arrow
+                  keys.
                 </p>
-              )
+                {warningRow}
+              </div>
             ) : (
               <>
                 <div
@@ -851,7 +902,7 @@ export default function ReviewSheet({
                   </div>
                 ) : null}
                 {warning ? (
-                  <div className="h-12">{warningRow}</div>
+                  <div className="min-h-12">{warningRow}</div>
                 ) : (
                   <p className="h-12">
                     {plan?.long ? "Long receipt: sent at the highest size the model reads. " : null}
@@ -895,7 +946,7 @@ export default function ReviewSheet({
             {count > 1 ? (
               <ul
                 aria-label="Photos to upload"
-                className="flex justify-center gap-2 overflow-x-auto md:flex-wrap md:justify-start"
+                className="-mx-1 -mt-1.5 -mb-1 flex justify-center gap-2 overflow-x-auto px-1 pt-1.5 pb-1 md:flex-wrap md:justify-start"
               >
                 {images.map((image, i) => (
                   <li key={image.id}>
@@ -923,7 +974,7 @@ export default function ReviewSheet({
                       {warnedOf(image.id).length > 0 ? (
                         <span
                           aria-hidden="true"
-                          className="absolute top-1 right-1 size-2 rounded-full bg-warning"
+                          className="absolute -top-1 -right-1 size-2.5 rounded-full bg-warning ring-2 ring-background"
                         />
                       ) : null}
                     </button>

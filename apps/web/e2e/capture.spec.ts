@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { signUp, uniqueEmail, uploadFromReview } from "./helpers";
@@ -1133,3 +1134,253 @@ test("a daily 429 stops the batch and keeps the rest", async ({ page }) => {
   await expect.poll(() => calls).toBe(2);
   await expect(page.getByRole("button", { name: "Scan 3 receipts" })).toBeEnabled();
 });
+
+/** A synthetic underexposed receipt (no real data), drawn in the page: its paper reads as dark. */
+async function darkPhoto(page: Page) {
+  const data = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 1200;
+    c.height = 1600;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#3a3833";
+    x.fillRect(0, 0, c.width, c.height);
+    x.fillStyle = "#141414";
+    x.font = "44px monospace";
+    for (let y = 120, i = 1; y < c.height - 100; y += 70, i++)
+      x.fillText(`Item ${i}  ${i}.99`, 160, y);
+    return c.toDataURL("image/jpeg", 0.9);
+  });
+  return {
+    name: "dark.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from(data.split(",")[1]!, "base64"),
+  };
+}
+
+for (const viewport of [
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  test(`a dark picked photo warns without moving anything (${viewport.width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await signUp(page, uniqueEmail("photo-check"));
+    await page.goto("/app");
+    await expect(page.locator("[data-ready]")).toBeAttached();
+    // The first photo is fine, so the layout is measured before any warning exists.
+    await page
+      .locator('input[type="file"][multiple]')
+      .setInputFiles([
+        { name: "clean.png", mimeType: "image/png", buffer: readFileSync(receipt) },
+        await darkPhoto(page),
+      ]);
+    const review = page.getByRole("dialog", { name: "Review photos" });
+    await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    const warning = review.getByTestId("photo-check");
+    const hint = review.getByTestId("hint");
+    await expect(warning).toHaveCount(0);
+
+    const spots = {
+      stage: review.getByTestId("stage"),
+      primary: review.getByTestId("primary"),
+      controls: review.getByTestId("controls"),
+      hint,
+      photos: review.getByRole("list", { name: "Photos to upload" }),
+    };
+    const rects = async () => {
+      const out: Record<string, number[]> = {};
+      for (const [name, loc] of Object.entries(spots)) {
+        const box = await loc.boundingBox();
+        out[name] = box ? [box.x, box.y, box.width, box.height] : [];
+      }
+      return out;
+    };
+    const same = (a: Record<string, number[]>, b: Record<string, number[]>, when: string) => {
+      for (const key of Object.keys(a)) {
+        expect(b[key]!.length, `${when}: ${key}`).toBe(4);
+        a[key]!.forEach((n, i) =>
+          expect(
+            Math.abs(n - b[key]![i]!),
+            `${when}: ${key} ${a[key]} vs ${b[key]}`,
+          ).toBeLessThanOrEqual(1),
+        );
+      }
+    };
+    const base = await rects();
+
+    // The batch dot marks the dark photo before it is opened (checked in the background).
+    const dark = review.getByRole("button", { name: "Photo 2, may be hard to read" });
+    await expect(dark).toBeVisible({ timeout: 15_000 });
+    await expect(review.getByRole("button", { name: "Photo 1", exact: true })).toBeVisible();
+
+    // The badge sits inside the strip's box, so the scrolling strip doesn't clip it.
+    const list = (await spots.photos.boundingBox())!;
+    const badge = (await dark.locator("span").boundingBox())!;
+    expect(badge.y).toBeGreaterThanOrEqual(list.y - 0.5);
+    expect(badge.x + badge.width).toBeLessThanOrEqual(list.x + list.width + 0.5);
+    expect(badge.y + badge.height).toBeLessThanOrEqual(list.y + list.height + 0.5);
+
+    await dark.click();
+    await expect(warning).toBeVisible({ timeout: 15_000 });
+    // A picked file can't be retaken, so the copy states the risk and asks for nothing.
+    await expect(warning).toHaveText("Photo looks dark, so some text may not be read.");
+    await expect(review.getByRole("button", { name: "Retake" })).toHaveCount(0);
+    await expect(review.locator("[aria-live=polite].sr-only").last()).toHaveText(
+      "Photo 2: Photo looks dark, so some text may not be read.",
+    );
+    // Adjust step: the warning and the shortened crop hint show together.
+    await expect(
+      hint.getByText(
+        "Drag a corner or side to the edge of the receipt, or select one and use the arrow keys.",
+      ),
+    ).toBeVisible();
+    await page.waitForTimeout(400);
+    same(base, await rects(), "warning shown");
+
+    // Dragging a corner never hides the warning: the last check stays until a new one lands.
+    const corner = review.getByRole("button", { name: /^Top-left corner/ });
+    const box = (await corner.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 4; step++) {
+      await page.mouse.move(x + step * 8, y + step * 8);
+      await expect(warning).toBeVisible();
+      same(base, await rects(), "during drag");
+    }
+    await page.mouse.up();
+    await expect(warning).toBeVisible();
+
+    await review.getByRole("button", { name: "Rotate" }).click();
+    await page.waitForTimeout(400);
+    await expect(warning).toBeVisible();
+    same(base, await rects(), "after rotate");
+
+    // Preview step: the warning stays, Upload stays enabled, nothing moves.
+    await review.getByRole("button", { name: "Next" }).click();
+    await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(warning).toHaveText("Photo looks dark, so some text may not be read.");
+    await page.waitForTimeout(400);
+    same(base, await rects(), "preview step");
+    await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeEnabled();
+
+    // Back on the clean photo there is no warning and the layout is unchanged.
+    await review.getByRole("button", { name: "Photo 1", exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await page.waitForTimeout(400);
+    same(base, await rects(), "warning gone");
+  });
+}
+
+// A warned camera photo shows Retake, which must not make the hint block taller.
+for (const viewport of [
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+]) {
+  test(`Retake on a warned camera photo keeps the layout still (${viewport.width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await signUp(page, uniqueEmail("retake-layout"));
+    // A fake camera that shows a lit receipt, or a dark one once `dark` is set.
+    await page.addInitScript(() => {
+      const state = window as unknown as { dark: boolean };
+      state.dark = false;
+      navigator.mediaDevices.getUserMedia = async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1200;
+        canvas.height = 1600;
+        const ctx = canvas.getContext("2d")!;
+        const draw = () => {
+          ctx.fillStyle = state.dark ? "#3a3833" : "#efede6";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = state.dark ? "#141414" : "#222222";
+          ctx.font = "44px monospace";
+          for (let y = 120, i = 1; y < canvas.height - 100; y += 70, i++)
+            ctx.fillText(`Item ${i}  ${i}.99`, 160, y);
+        };
+        draw();
+        setInterval(draw, 100);
+        return canvas.captureStream(10);
+      };
+    });
+    await page.goto("/app/upload?capture=1");
+    const camera = page.getByRole("dialog", { name: "Camera" });
+    const shutter = camera.getByRole("button", { name: "Take photo" });
+    const taken = camera.getByRole("list", { name: "Photos taken" }).getByRole("img");
+    await expect(shutter).toBeEnabled({ timeout: 15_000 });
+    await shutter.click();
+    await expect(taken).toHaveCount(1);
+    await page.evaluate(() => ((window as unknown as { dark: boolean }).dark = true));
+    await page.waitForTimeout(500);
+    await shutter.click();
+    await expect(taken).toHaveCount(2);
+    await camera.getByRole("button", { name: /Done/ }).click();
+
+    const review = page.getByRole("dialog", { name: "Review photos" });
+    await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    const spots = {
+      stage: review.getByTestId("stage"),
+      primary: review.getByTestId("primary"),
+      controls: review.getByTestId("controls"),
+      hint: review.getByTestId("hint"),
+      photos: review.getByRole("list", { name: "Photos to upload" }),
+    };
+    const rects = async () => {
+      const out: Record<string, number[]> = {};
+      for (const [name, loc] of Object.entries(spots)) {
+        const box = await loc.boundingBox();
+        out[name] = box ? [box.x, box.y, box.width, box.height] : [];
+      }
+      return out;
+    };
+    const same = (a: Record<string, number[]>, b: Record<string, number[]>, when: string) => {
+      for (const key of Object.keys(a)) {
+        expect(b[key]!.length, `${when}: ${key}`).toBe(4);
+        a[key]!.forEach((n, i) =>
+          expect(
+            Math.abs(n - b[key]![i]!),
+            `${when}: ${key} ${a[key]} vs ${b[key]}`,
+          ).toBeLessThanOrEqual(1),
+        );
+      }
+    };
+    const warning = review.getByTestId("photo-check");
+    const retake = review.getByRole("button", { name: "Retake" });
+    await expect(warning).toHaveCount(0);
+    const base = await rects();
+
+    await review.getByRole("button", { name: /^Photo 2/ }).click();
+    await expect(warning).toHaveText("Photo looks dark. Retake it in more light.", {
+      timeout: 15_000,
+    });
+    await expect(retake).toBeVisible();
+    await page.waitForTimeout(400);
+    same(base, await rects(), "warned photo with Retake");
+    // The pill keeps its 32 px height and the row stays compact; only the hit area is 44 px.
+    expect((await retake.boundingBox())!.height).toBeCloseTo(32, 0);
+    expect((await warning.locator("..").boundingBox())!.height).toBeLessThanOrEqual(48);
+
+    await review.getByRole("button", { name: "Next" }).click();
+    await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(retake).toBeVisible();
+    await page.waitForTimeout(400);
+    same(base, await rects(), "preview with Retake");
+
+    await review.getByRole("button", { name: "Photo 1", exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await page.waitForTimeout(400);
+    same(base, await rects(), "back on the clean photo");
+  });
+}
