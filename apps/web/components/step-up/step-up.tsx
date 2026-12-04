@@ -1,5 +1,6 @@
 "use client";
 
+import { settle, settleAction } from "@/lib/api-request";
 import { Alert } from "@receipt-ocr/ui/components/alert";
 import { Button, buttonVariants } from "@receipt-ocr/ui/components/button";
 import {
@@ -114,7 +115,7 @@ export function StepUpForm({
     setPending("passkey");
     setError(null);
     // Signs in again with the passkey; the server counts that session as verified.
-    const { error: passkeyError } = await authClient.signIn.passkey();
+    const { error: passkeyError } = await settle(authClient.signIn.passkey());
     setPending(null);
     if (passkeyError) return setError(passkeyErrorMessage(passkeyError));
     onVerified();
@@ -123,7 +124,7 @@ export function StepUpForm({
   async function send() {
     setPending("send");
     setError(null);
-    const result = await sendStepUpCodeAction({ action });
+    const result = await settleAction(sendStepUpCodeAction({ action }));
     setPending(null);
     if (!result.ok) return setError(result.error);
     setSent(true);
@@ -137,7 +138,7 @@ export function StepUpForm({
     verifying.current = true;
     setPending("verify");
     setError(null);
-    const result = await verifyStepUpAction({ action, method, code: typed });
+    const result = await settleAction(verifyStepUpAction({ action, method, code: typed }));
     verifying.current = false;
     setPending(null);
     if (!result.ok) {

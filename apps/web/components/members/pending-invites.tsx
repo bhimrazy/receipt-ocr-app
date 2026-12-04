@@ -1,5 +1,6 @@
 "use client";
 
+import { settle } from "@/lib/api-request";
 import { Button } from "@receipt-ocr/ui/components/button";
 import {
   Card,
@@ -25,9 +26,9 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   async function cancelInvite(invitation: WorkspaceInvitation): Promise<string | void> {
-    const { error } = await authClient.organization.cancelInvitation({
-      invitationId: invitation.id,
-    });
+    const { error } = await settle(
+      authClient.organization.cancelInvitation({ invitationId: invitation.id }),
+    );
     if (error) return error.message ?? "Couldn't cancel the invite. Try again.";
     // The row goes away and focus with it, so say what happened.
     notify.success(`Cancelled the invite for ${invitation.email}`);

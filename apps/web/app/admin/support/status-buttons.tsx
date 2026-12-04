@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { withStepUp } from "@/components/step-up/step-up";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { notify } from "@receipt-ocr/ui/components/toast";
@@ -38,7 +39,9 @@ export function StatusButtons({
       key={to}
       onClick={() =>
         startTransition(async () => {
-          const result = await withStepUp(() => setSupportStatusAction({ messageId, status: to }));
+          const result = await withStepUp(() =>
+            settleAction(setSupportStatusAction({ messageId, status: to })),
+          );
           if (result.ok) notify.success(`${done} the message from ${sender}`);
           else
             notify.error("Couldn't change the status", {

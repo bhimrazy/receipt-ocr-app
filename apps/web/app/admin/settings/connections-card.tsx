@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { Badge } from "@receipt-ocr/ui/components/badge";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Loader2, Mail, RefreshCw } from "lucide-react";
@@ -22,7 +23,7 @@ export function ConnectionsCard() {
   async function check() {
     setChecking(true);
     setError(null);
-    const result = await checkConnectionsAction();
+    const result = await settleAction(checkConnectionsAction());
     setChecking(false);
     if (result.ok) setRows(result.rows);
     else setError(result.error);
@@ -31,7 +32,7 @@ export function ConnectionsCard() {
   async function sendTest() {
     setEmailPending(true);
     setEmailNote(null);
-    const result = await sendTestEmailAction();
+    const result = await settleAction(sendTestEmailAction());
     setEmailPending(false);
     setEmailNote(result.ok ? testEmailMessage(result.outcome) : { ok: false, text: result.error });
   }

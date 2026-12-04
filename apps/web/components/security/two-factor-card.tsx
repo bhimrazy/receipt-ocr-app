@@ -1,5 +1,6 @@
 "use client";
 
+import { settle } from "@/lib/api-request";
 import { Alert } from "@receipt-ocr/ui/components/alert";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Card, CardContent } from "@receipt-ocr/ui/components/card";
@@ -144,7 +145,9 @@ function Scan({
     verifying.current = true;
     setPending(true);
     setError(null);
-    const { error: verifyError } = await authClient.twoFactor.verifyTotp({ code: typed.trim() });
+    const { error: verifyError } = await settle(
+      authClient.twoFactor.verifyTotp({ code: typed.trim() }),
+    );
     verifying.current = false;
     setPending(false);
     if (verifyError) {
@@ -292,7 +295,7 @@ export function TwoFactorCard({
     if (purpose === "enable") {
       // Enrolling is checked too: otherwise a stolen session could add its own authenticator.
       const { data, error: enableError } = await withStepUp(
-        () => authClient.twoFactor.enable(body as { password: string }),
+        () => settle(authClient.twoFactor.enable(body as { password: string })),
         "two_factor.enable",
       );
       if (enableError || !data || !("totpURI" in data) || !data.totpURI) {
@@ -304,7 +307,7 @@ export function TwoFactorCard({
     }
     if (purpose === "regenerate") {
       const { data, error: codesError } = await withStepUp(
-        () => authClient.twoFactor.generateBackupCodes(body as { password: string }),
+        () => settle(authClient.twoFactor.generateBackupCodes(body as { password: string })),
         "two_factor.regenerate_backup_codes",
       );
       if (codesError || !data) return authErrorMessage(codesError);
@@ -313,7 +316,7 @@ export function TwoFactorCard({
       return;
     }
     const { error: disableError } = await withStepUp(
-      () => authClient.twoFactor.disable(body as { password: string }),
+      () => settle(authClient.twoFactor.disable(body as { password: string })),
       "two_factor.disable",
     );
     if (disableError) return authErrorMessage(disableError);
