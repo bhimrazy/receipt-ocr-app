@@ -17,3 +17,18 @@ export {
 export { DETECT_EDGE } from "./detect/channels";
 export { detectQuad, type Detection } from "./detect/detect-quad";
 export { convexHull } from "./detect/outline";
+export {
+  checkPhoto,
+  PHOTO_CHECK_VERSION,
+  PHOTO_ISSUES,
+  PHOTO_THRESHOLDS,
+  PHOTO_WARNINGS,
+  type PhotoCheck,
+  type PhotoIssue,
+  type PhotoThresholds,
+} from "./quality/check";
+export { exposure, type Exposure } from "./quality/exposure";
+export { glare, type Glare } from "./quality/glare";
+export { QUALITY_EDGE, toLuma, toRgba } from "./quality/luma";
+export { quadMask } from "./quality/mask";
+export { sharpness, type Sharpness } from "./quality/sharpness";

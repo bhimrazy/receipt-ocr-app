@@ -66,6 +66,32 @@ describe("sanitize (the allowlist)", () => {
   });
 });
 
+describe("photo_check group", () => {
+  it("keeps the numbers and issue tokens the client reports", () => {
+    const event = {
+      photo_check: {
+        version: "q1",
+        issues: ["blurry", "dark"],
+        sharpness: 0.06,
+        laplacian: 1500,
+        p95: 180,
+        p5: 40,
+        glare: 0.01,
+        retaken: false,
+        ms: 30,
+      },
+    };
+    expect(sanitize(event).fields.photo_check).toEqual(event.photo_check);
+  });
+
+  it("drops free text placed in the group", () => {
+    const { fields } = sanitize({
+      photo_check: { version: "q1", issues: ["jane@example.com"], p95: "bright", note: "hello" },
+    } as never);
+    expect(fields.photo_check).toEqual({ version: "q1" });
+  });
+});
+
 describe("sanitize against adversarial input", () => {
   const EMAIL = "jane.doe@example.com";
   const leaks = (value: unknown) => {

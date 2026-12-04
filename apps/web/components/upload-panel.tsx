@@ -454,6 +454,15 @@ export function UploadPanel({
   const reviewingRef = useRef<ReviewImage[]>([]);
   const pendingRef = useRef(0);
   const [cameraOpen, setCameraOpen] = useState(false);
+  // The reviewed photo the camera is replacing; it stays until a new shot arrives.
+  const [retaking, setRetaking] = useState<string | null>(null);
+  // Cancelling the phone's camera app fires no change event; the replacement is off.
+  useEffect(() => {
+    const input = cameraRef.current;
+    const cancel = () => setRetaking(null);
+    input?.addEventListener("cancel", cancel);
+    return () => input?.removeEventListener("cancel", cancel);
+  }, []);
   const [dragging, setDragging] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -585,16 +594,22 @@ export function UploadPanel({
       if (rejection) rejected.push(rejection);
       else candidates.push(file);
     }
-    const fit = fitBatch(candidates, inBatchNow(), batchMax);
+    // A retake through the phone's camera app replaces the photo; any other add leaves it be.
+    const replaced = source === "camera_app" ? retaking : null;
+    setRetaking(null);
+    const fit = fitBatch(candidates, inBatchNow() - (replaced ? 1 : 0), batchMax);
     setSuccess(null);
     const isPdf = (f: File) => acceptedType(f) === "application/pdf";
     const pdfs = fit.kept.filter(isPdf);
     const photos = fit.kept.filter((f) => !isPdf(f));
     if (photos.length > 0) {
-      setReviewing((current) => [
-        ...current,
-        ...photos.map((file) => ({ id: crypto.randomUUID(), blob: file, name: file.name, source })),
-      ]);
+      setReviewing((current) =>
+        withReplacement(
+          current,
+          replaced,
+          photos.map((file) => ({ blob: file, name: file.name, source })),
+        ),
+      );
     }
     if (pdfs.length > 0) {
       pendingRef.current += pdfs.length;
@@ -614,19 +629,47 @@ export function UploadPanel({
 
   function addShots(blobs: Blob[]) {
     setCameraOpen(false);
+    const replaced = retaking;
+    setRetaking(null);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
-    const fit = fitBatch(blobs, inBatchNow(), batchMax);
+    const fit = fitBatch(blobs, inBatchNow() - (replaced ? 1 : 0), batchMax);
     setNotice(fit.notice);
     setSuccess(null);
-    setReviewing((current) => [
-      ...current,
-      ...fit.kept.map((blob, i) => ({
-        id: crypto.randomUUID(),
-        blob,
-        name: `photo-${stamp}-${current.length + i + 1}.jpg`,
-        source: "camera" as const,
-      })),
-    ]);
+    setReviewing((all) =>
+      withReplacement(
+        all,
+        replaced,
+        fit.kept.map((blob, i) => ({
+          blob,
+          name: `photo-${stamp}-${all.length + i + 1}.jpg`,
+          source: "camera" as const,
+        })),
+      ),
+    );
+  }
+
+  /**
+   * `added` appended to `current`; the first one takes the place of photo `replaced` instead,
+   * keeping its id so the review sheet stays mounted with every other photo's edits.
+   */
+  function withReplacement(
+    current: ReviewImage[],
+    replaced: string | null,
+    added: Omit<ReviewImage, "id">[],
+  ): ReviewImage[] {
+    const [first, ...rest] = added;
+    const swap = replaced !== null && first !== undefined && current.some((r) => r.id === replaced);
+    return [
+      ...(swap
+        ? current.map((r) => (r.id === replaced ? { ...first, id: r.id, retaken: true } : r))
+        : current),
+      ...(swap ? rest : added).map((a) => ({ ...a, id: crypto.randomUUID() })),
+    ];
+  }
+
+  function retake(id: string) {
+    setRetaking(id);
+    setCameraOpen(true);
   }
 
   /** One file reads in the request and opens; more upload two at a time and read in the background. */
@@ -644,6 +687,7 @@ export function UploadPanel({
   }
 
   function openCamera() {
+    setRetaking(null);
     if (busy) {
       setNotice(BUSY_NOTICE);
       return;
@@ -975,23 +1019,28 @@ export function UploadPanel({
       {cameraOpen ? (
         <CameraSheet
           batchMax={batchMax}
-          onClose={() => setCameraOpen(false)}
+          onClose={() => {
+            setCameraOpen(false);
+            setRetaking(null);
+          }}
           onDone={addShots}
           onFallback={() => {
             setCameraOpen(false);
             cameraRef.current?.click();
           }}
           open
-          room={room}
+          room={retaking ? 1 : room}
         />
       ) : null}
-      {reviewing.length > 0 && !cameraOpen ? (
+      {reviewing.length > 0 ? (
         <ReviewSheet
+          hidden={cameraOpen}
           images={reviewing}
           alsoReading={items.filter((i) => i.status !== "done").map((i) => i.payload.file.name)}
           key={reviewing.map((r) => r.id).join()}
           preparing={preparing}
           onCancel={() => setReviewing(() => [])}
+          onRetake={retake}
           onUpload={reviewed}
         />
       ) : null}
