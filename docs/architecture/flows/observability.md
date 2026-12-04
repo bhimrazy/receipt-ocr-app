@@ -159,7 +159,7 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
   or `receipt_scan_failed`. They start from the record that already passed the allowlist, so PostHog can't see a
   field the logs don't. A `job.attempt` an admin started (`trigger: admin_rerun`) isn't the user's scan and sends
   nothing. `signed_up` comes from Better Auth's `user.create.after` hook through `track()`, which schedules the
-  sinks' `after()` flush itself (`scheduleFlush`), so it doesn't depend on a wide event in the same request. The event carries `entry`, the page that linked to sign-up (`?from=receipt-to-csv`), read from the `signup_from` cookie the sign-up page sets and checked against an allowlist.
+  sinks' `after()` flush itself (`scheduleFlush`), so it doesn't depend on a wide event in the same request.
 - **One allowlist for both paths** (`checkEvent`): a closed set of event names, each with its own props of a known
   kind (short codes, integers, booleans). Ids must be opaque ids. Unknown props are dropped at runtime, so a cast
   can't add one.

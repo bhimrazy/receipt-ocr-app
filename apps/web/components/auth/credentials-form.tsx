@@ -13,7 +13,8 @@ import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
-import { rememberSignUpEntry, type SignUpEntry } from "@/lib/sign-up-entry";
+import { readSignals } from "@/lib/consent/state";
+import type { SignUpEntry } from "@/lib/sign-up-entry";
 import {
   AuthDivider,
   AuthError,
@@ -108,14 +109,18 @@ export function CredentialsForm({
   const [checkEmail, setCheckEmail] = useState<"sign-up" | "sign-in" | null>(null);
 
   const isSignUp = mode === "sign-up";
-  useEffect(() => {
-    if (isSignUp && entry) rememberSignUpEntry(entry);
-  }, [isSignUp, entry]);
   const redirectQuery =
     redirectTo === DEFAULT_REDIRECT ? "" : `?redirect=${encodeURIComponent(redirectTo)}`;
   // Confirmation links and OAuth failures return through /sign-in: it forwards a signed-in user
   // to `redirectTo` and shows any `?error=` code Better Auth appends.
   const callbackURL = `/sign-in${redirectQuery}`;
+
+  /** The page that sent the visitor, unless their browser asks not to be measured (GPC or DNT). */
+  function entryField(): { entry?: SignUpEntry } {
+    if (!entry || !isSignUp) return {};
+    const signals = readSignals(navigator as Navigator & { globalPrivacyControl?: unknown });
+    return signals.gpc || signals.dnt ? {} : { entry };
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -136,6 +141,7 @@ export function CredentialsForm({
           callbackURL,
           // Read by the sign-up hook, which mails a confirmation link; the box alone subscribes nobody.
           ...(productUpdates && updates ? { newsletter: true } : {}),
+          ...entryField(),
           fetchOptions: turnstile.fetchOptions,
         } as Parameters<typeof authClient.signUp.email>[0]),
       );
@@ -228,6 +234,7 @@ export function CredentialsForm({
         provider,
         callbackURL: redirectTo,
         errorCallbackURL: callbackURL,
+        ...(entryField().entry ? { additionalData: { entry } } : {}),
       }),
     );
     if (authError) {

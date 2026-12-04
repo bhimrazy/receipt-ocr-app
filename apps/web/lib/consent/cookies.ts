@@ -167,15 +167,6 @@ export const storageEntries: StorageEntry[] = [
     duration: "30 minutes",
   },
   {
-    name: "signup_from",
-    kind: "cookie",
-    setBy: "ReceiptOCR",
-    category: "necessary",
-    purpose:
-      "Set only when you open the sign-up page from one of our tool pages: lets us count that sign-up once you finish, including after Google or GitHub sign-in. It holds only the name of the page.",
-    duration: "1 hour",
-  },
-  {
     name: "theme",
     kind: "localStorage",
     setBy: "ReceiptOCR",

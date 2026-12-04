@@ -1,6 +1,6 @@
 import "server-only";
 import { standaloneFromCookies } from "./display-mode";
-import { signUpEntryFromCookies } from "./sign-up-entry";
+import { signUpEntryFor } from "./sign-up-entry";
 import { authRateLimitRules } from "./auth-rate-limit";
 import { SITE_NAME } from "./site";
 import {
@@ -23,7 +23,13 @@ import {
   type SendEmailInput,
 } from "@receipt-ocr/email";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  getOAuthState,
+  getSessionFromCtx,
+  isAPIError,
+} from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { deleteSessionCookie } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
@@ -584,7 +590,7 @@ export const auth = betterAuth({
             props: {
               method: signUpMethod(ctx?.path, typeof provider === "string" ? provider : undefined),
               standalone: standaloneFromCookies(cookie),
-              entry: signUpEntryFromCookies(cookie),
+              entry: signUpEntryFor(ctx?.path, ctx?.body, await getOAuthState()),
             },
           });
         },
