@@ -32,11 +32,21 @@ export const WORKSPACE_ROLES = ["owner", "admin", "member"] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
 /**
- * Locks every member row of these workspaces until commit, so an owner check
- * and the change that relies on it can't interleave with another admin's.
+ * Locks these workspaces' organization rows (by id), then their member rows (by id), until
+ * commit. Every owner or solo check that gates a destructive change goes through here, so the
+ * lock order is always organization then member. An invitation accept inserts a member row, whose
+ * foreign key check waits on the organization lock: it lands before this runs (and is read) or
+ * after the transaction ends. Holding the organization row also holds back receipt inserts for
+ * the transaction's length, which is a few statements.
  */
-const lockMembers = (tx: Tx, organizationIds: string[]) =>
-  tx
+const lockMembers = async (tx: Tx, organizationIds: string[]) => {
+  await tx
+    .select({ id: organization.id })
+    .from(organization)
+    .where(inArray(organization.id, organizationIds))
+    .orderBy(organization.id)
+    .for("update");
+  return tx
     .select({
       id: member.id,
       organizationId: member.organizationId,
@@ -47,6 +57,7 @@ const lockMembers = (tx: Tx, organizationIds: string[]) =>
     .where(inArray(member.organizationId, organizationIds))
     .orderBy(member.id)
     .for("update");
+};
 
 /**
  * Queues `storage.delete` jobs in `tx` for the workspaces' stored files, so the files go if and
@@ -117,9 +128,10 @@ const deleteReceiptsInBatches = (organizationIds: string[]) =>
   });
 
 /**
- * Opens the batch phase in the checking transaction. Locks the workspace rows, so an invitation
- * accept (its member insert waits on the foreign key) lands either before the check or after the
- * invitations are gone, and deletes the pending invitations so none can be accepted mid-batch.
+ * Opens the batch phase in the checking transaction. The solo decision it follows was made under
+ * `lockMembers` (organization rows, then member rows) in this same transaction, so no member can
+ * have joined between that check and now. This deletes the pending invitations, so none can be
+ * accepted mid-batch; the lock is taken again here for `deleteWorkspace`, which has no member check.
  * With `audit`, a `<action>_started` row records what the batches will delete, so receipts are
  * never deleted unaudited even if the final transaction refuses or never runs.
  */
