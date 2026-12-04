@@ -62,7 +62,13 @@ const closeSplit = (text: string) =>
 
 const DATE_LIKE = /\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}/g;
 const TIME_LIKE = /\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?/gi;
-const CURRENCY_PREFIX = /\b(?:NRs|Rs|Rp|RM|INR|NPR|IDR|MYR|USD|EUR|GBP)\.?(?=\d)/g;
+/** ISO codes the page recognises as a printed currency. */
+export const CURRENCY_CODES =
+  "USD|EUR|GBP|NPR|INR|IDR|KWD|JPY|CAD|AUD|CHF|SGD|MYR|THB|PHP|PLN|HKD|CNY|AED|SAR|BHD|OMR|JOD|TND|PKR|LKR|BDT";
+const CURRENCY_PREFIX = new RegExp(
+  `(?<![A-Za-z])(?:${CURRENCY_CODES}|NRs|Rs|Rp|RM|KD|Tk)\\.?(?=\\d)`,
+  "g",
+);
 const PERCENT = /\d+(?:[.,]\d+)?\s*%/g;
 
 /**

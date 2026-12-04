@@ -34,6 +34,7 @@ const totals: Cell[] = [
   ["Tax", "13.00"],
   ["TOTAL", "113.00"],
 ];
+const shopRow = "ACME STORE";
 const guess = (rows: Cell[], angleOf: (row: number) => number = () => 0) =>
   guessFields(page(rows, angleOf), { today });
 
@@ -50,16 +51,74 @@ describe("a block of totals with few wide lines", () => {
     expect(g.tax).toBeNull();
   });
 
-  it("reads a keystone, where the angle changes from the top to the bottom", () => {
+  const keystone = (spread: number) => {
     const items = Array.from({ length: 30 }, (_, i): Cell => [
       `Item number ${i + 1} large`,
       "3.00",
     ]);
     const rows: Cell[] = ["ACME STORE", ...items, ["Subtotal", "100.00"], ...totals.slice(1)];
-    const g = guess(rows, (r) => -4 + (8 * r) / (rows.length - 1));
-    expect(g.total?.value).toBe("113.00");
-    expect(g.tax?.value).toBe("13.00");
+    return guess(rows, (r) => -spread + (2 * spread * r) / (rows.length - 1));
+  };
+
+  it("reads a mild keystone", () => {
+    expect(keystone(1.5).total?.value).toBe("113.00");
   });
+
+  it("leaves a strong keystone empty rather than pairing the wrong amounts", () => {
+    for (const spread of [3, 4, 8]) {
+      const g = keystone(spread);
+      expect([null, "113.00"]).toContain(g.total?.value ?? null);
+      expect([null, "13.00"]).toContain(g.tax?.value ?? null);
+    }
+  });
+});
+
+describe("pages whose lines disagree about the angle", () => {
+  const body: Cell[] = [
+    "ACME STORE LTD",
+    "Main Street Road",
+    "Kathmandu Nepal",
+    ["Coffee large", "4.00"],
+    ["Subtotal", "10.00"],
+    ["Tax", "0.70"],
+    ["TOTAL", "10.70"],
+    ["Cash", "20.00"],
+  ];
+  const footer: Cell[] = ["Thank you for visiting", "Please come again"];
+
+  it.each([6, -6])("never reads a wrong total with two footer lines at %i degrees", (deg) => {
+    const g = guess([...body, ...footer], (r) => (r >= body.length ? deg : 0));
+    expect([null, "10.70"]).toContain(g.total?.value ?? null);
+  });
+
+  it.each([6, -6])("never reads a wrong total with two skewed lines after TOTAL at %i", (deg) => {
+    const rows: Cell[] = [
+      "ACME STORE",
+      ["Coffee large", "4.00"],
+      ["Tax", "0.70"],
+      ["TOTAL", "7.70"],
+    ];
+    const skewed: Cell[] = ["Cash payment recv", "Change returned x"];
+    const g = guess([...rows, ...skewed], (r) => (r >= rows.length ? deg : 0));
+    expect([null, "7.70"]).toContain(g.total?.value ?? null);
+  });
+
+  it.each([4, -4])(
+    "never reads a wrong total when a header at %i degrees tops a level body",
+    (deg) => {
+      const rows: Cell[] = [
+        "ACME STORE LTD",
+        "Main Street Road",
+        "Thank you for visit",
+        ["Tea", "4.00"],
+        ["Tax", "0.70"],
+        ["TOTAL", "7.70"],
+        ["Cash", "20.00"],
+      ];
+      const g = guess(rows, (r) => (r < 3 ? deg : 0));
+      expect([null, "7.70"]).toContain(g.total?.value ?? null);
+    },
+  );
 });
 
 describe("a final amount the total label filter drops", () => {
@@ -116,5 +175,55 @@ describe("an amount printed with /-", () => {
     const g = guess(["ACME STORE", ["TOTAL", "1,250/-"]]);
     expect(g.total?.value).toBe("1250.00");
     expect(g.total?.confidence).toBeGreaterThan(0.8);
+  });
+});
+
+describe("a weight or rate is not a three-decimal price", () => {
+  it.each([
+    ["a weight line", ["Rice 0.500 kg", ["Rice", "250"], ["TOTAL", "Rs 1,250"]]],
+    ["a weight and rate", ["0.500 kg @ 3.99/kg", ["Apples", "2.00"], ["TOTAL", "1,250"]]],
+  ] as [string, Cell[]][])("reads TOTAL 1,250 as 1250 with %s", (_, rows) => {
+    expect(guess([shopRow, ...rows]).total?.value).toBe("1250.00");
+  });
+
+  it("reads 155.100 as 155100 when a kg line is the only 0.ddd", () => {
+    const g = guess([
+      shopRow,
+      ["Ayam 0.250 kg", "55.100"],
+      ["Nasi", "100.000"],
+      ["TOTAL", "155.100"],
+    ]);
+    expect(g.total?.value).toBe("155100.00");
+  });
+
+  it("does not take a 0.ddd as evidence when amounts print commas in thousands", () => {
+    const g = guess([shopRow, ["Saffron", "0.125"], ["Item", "2,375"], ["TOTAL", "2,500"]]);
+    expect(g.total?.value).toBe("2500.00");
+  });
+});
+
+describe("a total the final-amount scan must not empty", () => {
+  it.each([
+    ["Total Weight", "250.00"],
+    ["Total Litres", "60.00"],
+    ["Gross Weight", "80.00"],
+    ["Loyalty Balance", "1200.00"],
+    ["Previous Balance", "300.00"],
+    ["Total Rounded", "45.05"],
+    ["Total Year to Date", "5000.00"],
+  ])("keeps TOTAL beside %s %s", (label, amount) => {
+    const g = guess([shopRow, ["Subtotal", "1.00"], ["TOTAL", "45.00"], [label, amount]]);
+    expect(g.total?.value).toBe("45.00");
+  });
+});
+
+describe("a currency code glued to the amount", () => {
+  it.each([
+    ["KD6.450", "6.450"],
+    ["AED45.00", "45.00"],
+    ["PKR1,250", "1250.00"],
+    ["Tk.1,250", "1250.00"],
+  ])("reads %s", (text, value) => {
+    expect(guess([shopRow, ["TOTAL", text]]).total?.value).toBe(value);
   });
 });

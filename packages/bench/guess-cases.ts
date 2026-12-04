@@ -130,6 +130,11 @@ export const ADVERSARIAL: Case[] = [
     truth: { total: 1500 },
   },
   {
+    name: "weight line beside a thousands total",
+    rows: [shop, ["Rice 0.500 kg", "250"], ["TOTAL", "Rs 1,250"]],
+    truth: { total: 1250 },
+  },
+  {
     name: "three-decimal total, no currency code",
     rows: [shop, ["Tea", "0.750"], ["Cake", "2.500"], ["Rice", "3.200"], ["TOTAL", "6.450"]],
     truth: { total: 6.45 },
