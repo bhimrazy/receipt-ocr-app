@@ -392,6 +392,8 @@ jobs:
         working-directory: apps/web
         run: bunx playwright test e2e/receipt-to-csv-off.spec.ts
         env:
+          # The server refuses to boot with a site key and no secret.
+          TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
           E2E_RECEIPT_TO_CSV_OFF: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
