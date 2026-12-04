@@ -1,95 +1,129 @@
-import type { ErrorKind, PageResult, WorkerReply } from "@receipt-ocr/ocr-local";
+import type { ErrorKind, PageResult, WorkerReply, WorkerRequest } from "@receipt-ocr/ocr-local";
 
-export type ClientErrorKind = ErrorKind | "timeout";
+export type ClientErrorKind = ErrorKind | "timeout" | "disposed";
 
 export class LocalOcrError extends Error {
-  constructor(readonly kind: ClientErrorKind) {
+  constructor(
+    readonly kind: ClientErrorKind,
+    readonly detail?: string,
+  ) {
     super(`on-device OCR failed: ${kind}`);
     this.name = "LocalOcrError";
   }
 }
 
-/** The first run downloads and compiles the runtime and models; later runs only read. */
-const FIRST_RUN_TIMEOUT_MS = 20_000;
-const WARM_TIMEOUT_MS = 10_000;
+/** What the client needs of a worker, so tests can pass a fake. */
+export type WorkerLike = Pick<
+  Worker,
+  "postMessage" | "terminate" | "addEventListener" | "removeEventListener"
+>;
+
+type Options = {
+  createWorker?: () => WorkerLike;
+  /** The first request downloads and compiles the runtime and models; later ones only read. */
+  firstTimeoutMs?: number;
+  warmTimeoutMs?: number;
+};
+
+const defaultWorker = () =>
+  new Worker(new URL("./ocr.worker.ts", import.meta.url), { type: "module" });
+
+type Pending = { resolve(reply: WorkerReply): void; reject(error: Error): void; timer: number };
+
+/** One worker and the requests sent to it. Closing it settles every one of them. */
+type Session = { worker: WorkerLike; pending: Map<number, Pending>; warm: boolean };
 
 /**
  * A module worker running on-device OCR. Load this module with a dynamic `import()` on the user's
- * action, so nothing is fetched or compiled on page load. A timeout terminates the worker; the
- * next call starts a fresh one.
+ * action, so nothing is fetched or compiled on page load. Requests run one at a time, and each
+ * one's timeout starts when it is sent, not when it was queued. A timeout or a worker crash
+ * terminates that worker and fails its requests; the next request starts a fresh worker.
  */
-export function createLocalOcr() {
-  let worker: Worker | null = null;
-  let warm = false;
+export function createLocalOcr({
+  createWorker = defaultWorker,
+  firstTimeoutMs = 20_000,
+  warmTimeoutMs = 10_000,
+}: Options = {}) {
+  let session: Session | null = null;
+  let queue: Promise<unknown> = Promise.resolve();
   let nextId = 0;
+  // Bumped by dispose(), so requests still queued behind it fail instead of starting a worker.
+  let generation = 0;
 
-  const start = () =>
-    (worker ??= new Worker(new URL("./ocr.worker.ts", import.meta.url), { type: "module" }));
-
-  function stop() {
-    worker?.terminate();
-    worker = null;
-    warm = false;
+  function close(s: Session, kind: ClientErrorKind) {
+    if (session === s) session = null;
+    s.worker.terminate();
+    for (const p of s.pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new LocalOcrError(kind));
+    }
+    s.pending.clear();
   }
 
-  function request<T>(send: (w: Worker) => void, accept: (reply: WorkerReply) => T | undefined) {
-    const w = start();
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(
-        () => {
-          stop();
-          reject(new LocalOcrError("timeout"));
-        },
-        warm ? WARM_TIMEOUT_MS : FIRST_RUN_TIMEOUT_MS,
-      );
-      const finish = () => {
-        clearTimeout(timer);
-        w.removeEventListener("message", onMessage);
-        w.removeEventListener("error", onError);
-      };
-      const onMessage = ({ data }: MessageEvent<WorkerReply>) => {
-        if (data.type === "error") {
-          finish();
-          reject(new LocalOcrError(data.kind));
-          return;
-        }
-        const value = accept(data);
-        if (value === undefined) return;
-        finish();
-        warm = true;
-        resolve(value);
-      };
-      // A worker script that fails to load or throws at the top level.
-      const onError = () => {
-        finish();
-        stop();
-        reject(new LocalOcrError("runtime"));
-      };
-      w.addEventListener("message", onMessage);
-      w.addEventListener("error", onError);
-      send(w);
+  function open(): Session {
+    if (session) return session;
+    const s: Session = { worker: createWorker(), pending: new Map(), warm: false };
+    s.worker.addEventListener("message", (event) => {
+      const reply = (event as MessageEvent<WorkerReply>).data;
+      const p = s.pending.get(reply.id);
+      if (!p) return;
+      s.pending.delete(reply.id);
+      clearTimeout(p.timer);
+      if (reply.type === "error") {
+        p.reject(new LocalOcrError(reply.kind, reply.detail));
+        return;
+      }
+      s.warm = true;
+      p.resolve(reply);
     });
+    // The script failed to load or threw at the top level: nothing in flight will answer.
+    s.worker.addEventListener("error", () => close(s, "runtime"));
+    session = s;
+    return s;
+  }
+
+  function send(request: (id: number) => WorkerRequest, transfer: Transferable[] = []) {
+    const s = open();
+    const id = ++nextId;
+    return new Promise<WorkerReply>((resolve, reject) => {
+      const timer = setTimeout(
+        () => close(s, "timeout"),
+        s.warm ? warmTimeoutMs : firstTimeoutMs,
+      ) as unknown as number;
+      s.pending.set(id, { resolve, reject, timer });
+      s.worker.postMessage(request(id), transfer);
+    });
+  }
+
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const queuedIn = generation;
+    const run = queue.then(() => {
+      if (queuedIn !== generation) throw new LocalOcrError("disposed");
+      return task();
+    });
+    queue = run.catch(() => undefined);
+    return run;
   }
 
   return {
     /** Downloads, verifies and compiles everything; resolves with the time the worker spent. */
     init: () =>
-      request(
-        (w) => w.postMessage({ type: "init" }),
-        (reply) => (reply.type === "ready" ? reply.initMs : undefined),
-      ),
+      enqueue(async () => {
+        const reply = await send((id) => ({ type: "init", id }));
+        return reply.type === "ready" ? reply.initMs : 0;
+      }),
     /** Reads one image. The bitmap is transferred to the worker and unusable afterwards. */
-    read(bitmap: ImageBitmap) {
-      const id = ++nextId;
-      return request<{ result: PageResult; decodeMs: number }>(
-        (w) => w.postMessage({ type: "read", id, bitmap }, [bitmap]),
-        (reply) =>
-          reply.type === "result" && reply.id === id
-            ? { result: reply.result, decodeMs: reply.decodeMs }
-            : undefined,
-      );
+    read: (bitmap: ImageBitmap) =>
+      enqueue(async () => {
+        const reply = await send((id) => ({ type: "read", id, bitmap }), [bitmap]);
+        if (reply.type !== "result") throw new LocalOcrError("runtime");
+        return { result: reply.result as PageResult, decodeMs: reply.decodeMs };
+      }),
+    /** Stops the worker; requests in flight or queued fail with `disposed`. */
+    dispose() {
+      generation++;
+      if (session) close(session, "disposed");
     },
-    dispose: stop,
   };
 }
 
