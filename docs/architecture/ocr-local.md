@@ -123,10 +123,9 @@ flowchart LR
 - Checked on a production build (`next start`) with the CSP enforcing: the worker bootstrap, the self-fetched
   hashed WASM (one copy emitted, fetched once) and the models load with no violation.
 - Transfer size. `next start`, and so the Docker image, serves `.onnx` (`application/octet-stream`) and `.wasm`
-  (`application/wasm`, 14.8 MB raw) uncompressed: 16.7 MB unless a proxy in front compresses them. On Vercel, per its
-  [compression docs](https://vercel.com/docs/how-vercel-cdn-works/compression), `application/wasm` is compressed and
-  `.onnx` is not, so about 4.7 MB is expected. Not yet confirmed: the launch gate's `curl` on a preview records the
-  three `Content-Encoding` results here.
+  (`application/wasm`, 14.8 MB raw) uncompressed: 16.7 MB unless a proxy in front compresses them. On Vercel both are brotli-compressed: measured on production
+  (`fdebc17`, 2026-12-04) the WASM is 3.45 MB and the models 1.41 MB, about 4.9 MB in all
+  (`Content-Encoding: br` on all three files).
 
 ## Phone testing
 
