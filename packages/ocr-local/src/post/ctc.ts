@@ -33,8 +33,8 @@ export class CtcDecoder {
     });
   }
 
-  /** One line: `probs` is `steps x classes` softmax; frames from `valid` on are padding. */
-  decode(probs: Float32Array, steps: number, valid = steps): DecodedLine {
+  /** One line: `probs` is `steps x classes` softmax. */
+  decode(probs: Float32Array, steps: number): DecodedLine {
     const n = this.classes.length;
     const { blank, spaceBias } = this.opts;
     const space = this.space;
@@ -43,7 +43,7 @@ export class CtcDecoder {
     let min = Infinity;
     let count = 0;
     let prev = -1;
-    for (let t = 0; t < Math.min(steps, valid); t++) {
+    for (let t = 0; t < steps; t++) {
       const row = t * n;
       let idx = 0;
       let p = probs[row]!;

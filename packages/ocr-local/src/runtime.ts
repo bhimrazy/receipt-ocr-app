@@ -4,30 +4,10 @@
  * worker breaks under CSP), no cross-origin isolation.
  */
 import * as ort from "onnxruntime-web/wasm";
-import type { ModelDescriptor, ModelFile } from "./models";
-import { CtcDecoder } from "./post/ctc";
+import { checkDetectorOutput, checkRecogniserOutput, fetchVerified } from "./load";
+import type { ModelDescriptor } from "./models";
 import type { Engine } from "./pipeline";
-
-export class ModelIntegrityError extends Error {
-  constructor(readonly file: string) {
-    super(`checksum mismatch for ${file}`);
-    this.name = "ModelIntegrityError";
-  }
-}
-
-async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Fetches a model file and refuses it unless its SHA-256 matches the descriptor. */
-export async function fetchVerified(baseUrl: string, file: ModelFile): Promise<ArrayBuffer> {
-  const res = await fetch(new URL(file.name, new URL(baseUrl, self.location.href)));
-  if (!res.ok) throw new Error(`fetching ${file.name} failed with ${res.status}`);
-  const bytes = await res.arrayBuffer();
-  if ((await sha256Hex(bytes)) !== file.sha256) throw new ModelIntegrityError(file.name);
-  return bytes;
-}
+import { CtcDecoder } from "./post/ctc";
 
 export type LoadedModel = { engine: Engine; decoder: CtcDecoder };
 
@@ -66,10 +46,13 @@ export async function loadModel(model: ModelDescriptor): Promise<LoadedModel> {
     decoder: new CtcDecoder(labels, { blank: model.rec.blank, spaceBias: model.rec.spaceBias }),
     engine: {
       async detect(input, width, height) {
-        return (await run(detSession, input, width, height)).data;
+        const { data, dims } = await run(detSession, input, width, height);
+        checkDetectorOutput(dims, data.length, width, height);
+        return data;
       },
       async recognise(input, width, height) {
         const { data, dims } = await run(recSession, input, width, height);
+        checkRecogniserOutput(dims, data.length, labels.length);
         return { probs: data, steps: dims[1]! };
       },
     },

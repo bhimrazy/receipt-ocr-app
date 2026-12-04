@@ -46,11 +46,6 @@ describe("CtcDecoder", () => {
     expect(plain.decode(probs, steps)).toEqual({ text: "", conf: 0, minConf: 0 });
   });
 
-  it("ignores frames past `valid` (padding)", () => {
-    const { probs, steps } = frames(["B", 0.9], ["1", 0.9]);
-    expect(plain.decode(probs, steps, 1).text).toBe("B");
-  });
-
   it("biases the space class into the argmax but scores it unbiased plus blank", () => {
     // Space at 0.4 loses to blank at 0.6 without bias; with bias 2, 0.8 > 0.6 and it wins.
     const { probs, steps } = frames(["B", 0.9], [" ", 0.4, { blank: 0.6 }], ["1", 0.9]);
