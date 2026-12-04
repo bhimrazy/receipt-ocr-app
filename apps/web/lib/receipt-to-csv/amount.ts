@@ -46,32 +46,41 @@ export function normaliseAmount(raw: string, threeDecimal = false): string | nul
 }
 
 export type AmountToken = {
-  value: string;
+  /** Plain decimal string, or null for a number whose separators can't be read. */
+  value: string | null;
   negative: boolean;
-  /** As printed, and the text between this token and the previous one. */
+  /** As printed. */
   raw: string;
-  gap: string;
 };
 
-/** `22, 800` is 22,800 and `583.` `968` is 583.968: a separator, a space, then exactly three digits. */
-const closeSplit = (text: string) => text.replace(/(\d)([.,])\s+(?=\d{3}(?!\d))/g, "$1$2");
+/**
+ * `22, 800` is 22,800 and `583.` `968` is 583.968: a separator, a space, then exactly three digits
+ * that end the number. `5, 100 200` and `1, 250.50` are not split amounts.
+ */
+const closeSplit = (text: string) =>
+  text.replace(/(\d)([.,])\s+(?=\d{3}(?!\d)(?!\s+\d)(?![.,]\d))/g, "$1$2");
 
-/** Every amount in `text`, in reading order. Percentages are not amounts. */
+const DATE_LIKE = /\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}/g;
+const TIME_LIKE = /\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?/gi;
+const PERCENT = /\d+(?:[.,]\d+)?\s*%/g;
+
+/**
+ * Every number in `text`, in reading order. Percentages, dates and times are not amounts. A number
+ * that can't be read stays in the list with a null value, so a row holding one is never settled by
+ * the amount beside it.
+ */
 export function amountsIn(text: string, threeDecimal = false): AmountToken[] {
-  const clean = closeSplit(text.replace(/\d+(?:[.,]\d+)?\s*%/g, " "));
+  const clean = closeSplit(
+    text.replace(PERCENT, " ").replace(DATE_LIKE, " ").replace(TIME_LIKE, " "),
+  );
   const out: AmountToken[] = [];
-  let previousEnd = 0;
-  for (const match of clean.matchAll(/(?<![\w.,])\d[\d.,]*\d(?!\w)|(?<![\w.,])\d(?![\w.,])/g)) {
-    const value = normaliseAmount(match[0], threeDecimal);
-    if (value === null) continue;
+  for (const match of clean.matchAll(/(?<![\w.,])\d[\d.,]*\d(?!\w)|(?<![\w.,])\d(?!\w)/g)) {
     const before = clean.slice(0, match.index);
     out.push({
-      value,
+      value: normaliseAmount(match[0], threeDecimal),
       negative: /[-−(]\s*[^\d\s]{0,3}\s*$/.test(before),
       raw: match[0],
-      gap: clean.slice(previousEnd, match.index),
     });
-    previousEnd = match.index + match[0].length;
   }
   return out;
 }

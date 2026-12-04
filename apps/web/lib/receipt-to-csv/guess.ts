@@ -4,16 +4,16 @@ import { datesIn } from "./date";
 
 /**
  * Field guesses for the signed-out receipt-to-CSV page, from OCR lines. Pure and client-safe: no
- * imports beyond the two helpers beside it. Every guess is matched by a printed label (or, for the
- * merchant and a date, by position and shape), and a field is left out when the lines can't settle
- * it: a wrong amount in a box is worse than an empty box. No line text goes into an error.
+ * imports beyond the helpers beside it. Every guess is matched by a printed label (or, for the
+ * merchant and a date, by position and shape), and a field is left empty when the lines can't
+ * settle it: a wrong amount in a box is worse than an empty box. No line text goes into an error.
  */
 
 /** Structurally an `OcrLine` from `@receipt-ocr/ocr-local`, so this file doesn't depend on it. */
 export type GuessLine = {
   text: string;
   conf: number;
-  /** Corner points of the line, in page pixels. */
+  /** Corner points of the line, top-left first, in page pixels. */
   box: readonly { x: number; y: number }[];
 };
 
@@ -21,7 +21,7 @@ export type FieldGuess<T> = {
   value: T;
   /** The label's line (or, for merchant and date, the line read) in the input array. */
   lineIndex: number;
-  /** 0 to 1: the weakest line read, lowered when the amounts don't add up or candidates disagree. */
+  /** 0 to 1: the weakest line read, lowered when the amounts don't add up or the reading is a guess. */
   confidence: number;
   rule: "label" | "top" | "pattern";
 };
@@ -49,16 +49,40 @@ export type Guesses = {
 
 type Rect = { left: number; right: number; top: number; bottom: number };
 
-const rectOf = (line: GuessLine): Rect => {
-  const xs = line.box.map((p) => p.x);
-  const ys = line.box.map((p) => p.y);
-  return {
-    left: Math.min(...xs),
-    right: Math.max(...xs),
-    top: Math.min(...ys),
-    bottom: Math.max(...ys),
-  };
-};
+const MAX_TILT = (20 * Math.PI) / 180;
+
+/** The page's tilt: the median angle of the top edges of its wide lines, or 0 with too few. */
+function pageAngle(lines: readonly GuessLine[]): number {
+  const angles = lines
+    .filter((l) => l.box.length >= 4)
+    .flatMap((l) => {
+      const [a, b, , d] = l.box as [GuessLine["box"][number], ...GuessLine["box"]];
+      const width = Math.hypot(b!.x - a.x, b!.y - a.y);
+      const height = Math.hypot(d!.x - a.x, d!.y - a.y);
+      return width >= 3 * height ? [Math.atan2(b!.y - a.y, b!.x - a.x)] : [];
+    })
+    .sort((x, y) => x - y);
+  if (angles.length < 3) return 0;
+  const median = angles[Math.floor(angles.length / 2)]!;
+  return Math.abs(median) <= MAX_TILT ? median : 0;
+}
+
+/** Each line's box in the page's own upright frame, so a tilted photo's rows are still level. */
+function uprightRects(lines: readonly GuessLine[]): Rect[] {
+  const angle = pageAngle(lines);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return lines.map((line) => {
+    const xs = line.box.map((p) => p.x * cos + p.y * sin);
+    const ys = line.box.map((p) => -p.x * sin + p.y * cos);
+    return {
+      left: Math.min(...xs),
+      right: Math.max(...xs),
+      top: Math.min(...ys),
+      bottom: Math.max(...ys),
+    };
+  });
+}
 
 const onSameRow = (a: Rect, b: Rect) => {
   const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
@@ -94,43 +118,53 @@ function rowOf(lines: readonly GuessLine[], rects: Rect[], index: number): Row {
 
 const SUBTOTAL = /\bsub[\s-]*total\b|\bzwischensumme\b/i;
 const TOTAL_NOT =
-  /\b(items?|qty|quantity|saving|savings|cash|change|tender(?:ed)?|paid|payment|card|visa|master(?:card)?|credit|debit|round(?:ing|ed)?|points?|discount|tip|gratuity|service|before|excl|exclusive|pre-?tax|without|number|count|invoice|auth)\b/i;
+  /\b(items?|qty|quantity|pcs|pieces|units?|weight|nights?|guests?|lines|articles?|saved|saving|savings|cash|change|tender(?:ed)?|paid|payment|card|visa|master(?:card)?|credit|debit|round(?:ing|ed)?|points?|discount|tip|gratuity|service|before|excl|exclusive|pre-?tax|without|number|count|invoice|auth)\b/i;
 const TAX_WORD = /\b(?:tax|vat|(?:c|s|i|ut)?gst|hst|pst|iva|mwst|ppn|pb1|ptu)\b/i;
 const TAX_LABEL_NOT =
-  /\b(?:tax|vat|gst)\s*(?:invoice|id|no|number|reg\w*|#)|\binvoice\b|\bpan\b|\bincl\w*|\bexcl\w*|\bnumber\b|\b(?:tax|vat|gst)\s*(?:and|&)\s*tip/i;
+  /\b(?:tax|vat|gst)\s*(?:invoice|id|no|number|reg\w*|#|sales)\b|\binvoice\b|\bpan\b|\bincl\w*|\bexcl\w*|\bnumber\b|\b(?:tax|vat|gst)\s*(?:and|&)\s*tip|\b(?:exempt|free|before|non|refund\w*|zero)\b/i;
 
-/** Lower is stronger. `total` is the most common; `amount due` can also be what is left after a deposit. */
+/**
+ * Lower is stronger; the most specific pattern is listed first because `total due` and `net total`
+ * also contain `total`. `amount due` can also be what is left after a deposit.
+ */
 const TOTAL_LABELS: { pattern: RegExp; priority: number }[] = [
   { pattern: /\bgrand\s*total\b/i, priority: 0 },
+  { pattern: /\btotal\s*due\b|\bnet\s*(?:total|payable)\b|\bamount\s*payable\b/i, priority: 2 },
+  { pattern: /\bamount\s*due\b|\bbalance\s*due\b|\bgross\s*(?:amount|total)\b/i, priority: 3 },
   {
     pattern:
       /\btotal\b|\bsumme\b|\bgesamt(?:betrag)?\b|\bukupno\b|\btotale\b|\btotaal\b|\btoplam\b|\bsuma\b/i,
     priority: 1,
   },
-  {
-    pattern: /\bnet\s*(?:total|payable|amount)\b|\bamount\s*payable\b|\btotal\s*due\b/i,
-    priority: 2,
-  },
-  { pattern: /\bamount\s*due\b|\bbalance\s*due\b/i, priority: 3 },
 ];
 
 const ADJUSTMENT = /\b(?:services?|serv\.?|tip|gratuity|discount|disc|promo|round\w*|surcharge)\b/i;
 
-const cents = (value: string) => Math.round(Number(value) * 1000);
+const milli = (value: string) => Math.round(Number(value) * 1000);
+const fromMilli = (n: number) => {
+  const text = (n / 1000).toFixed(3);
+  return text.endsWith("0") ? text.slice(0, -1) : text;
+};
 
-type Amount = { value: string; negative: boolean };
+type Amount = { value: string; negative: boolean; ambiguous: boolean; integer: boolean };
 
-/** The amount a row prints: the rightmost, or null when there is none (or, with `only`, more than one). */
-function rowAmount(row: Row, matchEnd: number, threeDecimal: boolean, only = false): Amount | null {
+/** One separator and exactly three digits: `6.450` is 6,450 or six and a half. */
+const LONE_THOUSANDS = /^\d{1,3}[.,]\d{3}$/;
+
+/**
+ * The one amount a row prints after the label, or null when it prints none, more than one (a
+ * quantity, a date's year, a fragment), or one whose separators can't be read.
+ */
+function rowAmount(row: Row, matchEnd: number, threeDecimal: boolean): Amount | null {
   const amounts = amountsIn(row.after(matchEnd), threeDecimal);
-  if (amounts.length === 0 || (only && amounts.length > 1)) return null;
-  const last = amounts[amounts.length - 1]!;
-  const before = amounts[amounts.length - 2];
-  // `69 50` is one amount with a lost separator, or a quantity and a price: either way, not a guess.
-  if (before && /^\d+$/.test(before.raw) && /^\d+$/.test(last.raw) && /^\s+$/.test(last.gap)) {
-    return null;
-  }
-  return last;
+  const only = amounts[0];
+  if (amounts.length !== 1 || !only || only.value === null) return null;
+  return {
+    value: only.value,
+    negative: only.negative,
+    ambiguous: !threeDecimal && LONE_THOUSANDS.test(only.raw) && !only.raw.startsWith("0"),
+    integer: /^\d+$/.test(only.raw),
+  };
 }
 
 const CURRENCIES: { pattern: RegExp; code: string | null; symbol?: string }[] = [
@@ -169,33 +203,54 @@ export function guessCurrency(lines: readonly GuessLine[]): CurrencyGuess | null
   return best?.guess ?? null;
 }
 
-type Candidate = { index: number; value: string; priority: number; conf: number; label: string };
-
-function distinct(candidates: Candidate[]) {
-  return [...new Set(candidates.map((c) => c.value))];
+/** How the receipt prints its amounts: with two decimals, or with grouped thousands (`1.234.567`). */
+function amountStyle(lines: readonly GuessLine[]) {
+  let twoDecimals = 0;
+  let grouped = 0;
+  for (const { text } of lines) {
+    for (const token of amountsIn(text)) {
+      if (/^\d+[.,]\d{2}$/.test(token.raw)) twoDecimals += 1;
+      else if (/^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(token.raw)) grouped += 1;
+    }
+  }
+  return { twoDecimals, grouped };
 }
+
+type Candidate = {
+  index: number;
+  value: string;
+  priority: number;
+  conf: number;
+  label: string;
+  ambiguous: boolean;
+};
 
 /** Whether `total` is the subtotal plus tax and any service, tip, discount or rounding line, in either sign. */
 function adds(total: string, subtotal: string, taxes: number, adjustments: number[]): boolean {
-  let sums = [cents(subtotal) + taxes];
+  let sums = [milli(subtotal) + taxes];
   for (const adjustment of adjustments.slice(0, 6)) {
     sums = sums.flatMap((s) => [s, s + adjustment, s - adjustment]);
   }
-  return sums.some((s) => Math.abs(s - cents(total)) <= 11);
+  return sums.some((s) => Math.abs(s - milli(total)) <= 11);
 }
 
 type Options = { today?: Date };
 
 export function guessFields(lines: readonly GuessLine[], options: Options = {}): Guesses {
   const today = options.today ?? new Date();
-  const rects = lines.map(rectOf);
+  const rects = uprightRects(lines);
   const currency = guessCurrency(lines);
   const threeDecimal = isThreeDecimal(currency?.code);
   const rows = lines.map((_, i) => rowOf(lines, rects, i));
+  const style = amountStyle(lines);
+  // `6.450` with no currency code is a doubt unless the other amounts agree it is thousands: some
+  // print two decimals, or several print grouped thousands.
+  const readsAsThousands = style.twoDecimals >= 1 || style.grouped >= 3;
+  // A bare `59500` on a receipt that prints `595.00` is a lost decimal point, not an amount.
+  const lostDecimal = (amount: Amount) => amount.integer && style.twoDecimals >= 1;
 
-  const subtotals: number[] = [];
   const adjustments: number[] = [];
-  const subtotalStrings: string[] = [];
+  const subtotals: string[] = [];
   const totals: Candidate[] = [];
   const taxes: Candidate[] = [];
 
@@ -204,16 +259,13 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     const sub = SUBTOTAL.exec(text);
     if (sub) {
       const amount = rowAmount(row, sub.index + sub[0].length, threeDecimal);
-      if (amount && !amount.negative) {
-        subtotals.push(cents(amount.value));
-        subtotalStrings.push(amount.value);
-      }
+      if (amount && !amount.negative) subtotals.push(amount.value);
       continue;
     }
     const adjust = ADJUSTMENT.exec(text);
     if (adjust && !TAX_WORD.test(text)) {
-      const amount = rowAmount(row, adjust.index + adjust[0].length, threeDecimal, true);
-      if (amount) adjustments.push(cents(amount.value));
+      const amount = rowAmount(row, adjust.index + adjust[0].length, threeDecimal);
+      if (amount) adjustments.push(milli(amount.value));
     }
 
     const label = TOTAL_LABELS.find(({ pattern }) => pattern.test(text));
@@ -222,36 +274,39 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     if (label && !TOTAL_NOT.test(text) && !taxed) {
       const match = label.pattern.exec(text)!;
       const amount = rowAmount(row, match.index + match[0].length, threeDecimal);
-      if (amount && !amount.negative && cents(amount.value) > 0) {
+      if (amount && !amount.negative && milli(amount.value) > 0 && !lostDecimal(amount)) {
         totals.push({
           index: row.index,
           value: amount.value,
           priority: label.priority,
           conf: row.conf,
           label: text,
+          ambiguous: amount.ambiguous,
         });
       }
     }
 
     const taxMatch = TAX_WORD.exec(text);
     if (taxMatch && !TAX_LABEL_NOT.test(text) && (taxOnly || !/\btotal\b/i.test(text))) {
-      const amount = rowAmount(row, taxMatch.index + taxMatch[0].length, threeDecimal, true);
-      if (amount && !amount.negative) {
+      const amount = rowAmount(row, taxMatch.index + taxMatch[0].length, threeDecimal);
+      if (amount && !amount.negative && !lostDecimal(amount)) {
         taxes.push({
           index: row.index,
           value: amount.value,
           priority: 0,
           conf: row.conf,
           label: text.replace(/[\d.,\s]+$/, "").toLowerCase(),
+          ambiguous: amount.ambiguous,
         });
       }
     }
   }
 
-  const subtotalSet = [...new Set(subtotalStrings)];
+  const subtotalSet = [...new Set(subtotals)];
   const checks = (total: string, tax: number) =>
     subtotalSet.some((subtotal) => adds(total, subtotal, tax, adjustments));
   const hasSubtotal = subtotalSet.length > 0;
+  const doubt = (c: Candidate) => (c.ambiguous && !currency?.code && !readsAsThousands ? 0.6 : 1);
 
   // Tax: a repeated line is one tax; several different lines are summed only if the sum checks out.
   const uniqueTaxes = taxes.filter(
@@ -259,29 +314,32 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   );
   const totalTax = uniqueTaxes.find((t) => /total|suma|summe|gesamt|ukupno/i.test(t.label));
   const taxPool = totalTax ? [totalTax] : uniqueTaxes;
+  const taxSum = taxPool.reduce((s, t) => s + milli(t.value), 0);
 
   // Total: the strongest label wins; equal-strength lines with different amounts are told apart by
-  // the subtotal check, and left empty if that can't settle it.
+  // the subtotal check, and left empty if that can't settle it. A weaker label (amount due, gross
+  // amount) printing more than the pick means the pick may be a part, so it is left empty unless
+  // the subtotal check backs it.
   let total: FieldGuess<string> | null = null;
   const best = Math.min(...totals.map((c) => c.priority));
   const strongest = totals.filter((c) => c.priority === best);
-  const taxHypotheses = (): number[] => {
-    if (taxPool.length === 0) return [0];
-    const sum = taxPool.reduce((s, t) => s + cents(t.value), 0);
-    return [...new Set([...taxPool.map((t) => cents(t.value)), sum])];
-  };
+  const taxHypotheses =
+    taxPool.length === 0 ? [0] : [...new Set([...taxPool.map((t) => milli(t.value)), taxSum])];
   if (strongest.length > 0) {
-    const values = distinct(strongest);
-    const verified = values.filter((v) => taxHypotheses().some((t) => checks(v, t)));
+    const values = [...new Set(strongest.map((c) => c.value))];
+    const verified = values.filter((v) => taxHypotheses.some((t) => checks(v, t)));
     const pick = values.length === 1 ? values[0]! : verified.length === 1 ? verified[0]! : null;
-    if (pick !== null) {
+    const ok = pick !== null && hasSubtotal && verified.includes(pick);
+    const outgrown =
+      pick !== null && !ok && totals.some((c) => c.priority > best && milli(c.value) > milli(pick));
+    if (pick !== null && !outgrown) {
       const sources = strongest.filter((c) => c.value === pick);
       const source = sources[sources.length - 1]!;
-      const ok = hasSubtotal && verified.includes(pick);
+      const weak = best >= 3 ? 0.6 : 1;
       total = {
         value: pick,
         lineIndex: source.index,
-        confidence: round(source.conf * (ok ? 1 : hasSubtotal ? 0.6 : 0.85)),
+        confidence: round(source.conf * (ok ? 1 : hasSubtotal ? 0.6 : 0.85) * doubt(source) * weak),
         rule: "label",
       };
     }
@@ -293,27 +351,25 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       value: t.value,
       source: t,
     }));
-    if (taxPool.length > 1) {
-      const sum = taxPool.reduce((s, t) => s + cents(t.value), 0);
-      hypotheses.push({
-        value: (sum / 1000).toFixed(2),
-        source: taxPool[0]!,
-      });
-    }
+    if (taxPool.length > 1) hypotheses.push({ value: fromMilli(taxSum), source: taxPool[0]! });
     const usable =
       taxPool.length === 1
         ? hypotheses
         : total && hasSubtotal
-          ? hypotheses.filter((h) => checks(total.value, cents(h.value)))
+          ? hypotheses.filter((h) => checks(total.value, milli(h.value)))
           : [];
     const values = [...new Set(usable.map((h) => h.value))];
     if (values.length === 1) {
       const chosen = usable[0]!;
-      const verified = !!total && hasSubtotal && checks(total.value, cents(chosen.value));
+      const verified = !!total && hasSubtotal && checks(total.value, milli(chosen.value));
       tax = {
         value: chosen.value,
         lineIndex: chosen.source.index,
-        confidence: round(chosen.source.conf * (verified || !total || !hasSubtotal ? 1 : 0.6)),
+        confidence: round(
+          chosen.source.conf *
+            (verified || !total || !hasSubtotal ? 1 : 0.6) *
+            doubt(chosen.source),
+        ),
         rule: "label",
       };
     }
@@ -321,7 +377,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
 
   return {
     merchant: guessMerchant(lines, rects),
-    date: guessDate(lines, rects, rows, today, currency),
+    date: guessDate(lines, rects, today, currency),
     total,
     tax,
     currency,
@@ -331,7 +387,10 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
 const round = (n: number) => Math.round(n * 100) / 100;
 
 const NOT_MERCHANT =
-  /receipt|invoice|\bbill\b|\btax\b|\bvat\b|welcome|thank|\border\b|\btable\b|cashier|\btel\b|phone|\bfax\b|www\.|https?:|@|\.com\b|\bpan\b|customer copy|\bcopy\b/i;
+  /receipt|invoice|\bbill\b|\btax\b|\bvat\b|welcome|thank|\border\b|\btable\b|cashier|\btel\b|phone|\bfax\b|www\.|https?:|@|\.com\b|\bpan\b|customer copy|\bcopy\b|\bcash\b|\bsale\b|\bserver\b|\boriginal\b|\bduplicate\b|\bestimate\b|\bmemo\b|\bguest\b/i;
+
+/** The top line is a position guess, not a label match, so it never reads as sure. */
+const MERCHANT_MAX_CONFIDENCE = 0.7;
 
 function guessMerchant(lines: readonly GuessLine[], rects: Rect[]): FieldGuess<string> | null {
   if (lines.length === 0) return null;
@@ -351,7 +410,12 @@ function guessMerchant(lines: readonly GuessLine[], rects: Rect[]): FieldGuess<s
       (l, j) => j !== i && onSameRow(rects[i]!, rects[j]!) && /\d/.test(l.text),
     );
     if (priced) continue;
-    return { value: text, lineIndex: i, confidence: round(lines[i]!.conf), rule: "top" };
+    return {
+      value: text,
+      lineIndex: i,
+      confidence: round(Math.min(MERCHANT_MAX_CONFIDENCE, lines[i]!.conf)),
+      rule: "top",
+    };
   }
   return null;
 }
@@ -363,32 +427,34 @@ const BS_LABEL = /\bmiti\b|मिति|वि\.?\s*सं|\bb\.?s\.?\b|bikram|\
 function guessDate(
   lines: readonly GuessLine[],
   rects: Rect[],
-  rows: Row[],
   today: Date,
   currency: CurrencyGuess | null,
 ): DateGuess | null {
-  const monthFirst =
-    currency?.code === "USD" || (currency?.code == null && currency?.symbol === "$");
+  // Only a USD code says month first. A bare `$` could be Australian, Canadian or Singaporean, and
+  // those print the day first; with no hint either, day first is the common order.
+  const monthFirst = currency?.code === "USD";
   const found: { index: number; labelled: boolean; date: ReturnType<typeof datesIn>[number] }[] =
     [];
   const bsDates: string[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const row = rows[i]!;
-    const rowText = row.text;
-    const leftOf = lines
+    // The box's own text and the label box just left of it: `Date:` or `Miti:` in its own box labels
+    // the one beside it, but a box that holds a date is never a label for the next one.
+    const left = lines
       .map((l, j) => ({ l, j }))
       .filter(
         ({ j }) => j !== i && onSameRow(rects[i]!, rects[j]!) && rects[j]!.right <= rects[i]!.left,
-      );
-    const context = [...leftOf.map(({ l }) => l.text), rowText].join(" ");
+      )
+      .sort((a, b) => rects[b.j]!.right - rects[a.j]!.right)[0];
+    const label = left && !/\d/.test(left.l.text) ? left.l.text : "";
+    const context = `${label} ${lines[i]!.text}`;
     if (BS_LABEL.test(context)) {
       bsDates.push(...bsToGregorian(lines[i]!.text));
       continue;
     }
-    // Read each box alone: a row's text would also pick up the date of a box to its right.
     for (const date of datesIn(lines[i]!.text, today, monthFirst)) {
-      if (date.shortYear && !DATE_LABEL.test(context)) continue;
-      found.push({ index: i, labelled: DATE_LABEL.test(context), date });
+      const labelled = DATE_LABEL.test(context);
+      if (date.shortYear && !labelled) continue;
+      found.push({ index: i, labelled, date });
     }
   }
   const labelled = found.filter((f) => f.labelled);
@@ -406,10 +472,11 @@ function guessDate(
     alternative = null;
   }
   const isoValues = new Set(pool.map((f) => f.date.iso));
+  const doubt = (isoValues.size > 1 ? 0.6 : 1) * (alternative ? 0.6 : 1);
   return {
     value: iso,
     lineIndex: first.index,
-    confidence: round(lines[first.index]!.conf * (isoValues.size > 1 ? 0.6 : 1)),
+    confidence: round(lines[first.index]!.conf * doubt),
     rule: first.labelled ? "label" : "pattern",
     alternative,
   };

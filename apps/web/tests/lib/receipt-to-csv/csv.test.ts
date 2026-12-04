@@ -19,15 +19,32 @@ describe("receiptCsv", () => {
     );
   });
 
-  it("writes amounts as plain dot-decimal numbers", () => {
-    const csv = receiptCsv({ ...fields, tax: "1,40,850.5", total: "22, 800" });
-    expect(csv.endsWith(",USD,140850.50,22800.00\n")).toBe(true);
-    expect(receiptCsv({ ...fields, currency: "EUR", total: "25,15" })).toContain(
-      ",EUR,6.82,25.15\n",
+  it("writes evident groupings as plain dot-decimal numbers", () => {
+    const row = (over: Partial<typeof fields>) => receiptCsv({ ...fields, ...over }).split("\n")[1];
+    expect(row({ tax: "1,40,850.5", total: "$1,234.56" })).toBe(
+      "Blue Door Bistro,2026-10-21,USD,140850.50,1234.56",
     );
-    expect(receiptCsv({ ...fields, currency: "KWD", total: "6.450" })).toContain(
-      ",KWD,6.82,6.450\n",
-    );
+    expect(row({ total: "25,15" })).toBe("Blue Door Bistro,2026-10-21,USD,6.82,25.15");
+    expect(row({ total: "1.234,56" })).toBe("Blue Door Bistro,2026-10-21,USD,6.82,1234.56");
+  });
+
+  it("exports what the visitor saw: a plain number, its sign and its decimals stay", () => {
+    const total = (typed: string) =>
+      receiptCsv({ ...fields, total: typed })
+        .split("\n")[1]!
+        .split(",")[4];
+    expect(total("-45.00")).toBe("-45.00");
+    expect(total("(45.00)")).toBe("-45.00");
+    expect(total("12.345")).toBe("12.345");
+    expect(total("6.450")).toBe("6.450");
+    expect(total("22800")).toBe("22800");
+    expect(total("0.500")).toBe("0.500");
+  });
+
+  it("leaves an ambiguous single separator as typed", () => {
+    const total = (typed: string) => receiptCsv({ ...fields, total: typed }).split("\n")[1]!;
+    expect(total("22, 800")).toBe('Blue Door Bistro,2026-10-21,USD,6.82,"22, 800"');
+    expect(total("12,345")).toBe('Blue Door Bistro,2026-10-21,USD,6.82,"12,345"');
   });
 
   it("keeps an unreadable amount as typed, and an empty box empty", () => {

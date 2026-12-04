@@ -35,6 +35,17 @@ describe("amountsIn", () => {
     expect(amountsIn("583. 968").map((a) => a.value)).toEqual(["583968.00"]);
   });
 
+  it("does not join across unrelated numbers", () => {
+    expect(amountsIn("5, 100 200").map((a) => a.raw)).toEqual(["5", "100", "200"]);
+    expect(amountsIn("12. 50").map((a) => a.raw)).toEqual(["12", "50"]);
+    expect(amountsIn("1, 250.50").map((a) => a.raw)).toEqual(["1", "250.50"]);
+  });
+
+  it("drops dates and times, and keeps an unreadable number in the list", () => {
+    expect(amountsIn("45.00 14:22 04/12/2026 10.12.2025").map((a) => a.value)).toEqual(["45.00"]);
+    expect(amountsIn("12 1,234.567").map((a) => a.value)).toEqual(["12.00", null]);
+  });
+
   it("does not treat percentages or currency symbols as amounts", () => {
     expect(amountsIn("VAT 13% Rs 156.00").map((a) => a.value)).toEqual(["156.00"]);
     expect(amountsIn("$100.42").map((a) => a.value)).toEqual(["100.42"]);

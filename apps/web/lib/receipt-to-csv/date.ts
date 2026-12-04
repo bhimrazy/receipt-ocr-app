@@ -1,5 +1,10 @@
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH_NAMES = MONTHS.join("|");
+// Whole words only: `Decaf 12 2024` and `Mayo 5 2024` are not dates.
+const MONTH_NAMES =
+  "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const monthIndex = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
+/** A two-digit year older than this many years is more likely year-first (`26/05/06`) than 2006. */
+const SHORT_YEAR_MAX_AGE = 3;
 
 /** Earliest year a receipt can plausibly carry; Bikram Sambat years before this are ancient history. */
 const MIN_YEAR = 2000;
@@ -27,8 +32,9 @@ function valid(year: number, month: number, day: number, today: Date): string | 
 }
 
 /**
- * Dates printed in `text`, in reading order. A year after today is rejected, so a Bikram Sambat date
- * (`2081/04/09`, about 57 years ahead of the Gregorian year) is never read as Gregorian.
+ * Dates printed in `text`, in reading order. A date after tomorrow is rejected (any clock's today),
+ * so a Bikram Sambat date (`2081/04/09`, about 57 years ahead of the Gregorian year) is never read
+ * as Gregorian.
  * `monthFirst` picks the reading of `05/06/2026` (US receipts print the month first).
  */
 export function datesIn(text: string, today: Date, monthFirst: boolean): ParsedDate[] {
@@ -43,6 +49,7 @@ export function datesIn(text: string, today: Date, monthFirst: boolean): ParsedD
     const [a, b] = [+m[1]!, +m[2]!];
     const shortYear = m[3]!.length === 2;
     const year = shortYear ? 2000 + +m[3]! : +m[3]!;
+    if (shortYear && year < today.getUTCFullYear() - SHORT_YEAR_MAX_AGE) continue;
     const dayFirst = valid(year, b, a, today);
     const monthFirstReading = valid(year, a, b, today);
     const readings = monthFirst ? [monthFirstReading, dayFirst] : [dayFirst, monthFirstReading];
@@ -56,19 +63,19 @@ export function datesIn(text: string, today: Date, monthFirst: boolean): ParsedD
   }
 
   const dayMonthYear = new RegExp(
-    `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+(${MONTH_NAMES})[a-z]*\\.?,?[\\s-]+(\\d{4})(?!\\d)`,
+    `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+\\b(${MONTH_NAMES})\\b\\.?,?[\\s-]+(\\d{4})(?!\\d)`,
     "gi",
   );
   const monthDayYear = new RegExp(
-    `(${MONTH_NAMES})[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)`,
+    `\\b(${MONTH_NAMES})\\b\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)`,
     "gi",
   );
   for (const m of text.matchAll(dayMonthYear)) {
-    const iso = valid(+m[3]!, MONTHS.indexOf(m[2]!.toLowerCase()) + 1, +m[1]!, today);
+    const iso = valid(+m[3]!, monthIndex(m[2]!), +m[1]!, today);
     if (iso) found.push({ at: m.index, date: { iso, alternative: null, shortYear: false } });
   }
   for (const m of text.matchAll(monthDayYear)) {
-    const iso = valid(+m[3]!, MONTHS.indexOf(m[1]!.toLowerCase()) + 1, +m[2]!, today);
+    const iso = valid(+m[3]!, monthIndex(m[1]!), +m[2]!, today);
     if (iso) found.push({ at: m.index, date: { iso, alternative: null, shortYear: false } });
   }
 
