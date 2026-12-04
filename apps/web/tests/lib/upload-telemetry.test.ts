@@ -122,7 +122,7 @@ describe("crop telemetry", () => {
 describe("photo check telemetry", () => {
   const encoded = { width: 1, height: 1, quality: 0.8, attempts: 1, rescued: false };
   const check = {
-    version: "q1",
+    version: "q2",
     issues: ["blurry", "dark"] as ("blurry" | "dark")[],
     sharpness: 0.0612,
     laplacian: 1520,
@@ -182,7 +182,7 @@ describe("photo check telemetry", () => {
       formWith({ pc_glare: "1.5", pc_ms: "-1", pc_retaken: "yes", pc_laplacian: "2e7" }),
     ).photo_check;
     expect(kept).toEqual({
-      version: "q1",
+      version: "q2",
       issues: ["blurry", "dark"],
       sharpness: 0.0612,
       p95: 180,

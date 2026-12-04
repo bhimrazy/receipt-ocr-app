@@ -30,7 +30,7 @@ describe("shapeKeyOf", () => {
 });
 
 describe("checkToSend", () => {
-  const info = { version: "q1" } as never;
+  const info = { version: "q2" } as never;
   const made = (key: string, background = false) => ({
     key,
     check: {} as never,
@@ -166,7 +166,7 @@ describe("photoCheckInfo", () => {
     const data = new Uint8ClampedArray(width * height * 4).fill(40);
     const info = photoCheckInfo(checkPhoto({ data, width, height }, null, "none"), 12.6);
     expect(info).toMatchObject({
-      version: "q1",
+      version: "q2",
       issues: ["dark"],
       retaken: false,
       ms: 13,

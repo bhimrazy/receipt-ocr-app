@@ -43,6 +43,7 @@ const thresholds: PhotoThresholds = {
   maxDarkP95: num("max-dark-p95", PHOTO_THRESHOLDS.maxDarkP95),
   maxClipped: num("max-clipped", PHOTO_THRESHOLDS.maxClipped),
   minContrast: num("min-contrast", PHOTO_THRESHOLDS.minContrast),
+  minInked: num("min-inked", PHOTO_THRESHOLDS.minInked),
   maxGlareShare: num("max-glare", PHOTO_THRESHOLDS.maxGlareShare),
 };
 
