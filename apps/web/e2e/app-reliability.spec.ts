@@ -39,6 +39,31 @@ test("a failed sign-out keeps the user signed in and says why", async ({ page })
   await expect(page).toHaveURL("/");
 });
 
+test("a double-click on sign-out sends one request", async ({ page }) => {
+  await signUp(page, uniqueEmail("double-sign-out"));
+  let requests = 0;
+  await page.route("**/api/auth/sign-out", async (route) => {
+    requests += 1;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).dblclick();
+  await expect(page).toHaveURL("/");
+  expect(requests).toBe(1);
+});
+
+test("a delete link survives a request that never reaches the server", async ({ page }) => {
+  await signUp(page, uniqueEmail("offline-delete"));
+  await page.route("**/api/auth/delete-user**", (route) => route.abort("internetdisconnected"));
+  await page.goto(`/app/settings/delete-account?token=${"a".repeat(32)}`);
+  const remove = page.getByRole("button", { name: "Delete my account" });
+  await remove.click();
+  await expect(page.getByText(OFFLINE)).toBeVisible();
+  await expect(remove).toBeEnabled();
+  await expect(page.getByRole("link", { name: "Request a new link" })).toHaveCount(0);
+});
+
 async function holdUploads(page: Page, count: number) {
   // Uploads never answer, so two stay in flight and the rest wait their turn.
   await page.route("**/api/receipts", (route) =>
@@ -70,6 +95,26 @@ test("leaving mid-batch asks before dropping the files still waiting", async ({ 
   await receiptsLink.click();
   await confirm.getByRole("button", { name: "Leave" }).click();
   await expect(page).toHaveURL(/\/app\/receipts$/);
+});
+
+test("signing out mid-batch asks before dropping the files still waiting", async ({ page }) => {
+  await signUp(page, uniqueEmail("leave-guard-sign-out"));
+  await page.goto("/app");
+  await holdUploads(page, 3);
+
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Sign out and drop 1 receipt?" });
+  await confirm.getByRole("button", { name: "Stay on this page" }).click();
+  await expect(confirm).toBeHidden();
+  await expect(page).toHaveURL(/\/app$/);
+
+  const signOut = page.getByRole("menuitem", { name: "Sign out" });
+  if (!(await signOut.isVisible()))
+    await page.getByRole("button", { name: "Account menu" }).click();
+  await signOut.click();
+  await confirm.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL("/");
 });
 
 test("switching workspace on a receipt page lands on the receipts list", async ({
