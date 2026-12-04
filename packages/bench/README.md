@@ -97,10 +97,12 @@ Three sets are reported apart:
 
 - **The 23 fixtures the rules were tuned on** (14 synthetic, 9 real). The rules were written and adjusted while
   looking at these, so their numbers flatter the rules. 14 of the 23 are clean renders.
-- **The synthetic recordings tilted** by -5, -3, 3 and 5 degrees. Written after the rules.
-- **Hand-made traps** (`guess-cases.ts`): fragments, labels that are not totals, a weaker label printing more, dates that
-  are not dates. Written after the first review and not tuned against, so this set is the nearest thing to a holdout.
-  It is small and made by the same hand that wrote the rules; run the owner's private set before launch.
+- **The synthetic recordings with rotated coordinates**, by -5, -3, 3 and 5 degrees. The lines are the same OCR output
+  with their boxes turned, not tilted photos read again by OCR, so this tests the row matching and not the OCR.
+- **Hand-made regression cases** (`guess-cases.ts`): fragments, labels that are not totals, a weaker label printing
+  more, dates that are not dates. Each came from a review finding and the rules were fixed against it, so this is a
+  regression set and not a holdout. It is small and made by the same hand that wrote the rules; run the owner's private
+  set before launch.
 
 The lines are the output of `packages/ocr-local/bench/run.ts --out` on the on-device OCR branch (SumoOCR tiny) over
 the committed fixtures; `synthetic.json` is our own renders and `real.json` the public `fixtures-real` images.

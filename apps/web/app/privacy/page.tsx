@@ -88,13 +88,13 @@ export default function PrivacyPage() {
               : []),
             ...(productAnalytics
               ? [
-                  "PostHog, to see which features people use: our servers (never your browser) send it a few named events, such as signing up, uploading or scanning a receipt, exporting a CSV and reaching a plan limit, each with your account's random ID, your workspace's ID and details like the upload mode, plan and AI model. It never receives your name, email address, IP address, cookies, receipts or what's on them, and nothing is sent while an administrator is signed in as you for support.",
+                  "PostHog, to see which features people use: our servers (never your browser) send it a few named events, such as signing up (and, for a sign-up that began on our receipt-to-CSV page, that page's name, unless your browser sends Global Privacy Control or Do Not Track), uploading or scanning a receipt, exporting a CSV and reaching a plan limit, each with your account's random ID, your workspace's ID and details like the upload mode, plan and AI model. It never receives your name, email address, IP address, cookies, receipts or what's on them, and nothing is sent while an administrator is signed in as you for support.",
                 ]
               : []),
             "Google and GitHub, only if you choose to sign in with them.",
             ...(pageCounts
               ? [
-                  "Vercel Web Analytics: counts visits to our public pages (home, pricing, use-case pages, the receipt-to-CSV page, sign-in, sign-up and legal pages) without cookies. Vercel receives the page address without its query string, the referring site, and your IP address and browser details, which it uses to tell visits apart with a hash it discards after 24 hours. It never runs inside the app.",
+                  "Vercel Web Analytics: counts visits to our public pages (home, pricing, use-case pages, sign-in, sign-up and legal pages, and the receipt-to-CSV page once it is live) without cookies. Vercel receives the page address without its query string, the referring site, and your IP address and browser details, which it uses to tell visits apart with a hash it discards after 24 hours. It never runs inside the app.",
                 ]
               : []),
             ...(googleAnalytics

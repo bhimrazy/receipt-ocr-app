@@ -14,7 +14,7 @@ import { authClient } from "@/lib/auth-client";
 import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
 import { readSignals } from "@/lib/consent/state";
-import type { SignUpEntry } from "@/lib/sign-up-entry";
+import { entryToSend, type SignUpEntry } from "@/lib/sign-up-entry";
 import {
   AuthDivider,
   AuthError,
@@ -117,9 +117,11 @@ export function CredentialsForm({
 
   /** The page that sent the visitor, unless their browser asks not to be measured (GPC or DNT). */
   function entryField(): { entry?: SignUpEntry } {
-    if (!entry || !isSignUp) return {};
-    const signals = readSignals(navigator as Navigator & { globalPrivacyControl?: unknown });
-    return signals.gpc || signals.dnt ? {} : { entry };
+    return entryToSend(
+      entry,
+      isSignUp,
+      readSignals(navigator as Navigator & { globalPrivacyControl?: unknown }),
+    );
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {

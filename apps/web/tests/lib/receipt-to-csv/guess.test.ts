@@ -127,7 +127,8 @@ describe("guessFields", () => {
       ]);
       expect(g.total?.value).toBe("583968.00");
       expect(g.tax?.value).toBe("53088.00");
-      expect(g.total?.confidence).toBe(0.99);
+      // "583.968" with no currency code, two decimals or grouped pairs is still a doubt.
+      expect(g.total?.confidence).toBe(0.59);
     });
 
     it("leaves it empty when two TOTALs disagree and nothing settles it", () => {
@@ -149,6 +150,7 @@ describe("guessFields", () => {
         ["Round Off", "-Rs 0.20"],
         ["GRAND TOTAL", "Rs 1,288.00"],
       ]);
+      // "583.968" with no currency code, two decimals or grouped pairs is still a doubt.
       expect(g.total?.confidence).toBe(0.99);
     });
 

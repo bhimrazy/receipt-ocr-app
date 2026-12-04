@@ -51,25 +51,64 @@ type Rect = { left: number; right: number; top: number; bottom: number };
 
 const MAX_TILT = (20 * Math.PI) / 180;
 
-/** The page's tilt: the median angle of the top edges of its wide lines, or 0 with too few. */
-function pageAngle(lines: readonly GuessLine[]): number {
-  const angles = lines
+type Tilt = { angle: number; width: number; cy: number; wide: boolean };
+
+/** The top edge's angle, width and vertical centre of each line that has a four-corner box. */
+function tilts(lines: readonly GuessLine[]): { all: Tilt[]; wide: Tilt[] } {
+  const all = lines
     .filter((l) => l.box.length >= 4)
     .flatMap((l) => {
       const [a, b, , d] = l.box as [GuessLine["box"][number], ...GuessLine["box"]];
       const width = Math.hypot(b!.x - a.x, b!.y - a.y);
       const height = Math.hypot(d!.x - a.x, d!.y - a.y);
-      return width >= 3 * height ? [Math.atan2(b!.y - a.y, b!.x - a.x)] : [];
-    })
-    .sort((x, y) => x - y);
-  if (angles.length < 3) return 0;
-  const median = angles[Math.floor(angles.length / 2)]!;
-  return Math.abs(median) <= MAX_TILT ? median : 0;
+      if (width <= height) return [];
+      const wide = width >= 3 * height;
+      return [{ angle: Math.atan2(b!.y - a.y, b!.x - a.x), width, cy: (a.y + d!.y) / 2, wide }];
+    });
+  return { all, wide: all.filter((t) => t.wide) };
 }
 
-/** Each line's box in the page's own upright frame, so a tilted photo's rows are still level. */
-function uprightRects(lines: readonly GuessLine[]): Rect[] {
-  const angle = pageAngle(lines);
+const median = (values: number[]) => values.sort((x, y) => x - y)[Math.floor(values.length / 2)]!;
+
+/** The median angle weighted by line width, so a long line outvotes a short word. */
+function weightedMedian(items: Tilt[]): number {
+  const sorted = [...items].sort((x, y) => x.angle - y.angle);
+  const half = sorted.reduce((s, t) => s + t.width, 0) / 2;
+  let seen = 0;
+  for (const t of sorted) {
+    seen += t.width;
+    if (seen >= half) return t.angle;
+  }
+  return 0;
+}
+
+/**
+ * The page's tilt: the median top-edge angle of its wide lines, or, with fewer than three, the
+ * width-weighted median of all its boxes. Null when no angle can be read or it is past the cap: a
+ * page that tilted can't be read row by row, and assuming it level would pair the wrong amounts.
+ */
+function pageAngle(lines: readonly GuessLine[]): number | null {
+  if (lines.length === 0) return 0;
+  const { all, wide } = tilts(lines);
+  if (all.length === 0) return null;
+  const angle = wide.length >= 3 ? median(wide.map((t) => t.angle)) : weightedMedian(all);
+  return Math.abs(angle) <= MAX_TILT ? angle : null;
+}
+
+/** The tilt near one line, from its three nearest wide lines, so a keystoned photo levels locally. */
+function angleNear(lines: readonly GuessLine[], index: number, fallback: number): number {
+  const { all, wide } = tilts(lines);
+  const pool = wide.length >= 3 ? wide : all;
+  const box = lines[index]!.box;
+  if (pool.length === 0 || box.length < 4) return fallback;
+  const cy = (box[0]!.y + box[3]!.y) / 2;
+  const nearest = [...pool].sort((x, y) => Math.abs(x.cy - cy) - Math.abs(y.cy - cy)).slice(0, 3);
+  const local = median(nearest.map((t) => t.angle));
+  return Math.abs(local) <= MAX_TILT ? local : fallback;
+}
+
+/** Each line's box in a frame turned by `angle`, so a tilted photo's rows are still level. */
+function uprightRects(lines: readonly GuessLine[], angle: number): Rect[] {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   return lines.map((line) => {
@@ -138,6 +177,14 @@ const TOTAL_LABELS: { pattern: RegExp; priority: number }[] = [
   },
 ];
 
+/**
+ * Any row that could print the final amount, wider than `TOTAL_NOT` lets through as a total: a
+ * total with service or tip, a payable, a gross, a balance. Only used to doubt a smaller pick.
+ */
+const FINAL_AMOUNT = /\btotal\b|\bto\s*pay\b|\bpayable\b|\bgross\b|\bbalance\b|\bamount\s*due\b/i;
+const FINAL_NOT =
+  /\b(?:cash|tender(?:ed)?|paid|change|card|visa|master(?:card)?|credit|debit|saved|saving|savings|discount|points?|items?|qty|quantity|pcs|pieces|units?|deposit|excl\w*|before|pre-?tax|without|number|count)\b/i;
+
 const ADJUSTMENT = /\b(?:services?|serv\.?|tip|gratuity|discount|disc|promo|round\w*|surcharge)\b/i;
 
 const milli = (value: string) => Math.round(Number(value) * 1000);
@@ -162,7 +209,11 @@ function rowAmount(row: Row, matchEnd: number, threeDecimal: boolean): Amount | 
   return {
     value: only.value,
     negative: only.negative,
-    ambiguous: !threeDecimal && LONE_THOUSANDS.test(only.raw) && !only.raw.startsWith("0"),
+    ambiguous:
+      !threeDecimal &&
+      LONE_THOUSANDS.test(only.raw) &&
+      !only.raw.startsWith("0") &&
+      !/\/\s*[-–]/.test(row.after(matchEnd)),
     integer: /^\d+$/.test(only.raw),
   };
 }
@@ -203,17 +254,22 @@ export function guessCurrency(lines: readonly GuessLine[]): CurrencyGuess | null
   return best?.guess ?? null;
 }
 
-/** How the receipt prints its amounts: with two decimals, or with grouped thousands (`1.234.567`). */
+/**
+ * How the receipt prints its amounts: with two decimals, three decimals under one (`0.750`), or
+ * with grouped thousands of two groups or more (`1.234.567`; one group, `6.450`, is the question).
+ */
 function amountStyle(lines: readonly GuessLine[]) {
   let twoDecimals = 0;
   let grouped = 0;
+  let zeroThree = 0;
   for (const { text } of lines) {
     for (const token of amountsIn(text)) {
       if (/^\d+[.,]\d{2}$/.test(token.raw)) twoDecimals += 1;
-      else if (/^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(token.raw)) grouped += 1;
+      else if (/^0[.,]\d{3}$/.test(token.raw)) zeroThree += 1;
+      else if (/^[1-9]\d{0,2}(?:[.,]\d{3}){2,}$/.test(token.raw)) grouped += 1;
     }
   }
-  return { twoDecimals, grouped };
+  return { twoDecimals, grouped, zeroThree };
 }
 
 type Candidate = {
@@ -238,11 +294,17 @@ type Options = { today?: Date };
 
 export function guessFields(lines: readonly GuessLine[], options: Options = {}): Guesses {
   const today = options.today ?? new Date();
-  const rects = uprightRects(lines);
+  const angle = pageAngle(lines);
+  const rects = uprightRects(lines, angle ?? 0);
   const currency = guessCurrency(lines);
-  const threeDecimal = isThreeDecimal(currency?.code);
-  const rows = lines.map((_, i) => rowOf(lines, rects, i));
   const style = amountStyle(lines);
+  // A `0.750` on a receipt with no currency code is a three-decimal amount: no other reading of it
+  // is a price.
+  const threeDecimal = isThreeDecimal(currency?.code) || (!currency?.code && style.zeroThree > 0);
+  const rows = lines.map((_, i) => {
+    const local = angle === null ? 0 : angleNear(lines, i, angle);
+    return rowOf(lines, local === angle ? rects : uprightRects(lines, local), i);
+  });
   // `6.450` with no currency code is a doubt unless the other amounts agree it is thousands: some
   // print two decimals, or several print grouped thousands.
   const readsAsThousands = style.twoDecimals >= 1 || style.grouped >= 3;
@@ -253,6 +315,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   const subtotals: string[] = [];
   const totals: Candidate[] = [];
   const taxes: Candidate[] = [];
+  const finals: number[] = [];
 
   for (const row of rows) {
     const text = lines[row.index]!.text;
@@ -271,6 +334,11 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     const label = TOTAL_LABELS.find(({ pattern }) => pattern.test(text));
     const taxOnly = /\b(?:tax|vat|gst)\s*total\b|\btotal\s*(?:tax|vat|gst)\b/i.test(text);
     const taxed = TAX_WORD.test(text) && !/\b(?:incl\w*|inkl\w*)/i.test(text);
+    if (FINAL_AMOUNT.test(text) && !FINAL_NOT.test(text) && !taxed) {
+      const match = FINAL_AMOUNT.exec(text)!;
+      const amount = rowAmount(row, match.index + match[0].length, threeDecimal);
+      if (amount && !amount.negative) finals.push(milli(amount.value));
+    }
     if (label && !TOTAL_NOT.test(text) && !taxed) {
       const match = label.pattern.exec(text)!;
       const amount = rowAmount(row, match.index + match[0].length, threeDecimal);
@@ -302,6 +370,11 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     }
   }
 
+  if (angle === null) {
+    totals.length = 0;
+    taxes.length = 0;
+  }
+
   const subtotalSet = [...new Set(subtotals)];
   const checks = (total: string, tax: number) =>
     subtotalSet.some((subtotal) => adds(total, subtotal, tax, adjustments));
@@ -331,7 +404,10 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     const pick = values.length === 1 ? values[0]! : verified.length === 1 ? verified[0]! : null;
     const ok = pick !== null && hasSubtotal && verified.includes(pick);
     const outgrown =
-      pick !== null && !ok && totals.some((c) => c.priority > best && milli(c.value) > milli(pick));
+      pick !== null &&
+      !ok &&
+      (finals.some((f) => f > milli(pick)) ||
+        totals.some((c) => c.priority > best && milli(c.value) > milli(pick)));
     if (pick !== null && !outgrown) {
       const sources = strongest.filter((c) => c.value === pick);
       const source = sources[sources.length - 1]!;

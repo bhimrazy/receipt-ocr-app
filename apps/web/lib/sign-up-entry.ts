@@ -27,3 +27,10 @@ function signUpEntryFrom(source: unknown): SignUpEntry | undefined {
 /** Email sign-ups carry it in the body, Google and GitHub in the OAuth state; never the other way round. */
 export const signUpEntryFor = (path: string | undefined, body: unknown, oauthState: unknown) =>
   signUpEntryFrom(path === "/sign-up/email" ? body : oauthState);
+
+/** The entry to send with a sign-up: none for a sign-in, or when the browser sends GPC or DNT. */
+export const entryToSend = (
+  entry: SignUpEntry | undefined,
+  isSignUp: boolean,
+  signals: { gpc: boolean; dnt: boolean },
+): { entry?: SignUpEntry } => (entry && isSignUp && !signals.gpc && !signals.dnt ? { entry } : {});

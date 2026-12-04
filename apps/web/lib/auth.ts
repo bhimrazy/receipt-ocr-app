@@ -590,7 +590,12 @@ export const auth = betterAuth({
             props: {
               method: signUpMethod(ctx?.path, typeof provider === "string" ? provider : undefined),
               standalone: standaloneFromCookies(cookie),
-              entry: signUpEntryFor(ctx?.path, ctx?.body, await getOAuthState()),
+              entry: signUpEntryFor(
+                ctx?.path,
+                ctx?.body,
+                // Throws outside a request (a user created straight through the adapter).
+                await getOAuthState().catch(() => null),
+              ),
             },
           });
         },

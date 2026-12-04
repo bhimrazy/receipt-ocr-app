@@ -1,6 +1,6 @@
-// Receipts written after the first review of the field guess, to see how it fails and not to tune
-// it: tilted photos (the synthetic fixtures' recorded lines, rotated) and hand-made traps. They
-// are reported apart from the fixtures the rules were built on.
+// Receipts written after the reviews of the field guess: the synthetic fixtures' recorded lines with
+// their coordinates rotated (not tilted photos re-read by OCR) and hand-made traps. The traps are
+// regression cases: each failure a review found was fixed and kept here, so they are not a holdout.
 import type { GuessLine } from "../../apps/web/lib/receipt-to-csv/guess";
 import type { GuessTruth } from "./guess-score";
 
@@ -113,5 +113,25 @@ export const ADVERSARIAL: Case[] = [
     name: "merchant after cash sale",
     rows: ["CASH SALE", "BIG CAFE", ...items, ["TOTAL", "5.00"]],
     truth: { merchant: "BIG CAFE", total: 5 },
+  },
+  {
+    name: "total with tip printed larger",
+    rows: [shop, ["Subtotal", "95.00"], ["TOTAL", "100.00"], ["Total with Tip", "115.00"]],
+    truth: { total: null },
+  },
+  {
+    name: "balance due after a deposit",
+    rows: [shop, ["Subtotal", "95.00"], ["TOTAL", "100.00"], ["Balance Due", "40.00"]],
+    truth: { total: 100 },
+  },
+  {
+    name: "currency prefix glued to the total",
+    rows: [shop, ["TOTAL", "Rs.1,500.00"]],
+    truth: { total: 1500 },
+  },
+  {
+    name: "three-decimal total, no currency code",
+    rows: [shop, ["Tea", "0.750"], ["Cake", "2.500"], ["Rice", "3.200"], ["TOTAL", "6.450"]],
+    truth: { total: 6.45 },
   },
 ];
