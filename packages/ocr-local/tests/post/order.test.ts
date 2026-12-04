@@ -27,9 +27,11 @@ describe("readingOrder", () => {
     expect(readingOrder(quads)).toEqual([1, 3, 2, 0]);
   });
 
-  it("starts a new row once a box is more than half a line height away", () => {
-    const quads = [box(100, 10, 50, 10), box(10, 16, 50, 10)];
-    expect(readingOrder(quads)).toEqual([0, 1]);
+  it("joins a row within half a line height and starts a new one past it", () => {
+    // The right-hand box is higher. Within 5 px (half of 10) it shares the row and is read
+    // second; 6 px lower, the left box is a row of its own and comes after.
+    expect(readingOrder([box(100, 10, 50, 10), box(10, 15, 50, 10)])).toEqual([1, 0]);
+    expect(readingOrder([box(100, 10, 50, 10), box(10, 16, 50, 10)])).toEqual([0, 1]);
   });
 
   it("handles no boxes", () => {

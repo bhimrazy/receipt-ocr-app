@@ -2,7 +2,7 @@ import { isConvex, warpQuad, type Pixels, type Quad } from "@receipt-ocr/vision"
 import { resizeArea, resizeBilinear } from "./resize";
 import { roundHalfEven } from "./tensor";
 
-function subImage(src: Pixels, x0: number, y0: number, x1: number, y1: number): Pixels {
+export function subImage(src: Pixels, x0: number, y0: number, x1: number, y1: number): Pixels {
   const width = x1 - x0;
   const height = y1 - y0;
   const data = new Uint8ClampedArray(width * height * 4);

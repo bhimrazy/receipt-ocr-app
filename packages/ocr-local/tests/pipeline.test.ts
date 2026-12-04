@@ -1,14 +1,17 @@
+import type { Pixels } from "@receipt-ocr/vision";
 import { describe, expect, it } from "vitest";
 import { SUMOOCR_TINY } from "../src/models";
-import { readPage, type Engine } from "../src/pipeline";
+import { inputSize, pageTiles, readPage, type Engine } from "../src/pipeline";
 import { CtcDecoder } from "../src/post/ctc";
 
 const CLASSES = ["blank", "H", "I", "4", " "];
+const decoder = new CtcDecoder(CLASSES, { blank: 0, spaceBias: 2 });
 
 /** Probability rows spelling `text` (each char followed by a blank frame). */
 function spell(text: string, conf: number) {
-  const steps = text.length * 2;
+  const steps = Math.max(1, text.length * 2);
   const probs = new Float32Array(steps * CLASSES.length);
+  if (!text) probs[0] = 1;
   [...text].forEach((ch, i) => {
     probs[i * 2 * CLASSES.length + CLASSES.indexOf(ch)] = conf;
     probs[i * 2 * CLASSES.length] = 1 - conf;
@@ -18,58 +21,66 @@ function spell(text: string, conf: number) {
 }
 
 /**
- * A stub engine: the detector marks two text rows in its probability map, and the recogniser
- * reads each line by its order of arrival.
+ * The detector stub marks dark input pixels as text, so a page drawn with dark bars has one text
+ * line per bar. The recogniser stub reads lines in the order they arrive.
  */
-function stubEngine(reads: { text: string; conf: number }[]) {
-  const seen: { width: number; height: number }[] = [];
+function stubEngine(reads: { text: string; conf: number }[] = []) {
+  const detectorInputs: { width: number; height: number }[] = [];
   let call = 0;
   const engine: Engine = {
-    async detect(_input, width, height) {
-      seen.push({ width, height });
+    async detect(input, width, height) {
+      detectorInputs.push({ width, height });
       const map = new Float32Array(width * height);
-      for (const [y0, y1] of [
-        [20, 30],
-        [60, 70],
-      ] as const) {
-        for (let y = y0; y < y1; y++) map.fill(0.9, y * width + 20, y * width + 200);
-      }
+      for (let i = 0; i < map.length; i++) map[i] = input[i]! < 0 ? 0.9 : 0;
       return map;
     },
     async recognise(input, width, height) {
       expect(height).toBe(SUMOOCR_TINY.rec.height);
       expect(width % 8).toBe(0);
       expect(input).toHaveLength(3 * width * height);
-      return spell(reads[call]!.text, reads[call++]!.conf);
+      const read = reads[call++] ?? { text: "HI", conf: 0.99 };
+      return spell(read.text, read.conf);
     },
   };
-  return { engine, seen };
+  return { engine, detectorInputs };
 }
 
-const page = (width: number, height: number) => ({
-  data: new Uint8ClampedArray(width * height * 4).fill(255),
-  width,
-  height,
-});
+type Bar = { x: number; y: number; w: number; h: number };
+
+/** A white page with a black bar for each "text line". */
+function page(width: number, height: number, bars: Bar[]): Pixels {
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  for (const b of bars) {
+    for (let y = b.y; y < b.y + b.h; y++) {
+      for (let x = b.x; x < b.x + b.w; x++) data.set([0, 0, 0, 255], (y * width + x) * 4);
+    }
+  }
+  return { data, width, height };
+}
+
+const centreY = (box: { y: number }[]) => box.reduce((s, p) => s + p.y, 0) / 4;
 
 describe("readPage", () => {
   it("detects at the model's input size and returns lines in page pixels, in reading order", async () => {
-    const { engine, seen } = stubEngine([
+    const { engine, detectorInputs } = stubEngine([
       { text: "HI", conf: 0.95 },
       { text: "44", conf: 0.99 },
     ]);
-    const decoder = new CtcDecoder(CLASSES, { blank: 0, spaceBias: 2 });
-    // 2560 x 1280 halves to 1280 x 640, so page coordinates are twice the map's.
-    const result = await readPage(page(2560, 1280), SUMOOCR_TINY, decoder, engine);
-    expect(seen).toEqual([{ width: 1280, height: 640 }]);
+    const bars = [
+      { x: 40, y: 40, w: 360, h: 20 },
+      { x: 40, y: 120, w: 360, h: 20 },
+    ];
+    // 2560 x 1280 halves to 1280 x 640, so the map's boxes are scaled back up by two.
+    const result = await readPage(page(2560, 1280, bars), SUMOOCR_TINY, decoder, engine);
+    expect(detectorInputs).toEqual([{ width: 1280, height: 640 }]);
+    expect(result.page).toEqual({ width: 2560, height: 1280 });
     expect(result.boxes).toBe(2);
     expect(result.lines.map((l) => l.text)).toEqual(["HI", "44"]);
     const [first] = result.lines;
-    expect(first!.box[0].x).toBeGreaterThan(20);
     expect(first!.box[0].x).toBeLessThan(40);
     expect(first!.box[2].x).toBeGreaterThan(400);
+    expect(centreY(first!.box)).toBeCloseTo(50, -1);
     expect(first!.conf).toBeCloseTo(0.95, 6);
-    expect(result.timings.totalMs).toBeGreaterThanOrEqual(0);
   });
 
   it("drops lines under the confidence floor and empty reads, but counts their boxes", async () => {
@@ -77,9 +88,64 @@ describe("readPage", () => {
       { text: "HI", conf: 0.6 },
       { text: "", conf: 1 },
     ]);
-    const decoder = new CtcDecoder(CLASSES, { blank: 0, spaceBias: 2 });
-    const result = await readPage(page(1280, 640), SUMOOCR_TINY, decoder, engine);
+    const bars = [
+      { x: 20, y: 20, w: 300, h: 12 },
+      { x: 20, y: 80, w: 300, h: 12 },
+    ];
+    const result = await readPage(page(640, 320, bars), SUMOOCR_TINY, decoder, engine);
     expect(result.boxes).toBe(2);
     expect(result.lines).toEqual([]);
+  });
+
+  it("skips a box too long and thin to be a line of text", async () => {
+    const { engine } = stubEngine();
+    const result = await readPage(
+      page(1280, 200, [{ x: 10, y: 90, w: 1260, h: 6 }]),
+      SUMOOCR_TINY,
+      decoder,
+      engine,
+    );
+    expect(result.boxes).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(result.lines).toEqual([]);
+  });
+
+  it("reads a long receipt in tiles, each line once, including lines in and across overlaps", async () => {
+    const { engine, detectorInputs } = stubEngine();
+    // Tiles of 800 px from y = 0, 700 and 1200 (see pageTiles).
+    const centres = [100, 740, 795, 1400, 1960];
+    const bars = centres.map((c) => ({ x: 50, y: c - 8, w: 300, h: 16 }));
+    const result = await readPage(page(400, 2000, bars), SUMOOCR_TINY, decoder, engine);
+    expect(detectorInputs).toHaveLength(3);
+    // Each tile is detected at its own scale, not the whole page squeezed to 1280 px tall.
+    for (const size of detectorInputs) expect(size.width).toBeGreaterThanOrEqual(384);
+    expect(result.lines).toHaveLength(centres.length);
+    result.lines.forEach((line, i) => expect(centreY(line.box)).toBeCloseTo(centres[i]!, -1));
+  });
+});
+
+describe("pageTiles", () => {
+  it("keeps an ordinary page whole", () => {
+    expect(pageTiles(1000, 2500)).toEqual([
+      { y0: 0, y1: 2500, keepFrom: -Infinity, keepTo: Infinity },
+    ]);
+  });
+
+  it("covers a long page with overlapping tiles whose kept bands meet exactly", () => {
+    const tiles = pageTiles(1080, 6000);
+    expect(tiles[0]!.y0).toBe(0);
+    expect(tiles.at(-1)!.y1).toBe(6000);
+    for (const t of tiles) expect(t.y1 - t.y0).toBe(2160);
+    for (let i = 1; i < tiles.length; i++) {
+      expect(tiles[i]!.y0).toBeLessThan(tiles[i - 1]!.y1);
+      expect(tiles[i]!.keepFrom).toBe(tiles[i - 1]!.keepTo);
+    }
+  });
+});
+
+describe("inputSize", () => {
+  it("caps the long side at 2560 px and leaves smaller images alone", () => {
+    expect(inputSize(3024, 4032)).toEqual({ width: 1920, height: 2560 });
+    expect(inputSize(800, 600)).toEqual({ width: 800, height: 600 });
   });
 });
