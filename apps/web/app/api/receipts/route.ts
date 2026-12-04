@@ -72,7 +72,8 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
   }
 
   // Optional: older clients and the load test send none, and the server makes the receipt's id.
-  const uploadId = request.headers.get(UPLOAD_ID_HEADER) ?? undefined;
+  // Lowercase, so the id in the object key matches the sweep's key pattern.
+  const uploadId = request.headers.get(UPLOAD_ID_HEADER)?.toLowerCase() ?? undefined;
   if (uploadId !== undefined && !isUuidV4(uploadId)) {
     return discardBody(request, jsonError(400, "Invalid upload id"));
   }
