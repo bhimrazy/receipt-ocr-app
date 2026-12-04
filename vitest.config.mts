@@ -59,6 +59,8 @@ export default defineConfig({
       "@receipt-ocr/calendar": path.join(root, "packages/calendar/src/index.ts"),
       "@receipt-ocr/db": path.join(root, "packages/db/src/index.ts"),
       "@receipt-ocr/email": path.join(root, "packages/email/src/index.ts"),
+      "@receipt-ocr/ocr-local/runtime": path.join(root, "packages/ocr-local/src/runtime.ts"),
+      "@receipt-ocr/ocr-local": path.join(root, "packages/ocr-local/src/index.ts"),
       "@receipt-ocr/storage": path.join(root, "packages/storage/src/index.ts"),
       "@receipt-ocr/vision": path.join(root, "packages/vision/src/index.ts"),
     },

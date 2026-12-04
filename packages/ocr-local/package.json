@@ -1,0 +1,24 @@
+{
+  "name": "@receipt-ocr/ocr-local",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./runtime": "./src/runtime.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests"
+  },
+  "dependencies": {
+    "@receipt-ocr/vision": "workspace:*",
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "@types/node": "25.9.1",
+    "sharp": "0.35.5",
+    "typescript": "6.0.3"
+  }
+}

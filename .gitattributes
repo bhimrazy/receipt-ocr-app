@@ -1,0 +1,2 @@
+# Upstream model files, byte for byte: their SHA-256 is checked at load.
+apps/web/public/ocr/** -text -diff
