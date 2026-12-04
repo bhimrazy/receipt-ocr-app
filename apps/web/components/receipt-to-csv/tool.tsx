@@ -16,6 +16,7 @@ import { loadImage } from "@/lib/capture/render";
 import type { LocalOcr } from "@/lib/ocr-local/client";
 import { guessFields, type Guesses } from "@/lib/receipt-to-csv/guess";
 import { photoWarnings } from "@/lib/receipt-to-csv/photo";
+import { dropReader, startReader, type Reader } from "@/lib/receipt-to-csv/reader";
 import {
   crossedQuarter,
   downloadPercent,
@@ -29,7 +30,7 @@ import {
   unsupportedLine,
   type ToolError,
 } from "@/lib/receipt-to-csv/view";
-import { PhotoPicker } from "./picker";
+import { PhotoPicker, type PickerNote } from "./picker";
 import { ReceiptResult } from "./result";
 
 /** What is being read: a file the visitor picked, took or dropped, or the bundled sample. */
@@ -47,7 +48,7 @@ export type Photo = {
 type State =
   | { at: "starting" }
   | { at: "unsupported"; reason: Unsupported }
-  | { at: "idle"; note: string | null }
+  | { at: "idle"; note: PickerNote | null }
   | { at: "checking"; photo: Photo }
   | { at: "warned"; photo: Photo; issues: PhotoIssue[] }
   | { at: "preparing"; photo: Photo }
@@ -58,25 +59,31 @@ type State =
       result: PageResult;
       guesses: Guesses;
       readMs: number;
-      downloaded: boolean;
     }
   | { at: "empty"; photo: Photo }
   | { at: "error"; photo: Photo | null; error: ToolError };
-
-/** A reader being loaded or loaded: the worker client and whether its files are in. */
-type Reader = { ocr: LocalOcr | null; ready: Promise<LocalOcr>; loaded: boolean; dropped: boolean };
 
 /** Preparing is shown only if the reader is still loading after this, so a warm cache never flashes it. */
 const PREPARING_AFTER_MS = 300;
 const SLOW_DOWNLOAD_MS = 8_000;
 const SLOW_READ_MS = 3_000;
 
-const FORMATS_NOTE = "Choose a photo: JPG, PNG or WebP. PDFs need a free account.";
+const FORMATS_LINE = "This reader takes photos (JPG, PNG or WebP). A free account also reads PDFs.";
 
 export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
   const [state, setState] = useState<State>({ at: "starting" });
   const [percent, setPercent] = useState(0);
   const [announcement, setAnnouncement] = useState("");
+  /**
+   * A line shown while a photo is read and on its result: "one photo at a time" when several were
+   * picked, or the formats line when a PDF is picked from a result. The ref is for the read in flight.
+   */
+  const [notice, setNoticeState] = useState<string | null>(null);
+  const noticeRef = useRef<string | null>(null);
+  const setNotice = useCallback((text: string | null) => {
+    noticeRef.current = text;
+    setNoticeState(text);
+  }, []);
   const reader = useRef<Reader | null>(null);
   const run = useRef(0);
   const source = useRef<Source | null>(null);
@@ -103,7 +110,8 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
     const runs = run;
     return () => {
       runs.current++;
-      dropReader(reader);
+      dropReader(reader.current);
+      reader.current = null;
       held.current?.close();
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
     };
@@ -135,34 +143,26 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
 
   const ensureReader = useCallback((): Reader => {
     if (reader.current) return reader.current;
-    const entry: Reader = { ocr: null, loaded: false, dropped: false, ready: null! };
-    entry.ready = (async () => {
-      const { createLocalOcr } = await import("@/lib/ocr-local/client");
-      const ocr = createLocalOcr({
-        onProgress: (loaded, total) => {
-          if (reader.current !== entry) return;
-          const now = downloadPercent(loaded, total);
-          setPercent(now);
-          const quarter = crossedQuarter(announced.current, now);
-          if (quarter !== null) {
-            announced.current = quarter;
-            announce(`Downloading the reader, ${quarter} percent`);
-          }
-        },
-      });
-      entry.ocr = ocr;
-      if (entry.dropped) ocr.dispose();
-      await ocr.init();
-      entry.loaded = true;
-      return ocr;
-    })();
-    // Failures are handled where the promise is awaited; this keeps an early Cancel quiet.
-    entry.ready.catch(() => undefined);
+    const entry = startReader((from, loaded, total) => {
+      if (reader.current !== from) return;
+      const now = downloadPercent(loaded, total);
+      setPercent(now);
+      const quarter = crossedQuarter(announced.current, now);
+      if (quarter !== null) {
+        announced.current = quarter;
+        announce(`Downloading the reader, ${quarter} percent`);
+      }
+    });
     reader.current = entry;
     announced.current = 0;
     setPercent(0);
     return entry;
   }, [announce]);
+
+  function drop() {
+    dropReader(reader.current);
+    reader.current = null;
+  }
 
   function releasePhoto() {
     held.current?.close();
@@ -178,14 +178,12 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
   async function read(id: number, photo: Photo, bitmap: ImageBitmap) {
     const alive = () => run.current === id;
     const entry = ensureReader();
-    let downloaded = false;
     let ocr: LocalOcr;
     if (entry.loaded && entry.ocr) {
       ocr = entry.ocr;
     } else {
       const timer = window.setTimeout(() => {
         if (!alive()) return;
-        downloaded = true;
         move({ at: "preparing", photo }, "stage");
         announce("Getting the reader ready");
       }, PREPARING_AFTER_MS);
@@ -194,7 +192,7 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
       } catch (error) {
         window.clearTimeout(timer);
         bitmap.close();
-        if (reader.current === entry) dropReader(reader);
+        if (reader.current === entry) drop();
         const kind = error instanceof Error && "kind" in error ? String(error.kind) : "runtime";
         const failed = toolError("load", kind as Parameters<typeof toolError>[1]);
         if (alive() && failed) fail(failed, photo);
@@ -219,13 +217,15 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
         return;
       }
       const guesses = guessFields(result.lines);
-      move({ at: "result", photo, result, guesses, readMs, downloaded }, "title");
-      announce(resultSummary(result.lines.length, guesses));
+      move({ at: "result", photo, result, guesses, readMs }, "title");
+      announce(
+        [resultSummary(result.lines.length, guesses), noticeRef.current].filter(Boolean).join(" "),
+      );
     } catch (error) {
       const kind = error instanceof Error && "kind" in error ? String(error.kind) : "runtime";
       const failed = toolError("read", kind as Parameters<typeof toolError>[1]);
       // A worker that ran out of memory or time is already gone; start clean next time.
-      if (failed === "read") dropReader(reader);
+      if (failed === "read") drop();
       if (alive() && failed) fail(failed, photo);
     }
   }
@@ -250,9 +250,20 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
     move({ at: "checking", photo }, "stage");
     if (next.kind === "file") announce("Checking the photo");
 
+    let blob: Blob = next.kind === "file" ? next.file : new Blob();
+    if (next.kind === "sample") {
+      try {
+        const res = await fetch(SAMPLE.src);
+        if (!res.ok) throw new Error("sample");
+        blob = await res.blob();
+      } catch {
+        // Offline or a failed deploy: the same "check your connection" error as the reader's files.
+        if (alive()) fail("download", photo);
+        return;
+      }
+    }
     let bitmap: ImageBitmap;
     try {
-      const blob = next.kind === "sample" ? await (await fetch(SAMPLE.src)).blob() : next.file;
       bitmap = await loadImage(blob);
     } catch {
       if (alive()) fail("image", photo);
@@ -279,19 +290,23 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
     else retry();
   }
 
+  function sample() {
+    setNotice(null);
+    void start({ kind: "sample" });
+  }
+
   function retry() {
     if (source.current) void start(source.current);
   }
 
-  function toIdle(note: string | null = null) {
+  function toIdle(note: PickerNote | null = null) {
     run.current++;
     releasePhoto();
     move({ at: "idle", note }, "picker");
   }
 
   function cancel() {
-    // dispose() ends the worker and its fetches; the next read starts a new one.
-    dropReader(reader);
+    drop();
     toIdle();
   }
 
@@ -300,12 +315,19 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
     const file = list[0];
     if (!file) return;
     if (!isPhotoFile(file)) {
-      toIdle(FORMATS_NOTE);
+      // A result stays on screen, with the formats line under its heading.
+      if (state.at === "result") {
+        setNotice(FORMATS_LINE);
+        announce(FORMATS_LINE);
+      } else toIdle("formats");
       return;
     }
-    if (list.length > 1) {
-      announce(`One photo at a time here. A free account reads up to ${batchMax} at once.`);
-    }
+    const several =
+      list.length > 1
+        ? `One photo at a time here. A free account reads up to ${batchMax} at once.`
+        : null;
+    setNotice(several);
+    if (several) announce(several);
     void start({ kind: "file", file, camera });
   }
 
@@ -353,7 +375,12 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
         {announcement}
       </p>
       <Card
-        className={cn("min-h-[22rem] p-4 outline-none sm:p-5 md:min-h-[26rem]", wide && "lg:p-6")}
+        className={cn(
+          "p-4 outline-none sm:p-5",
+          // A stable height across the states, except the short unsupported note.
+          state.at !== "unsupported" && "min-h-[22rem] md:min-h-[26rem]",
+          wide && "lg:p-6",
+        )}
         ref={stage}
         tabIndex={-1}
       >
@@ -364,6 +391,7 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
             <Link
               className="font-medium text-primary underline-offset-4 hover:underline"
               href={SIGN_UP_HREF}
+              prefetch={false}
             >
               Start free
             </Link>
@@ -378,7 +406,8 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
             onReadAnother={() => toIdle()}
             onReadAnyway={readAnyway}
             onRetry={retry}
-            onSample={() => void start({ kind: "sample" })}
+            notice={notice}
+            onSample={sample}
             percent={percent}
             state={state}
           />
@@ -388,17 +417,10 @@ export function ReceiptToCsvTool({ batchMax }: { batchMax: number }) {
   );
 }
 
-function dropReader(reader: { current: Reader | null }) {
-  const entry = reader.current;
-  reader.current = null;
-  if (!entry) return;
-  entry.dropped = true;
-  entry.ocr?.dispose();
-}
-
 type StageProps = {
   state: State;
   percent: number;
+  notice: string | null;
   onPick: (files: FileList | File[] | null, camera?: boolean) => void;
   onSample: () => void;
   onChoose: () => void;
@@ -427,7 +449,12 @@ function Stage(props: StageProps) {
         />
       );
     case "checking":
-      return <PhotoFrame photo={state.photo} />;
+      return (
+        <div className="flex flex-col gap-4">
+          <PhotoFrame photo={state.photo} />
+          {props.notice && <Notice text={props.notice} />}
+        </div>
+      );
     case "warned":
       return <Warned {...props} issues={state.issues} photo={state.photo} />;
     case "preparing":
@@ -437,8 +464,8 @@ function Stage(props: StageProps) {
     case "result":
       return (
         <ReceiptResult
-          downloaded={state.downloaded}
           guesses={state.guesses}
+          notice={props.notice && <Notice text={props.notice} />}
           onChoose={props.onChoose}
           onReadAnother={props.onReadAnother}
           photo={state.photo}
@@ -482,6 +509,10 @@ export function PhotoFrame({
   );
 }
 
+function Notice({ text }: { text: string }) {
+  return <p className="text-sm text-muted-foreground">{text}</p>;
+}
+
 function StageTitle({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <h2
@@ -511,6 +542,8 @@ function Warned({
   onReadAnyway,
 }: StageProps & { photo: Photo; issues: PhotoIssue[] }) {
   const canRetake = photo.camera;
+  // A second click would find no held photo and start the whole read again.
+  const [reading, setReading] = useState(false);
   return (
     <div className="flex flex-col gap-4">
       <PhotoFrame photo={photo} />
@@ -526,7 +559,14 @@ function Warned({
             <Button onClick={canRetake ? onCamera : onChoose}>
               {canRetake ? "Retake photo" : "Choose another photo"}
             </Button>
-            <Button onClick={() => onReadAnyway(photo)} variant="outline">
+            <Button
+              disabled={reading}
+              onClick={() => {
+                setReading(true);
+                onReadAnyway(photo);
+              }}
+              variant="outline"
+            >
               Read it anyway
             </Button>
           </div>
@@ -612,7 +652,7 @@ function Reading({ photo, onCancel }: { photo: Photo; onCancel: () => void }) {
   );
 }
 
-function NothingRead({ photo, onChoose, onSample }: StageProps & { photo: Photo }) {
+function NothingRead({ photo, onChoose, onCamera, onSample }: StageProps & { photo: Photo }) {
   return (
     <div className="flex flex-col items-center gap-4 text-center">
       <PhotoFrame className="w-full" photo={photo} />
@@ -630,13 +670,14 @@ function NothingRead({ photo, onChoose, onSample }: StageProps & { photo: Photo 
           <Link
             className="font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             href={SIGN_UP_HREF}
+            prefetch={false}
           >
             Start free
           </Link>
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={onChoose}>Try another photo</Button>
+        <Button onClick={photo.camera ? onCamera : onChoose}>Try another photo</Button>
         <SampleLink onSample={onSample} />
       </div>
     </div>
@@ -696,7 +737,9 @@ function Unsupported({ reason }: { reason: Unsupported }) {
         <p>{unsupportedLine(reason)}</p>
         <p>A free account reads receipts on our servers, so it works in this browser.</p>
         <Button asChild className="mt-1">
-          <Link href={SIGN_UP_HREF}>Start free</Link>
+          <Link href={SIGN_UP_HREF} prefetch={false}>
+            Start free
+          </Link>
         </Button>
       </AlertDescription>
     </Alert>
@@ -712,7 +755,8 @@ function ToolFallback() {
 }
 
 /**
- * The tool inside an error boundary that reports nothing: this page sends no request of its own,
- * and a render error here could carry receipt text.
+ * The tool inside an error boundary that reports nothing. No request carries the photo, its text or
+ * its results, and a render error here could carry receipt text. Page counts and consented
+ * analytics run as on the rest of the public site; browser Sentry is off on this path.
  */
 export const ReceiptToCsvBoundary = catchError(ToolFallback);
