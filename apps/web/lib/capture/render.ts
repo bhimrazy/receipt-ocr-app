@@ -84,17 +84,29 @@ export async function loadImage(blob: Blob): Promise<ImageBitmap> {
 /** Long side of the small copy decoded for background checks. */
 const BACKGROUND_EDGE = 1024;
 
-/** A small decode (long side about 1024) for checking a photo that isn't on screen; close it at once. */
+/**
+ * A small decode (long side about 1024) for checking a photo that isn't on screen; close it at
+ * once. Throws, closing the bitmap, when the engine could only decode at full size (size unknown
+ * or resize options rejected): a big photo is not held in memory for a background check.
+ */
 export async function loadForCheck(blob: Blob): Promise<ImageBitmap> {
   const size = await naturalSize(blob);
   const scale = size ? BACKGROUND_EDGE / Math.max(size.width, size.height) : 1;
-  if (!size || scale >= 1) return decode(blob);
-  const width = Math.max(1, Math.round(size.width * scale));
-  const height = Math.max(1, Math.round(size.height * scale));
-  let bitmap = await decode(blob, { resizeWidth: width, resizeHeight: height });
-  if (width !== height && bitmap.width === height && bitmap.height === width) {
+  let bitmap: ImageBitmap;
+  if (!size || scale >= 1) {
+    bitmap = await decode(blob);
+  } else {
+    const width = Math.max(1, Math.round(size.width * scale));
+    const height = Math.max(1, Math.round(size.height * scale));
+    bitmap = await decode(blob, { resizeWidth: width, resizeHeight: height });
+    if (width !== height && bitmap.width === height && bitmap.height === width) {
+      bitmap.close();
+      bitmap = await decode(blob, { resizeWidth: height, resizeHeight: width });
+    }
+  }
+  if (Math.max(bitmap.width, bitmap.height) > BACKGROUND_EDGE * 1.5) {
     bitmap.close();
-    bitmap = await decode(blob, { resizeWidth: height, resizeHeight: width });
+    throw new Error("photo too large for a background check");
   }
   return bitmap;
 }

@@ -64,10 +64,18 @@ export const warnedIssues = (issues: readonly PhotoIssue[]) =>
   issues.filter((issue) => PHOTO_WARNINGS.includes(issue));
 
 /** One line for the worst issue, naming the rest; null when there is nothing to say. */
-export function photoHint(issues: readonly PhotoIssue[], canRetake: boolean): string | null {
+export function photoHint(
+  issues: readonly PhotoIssue[],
+  canRetake: boolean,
+  /** In the Adjust step the corners can be dragged; in Preview only "Back" reaches them. */
+  adjusting = true,
+): string | null {
   const [first, ...rest] = issues;
   if (!first) return null;
-  const line = (canRetake ? RETAKE : NOTE)[first];
+  const line =
+    first === "no_outline" && !canRetake && !adjusting
+      ? "The receipt's edges weren't found. Go back to adjust the corners."
+      : (canRetake ? RETAKE : NOTE)[first];
   return rest.length === 0 ? line : `${line} Also: ${rest.map((i) => SHORT[i]).join(", ")}.`;
 }
 
@@ -76,7 +84,13 @@ export const shapeKeyOf = (id: string, edit: EditState) =>
   `${id}:${editKey({ ...edit, filter: "original" })}`;
 
 /** The photo check of one photo's crop, tagged with the shape it was made for. */
-export type Checked = { key: string; check: PhotoCheck; info: PhotoCheckInfo };
+export type Checked = {
+  key: string;
+  check: PhotoCheck;
+  info: PhotoCheckInfo;
+  /** Made from a small copy while the photo was off screen: marks the strip, never reaches telemetry. */
+  background?: boolean;
+};
 
 /** Adds a check unless the photo already has one: a background result never replaces a real one. */
 export function addCheck(

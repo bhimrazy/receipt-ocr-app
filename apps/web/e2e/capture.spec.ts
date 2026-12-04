@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { signUp, uniqueEmail, uploadFromReview } from "./helpers";
@@ -1134,20 +1135,47 @@ test("a daily 429 stops the batch and keeps the rest", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Scan 3 receipts" })).toBeEnabled();
 });
 
-// A synthetic dark copy of a public bench fixture (gain 0.25), so the photo check really warns.
-const darkReceipt = path.join(import.meta.dirname, "fixtures/dark-receipt.png");
+/** A synthetic underexposed receipt (no real data), drawn in the page: its paper reads as dark. */
+async function darkPhoto(page: Page) {
+  const data = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 1200;
+    c.height = 1600;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#3a3833";
+    x.fillRect(0, 0, c.width, c.height);
+    x.fillStyle = "#141414";
+    x.font = "44px monospace";
+    for (let y = 120, i = 1; y < c.height - 100; y += 70, i++)
+      x.fillText(`Item ${i}  ${i}.99`, 160, y);
+    return c.toDataURL("image/jpeg", 0.9);
+  });
+  return {
+    name: "dark.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from(data.split(",")[1]!, "base64"),
+  };
+}
 
-test.describe("photo check warning (375px)", () => {
-  test.use({ viewport: { width: 375, height: 667 } });
-
-  test("a dark picked photo warns without moving anything, and keeps the warning while dragging", async ({
+for (const viewport of [
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  test(`a dark picked photo warns without moving anything (${viewport.width}px)`, async ({
     page,
   }) => {
+    await page.setViewportSize(viewport);
     await signUp(page, uniqueEmail("photo-check"));
     await page.goto("/app");
     await expect(page.locator("[data-ready]")).toBeAttached();
     // The first photo is fine, so the layout is measured before any warning exists.
-    await page.locator('input[type="file"][multiple]').setInputFiles([receipt, darkReceipt]);
+    await page
+      .locator('input[type="file"][multiple]')
+      .setInputFiles([
+        { name: "clean.png", mimeType: "image/png", buffer: readFileSync(receipt) },
+        await darkPhoto(page),
+      ]);
     const review = page.getByRole("dialog", { name: "Review photos" });
     await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
       timeout: 15_000,
@@ -1188,6 +1216,13 @@ test.describe("photo check warning (375px)", () => {
     const dark = review.getByRole("button", { name: "Photo 2, may be hard to read" });
     await expect(dark).toBeVisible({ timeout: 15_000 });
     await expect(review.getByRole("button", { name: "Photo 1", exact: true })).toBeVisible();
+
+    // The badge sits inside the strip's box, so the scrolling strip doesn't clip it.
+    const list = (await spots.photos.boundingBox())!;
+    const badge = (await dark.locator("span").boundingBox())!;
+    expect(badge.y).toBeGreaterThanOrEqual(list.y - 0.5);
+    expect(badge.x + badge.width).toBeLessThanOrEqual(list.x + list.width + 0.5);
+    expect(badge.y + badge.height).toBeLessThanOrEqual(list.y + list.height + 0.5);
 
     await dark.click();
     await expect(warning).toBeVisible({ timeout: 15_000 });
@@ -1242,4 +1277,4 @@ test.describe("photo check warning (375px)", () => {
     await page.waitForTimeout(400);
     same(base, await rects(), "warning gone");
   });
-});
+}

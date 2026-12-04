@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { startBackgroundChecks } from "@/lib/capture/background-check";
+import { backgroundAllowed, startBackgroundChecks } from "@/lib/capture/background-check";
 
 type Photo = { id: string };
 const photos: Photo[] = [{ id: "a" }, { id: "b" }, { id: "c" }];
@@ -41,13 +41,13 @@ function rig() {
     /** Runs the next idle task and lets the awaiting code run to its next wait. */
     async step() {
       idle.shift()?.();
-      for (let i = 0; i < 5; i++) await Promise.resolve();
+      for (let i = 0; i < 8; i++) await Promise.resolve();
     },
   };
 }
 
 describe("startBackgroundChecks", () => {
-  it("checks one photo at a time, in idle time, closing each bitmap before the next", async () => {
+  it("decodes and checks one photo at a time, each in idle time, closing before the next", async () => {
     const r = rig();
     const checked: string[] = [];
     startBackgroundChecks({
@@ -61,12 +61,14 @@ describe("startBackgroundChecks", () => {
       },
     });
     expect(r.events).toEqual([]);
-    expect(r.idle).toHaveLength(1);
+    // Idle before the decode, and idle again before the check.
+    await r.step();
+    expect(r.events).toEqual(["load a"]);
+    expect(checked).toEqual([]);
     await r.step();
     expect(checked).toEqual(["a"]);
     expect(r.closed).toEqual(["a"]);
-    await r.step();
-    await r.step();
+    for (let i = 0; i < 4; i++) await r.step();
     expect(checked).toEqual(["a", "b", "c"]);
     expect(r.closed).toEqual(["a", "b", "c"]);
     expect(r.maxOpen).toBe(1);
@@ -85,8 +87,27 @@ describe("startBackgroundChecks", () => {
     });
     await r.step();
     await r.step();
+    await r.step();
     expect(checked).toEqual(["c"]);
     expect(r.events).toEqual(["load c"]);
+  });
+
+  it("does not check a photo that got a real check while it was decoding", async () => {
+    const r = rig();
+    const have = new Set<string>();
+    const checked: string[] = [];
+    startBackgroundChecks({
+      photos: [{ id: "a" }],
+      hasCheck: (id) => have.has(id),
+      whenIdle: r.whenIdle,
+      load: r.load,
+      check: (photo) => checked.push(photo.id),
+    });
+    await r.step();
+    have.add("a");
+    await r.step();
+    expect(checked).toEqual([]);
+    expect(r.closed).toEqual(["a"]);
   });
 
   it("stops when cancelled while waiting: nothing more is decoded", async () => {
@@ -99,11 +120,31 @@ describe("startBackgroundChecks", () => {
       check: () => {},
     });
     await r.step();
+    await r.step();
     expect(r.events).toEqual(["load a"]);
     cancel();
     expect(r.idle).toHaveLength(0);
     await r.step();
     expect(r.events).toEqual(["load a"]);
+  });
+
+  it("closes a decoded bitmap when cancelled before its check, without checking it", async () => {
+    const r = rig();
+    const checked: string[] = [];
+    const cancel = startBackgroundChecks({
+      photos,
+      hasCheck: () => false,
+      whenIdle: r.whenIdle,
+      load: r.load,
+      check: (photo) => checked.push(photo.id),
+    });
+    await r.step();
+    expect(r.open).toBe(1);
+    cancel();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    expect(checked).toEqual([]);
+    expect(r.closed).toEqual(["a"]);
+    expect(r.open).toBe(0);
   });
 
   it("closes a bitmap that arrives after cancelling, without checking it", async () => {
@@ -124,7 +165,7 @@ describe("startBackgroundChecks", () => {
     await r.step();
     cancel();
     release();
-    for (let i = 0; i < 5; i++) await Promise.resolve();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
     expect(checked).toEqual([]);
     expect(r.closed).toEqual(["a"]);
     expect(r.open).toBe(0);
@@ -146,11 +187,23 @@ describe("startBackgroundChecks", () => {
         checked.push(photo.id);
       },
     });
-    await r.step();
-    await r.step();
-    await r.step();
+    for (let i = 0; i < 6; i++) await r.step();
     expect(checked).toEqual(["c"]);
     expect(r.closed).toEqual(["b", "c"]);
     expect(r.open).toBe(0);
+  });
+});
+
+describe("backgroundAllowed", () => {
+  const ready = { shownChecked: true, working: null, hidden: false };
+
+  it("runs once the shown photo is checked and the sheet is idle", () => {
+    expect(backgroundAllowed(ready)).toBe(true);
+  });
+
+  it("waits for the shown photo, an upload in progress and the camera", () => {
+    expect(backgroundAllowed({ ...ready, shownChecked: false })).toBe(false);
+    expect(backgroundAllowed({ ...ready, working: "Preparing 1 of 2…" })).toBe(false);
+    expect(backgroundAllowed({ ...ready, hidden: true })).toBe(false);
   });
 });

@@ -67,6 +67,24 @@ describe("announcementFor", () => {
     );
   });
 
+  it("says the same text again on a second photo, named for that photo", () => {
+    const seen: Record<string, string> = {};
+    announcementFor(seen, "a", "Photo looks dark.", "Photo 1: ", true);
+    expect(announcementFor(seen, "b", "Photo looks dark.", "Photo 2: ", true)).toBe(
+      "Photo 2: Photo looks dark.",
+    );
+  });
+
+  it("speaks again after a retake: forgetting the photo makes the same text new", () => {
+    const seen: Record<string, string> = {};
+    announcementFor(seen, "a", "Photo looks dark.", "Photo 1: ", true);
+    expect(announcementFor(seen, "a", "Photo looks dark.", "Photo 1: ")).toBeNull();
+    delete seen.a;
+    expect(announcementFor(seen, "a", "Photo looks dark.", "Photo 1: ")).toBe(
+      "Photo 1: Photo looks dark.",
+    );
+  });
+
   it("clears when a warning goes away and speaks it again if it returns", () => {
     const seen: Record<string, string> = {};
     announcementFor(seen, "a", "Photo looks dark.");
@@ -85,9 +103,18 @@ describe("photoHint", () => {
     expect(photoHint(["dark"], true)).toBe("Photo looks dark. Retake it in more light.");
     expect(photoHint(["glare"], true)).toBe("Glare may hide text. Tilt the receipt and retake.");
     expect(photoHint(["dark"], false)).toBe("Photo looks dark, so some text may not be read.");
-    for (const issue of ["dark", "glare", "overexposed", "blurry"] as const) {
-      expect(photoHint([issue], false)).not.toMatch(/retake|more light|hold still/i);
+    for (const issue of ["dark", "glare", "overexposed", "blurry", "no_outline"] as const) {
+      for (const adjusting of [true, false]) {
+        expect(photoHint([issue], false, adjusting)).not.toMatch(/retake|more light|hold still/i);
+      }
     }
+  });
+
+  it("only mentions dragging the corners where they can be dragged", () => {
+    expect(photoHint(["no_outline"], false, true)).toMatch(/Drag the corners/);
+    const preview = photoHint(["no_outline"], false, false)!;
+    expect(preview).not.toMatch(/drag/i);
+    expect(preview).toMatch(/Go back/);
   });
 
   it("names the other issues instead of counting them", () => {
