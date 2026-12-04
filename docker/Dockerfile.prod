@@ -32,11 +32,14 @@ COPY . .
 #   docker build --build-arg SENTRY_DSN=... --build-arg GIT_COMMIT_SHA=$(git rev-parse HEAD) ...
 ARG SENTRY_DSN=""
 ARG GIT_COMMIT_SHA=""
+# `1` builds the signed-out /receipt-to-csv page and its links in; unset, it is a 404.
+ARG RECEIPT_TO_CSV_PAGE=""
 # Opt in to the standalone bundle only for the image; Vercel builds normally.
 ENV NEXT_OUTPUT=standalone \
     NEXT_TELEMETRY_DISABLED=1 \
     SENTRY_DSN=${SENTRY_DSN} \
-    GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
+    GIT_COMMIT_SHA=${GIT_COMMIT_SHA} \
+    RECEIPT_TO_CSV_PAGE=${RECEIPT_TO_CSV_PAGE}
 RUN bun run --filter @receipt-ocr/web build
 
 # `output: "standalone"` emits a self-contained server plus only the

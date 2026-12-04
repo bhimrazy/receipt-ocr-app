@@ -1,19 +1,22 @@
 # Receipt to CSV (signed out, on device)
 
 The public `/receipt-to-csv` page reads a receipt photo in the visitor's browser and offers its text and a one-row CSV
-of four guessed fields. It never calls our API or a server model and sends no event of its own: the only requests
-after the page loads are same-origin static files (the sample image, the worker script, the runtime WASM and the model
-files). Design: [spec](../../design/receipt-to-csv-spec.md), [second opinion](../../design/receipt-to-csv-spec-review.md)
+of four guessed fields. It never calls our API or a server model. No request carries the photo, its text or its
+results; page counts and consented analytics run as on the rest of the public site, and browser Sentry is off on this
+path (`lib/telemetry/sentry-paths.ts`: it never starts here, and drops events raised here after an in-app navigation).
+The reader's own requests are same-origin static files: the sample image, the worker script, the runtime WASM and the
+model files. Design: [spec](../../design/receipt-to-csv-spec.md), [second opinion](../../design/receipt-to-csv-spec-review.md)
 and [decisions](../../design/receipt-to-csv-decisions.md), which win where they differ.
 
 ## Flag
 
 `RECEIPT_TO_CSV_PAGE` ([`lib/receipt-to-csv/enabled.ts`](../../../apps/web/lib/receipt-to-csv/enabled.ts)) gates the
-page and every link to it: the sitemap, `llms.txt` and `llms-full.txt`, the landing hero button ("Try it on a
-receipt" in place of "See how it works"), the landing FAQ entry and the footer's Product column. `1` turns it on and
+page and every link to it: the sitemap, `llms.txt` and `llms-full.txt`, the landing hero button ("Try the free
+reader" in place of "See how it works"), the landing FAQ entry, the footer's Product column and the cookie policy's
+list of pages with analytics. `1` turns it on and
 `0` off; unset, it is on under `next dev` and off in any production build. With it off the route is a 404 (not a
 redirect), so previews and production never index it. The pages that read it are static or revalidated, so a change
-needs a redeploy. CI's e2e build sets it; the Turnstile job's build does not and checks the 404 and the missing links
+needs a redeploy; the Docker image takes it as a build argument. CI's e2e build sets it; the Turnstile job's build does not and checks the 404 and the missing links
 (`e2e/receipt-to-csv-off.spec.ts`).
 
 ## Flow
@@ -34,7 +37,7 @@ flowchart TD
   load -->|fails| errd[Error: couldn't download the reader]
   read -->|no lines| none[No text found]
   read -->|lines| guess[guessFields, lib/receipt-to-csv/guess]
-  guess --> result[Result: photo with boxes, four fields with their source line, CSV, Copy text, text list]
+  guess --> result[Result: photo with boxes, four fields with their source lines, CSV, Copy text, text list]
   read -->|oom, timeout, runtime| errr[Error: couldn't read on this device]
 ```
 
@@ -42,7 +45,11 @@ flowchart TD
   load. Cancel (and Escape) disposes the worker; the next read starts a fresh one.
 - No crop or auto-straighten (decision D3): the whole photo is read.
 - The photo check is the capture flow's (`checkOnBitmap` on the detected outline, else the whole photo) and only
-  warns. The bundled sample skips it.
+  warns. The bundled sample skips it, and `no_outline` is never shown here (no corners to drag).
+- A total or tax printed in its own box beside the label names both lines ("From lines 18 and 19: TOTAL $100.42"),
+  from `amountLineIndex` in `guess.ts`, and lights both boxes and both lines in the text list.
+- The reader is started and dropped in `lib/receipt-to-csv/reader.ts`. A Cancel before the client module arrives
+  starts no download, and a warm read may take 30 s before it times out.
 - Focus moves only to the result heading, a warning and an error title; the waiting states hold focus on the tool card
   so it isn't lost. One polite live region announces each step, download quarters and the result summary.
 - Nothing is written to `localStorage`, `sessionStorage` or IndexedDB. Render errors in the tool show a fallback and
@@ -54,6 +61,7 @@ flowchart TD
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | [`app/receipt-to-csv/page.tsx`](../../../apps/web/app/receipt-to-csv/page.tsx)           | Server-rendered page: intro, comparison, privacy, FAQ, closing band, model credit and third-party notices |
 | [`components/receipt-to-csv`](../../../apps/web/components/receipt-to-csv)               | The client island: state machine (`tool.tsx`), picker, result view with the SVG box overlay               |
+| [`lib/receipt-to-csv/reader.ts`](../../../apps/web/lib/receipt-to-csv/reader.ts)         | Starts and drops the on-device reader (worker client), with the page's 30 s warm timeout                  |
 | [`lib/receipt-to-csv/view.ts`](../../../apps/web/lib/receipt-to-csv/view.ts)             | Pure rules and copy the island shows: low confidence, errors, validation, summaries                       |
 | [`lib/receipt-to-csv/page-copy.ts`](../../../apps/web/lib/receipt-to-csv/page-copy.ts)   | Static copy, FAQ and JSON-LD                                                                              |
 | [`lib/receipt-to-csv/guess.ts`](../../../apps/web/lib/receipt-to-csv/guess.ts), `csv.ts` | Field guesses from lines, and the CSV (UTF-8 BOM, formula guard, dot decimals)                            |
