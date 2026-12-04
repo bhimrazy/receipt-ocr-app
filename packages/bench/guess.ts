@@ -1,18 +1,26 @@
 // Scores the receipt-to-csv field guesses on recorded OCR lines (`ocr-lines/*.json`, made with
 // `packages/ocr-local/bench/run.ts --out` on the on-device OCR branch) against each fixture's
-// ground truth. No model runs here.
+// ground truth. No model runs here. Three sets: the fixtures the rules were built on, those same
+// recordings tilted by a few degrees, and hand-made traps (`guess-cases.ts`). The last two were
+// written after the rules and are the better guide to unseen receipts.
 //   bun packages/bench/guess.ts [--verbose]
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { guessFields, type GuessLine } from "../../apps/web/lib/receipt-to-csv/guess";
-import { GUESS_FIELDS, scoreOne, tally, type GuessTruth, type Verdict } from "./guess-score";
+import { guessFields, type GuessLine, type Guesses } from "../../apps/web/lib/receipt-to-csv/guess";
+import { ADVERSARIAL, layout, rotate, TILTS } from "./guess-cases";
+import {
+  GUESS_FIELDS,
+  scoreOne,
+  tally,
+  type GuessField,
+  type GuessTruth,
+  type Verdict,
+} from "./guess-score";
 
 const here = import.meta.dirname;
-const SETS = [
-  { lines: "ocr-lines/synthetic.json", dirs: ["fixtures"] },
-  { lines: "ocr-lines/real.json", dirs: ["fixtures-real/commons", "fixtures-real/cord"] },
-];
+/** Pinned, so a date near today scores the same on any day. */
+const TODAY = new Date("2026-12-04T10:00:00Z");
 
 const { values } = parseArgs({ options: { verbose: { type: "boolean" } } });
 
@@ -24,33 +32,63 @@ function truthOf(image: string, dirs: string[]): GuessTruth | null {
   return null;
 }
 
-const rows = Object.fromEntries(GUESS_FIELDS.map((f) => [f, [] as Verdict[]]));
-const notes: string[] = [];
+const recorded = (file: string, dirs: string[]) =>
+  Object.entries(
+    JSON.parse(readFileSync(path.join(here, "ocr-lines", file), "utf8")) as Record<
+      string,
+      GuessLine[]
+    >,
+  ).flatMap(([image, lines]) => {
+    const truth = truthOf(image, dirs);
+    return truth ? [{ name: image, lines, truth }] : [];
+  });
+
+const synthetic = recorded("synthetic.json", ["fixtures"]);
+const SETS = [
+  {
+    title: "fixtures the rules were tuned on (14 synthetic, 9 real)",
+    receipts: [
+      ...synthetic,
+      ...recorded("real.json", ["fixtures-real/commons", "fixtures-real/cord"]),
+    ],
+  },
+  {
+    title: `synthetic fixtures tilted ${TILTS.map((d) => `${d > 0 ? "+" : ""}${d}`).join(", ")} degrees`,
+    receipts: TILTS.flatMap((deg) =>
+      synthetic.map((r) => ({ ...r, name: `${r.name} @${deg}`, lines: rotate(r.lines, deg) })),
+    ),
+  },
+  {
+    title: "hand-made traps (written after the rules, not tuned against)",
+    receipts: ADVERSARIAL.map((c) => ({ name: c.name, lines: layout(c.rows), truth: c.truth })),
+  },
+];
+
+const shown = (field: GuessField, guesses: Guesses) => {
+  const guess = guesses[field];
+  return JSON.stringify((guess && "value" in guess ? guess.value : guess?.code) ?? null);
+};
+
 for (const set of SETS) {
-  const recorded = JSON.parse(readFileSync(path.join(here, set.lines), "utf8")) as Record<
-    string,
-    GuessLine[]
-  >;
-  for (const [image, lines] of Object.entries(recorded)) {
-    const truth = truthOf(image, set.dirs);
-    if (!truth) continue;
-    const guesses = guessFields(lines);
+  const rows = Object.fromEntries(GUESS_FIELDS.map((f) => [f, [] as Verdict[]]));
+  const notes: string[] = [];
+  for (const { name, lines, truth } of set.receipts) {
+    const guesses = guessFields(lines, { today: TODAY });
     for (const field of GUESS_FIELDS) {
       const verdict = scoreOne(field, guesses, truth);
       rows[field]!.push(verdict);
       if (verdict === "wrong" || (values.verbose && verdict === "empty")) {
-        const guess = guesses[field];
-        const shown = guess && "value" in guess ? guess.value : guess?.code;
-        notes.push(`${verdict.padEnd(6)} ${image} ${field}: ${JSON.stringify(shown ?? null)}`);
+        notes.push(`${verdict.padEnd(6)} ${name} ${field}: ${shown(field, guesses)}`);
       }
     }
   }
+  console.log(`\n${set.title}\nfield      value  abstained  wrong  missed  not scored`);
+  for (const field of GUESS_FIELDS) {
+    const t = tally(rows[field]!);
+    const cells = [t.correct, t.abstained, t.wrong, t.empty, t.skipped].map((n) =>
+      String(n).padStart(6),
+    );
+    console.log(`${field.padEnd(10)} ${cells.join("  ")}`);
+  }
+  if (notes.length) console.log(`\n${notes.join("\n")}`);
 }
-
-console.log("field      correct  wrong  empty  not scored");
-for (const field of GUESS_FIELDS) {
-  const t = tally(rows[field]!);
-  const cells = [t.correct, t.wrong, t.empty, t.skipped].map((n) => String(n).padStart(6));
-  console.log(`${field.padEnd(10)} ${cells.join("  ")}`);
-}
-if (notes.length) console.log(`\n${notes.join("\n")}`);

@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { guessFields, type GuessLine } from "../../../apps/web/lib/receipt-to-csv/guess";
-import { scoreOne, tally, type GuessTruth } from "../guess-score";
+import { ADVERSARIAL, layout, rotate, TILTS } from "../guess-cases";
+import { GUESS_FIELDS, scoreOne, tally, type GuessTruth } from "../guess-score";
 
 const none = { merchant: null, date: null, total: null, tax: null, currency: null };
 const guesses = (over: Partial<ReturnType<typeof guessFields>>) => ({ ...none, ...over });
@@ -17,7 +18,7 @@ describe("scoreOne", () => {
   });
 
   it("counts no tax, or a printed zero, as right when none was expected", () => {
-    expect(scoreOne("tax", guesses({}), { tax: null })).toBe("correct");
+    expect(scoreOne("tax", guesses({}), { tax: null })).toBe("abstained");
     expect(scoreOne("tax", guesses({ tax: field("0.000") }), { tax: 0 })).toBe("correct");
     expect(scoreOne("tax", guesses({ tax: field("5.00") }), { tax: null })).toBe("wrong");
   });
@@ -33,7 +34,7 @@ describe("scoreOne", () => {
       _meta: { printedDates: [{ calendar: "bikram-sambat" }] },
     };
     const date = { ...field("2082-07-15"), alternative: null };
-    expect(scoreOne("date", guesses({}), truth)).toBe("correct");
+    expect(scoreOne("date", guesses({}), truth)).toBe("abstained");
     expect(scoreOne("date", guesses({ date }), truth)).toBe("wrong");
   });
 
@@ -55,8 +56,9 @@ describe("scoreOne", () => {
   });
 
   it("tallies verdicts", () => {
-    expect(tally(["correct", "wrong", "correct", "empty"])).toEqual({
+    expect(tally(["correct", "wrong", "correct", "empty", "abstained"])).toEqual({
       correct: 2,
+      abstained: 1,
       wrong: 1,
       empty: 1,
       skipped: 0,
@@ -84,6 +86,27 @@ describe("recorded fixtures", () => {
       const truth = truthOf("fixtures", image);
       for (const f of ["total", "tax", "date"] as const) {
         expect(scoreOne(f, g, truth), `${image} ${f}`).not.toBe("wrong");
+      }
+    }
+  });
+
+  it("never reads a wrong field on the synthetic receipts tilted a few degrees", () => {
+    for (const [image, lines] of Object.entries(read("ocr-lines/synthetic.json"))) {
+      const truth = truthOf("fixtures", image);
+      for (const deg of TILTS) {
+        const g = guessFields(rotate(lines, deg), { today: new Date("2026-12-04T10:00:00Z") });
+        for (const f of GUESS_FIELDS) {
+          expect(scoreOne(f, g, truth), `${image} ${f} @${deg}`).not.toBe("wrong");
+        }
+      }
+    }
+  });
+
+  it("never reads a wrong field on the hand-made traps", () => {
+    for (const { name, rows, truth } of ADVERSARIAL) {
+      const g = guessFields(layout(rows), { today: new Date("2026-12-04T10:00:00Z") });
+      for (const f of GUESS_FIELDS) {
+        expect(scoreOne(f, g, truth), `${name} ${f}`).not.toBe("wrong");
       }
     }
   });

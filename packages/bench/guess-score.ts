@@ -10,11 +10,17 @@ export type GuessTruth = {
   currency?: string | null;
   tax?: number | null;
   total?: number | null;
+  /** The receipt prints no date we can read, so the right answer is none. */
+  noDate?: boolean;
   _meta?: { printedDates?: readonly { calendar?: string | null }[] };
 };
 
-/** `skipped`: the fixture has no ground truth for the field, so nothing is scored. */
-export type Verdict = "correct" | "wrong" | "empty" | "skipped";
+/**
+ * `correct`: the guessed value is right. `abstained`: nothing was guessed and nothing was right to
+ * guess (no tax printed, a Bikram Sambat-only date). `empty`: nothing was guessed but there was
+ * something to find. `skipped`: the fixture has no ground truth for the field, so nothing is scored.
+ */
+export type Verdict = "correct" | "abstained" | "wrong" | "empty" | "skipped";
 
 const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
@@ -43,7 +49,7 @@ export function scoreOne(field: GuessField, guesses: Guesses, truth: GuessTruth)
       return merchantOk(guesses.merchant.value, truth.merchant) ? "correct" : "wrong";
     }
     case "date": {
-      if (bsOnly(truth)) return guesses.date ? "wrong" : "correct";
+      if (bsOnly(truth) || truth.noDate) return guesses.date ? "wrong" : "abstained";
       if (!truth.receiptDate) return "skipped";
       if (!guesses.date) return "empty";
       return guesses.date.value === truth.receiptDate ? "correct" : "wrong";
@@ -54,7 +60,10 @@ export function scoreOne(field: GuessField, guesses: Guesses, truth: GuessTruth)
       const guess = guesses[field];
       if (expected === undefined) return "skipped";
       // No tax printed (or a printed zero): nothing, or zero, is right.
-      if (!expected) return !guess || sameAmount(guess.value, 0) ? "correct" : "wrong";
+      if (!expected) {
+        if (!guess) return "abstained";
+        return sameAmount(guess.value, 0) ? "correct" : "wrong";
+      }
       if (!guess) return "empty";
       return sameAmount(guess.value, expected) ? "correct" : "wrong";
     }
@@ -71,7 +80,7 @@ export function scoreOne(field: GuessField, guesses: Guesses, truth: GuessTruth)
 export type Tally = Record<Verdict, number>;
 
 export function tally(verdicts: readonly Verdict[]): Tally {
-  const out: Tally = { correct: 0, wrong: 0, empty: 0, skipped: 0 };
+  const out: Tally = { correct: 0, abstained: 0, wrong: 0, empty: 0, skipped: 0 };
   for (const v of verdicts) out[v] += 1;
   return out;
 }
