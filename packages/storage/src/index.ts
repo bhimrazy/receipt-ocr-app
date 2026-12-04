@@ -50,9 +50,18 @@ const EXTENSIONS: Record<string, string> = {
   "application/pdf": "pdf",
 };
 
-/** Keyed by id and sniffed type only: the client's file name never reaches the key. */
-export function receiptObjectKey(userId: string, receiptId: string, mediaType: string) {
-  return `users/${userId}/receipts/${receiptId}.${EXTENSIONS[mediaType] ?? "bin"}`;
+/**
+ * Keyed by id, a per-request nonce and the sniffed type only: the client's file name never reaches the
+ * key. The nonce keeps two requests for one receipt id (a retry racing its original) from sharing an
+ * object, so each removes only its own. Keys made before the nonce existed have none.
+ */
+export function receiptObjectKey(
+  userId: string,
+  receiptId: string,
+  mediaType: string,
+  nonce: string,
+) {
+  return `users/${userId}/receipts/${receiptId}-${nonce}.${EXTENSIONS[mediaType] ?? "bin"}`;
 }
 
 export async function putObject(

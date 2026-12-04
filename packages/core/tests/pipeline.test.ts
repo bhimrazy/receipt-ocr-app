@@ -7,6 +7,7 @@ import {
   claimRetry,
   deleteReceipt,
   fileMetaOf,
+  ingestIdempotent,
   ingestUpload,
   ocrCallRows,
   ocrFields,
@@ -51,6 +52,8 @@ function harness(
     storedBytes?: number;
     /** Bytes another upload stores between the early check and the insert. */
     racedBytes?: number;
+    /** Another request stores its file and inserts this id while this one's file is being stored. */
+    raceUploadId?: { id: string; userId: string; organizationId: string };
   } = {},
 ) {
   const rows = new Map<string, ReceiptWithItems>();
@@ -69,12 +72,30 @@ function harness(
     (options.storedBytes ?? 0) +
     [...rows.values()].reduce((sum, row) => sum + (row.fileBytes ?? 0), 0);
 
+  const winnerKey = (race: { id: string; userId: string }) =>
+    `users/${race.userId}/receipts/${race.id}-feedbeef.jpg`;
+
+  const holder = (id: string, caller: typeof scope) => {
+    const row = rows.get(id);
+    return row
+      ? {
+          id,
+          status: row.status,
+          mine: row.userId === caller.userId && row.organizationId === caller.organizationId,
+        }
+      : null;
+  };
+
   const repo = Layer.succeed(ReceiptRepo, {
+    findUpload: (id, caller) => Effect.sync(() => holder(id, caller)),
     insert: ({ id, scope, fileName, imageObjectKey, fileBytes, fileMeta }, quota) =>
       Effect.suspend((): Effect.Effect<InsertResult, DbError> => {
         if (options.insertFails) {
           return Effect.fail(new DbError({ message: "insert", ...options.insertFails }));
         }
+        // What the primary key and the in-transaction check do: the id is taken.
+        const taken = holder(id, scope);
+        if (taken) return Effect.succeed({ kind: "exists" as const, ...taken });
         const verdict = quota.decide(counts());
         if (!verdict.allowed) return Effect.succeed({ kind: "quota" as const, verdict });
         if (quota.storageBytes !== null) {
@@ -176,7 +197,20 @@ function harness(
     put: (key, body) =>
       options.storagePut === "fail"
         ? Effect.fail(new StorageError({ message: "bucket down" }))
-        : Effect.sync(() => void objects.set(key, body)),
+        : Effect.sync(() => {
+            objects.set(key, body);
+            // Another request's upload and insert land between this put and this request's insert.
+            const race = options.raceUploadId;
+            if (race) {
+              rows.set(race.id, {
+                id: race.id,
+                userId: race.userId,
+                organizationId: race.organizationId,
+                status: "processing",
+              } as unknown as ReceiptWithItems);
+              objects.set(winnerKey(race), body);
+            }
+          }),
     get: (key) => {
       const body = objects.get(key);
       return body ? Effect.succeed(body) : Effect.fail(new StorageError({ message: "missing" }));
@@ -243,7 +277,7 @@ describe("ingestUpload", () => {
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     const [key] = [...h.objects.keys()];
-    expect(key).toMatch(/^users\/user-a\/receipts\/[0-9a-f-]{36}\.jpg$/);
+    expect(key).toMatch(/^users\/user-a\/receipts\/[0-9a-f-]{36}-[0-9a-f]{8}\.jpg$/);
     expect([...h.rows.values()][0]?.status).toBe("processing");
   });
 
@@ -348,6 +382,92 @@ describe("ingestUpload", () => {
     expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain('"kind":"storage"');
     expect(h.rows.size).toBe(0);
     expect(h.objects.size).toBe(0);
+  });
+
+  describe("with a client-made id", () => {
+    const id = "6f1c2b7e-3d4a-4e5f-8a9b-0c1d2e3f4a5b";
+    const mine = { scope, fileName: "a.jpg", body: JPEG, limits, receiptId: id };
+
+    it("uses the id as the receipt id and in the object key", async () => {
+      const h = harness();
+      const exit = await h.run(ingestIdempotent(mine));
+      expect(Exit.isSuccess(exit) && exit.value.replayed === false && exit.value.receipt.id).toBe(
+        id,
+      );
+      expect([...h.objects.keys()]).toEqual([
+        expect.stringMatching(new RegExp(`^users/user-a/receipts/${id}-[0-9a-f]{8}\\.jpg$`)),
+      ]);
+    });
+
+    it("replays a retry: same receipt, no second file, row or job, and quota is not read", async () => {
+      const h = harness();
+      await h.run(ingestIdempotent(mine));
+      const again = await h.run(ingestIdempotent({ ...mine, limits: { perMinute: 0, perDay: 0 } }));
+      expect(Exit.isSuccess(again) && again.value).toMatchObject({
+        replayed: true,
+        receiptId: id,
+        status: "processing",
+        jobId: null,
+      });
+      expect(h.rows.size).toBe(1);
+      expect(h.objects.size).toBe(1);
+    });
+
+    it("answers a conflict, naming nothing, for another user's or workspace's id, and leaves it alone", async () => {
+      for (const other of [
+        { organizationId: "org-a", userId: "user-b" },
+        { organizationId: "org-b", userId: "user-a" },
+      ]) {
+        const h = harness();
+        await h.run(ingestIdempotent(mine));
+        const before = [...h.objects.entries()];
+        const exit = await h.run(ingestIdempotent({ ...mine, scope: other }));
+        expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("Conflict");
+        expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).not.toContain("user-a");
+        expect([...h.objects.entries()]).toEqual(before);
+        expect(h.rows.size).toBe(1);
+      }
+    });
+
+    it.each([
+      ["the same user and workspace", "user-a", "org-a", "replayed"],
+      ["the same user in another workspace", "user-a", "org-b", "Conflict"],
+      ["another user", "user-b", "org-b", "Conflict"],
+    ])(
+      "a request that loses the race to %s removes only its own file, keeping the winner's",
+      async (_, userId, organizationId, outcome) => {
+        const h = harness({ raceUploadId: { id, userId, organizationId } });
+        const exit = await h.run(ingestIdempotent(mine));
+        expect(JSON.stringify(Exit.isSuccess(exit) ? exit.value : exit.cause)).toContain(outcome);
+        expect([...h.objects.keys()]).toEqual([`users/${userId}/receipts/${id}-feedbeef.jpg`]);
+      },
+    );
+
+    it("a request whose insert fails keeps the file a winner stored for the same id", async () => {
+      const h = harness({ insertFails: { cause: new Error("Query read timeout") } });
+      const winner = `users/user-a/receipts/${id}-feedbeef.jpg`;
+      h.objects.set(winner, JPEG);
+      const exit = await h.run(ingestIdempotent(mine));
+      expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("DbError");
+      expect([...h.objects.keys()]).toEqual([winner]);
+    });
+
+    it("refuses an id that isn't a v4 UUID, before anything is stored", async () => {
+      const h = harness();
+      for (const bad of ["abc", "../x", "6f1c2b7e-3d4a-1e5f-8a9b-0c1d2e3f4a5b", ""]) {
+        const exit = await h.run(ingestIdempotent({ ...mine, receiptId: bad }));
+        expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("InvalidInput");
+      }
+      expect(h.objects.size).toBe(0);
+    });
+
+    it("an old client without an id still gets a generated one", async () => {
+      const h = harness();
+      const exit = await h.run(ingestIdempotent({ ...mine, receiptId: undefined }));
+      expect(
+        Exit.isSuccess(exit) && exit.value.replayed === false && exit.value.receipt.id,
+      ).toMatch(/^[0-9a-f-]{36}$/);
+    });
   });
 
   it("creates no row when storage fails, so nothing points at a missing file", async () => {

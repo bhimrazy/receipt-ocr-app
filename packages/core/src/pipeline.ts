@@ -1,6 +1,6 @@
 import { costOf, PROMPT_VERSION, type ModelId } from "@receipt-ocr/ai";
 import { imageSize } from "@receipt-ocr/ai/image-size";
-import type { ReceiptFileMeta } from "@receipt-ocr/db";
+import type { Receipt, ReceiptFileMeta } from "@receipt-ocr/db";
 import { receiptObjectKey } from "@receipt-ocr/storage";
 import { Duration, Effect } from "effect";
 import {
@@ -12,9 +12,11 @@ import {
   type OcrAttempt,
   type OcrError,
   type ProvidersCooling,
+  type QuotaExceeded,
   type StorageError,
 } from "./errors";
 import { sniffMediaType, validateUpload } from "./files";
+import { isUuidV4 } from "./ids";
 import {
   canManageAnyReceipt,
   MAX_BULK_DELETE,
@@ -22,6 +24,8 @@ import {
   EXTRACTION_FAILED_MESSAGE,
   ReceiptRepo,
   type DeleteTarget,
+  type ExistingUpload,
+  type InsertResult,
   type OcrCallRow,
   type ReceiptScope,
 } from "./repository";
@@ -182,22 +186,60 @@ export function fileMetaOf(body: Uint8Array, contentType: string): ReceiptFileMe
     : { contentType };
 }
 
+/** An upload id that was already used by this user in this workspace: its receipt, left as it is. */
+export type UploadReplay = { replayed: true; receiptId: string; status: ExistingUpload["status"] };
+
+type Created = Extract<InsertResult, { kind: "inserted" }>;
+type Replayed = UploadReplay & { jobId: null; timings: StepTiming[] };
+export type Ingested =
+  Replayed | { replayed: false; receipt: Receipt; jobId: string; timings: StepTiming[] };
+
+const UPLOAD_ID_TAKEN = "This upload can't be retried. Reload the page and try again.";
+
+const replayOf = (existing: ExistingUpload): Effect.Effect<UploadReplay, Conflict> =>
+  existing.mine
+    ? Effect.succeed({ replayed: true, receiptId: existing.id, status: existing.status })
+    : Effect.fail(new Conflict({ message: UPLOAD_ID_TAKEN }));
+
+/**
+ * Whether an upload id was already used. Null when it is free; the receipt when it is this user's in this
+ * workspace; a `Conflict` when anyone else holds it, saying nothing about whose or where.
+ */
+export const findUploadReplay = (scope: ReceiptScope, uploadId: string) =>
+  Effect.gen(function* () {
+    if (!isUuidV4(uploadId)) return yield* new InvalidInput({ message: "Invalid upload id" });
+    const repo = yield* ReceiptRepo;
+    const existing = yield* repo.findUpload(uploadId, scope);
+    return existing ? yield* replayOf(existing) : null;
+  });
+
 /**
  * Stage 1, always synchronous: validate the file, store it, create the row
  * and enqueue its extraction job. Storage is checked before the file is
  * stored, so a full workspace uploads nothing. Both are checked again where
  * the row is created, under the user's and the workspace's locks: a parallel
  * burst can't all pass an earlier check.
- */
-export const ingestUpload = (input: {
+ *
+ * With a client-made `receiptId` the upload is idempotent: it is the receipt's primary key, so a
+ * retry returns the receipt it made (`replayed`) without counting or queueing again. Callers that
+ * want to skip the file's upload too look first with `findUploadReplay`. Here the file is stored,
+ * then the insert checks the id under the user's lock and inserts ON CONFLICT DO NOTHING, so of
+ * parallel requests exactly one inserts. Each request stores its own object (the key has a nonce),
+ * so a request that doesn't insert removes only its own file, never the winner's.
+ */ export const ingestIdempotent = (input: {
   scope: ReceiptScope;
   fileName: string;
   body: Uint8Array;
   limits: QuotaLimits;
   /** Priority of its extraction job; interactive by default. */
   priority?: number;
+  /** A v4 UUID the client made for this file; the receipt gets it as its id. */
+  receiptId?: string;
 }) =>
   Effect.gen(function* () {
+    if (input.receiptId !== undefined && !isUuidV4(input.receiptId)) {
+      return yield* new InvalidInput({ message: "Invalid upload id" });
+    }
     const mediaType = yield* validateUpload(input.body);
     const repo = yield* ReceiptRepo;
     const storage = yield* Storage;
@@ -211,8 +253,13 @@ export const ingestUpload = (input: {
       if (!verdict.allowed) return yield* refuseStorage(verdict, manages);
     }
 
-    const id = crypto.randomUUID();
-    const imageObjectKey = receiptObjectKey(input.scope.userId, id, mediaType);
+    const id = input.receiptId ?? crypto.randomUUID();
+    const imageObjectKey = receiptObjectKey(
+      input.scope.userId,
+      id,
+      mediaType,
+      crypto.randomUUID().slice(0, 8),
+    );
     yield* timed(timings, "storage.put", storage.put(imageObjectKey, input.body, mediaType));
     const gate = yield* quotaGate(input.limits);
     const inserted = yield* timed(
@@ -231,10 +278,15 @@ export const ingestUpload = (input: {
         gate,
       ),
     ).pipe(
-      Effect.flatMap((result) => {
+      Effect.flatMap((result): Effect.Effect<Created | UploadReplay, Conflict | QuotaExceeded> => {
         switch (result.kind) {
           case "inserted":
             return Effect.succeed(result);
+          case "exists":
+            // This request's file is not the one the receipt points at. A refusal removes it below.
+            return replayOf(result).pipe(
+              Effect.tap(() => storage.remove([imageObjectKey]).pipe(Effect.ignore)),
+            );
           case "quota":
             return refuseQuota(result.verdict);
           case "storage":
@@ -254,8 +306,19 @@ export const ingestUpload = (input: {
       ),
       Effect.ensuring(annotateTimings(timings)),
     );
-    return { receipt: inserted.receipt, jobId: inserted.jobId, timings };
+    if ("replayed" in inserted) return { ...inserted, jobId: null, timings };
+    return { replayed: false as const, receipt: inserted.receipt, jobId: inserted.jobId, timings };
   });
+
+/** `ingestIdempotent` for callers that send no id: there is nothing to replay. */
+export const ingestUpload = (
+  input: Parameters<typeof ingestIdempotent>[0] & { receiptId?: never },
+) =>
+  ingestIdempotent(input).pipe(
+    Effect.flatMap((ingested) =>
+      ingested.replayed ? Effect.die("a new id was replayed") : Effect.succeed(ingested),
+    ),
+  );
 
 export type ExtractionInput = {
   receiptId: string;

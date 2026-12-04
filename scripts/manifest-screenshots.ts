@@ -158,7 +158,12 @@ async function seed(browser: Browser) {
     await page.setContent(receiptHtml(receipts[0]));
     const photo = await page.screenshot({ fullPage: true });
     await page.close();
-    const key = receiptObjectKey(owner.user_id, ids[0]!, "image/png");
+    const key = receiptObjectKey(
+      owner.user_id,
+      ids[0]!,
+      "image/png",
+      crypto.randomUUID().slice(0, 8),
+    );
     await s3.write(key, photo, { type: "image/png" });
     await sql`update receipts set image_object_key = ${key}, file_name = 'receipt.png'
               where id = ${ids[0]!}`;
