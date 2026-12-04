@@ -4,27 +4,52 @@
  * worker breaks under CSP), no cross-origin isolation.
  */
 import * as ort from "onnxruntime-web/wasm";
-import { checkDetectorOutput, checkRecogniserOutput, fetchVerified } from "./load";
+import { checkDetectorOutput, checkRecogniserOutput, fetchBytes, fetchVerified } from "./load";
 import type { ModelDescriptor } from "./models";
+import { FIRST_VISIT_BYTES, ORT_WASM_BYTES } from "./payload";
 import type { Engine } from "./pipeline";
 import { CtcDecoder } from "./post/ctc";
 
 export type LoadedModel = { engine: Engine; decoder: CtcDecoder };
 
-export async function loadModel(model: ModelDescriptor): Promise<LoadedModel> {
+/** Bytes downloaded so far of `total`: the runtime and the model files together. */
+export type OnProgress = (loaded: number, total: number) => void;
+
+/**
+ * The runtime ONNX Runtime's bundle would fetch itself, at the URL the bundler emitted for the
+ * pinned package (the same file, so one copy is emitted). Fetching it here gives download progress.
+ */
+const WASM_URL = new URL("onnxruntime-web/ort-wasm-simd-threaded.wasm", import.meta.url);
+
+let runtimeReady = false;
+
+export async function loadModel(
+  model: ModelDescriptor,
+  onProgress?: OnProgress,
+): Promise<LoadedModel> {
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.proxy = false;
-  const [det, rec, classes] = await Promise.all([
-    fetchVerified(model.baseUrl, model.files.det),
-    fetchVerified(model.baseUrl, model.files.rec),
-    fetchVerified(model.baseUrl, model.files.classes),
+  const loaded = { wasm: runtimeReady ? ORT_WASM_BYTES : 0, det: 0, rec: 0, classes: 0 };
+  const track = (part: keyof typeof loaded) => (bytes: number) => {
+    loaded[part] = bytes;
+    onProgress?.(loaded.wasm + loaded.det + loaded.rec + loaded.classes, FIRST_VISIT_BYTES);
+  };
+  const [wasm, det, rec, classes] = await Promise.all([
+    runtimeReady ? null : fetchBytes(WASM_URL, track("wasm")),
+    fetchVerified(model.baseUrl, model.files.det, fetch, track("det")),
+    fetchVerified(model.baseUrl, model.files.rec, fetch, track("rec")),
+    fetchVerified(model.baseUrl, model.files.classes, fetch, track("classes")),
   ]);
+  // Compiled from a buffer, not streamed: the whole binary is held while it compiles.
+  if (wasm) ort.env.wasm.wasmBinary = wasm;
   const options: ort.InferenceSession.SessionOptions = {
     executionProviders: ["wasm"],
     graphOptimizationLevel: "all",
   };
   const detSession = await ort.InferenceSession.create(new Uint8Array(det), options);
   const recSession = await ort.InferenceSession.create(new Uint8Array(rec), options);
+  runtimeReady = true;
+  ort.env.wasm.wasmBinary = undefined;
   const labels = JSON.parse(new TextDecoder().decode(classes)) as string[];
 
   const run = async (

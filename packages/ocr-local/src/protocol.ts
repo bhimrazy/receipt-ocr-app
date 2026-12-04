@@ -7,8 +7,12 @@ export type WorkerRequest =
 
 export type ErrorKind = "model-integrity" | "oom" | "image" | "runtime";
 
-/** Worker to main thread. */
+/**
+ * Worker to main thread. `progress` comes before the answer while the runtime and model download
+ * (decoded bytes); exactly one of the others answers each request.
+ */
 export type WorkerReply =
+  | { type: "progress"; id: number; loaded: number; total: number }
   | { type: "ready"; id: number; initMs: number }
   | { type: "result"; id: number; result: PageResult; decodeMs: number }
   | { type: "error"; id: number; kind: ErrorKind; detail: string };

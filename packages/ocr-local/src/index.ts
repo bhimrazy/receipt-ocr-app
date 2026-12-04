@@ -1,5 +1,6 @@
 export { ModelIntegrityError, ModelShapeError } from "./load";
 export { SUMOOCR_TINY, type ModelDescriptor, type ModelFile } from "./models";
+export { FIRST_VISIT_BYTES, FIRST_VISIT_SIZE_COPY } from "./payload";
 export {
   inputSize,
   MAX_INPUT_PIXELS,

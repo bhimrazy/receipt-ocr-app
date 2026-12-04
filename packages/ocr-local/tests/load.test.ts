@@ -51,6 +51,27 @@ describe("fetchVerified", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("reports bytes as each chunk arrives, from 0 again on the retry", async () => {
+    const altered = good.slice();
+    altered[0] ^= 1;
+    const chunked = (body: Uint8Array) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(body.slice(0, 5));
+            c.enqueue(body.slice(5));
+            c.close();
+          },
+        }),
+      );
+    const bodies = [altered, good];
+    const fn = (async () => chunked(bodies.shift()!)) as unknown as typeof fetch;
+    const seen: number[] = [];
+    const bytes = await fetchVerified(BASE, file, fn, (n) => seen.push(n));
+    expect(new Uint8Array(bytes)).toEqual(good);
+    expect(seen).toEqual([0, 5, good.length, 0, 5, good.length]);
+  });
+
   it("fails on an HTTP error without checking anything", async () => {
     const fn = (async () => new Response("no", { status: 404 })) as unknown as typeof fetch;
     await expect(fetchVerified(BASE, file, fn)).rejects.toThrow(/404/);
