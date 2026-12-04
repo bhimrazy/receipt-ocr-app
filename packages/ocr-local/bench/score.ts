@@ -13,25 +13,45 @@ type Truth = {
 };
 
 const digits = (s: string) => s.replace(/\D/g, "");
+const unpad = (s: string) => s.replace(/^0+(?=\d)/, "");
 
-/** Each whitespace token's digits, for matching amounts whatever their separators. */
+/** The recogniser often reads "22,800" as "22, 800": a space after a separator joins the number. */
+const joinSplitNumbers = (line: string) => line.replace(/([.,])\s+(?=\d)/g, "$1");
+
+/** Each whitespace token's digits, for matching dates whatever their separators. */
 function digitTokens(lines: string[]): Set<string> {
   const out = new Set<string>();
   for (const line of lines) {
-    // The recogniser often reads "22,800" as "22, 800": a space after a separator joins the token.
-    for (const token of line.replace(/([.,])\s+(?=\d)/g, "$1").split(/\s+/)) {
+    for (const token of joinSplitNumbers(line).split(/\s+/)) {
       const d = digits(token);
-      if (d) out.add(d.replace(/^0+(?=\d)/, ""));
+      if (d) out.add(unpad(d));
     }
   }
   return out;
 }
 
-/** An amount's digits as it may be printed: with 0 to 3 decimals. */
-function amountForms(n: number): string[] {
-  return [0, 1, 2, 3]
-    .filter((dp) => Number(n.toFixed(dp)) === n)
-    .map((dp) => digits(n.toFixed(dp)).replace(/^0+(?=\d)/, ""));
+/** The numbers in the OCR text with their separators, such as "22.80" or "1,250". */
+function numberTokens(lines: string[]): string[] {
+  return lines.flatMap((line) => joinSplitNumbers(line).match(/\d[\d.,]*\d|\d/g) ?? []);
+}
+
+/**
+ * Whether a printed number can be the amount `n`: its digits match one of `n`'s forms with 0 to
+ * 3 decimals and its separators fit that form. With decimals, the last group has exactly that
+ * many digits; groups before it (or every group of a whole number) are thousands of 3 digits,
+ * or Indian lakh groups (1,59,160). So "5" or "228" never matches 5.50 or 22.80, and "2,28"
+ * never matches 228.
+ */
+export function printsAmount(token: string, n: number): boolean {
+  const groups = token.split(/[.,]/);
+  const thousands = (gs: string[]) =>
+    gs.slice(1).every((g, i, rest) => g.length === 3 || (g.length === 2 && i < rest.length - 1));
+  return [0, 1, 2, 3].some((dp) => {
+    if (Number(n.toFixed(dp)) !== n) return false;
+    if (unpad(digits(token)) !== unpad(digits(n.toFixed(dp)))) return false;
+    if (dp === 0) return thousands(groups);
+    return groups.length > 1 && groups.at(-1)!.length === dp && thousands(groups.slice(0, -1));
+  });
 }
 
 /** A date's digits as it may be printed: day, month and year in the common orders. */
@@ -51,19 +71,22 @@ type Tally = { found: number; of: number };
  */
 export function keyTokenRecall(truth: Truth, lines: string[]) {
   const tokens = digitTokens(lines);
-  const hit = (forms: string[]) => forms.some((f) => tokens.has(f));
-  const tally = (values: string[][]): Tally => ({
+  const numbers = numberTokens(lines);
+  const tally = <T>(values: T[], hit: (v: T) => boolean): Tally => ({
     found: values.filter(hit).length,
     of: values.length,
   });
-  const amount = (n: number | null | undefined) => (n ? [amountForms(n)] : []);
-  const printed = truth._meta?.printedDates?.map((d) => [digits(d.text).replace(/^0+/, "")]);
+  const amounts = (ns: (number | null | undefined)[]) =>
+    tally(
+      ns.filter((n): n is number => !!n),
+      (n) => numbers.some((t) => printsAmount(t, n)),
+    );
+  const printed = truth._meta?.printedDates?.map((d) => [unpad(digits(d.text))]);
   const dates = printed ?? (truth.receiptDate ? [dateForms(truth.receiptDate)] : []);
-  const prices = (truth.items ?? []).flatMap((i) => amount(i.totalPrice));
-  const total = tally(amount(truth.total));
-  const tax = tally(amount(truth.tax));
-  const date = tally(dates);
-  const price = tally(prices);
+  const total = amounts([truth.total]);
+  const tax = amounts([truth.tax]);
+  const date = tally(dates, (forms) => forms.some((f) => tokens.has(f)));
+  const price = amounts((truth.items ?? []).map((i) => i.totalPrice));
   return {
     total,
     tax,

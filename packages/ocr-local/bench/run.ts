@@ -1,19 +1,22 @@
 // Runs the on-device OCR pipeline over bench fixtures in Bun, with ONNX Runtime Web's own WASM build
 // (one thread), and scores it against the fixtures' ground truth and, optionally, reference output
 // from the Python SumoOCR package.
-//   bun packages/ocr-local/bench/run.ts [--ref ref.json] [--out lines.json] <image>...
+// Pages are first reduced to `MAX_INPUT_SIDE` as the worker does (sharp's Lanczos stands in for
+// the browser canvas). `--stack` reads the images as one long receipt, stacked top to bottom, with
+// and without tiling.
+//   bun packages/ocr-local/bench/run.ts [--ref ref.json] [--out lines.json] [--stack] <image>...
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import * as ort from "onnxruntime-web";
 import sharp from "sharp";
 import { SUMOOCR_TINY } from "../src/models";
-import { readPage, type Engine, type OcrLine } from "../src/pipeline";
+import { inputSize, readPage, type Engine, type OcrLine } from "../src/pipeline";
 import { CtcDecoder } from "../src/post/ctc";
 import { keyTokenRecall, matchLines, nameWordRecall, type RefLine } from "./score";
 
 const { values, positionals } = parseArgs({
-  options: { ref: { type: "string" }, out: { type: "string" } },
+  options: { ref: { type: "string" }, out: { type: "string" }, stack: { type: "boolean" } },
   allowPositionals: true,
 });
 
@@ -48,6 +51,74 @@ const ref = values.ref
   ? (JSON.parse(readFileSync(values.ref, "utf8")) as Record<string, { lines: RefLine[] }>)
   : null;
 
+/** RGBA pixels of an image, upright and reduced as the worker reduces it, and the scale applied. */
+async function load(image: string, width?: number) {
+  const meta = await sharp(image).rotate().metadata();
+  const w = meta.autoOrient.width;
+  const h = meta.autoOrient.height;
+  const size = width ? { width, height: Math.round((h * width) / w) } : inputSize(w, h);
+  const { data, info } = await sharp(image)
+    .rotate()
+    .resize(size.width, size.height, { fit: "fill" })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const page = {
+    data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length),
+    width: info.width,
+    height: info.height,
+  };
+  return { page, scale: w / info.width };
+}
+
+const truthOf = (image: string) => {
+  const truthPath = image.replace(/\.[a-z]+$/, ".json");
+  return existsSync(truthPath) ? JSON.parse(readFileSync(truthPath, "utf8")) : null;
+};
+
+if (values.stack) {
+  // Every image at the narrowest one's width, one under another.
+  const widths = await Promise.all(
+    positionals.map(async (i) => (await sharp(i).rotate().metadata()).autoOrient.width),
+  );
+  const width = Math.min(...widths);
+  const parts = await Promise.all(positionals.map(async (i) => (await load(i, width)).page));
+  const height = parts.reduce((s, p) => s + p.height, 0);
+  const data = new Uint8ClampedArray(width * height * 4);
+  let y = 0;
+  for (const p of parts) {
+    data.set(p.data, y * width * 4);
+    y += p.height;
+  }
+  const page = { data, width, height };
+  console.log(`stacked ${parts.length} images: ${width} x ${height}`);
+  for (const tile of [false, true]) {
+    await readPage(page, SUMOOCR_TINY, decoder, engine, { tile });
+    const result = await readPage(page, SUMOOCR_TINY, decoder, engine, { tile });
+    const text = result.lines.map((l) => l.text);
+    let found = 0;
+    let of = 0;
+    for (const image of positionals) {
+      const truth = truthOf(image);
+      if (!truth) continue;
+      const r = keyTokenRecall(truth, text).overall;
+      found += r.found;
+      of += r.of;
+    }
+    console.log(
+      JSON.stringify({
+        tile,
+        detector: result.detector,
+        lines: result.lines.length,
+        skipped: result.skipped,
+        recall: { found, of },
+        ms: Math.round(result.timings.totalMs),
+      }),
+    );
+  }
+  process.exit(0);
+}
+
 type Row = {
   image: string;
   ms: number;
@@ -62,31 +133,26 @@ const rows: Row[] = [];
 const dump: Record<string, OcrLine[]> = {};
 
 for (const image of positionals) {
-  const { data, info } = await sharp(image)
-    .rotate()
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  const page = {
-    data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length),
-    width: info.width,
-    height: info.height,
-  };
+  const { page, scale } = await load(image);
   await readPage(page, SUMOOCR_TINY, decoder, engine); // warm-up, so `ms` is a warm read
   const result = await readPage(page, SUMOOCR_TINY, decoder, engine);
   const name = path.basename(image);
   dump[name] = result.lines;
   const row: Row = { image: name, ms: result.timings.totalMs, lines: result.lines.length };
-  const truthPath = image.replace(/\.[a-z]+$/, ".json");
-  if (existsSync(truthPath)) {
-    const truth = JSON.parse(readFileSync(truthPath, "utf8"));
+  const truth = truthOf(image);
+  if (truth) {
     const text = result.lines.map((l) => l.text);
     row.recall = keyTokenRecall(truth, text);
     row.names = nameWordRecall(truth, text);
     const refText = ref?.[name]?.lines.map((l) => l.text);
     if (refText) row.refRecall = keyTokenRecall(truth, refText);
   }
-  if (ref?.[name]) row.parity = matchLines(ref[name].lines, result.lines);
+  // The reference read the full-size image, so boxes go back to its pixels before matching.
+  const full = result.lines.map((l) => ({
+    text: l.text,
+    box: l.box.map((p) => ({ x: p.x * scale, y: p.y * scale })) as OcrLine["box"],
+  }));
+  if (ref?.[name]) row.parity = matchLines(ref[name].lines, full);
   rows.push(row);
   console.error(`${name}: ${row.lines} lines, ${row.ms.toFixed(0)} ms`);
 }
