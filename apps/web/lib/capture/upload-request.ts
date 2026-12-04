@@ -5,6 +5,9 @@ import type { UploadOutcome } from "./batch-queue";
 /** The workspace the page shows, sent with each upload; read by POST /api/receipts. */
 export const WORKSPACE_HEADER = "x-workspace-id";
 
+/** The id the client made for this file; the server uses it as the receipt's id, so a retry can't duplicate it. */
+export const UPLOAD_ID_HEADER = "x-upload-id";
+
 /**
  * POST /api/receipts with upload progress. XMLHttpRequest because fetch still has no
  * upload progress events in every browser.
@@ -15,6 +18,8 @@ export function postReceipt(
   onProgress: (fraction: number) => void = () => {},
   /** The workspace the page shows; the server refuses the upload if the session moved on. */
   organizationId?: string,
+  /** A v4 UUID that stays with the file across retries. */
+  uploadId?: string,
 ): Promise<UploadOutcome> {
   const form = new FormData();
   form.set("file", file);
@@ -26,6 +31,7 @@ export function postReceipt(
     xhr.open("POST", "/api/receipts");
     // Lets the server refuse a switched workspace before it reads the file.
     if (organizationId) xhr.setRequestHeader(WORKSPACE_HEADER, organizationId);
+    if (uploadId) xhr.setRequestHeader(UPLOAD_ID_HEADER, uploadId);
     xhr.responseType = "json";
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(event.loaded / event.total);

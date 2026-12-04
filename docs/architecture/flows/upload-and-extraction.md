@@ -9,6 +9,7 @@ product; most other pages describe a part of it.
 - [1. In the browser](#1-in-the-browser)
 - [2. Instant mode](#2-instant-mode)
 - [3. Queued mode](#3-queued-mode)
+- [Idempotent uploads](#idempotent-uploads)
 - [4. Inside extraction: the fallback chain](#4-inside-extraction-the-fallback-chain)
 - [5. What the ledger records](#5-what-the-ledger-records)
 - [6. Showing the result](#6-showing-the-result)
@@ -140,14 +141,15 @@ sequenceDiagram
   participant DB as Postgres
   participant O as Ocr chain
 
-  B->>R: multipart file, mode=instant
+  B->>R: multipart file, mode=instant, x-upload-id
   R->>R: Origin check, session, scope, capped body read
+  R->>DB: is the upload id taken? (replay: 200 with that receipt, stop)
   R->>Q: enforceUploadQuota (read-only)
   R->>O: ocr.ready (any model with a key?)
   R->>R: sniff type from bytes, max 10 MB
   R->>DB: sum the workspace's file_bytes (read-only)
   R->>S: put users/{userId}/receipts/{id}.{ext}
-  R->>DB: lock user and workspace, count usage, sum file_bytes, insert receipt (processing) + ocr_rounds round 1 + jobs row
+  R->>DB: lock user and workspace, id still free?, count usage, sum file_bytes, insert receipt (id = upload id, ON CONFLICT DO NOTHING) + ocr_rounds round 1 + jobs row
   R->>DB: claim that job (attempt 1, lease 90 s)
   R->>S: get file
   R->>O: extract (chain, 50 s deadline)
@@ -157,10 +159,10 @@ sequenceDiagram
   B->>B: navigate to /app/receipts/{id}
 ```
 
-Steps 3, 4 and 6 refuse early, before anything is stored, when the user is over quota, no model can run or the file
-doesn't fit in the workspace's storage. Step 8 is the check that counts: it runs inside the transaction that records
-the round, under `pg_advisory_xact_lock` on the user and the workspace, so parallel uploads can't all pass. If step 8
-refuses, the file stored in step 7 is deleted.
+Steps 4, 5 and 7 refuse early, before anything is stored, when the user is over quota, no model can run or the file
+doesn't fit in the workspace's storage. Step 9 is the check that counts: it runs inside the transaction that records
+the round, under `pg_advisory_xact_lock` on the user and the workspace, so parallel uploads can't all pass. If step 9
+refuses, the file stored in step 8 is deleted.
 
 A storage refusal is a 429 with `{ error, kind: "storage", full }` and no `Retry-After`. The batch queue
 (`lib/capture/batch-queue.ts`) marks a file that doesn't fit `skipped` ("Doesn't fit", with a toast) and never
@@ -192,6 +194,47 @@ sequenceDiagram
 Each attempt logs its own wide event (`job.attempt`, see [Observability](observability.md)) with the outcome, error
 kind, queue wait, model, tokens, cost and step timings. A poll that
 finds the job due but not running (its drain ran out of time, or its function was killed) drains it.
+
+## Idempotent uploads
+
+The browser makes a v4 UUID for each file when it joins the batch queue (`QueueItem.id`) and sends it as the
+`x-upload-id` header on every attempt, so a network drop after the server accepted the file, a double submit, a
+Retry click or a queue resume all carry the same id. The server uses it as the receipt's primary key
+(`receipts.id` is already a `uuid`; no migration). Without the header (older clients, the load test) the server makes
+the id, as before. The queue lives in memory with its `File` objects, so a page reload drops it and there is nothing
+to persist; the id lasts as long as the file's queue item.
+
+- **Malformed id**: `400`, before the body is read. The id is never trusted for access: it only names a row.
+- **Replay** (same id, same user, same workspace): answered before the quota and OCR checks, with `200`
+  `{ receiptId, status }` (`completed`, `failed` or `processing`, from the receipt's current state), whatever the mode.
+  Nothing is stored, counted (`ocr_rounds` is untouched) or queued, and the job is left to run on its own. The client
+  treats any `2xx` with a `receiptId` as done.
+- **Another user or workspace holds the id**: `409` "This upload can't be retried. Reload the page and try again." The
+  message and status are the same whoever holds it, so the answer reveals nothing about the receipt, and it is not
+  touched. A fresh id from a reload avoids it; real ids are random, so this is a bug or a probe.
+- **Race**: the lookup before the upload is only a shortcut. The insert transaction takes the user's quota lock,
+  looks the id up again (this covers two requests by the same user), then inserts with `ON CONFLICT (id) DO NOTHING`
+  (this covers two users). Whichever does not insert returns the replay or the conflict, and writes no round or job, so
+  the quota is charged once.
+- **Objects**: the file is stored before the insert, at `users/{userId}/receipts/{id}.{ext}`. Two same-user requests
+  write the same key, so the loser leaves the object where the winner's row points. When a different user wins, the
+  loser's key is its own and is removed on the spot. Only if that request dies between the put and the delete does
+  the object wait for the orphan sweep ([jobs](jobs.md#orphan-sweep)).
+
+```mermaid
+flowchart TD
+  req["POST /api/receipts, x-upload-id"] --> valid{"v4 UUID?"}
+  valid -- no --> e400[400]
+  valid -- yes --> look{"Receipt with that id?"}
+  look -- "mine (same user and workspace)" --> r200["200 existing receipt, nothing written"]
+  look -- "someone else's" --> e409[409]
+  look -- none --> put["Quota and OCR checks, store file"]
+  put --> tx["Transaction under the quota lock:<br/>id taken? else INSERT ON CONFLICT DO NOTHING"]
+  tx -- inserted --> ok["round 1 + job: 200 / 202"]
+  tx -- "taken meanwhile" --> look2{"Whose?"}
+  look2 -- mine --> r200
+  look2 -- other --> rm["409, remove own object"]
+```
 
 ## 4. Inside extraction: the fallback chain
 
@@ -249,6 +292,9 @@ any `review_reasons` (missing merchant, date, total or currency, totals that don
 | Over the daily or per-minute limit      | `429` with a message and `Retry-After`                  | No receipt created                                        |
 | No model configured                     | `503` "not configured"                                  | No receipt created                                        |
 | Not an accepted type, empty, over 10 MB | `400` / `413`                                           | No receipt created                                        |
+| Upload id malformed                     | `400` "Invalid upload id"                               | No receipt created                                        |
+| Upload id held by someone else          | `409` "This upload can't be retried…"                   | Theirs, untouched                                         |
+| Retry of an upload already accepted     | `200` with the same `receiptId`                         | As it is; not counted or queued again                     |
 | A retryable failure (timeout, 429, 5xx) | "Reading" while the job retries (up to 4 attempts)      | `processing`; `failed`, retryable, once the job is dead   |
 | Not retryable (unreadable image)        | Instant: `200` with `status: failed` and a retry hint   | `failed`, retryable                                       |
 | The function died mid-extraction        | The lease expires; the next drain or poll runs it again | `processing`; read as failed if nothing runs it for 5 min |

@@ -224,8 +224,18 @@ export type QuotaGate = {
   storageBytes: number | null;
 };
 
+/** A receipt that already holds an upload id: whether it is the caller's, and its state. */
+export type ExistingUpload = {
+  mine: boolean;
+  sameUser: boolean;
+  id: string;
+  status: Receipt["status"];
+};
+
 export type InsertResult =
   | { kind: "inserted"; receipt: Receipt; jobId: string }
+  /** The id was taken, before or by a request that won the race: nothing was written. */
+  | ({ kind: "exists" } & ExistingUpload)
   | { kind: "quota"; verdict: QuotaVerdict }
   | { kind: "storage"; verdict: StorageVerdict };
 
@@ -439,6 +449,30 @@ const uploadDayOf = (createdAt: Date) => createdAt.toISOString().slice(0, 10);
  * deleted while the model ran; the row is then kept unlinked (null) instead
  * of failing the transaction on the foreign key.
  */
+async function existingUpload(
+  db: Pick<DbClient, "select">,
+  id: string,
+  scope: ReceiptScope,
+): Promise<ExistingUpload | null> {
+  const [row] = await db
+    .select({
+      id: receipts.id,
+      status: receipts.status,
+      organizationId: receipts.organizationId,
+      userId: receipts.userId,
+    })
+    .from(receipts)
+    .where(eq(receipts.id, id))
+    .limit(1);
+  if (!row) return null;
+  return {
+    id: row.id,
+    status: row.status,
+    sameUser: row.userId === scope.userId,
+    mine: row.organizationId === scope.organizationId && row.userId === scope.userId,
+  };
+}
+
 async function recordCalls(tx: Pick<DbClient, "insert">, calls: readonly OcrCallRow[]) {
   if (calls.length === 0) return;
   await tx
@@ -466,6 +500,14 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
      * reads it, all in one transaction, if the quota allows. There is never a
      * receipt without a job, or a job without its quota.
      */
+    /**
+     * Who holds an upload id, across all workspaces, for idempotent uploads. `mine` is true only for the
+     * same user in the same workspace; callers must not tell anyone more than that.
+     */
+    readonly findUpload: (
+      id: string,
+      scope: ReceiptScope,
+    ) => Effect.Effect<ExistingUpload | null, DbError>;
     readonly insert: (
       input: {
         id: string;
@@ -604,6 +646,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
   static readonly Live = Layer.effect(
     ReceiptRepo,
     Effect.map(Db, ({ use }) => ({
+      findUpload: (id, scope) => use((db) => existingUpload(db, id, scope)),
       insert: ({ id, scope, fileName, imageObjectKey, fileBytes, fileMeta, priority }, quota) => {
         // Drizzle sends COMMIT only once the callback returns: a failure after
         // this is set may have committed the row.
@@ -614,6 +657,9 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
             // The workspace lock also serializes the storage sum below with every other insert
             // into this workspace, so parallel uploads can't each see room for themselves.
             await lockQuota(tx, scope, quota.window.scope === "workspace" || storageCap !== null);
+            // A retry of this user's upload is answered before the quota is read: it was counted once.
+            const taken = await existingUpload(tx, id, scope);
+            if (taken) return { kind: "exists", ...taken };
             const verdict = quota.decide(await countUsage(tx, scope, quota.window));
             if (!verdict.allowed) return { kind: "quota", verdict };
             if (storageCap !== null) {
@@ -633,8 +679,14 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                 fileBytes,
                 fileMeta,
               })
+              .onConflictDoNothing({ target: receipts.id })
               .returning();
-            if (!row) throw new Error("Insert returned no row");
+            if (!row) {
+              // Another user's request with the same id committed after the check above.
+              const raced = await existingUpload(tx, id, scope);
+              if (!raced) throw new Error("Insert returned no row");
+              return { kind: "exists", ...raced };
+            }
             await tx.insert(ocrRounds).values({
               receiptId: id,
               organizationId: scope.organizationId,

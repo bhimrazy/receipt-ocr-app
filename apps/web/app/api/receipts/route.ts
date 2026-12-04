@@ -1,6 +1,10 @@
 import {
   EXTRACTION_FAILED_MESSAGE,
-  ingestUpload,
+  findUploadReplay,
+  ingestIdempotent,
+  type Ingested,
+  type UploadReplay,
+  isUuidV4,
   MAX_UPLOAD_BYTES,
   Ocr,
   PRIORITY_BULK,
@@ -19,7 +23,7 @@ import {
   runRoute,
   withRequestEvent,
 } from "@/lib/http";
-import { WORKSPACE_HEADER } from "@/lib/capture/upload-request";
+import { UPLOAD_ID_HEADER, WORKSPACE_HEADER } from "@/lib/capture/upload-request";
 import { drainJobs, ROUTE_BUDGET_MS, runJobNow } from "@/lib/jobs";
 import type { WideEvent } from "@/lib/log";
 import { enforceUploadQuota } from "@/lib/quota";
@@ -65,6 +69,12 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
     return discardBody(request, workspaceChanged());
   }
 
+  // Optional: older clients and the load test send none, and the server makes the receipt's id.
+  const uploadId = request.headers.get(UPLOAD_ID_HEADER) ?? undefined;
+  if (uploadId !== undefined && !isUuidV4(uploadId)) {
+    return discardBody(request, jsonError(400, "Invalid upload id"));
+  }
+
   const form = await readFormData(request, MAX_UPLOAD_BYTES);
   if (form instanceof Response) return form;
   const file = form.get("file");
@@ -84,20 +94,29 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
     ...imageFields(body),
   };
   // Check quota and OCR config first, so nothing is stored for an upload that can't be scanned.
-  const ingest = enforceUploadQuota(scope).pipe(
+  const create = enforceUploadQuota(scope).pipe(
     Effect.tap(({ plan }) => void (event.plan = plan)),
     Effect.tap(() => Effect.flatMap(Ocr, (ocr) => ocr.ready)),
     Effect.flatMap(({ limits }) =>
-      ingestUpload({
+      ingestIdempotent({
         scope,
         fileName: file.name,
         body,
         limits,
+        receiptId: uploadId,
         // A batch shouldn't hold up anyone's single upload.
         priority: mode === "queued" ? PRIORITY_BULK : PRIORITY_INTERACTIVE,
       }),
     ),
   );
+  // A retry is answered before the quota and OCR checks: it was accepted, and counted, the first time.
+  const ingest: typeof create = uploadId
+    ? findUploadReplay(scope, uploadId).pipe(
+        Effect.flatMap((replay) =>
+          replay ? Effect.succeed<Ingested>({ ...replay, jobId: null, timings: [] }) : create,
+        ),
+      )
+    : create;
   const jobContext = { request_id: requestId, trigger: "upload" };
   // Runs queued work (this upload, its retries, anything else due) after the response.
   const drainAfter = (jobId: string) =>
@@ -107,6 +126,7 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
     return runRoute(
       ingest,
       (ingested) => {
+        if (ingested.replayed) return replayResponse(ingested, requestId, event);
         const receiptId = ingested.receipt.id;
         event.receipt_id = receiptId;
         event.outcome = "queued";
@@ -125,13 +145,16 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
   return runRoute(
     Effect.gen(function* () {
       const ingested = yield* ingest;
+      if (ingested.replayed) return { ingested, run: null };
       event.receipt_id = ingested.receipt.id;
       event.job_id = ingested.jobId;
       // The first attempt runs in the request; retries, if it needs any, after the response.
       const run = yield* runJobNow(ingested.jobId, jobContext);
-      return { receiptId: ingested.receipt.id, ingested, run };
+      return { ingested, run };
     }),
-    ({ receiptId, ingested, run }) => {
+    ({ ingested, run }) => {
+      if (ingested.replayed) return replayResponse(ingested, requestId, event);
+      const receiptId = ingested.receipt.id;
       // Model, tokens and cost are on the attempt's `job.attempt` event.
       const result = run?.result as ReceiptExtractResult | undefined;
       if (run?.outcome === "succeeded" && result?.kind === "completed") {
@@ -169,4 +192,16 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
     },
     event,
   );
+}
+
+/** The receipt an earlier request made, in the shape of a first success; its job is not touched. */
+function replayResponse(replay: UploadReplay, requestId: string, event: WideEvent) {
+  event.receipt_id = replay.receiptId;
+  event.outcome = "replayed";
+  const settled = replay.status === "completed" || replay.status === "failed";
+  return NextResponse.json({
+    receiptId: replay.receiptId,
+    status: settled ? replay.status : "processing",
+    requestId,
+  });
 }

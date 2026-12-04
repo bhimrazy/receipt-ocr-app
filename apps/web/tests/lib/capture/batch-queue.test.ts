@@ -8,12 +8,13 @@ const entries = (ids: string[]) => ids.map((id) => ({ id, payload: id }));
 function manualUploader() {
   const calls: {
     id: string;
+    uploadId: string;
     mode: string;
     settle: (o: UploadOutcome) => void;
     progress: (f: number) => void;
   }[] = [];
-  const upload = (id: string, mode: string, progress: (f: number) => void) =>
-    new Promise<UploadOutcome>((settle) => calls.push({ id, mode, settle, progress }));
+  const upload = (id: string, mode: string, progress: (f: number) => void, uploadId: string) =>
+    new Promise<UploadOutcome>((settle) => calls.push({ id, uploadId, mode, settle, progress }));
   return { calls, upload };
 }
 
@@ -117,6 +118,28 @@ describe("batch queue", () => {
     calls[2]!.settle({ ok: true, receiptId: "r-a" });
     await flush();
     expect(statuses(q)).toEqual(["done", "done"]);
+  });
+
+  it("sends the item's own id on every attempt, so the server can tell a retry from a new file", async () => {
+    const { calls, upload } = manualUploader();
+    const timers = fakeTimers();
+    const q = createBatchQueue({ mode: "queued", upload, concurrency: 1, ...timers });
+    q.add([
+      { id: "id-a", payload: "a" },
+      { id: "id-b", payload: "b" },
+    ]);
+    q.start();
+    expect(calls[0]!.uploadId).toBe("id-a");
+    // A network failure, a rate-limit pause and a manual retry each send the same id again.
+    calls[0]!.settle({ ok: false, error: "No connection" });
+    await flush();
+    calls[1]!.settle({ ok: false, error: "Slow down", status: 429, retryAfterSeconds: 5 });
+    await flush();
+    timers.advance(5_000);
+    calls[2]!.settle({ ok: false, error: "No connection" });
+    await flush();
+    q.retry("id-a");
+    expect(calls.map((c) => c.uploadId)).toEqual(["id-a", "id-b", "id-b", "id-a"]);
   });
 
   it("treats a thrown uploader as a failed item", async () => {

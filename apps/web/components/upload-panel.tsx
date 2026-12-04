@@ -462,8 +462,8 @@ export function UploadPanel({
   const [queue] = useState(() =>
     createBatchQueue<Queued, "instant" | "queued">({
       mode: "queued",
-      upload: async (item, mode, onProgress) => {
-        const outcome = await postReceipt(item.file, mode, onProgress, item.organizationId);
+      upload: async (item, mode, onProgress, id) => {
+        const outcome = await postReceipt(item.file, mode, onProgress, item.organizationId, id);
         if (!outcome.ok && outcome.storage === "no-fit") {
           notify.warning(`Skipped ${item.file.name}`, { description: outcome.error });
         }

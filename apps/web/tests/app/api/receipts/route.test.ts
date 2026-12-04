@@ -10,9 +10,16 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: vi.fn(),
 }));
-vi.mock("@receipt-ocr/core", () => ({
+vi.mock("@receipt-ocr/core", async () => ({
+  Ocr: (await import("effect")).Effect.succeed({ ready: (await import("effect")).Effect.void }),
   MAX_UPLOAD_BYTES: 10 * 1024 * 1024,
   sniffMediaType: () => "image/png",
+  isUuidV4: (id: string) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id),
+  PRIORITY_BULK: 5,
+  PRIORITY_INTERACTIVE: 0,
+  findUploadReplay: vi.fn(),
+  ingestIdempotent: vi.fn(),
 }));
 vi.mock("@/lib/jobs", () => ({ drainJobs: vi.fn(), ROUTE_BUDGET_MS: 1, runJobNow: vi.fn() }));
 vi.mock("@/lib/quota", () => ({ enforceUploadQuota: vi.fn() }));
@@ -41,6 +48,7 @@ vi.mock("@/lib/http", async () => {
 });
 
 const { POST } = await import("@/app/api/receipts/route");
+const core = await import("@receipt-ocr/core");
 
 /** A request whose body records whether anything pulled from it, and whether it was cancelled. */
 function upload() {
@@ -141,5 +149,96 @@ describe("POST /api/receipts and the workspace the page showed", () => {
     expect((await POST(upload().request)).status).toBe(202);
     readFormData.mockResolvedValueOnce(form({ mode: "queued" }));
     expect((await POST(upload().request)).status).toBe(202);
+  });
+});
+
+describe("POST /api/receipts with an upload id", () => {
+  const id = "6f1c2b7e-3d4a-4e5f-8a9b-0c1d2e3f4a5b";
+  const form = (mode: string) => {
+    const data = new FormData();
+    data.set("file", new File([new Uint8Array(4)], "r.png", { type: "image/png" }));
+    data.set("mode", mode);
+    return data;
+  };
+  const withId = (value: string) => {
+    const made = upload();
+    made.request.headers.set("x-upload-id", value);
+    return made;
+  };
+
+  beforeEach(async () => {
+    state.session = { user: { id: "u1" }, session: {} };
+    state.scope = { organizationId: "o1", userId: "u1", role: "owner" };
+    const { Effect } = await import("effect");
+    const { runRoute } = await import("@/lib/http");
+    vi.mocked(runRoute).mockImplementation(((
+      program: never,
+      onSuccess: (value: unknown) => Response,
+    ) => Effect.runPromise(program).then(onSuccess)) as never);
+    vi.mocked(core.findUploadReplay).mockReset();
+    vi.mocked(core.ingestIdempotent).mockReset();
+  });
+
+  it("refuses an id that isn't a v4 UUID without reading the body", async () => {
+    const { request, body } = withId("../../etc");
+    const res = await POST(request);
+    expect(res.status).toBe(400);
+    expect(readFormData).not.toHaveBeenCalled();
+    expect(body.cancelled).toBe(true);
+  });
+
+  it("answers a retry with 200 and the receipt, before the quota or OCR checks", async () => {
+    const { Effect } = await import("effect");
+    const { enforceUploadQuota } = await import("@/lib/quota");
+    let quotaChecks = 0;
+    vi.mocked(enforceUploadQuota).mockReturnValue(
+      Effect.sync(() => {
+        quotaChecks++;
+        return { plan: "free", limits: {} };
+      }) as never,
+    );
+    vi.mocked(core.findUploadReplay).mockReturnValue(
+      Effect.succeed({ replayed: true, receiptId: id, status: "completed" }) as never,
+    );
+    for (const mode of ["queued", "instant"]) {
+      readFormData.mockResolvedValueOnce(form(mode));
+      const res = await POST(withId(id).request);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ receiptId: id, status: "completed" });
+    }
+    expect(quotaChecks).toBe(0);
+    expect(core.ingestIdempotent).not.toHaveBeenCalled();
+  });
+
+  it("reports a replay of a receipt still being read as processing", async () => {
+    const { Effect } = await import("effect");
+    vi.mocked(core.findUploadReplay).mockReturnValue(
+      Effect.succeed({ replayed: true, receiptId: id, status: "processing" }) as never,
+    );
+    readFormData.mockResolvedValueOnce(form("queued"));
+    const res = await POST(withId(id).request);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ receiptId: id, status: "processing" });
+  });
+
+  it("passes a free id on to ingest, and none for an old client", async () => {
+    const { Effect } = await import("effect");
+    const { enforceUploadQuota } = await import("@/lib/quota");
+    vi.mocked(enforceUploadQuota).mockReturnValue(
+      Effect.succeed({ plan: "free", limits: {} }) as never,
+    );
+    vi.mocked(core.findUploadReplay).mockReturnValue(Effect.succeed(null) as never);
+    vi.mocked(core.ingestIdempotent).mockReturnValue(
+      Effect.succeed({ replayed: false, receipt: { id }, jobId: "j1", timings: [] }) as never,
+    );
+    readFormData.mockResolvedValue(form("queued"));
+    await POST(withId(id).request);
+    expect(core.ingestIdempotent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ receiptId: id }),
+    );
+    await POST(upload().request);
+    expect(core.ingestIdempotent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ receiptId: undefined }),
+    );
   });
 });

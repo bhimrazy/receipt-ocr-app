@@ -63,3 +63,4 @@ export * from "./admin";
 export * from "./audit";
 export * from "./admin-queries";
 export * from "./admin-ops";
+export { isUuidV4 } from "./ids";

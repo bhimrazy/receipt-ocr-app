@@ -44,11 +44,15 @@ export type QueueSnapshot<T = unknown> = {
   stoppedBy: "limit" | "storage" | "workspace" | null;
 };
 
-/** `mode` is whatever the last `start()` was given (for example instant or queued). */
+/**
+ * `mode` is whatever the last `start()` was given (for example instant or queued). `id` is the item's,
+ * the same on every attempt: sent as the upload id, it lets the server tell a retry from a new file.
+ */
 export type Uploader<T, M> = (
   payload: T,
   mode: M,
   onProgress: (fraction: number) => void,
+  id: string,
 ) => Promise<UploadOutcome>;
 
 /** Waits up to this long on a per-minute 429 before giving up and stopping instead. */
@@ -116,10 +120,15 @@ export function createBatchQueue<T, M>({
   async function run(id: string, payload: T) {
     let outcome: UploadOutcome;
     try {
-      outcome = await upload(payload, mode, (fraction) => {
-        patch(id, { progress: Math.max(0, Math.min(1, fraction)) });
-        emit();
-      });
+      outcome = await upload(
+        payload,
+        mode,
+        (fraction) => {
+          patch(id, { progress: Math.max(0, Math.min(1, fraction)) });
+          emit();
+        },
+        id,
+      );
     } catch {
       outcome = { ok: false, error: "The upload failed. Try again." };
     }
