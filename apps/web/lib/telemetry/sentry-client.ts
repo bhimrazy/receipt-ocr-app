@@ -10,6 +10,7 @@ import {
   makeFetchTransport,
 } from "@sentry/browser";
 import { scrubBreadcrumb, scrubEvent } from "./sentry-event";
+import { browserSentryOff } from "./sentry-paths";
 
 /**
  * Browser Sentry, errors only, as small as the SDK allows: a bare
@@ -47,7 +48,8 @@ export function startSentryClient(dsn: string, release?: string, environment?: s
     sendClientReports: false,
     maxBreadcrumbs: 20,
     beforeBreadcrumb: (crumb) => scrubBreadcrumb(crumb),
-    beforeSend: (event) => scrubEvent(event),
+    // Started on another page, then navigated in the app to one where it must stay off.
+    beforeSend: (event) => (browserSentryOff(self.location.pathname) ? null : scrubEvent(event)),
   });
   getCurrentScope().setClient(client);
   client.init();
