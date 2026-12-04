@@ -90,6 +90,8 @@ describe("isNetworkFailure", () => {
       "Failed to fetch",
       "NetworkError when attempting to fetch resource.",
       "Load failed",
+      "The network connection was lost.",
+      "The Internet connection appears to be offline.",
       "fetch failed",
     ])
       expect(isNetworkFailure(new TypeError(message))).toBe(true);

@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
 import { notify } from "@receipt-ocr/ui/components/toast";
 import { Monitor, ShieldX } from "lucide-react";
 import { useState } from "react";
+import { settleAction } from "@/lib/api-request";
 import { formatDateTime } from "@/lib/format";
 import { revokeUserSessionAction, revokeUserSessionsAction } from "../../actions";
 
@@ -89,9 +90,11 @@ export function SessionsList({
   async function confirm(): Promise<string | void> {
     if (!pending) return;
     const result = await withStepUp(() =>
-      pending.kind === "all"
-        ? revokeUserSessionsAction({ userId })
-        : revokeUserSessionAction({ sessionId: pending.session.id, userId }),
+      settleAction(
+        pending.kind === "all"
+          ? revokeUserSessionsAction({ userId })
+          : revokeUserSessionAction({ sessionId: pending.session.id, userId }),
+      ),
     );
     if (!result.ok) return result.error;
     notify.success(pending.kind === "all" ? "Signed out every device" : "Signed out the device");

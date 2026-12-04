@@ -6,6 +6,7 @@ import { notify } from "@receipt-ocr/ui/components/toast";
 import { Ban, Pause, Play, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { ReasonDialog } from "@/components/admin/reason-dialog";
+import { settleAction } from "@/lib/api-request";
 import {
   cancelJobAction,
   rerunJobAction,
@@ -14,7 +15,7 @@ import {
 } from "./actions";
 
 async function settle(call: () => Promise<ActionResult>, success: string): Promise<string | void> {
-  const result = await withStepUp(call);
+  const result = await withStepUp(() => settleAction(call()));
   if (!result.ok) return result.error;
   notify.success(success);
 }

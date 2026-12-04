@@ -45,7 +45,7 @@ export type ThrownFailure = {
 
 // What fetch rejects with when the request never got an answer: Chromium, Firefox, Safari, undici.
 const FETCH_FAILURE =
-  /failed to fetch|networkerror|load failed|fetch failed|network request failed/i;
+  /failed to fetch|networkerror|load failed|fetch failed|network request failed|connection was lost|appears to be offline/i;
 
 /** A request that never reached the server, as opposed to a bug or an odd answer. */
 export function isNetworkFailure(error: unknown): boolean {
