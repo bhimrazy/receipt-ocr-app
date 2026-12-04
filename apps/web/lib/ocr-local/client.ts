@@ -26,15 +26,27 @@ export type WorkerLike = Pick<
 
 type Options = {
   createWorker?: () => WorkerLike;
-  /** The first request downloads and compiles the runtime and models; later ones only read. */
+  /**
+   * The first request downloads and compiles the runtime and models; later ones only read. Each
+   * download progress event starts the timeout again, so a slow download that is still moving
+   * never times out.
+   */
   firstTimeoutMs?: number;
   warmTimeoutMs?: number;
+  /** Download progress of the runtime and models, in decoded bytes. */
+  onProgress?: (loaded: number, total: number) => void;
 };
 
 const defaultWorker = () =>
   new Worker(new URL("./ocr.worker.ts", import.meta.url), { type: "module" });
 
-type Pending = { resolve(reply: WorkerReply): void; reject(error: Error): void; timer: number };
+type Pending = {
+  resolve(reply: WorkerReply): void;
+  reject(error: Error): void;
+  timer: number;
+  /** Starts this request's timeout, or starts it again. */
+  arm(): void;
+};
 
 /** One worker and the requests sent to it. Closing it settles every one of them. */
 type Session = { worker: WorkerLike; pending: Map<number, Pending>; warm: boolean };
@@ -49,6 +61,7 @@ export function createLocalOcr({
   createWorker = defaultWorker,
   firstTimeoutMs = 20_000,
   warmTimeoutMs = 10_000,
+  onProgress,
 }: Options = {}) {
   let session: Session | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -73,6 +86,11 @@ export function createLocalOcr({
       const reply = (event as MessageEvent<WorkerReply>).data;
       const p = s.pending.get(reply.id);
       if (!p) return;
+      if (reply.type === "progress") {
+        p.arm();
+        onProgress?.(reply.loaded, reply.total);
+        return;
+      }
       s.pending.delete(reply.id);
       clearTimeout(p.timer);
       if (reply.type === "error") {
@@ -92,17 +110,24 @@ export function createLocalOcr({
     const s = open();
     const id = ++nextId;
     return new Promise<WorkerReply>((resolve, reject) => {
-      const timer = setTimeout(
-        () => close(s, "timeout"),
-        s.warm ? warmTimeoutMs : firstTimeoutMs,
-      ) as unknown as number;
-      s.pending.set(id, { resolve, reject, timer });
+      const budget = s.warm ? warmTimeoutMs : firstTimeoutMs;
+      const p: Pending = {
+        resolve,
+        reject,
+        timer: 0,
+        arm() {
+          clearTimeout(p.timer);
+          p.timer = setTimeout(() => close(s, "timeout"), budget) as unknown as number;
+        },
+      };
+      p.arm();
+      s.pending.set(id, p);
       try {
         s.worker.postMessage(request(id), transfer);
       } catch (error) {
         // Nothing reached the worker (a detached or closed bitmap cannot be cloned), so the
         // worker is healthy: drop this request without letting its timer kill the worker.
-        clearTimeout(timer);
+        clearTimeout(p.timer);
         s.pending.delete(id);
         reject(new LocalOcrError("image", errorDetail(error)));
       }

@@ -17,8 +17,15 @@ const scope = self as unknown as {
 
 let model: Promise<LoadedModel> | null = null;
 
-function load(): Promise<LoadedModel> {
-  model ??= loadModel(SUMOOCR_TINY).catch((error: unknown) => {
+/** Loads once; the request that starts the download gets its progress, in whole percents. */
+function load(id: number): Promise<LoadedModel> {
+  let percent = -1;
+  model ??= loadModel(SUMOOCR_TINY, (loaded, total) => {
+    const now = Math.floor((100 * loaded) / total);
+    if (now === percent) return;
+    percent = now;
+    scope.postMessage({ type: "progress", id, loaded, total });
+  }).catch((error: unknown) => {
     model = null;
     throw error;
   });
@@ -28,11 +35,11 @@ function load(): Promise<LoadedModel> {
 async function handle(message: WorkerRequest): Promise<WorkerReply> {
   if (message.type === "init") {
     const t0 = performance.now();
-    await load();
+    await load(message.id);
     return { type: "ready", id: message.id, initMs: performance.now() - t0 };
   }
   try {
-    const loaded = await load();
+    const loaded = await load(message.id);
     const t0 = performance.now();
     const page = pixels(message.bitmap);
     const decodeMs = performance.now() - t0;

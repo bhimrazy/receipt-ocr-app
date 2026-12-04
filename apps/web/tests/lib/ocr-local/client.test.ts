@@ -32,9 +32,10 @@ const bitmap = () => ({ close: vi.fn() }) as unknown as ImageBitmap & { close: (
 const result = (lines: number) => ({ lines: Array(lines).fill(null) }) as unknown as PageResult;
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
-function setup() {
+function setup(onProgress?: (loaded: number, total: number) => void) {
   const workers: FakeWorker[] = [];
   const ocr = createLocalOcr({
+    onProgress,
     createWorker: () => {
       const w = new FakeWorker();
       workers.push(w);
@@ -128,6 +129,42 @@ describe("createLocalOcr", () => {
     fresh.reply({ type: "ready", id: fresh.last().id, initMs: 7 });
     await expect(next).resolves.toBe(7);
     expect(fresh.terminated).toBe(false);
+  });
+
+  it("reports download progress without answering init", async () => {
+    const seen: number[] = [];
+    const t = setup((loaded) => seen.push(loaded));
+    let settled = false;
+    const init = t.ocr.init().finally(() => (settled = true));
+    await flush();
+    const w = t.workers[0]!;
+    const id = w.last().id;
+    w.reply({ type: "progress", id, loaded: 10, total: 100 });
+    w.reply({ type: "progress", id: id + 1, loaded: 99, total: 100 });
+    w.reply({ type: "progress", id, loaded: 60, total: 100 });
+    await flush();
+    expect(settled).toBe(false);
+    expect(seen).toEqual([10, 60]);
+    w.reply({ type: "ready", id, initMs: 3 });
+    await expect(init).resolves.toBe(3);
+  });
+
+  it("times out a first load only after the download stops moving", async () => {
+    const t = setup();
+    const init = t.ocr.init();
+    await flush();
+    const w = t.workers[0]!;
+    const id = w.last().id;
+    // Three 1.5 s gaps add up to more than the 2 s first-run budget, but none is longer.
+    for (const loaded of [10, 20, 30]) {
+      await vi.advanceTimersByTimeAsync(1500);
+      w.reply({ type: "progress", id, loaded, total: 100 });
+    }
+    expect(w.terminated).toBe(false);
+    const failed = expect(init).rejects.toMatchObject({ kind: "timeout" });
+    await vi.advanceTimersByTimeAsync(2000);
+    await failed;
+    expect(w.terminated).toBe(true);
   });
 
   it("fails what is in flight when the worker crashes", async () => {

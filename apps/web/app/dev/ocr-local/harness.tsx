@@ -68,6 +68,7 @@ declare global {
 export function OcrHarness() {
   const [state, setState] = useState<State>({ phase: "checking" });
   const [cold, setCold] = useState<{ coldMs: number; initMs: number } | null>(null);
+  const [download, setDownload] = useState<number | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [repeats, setRepeats] = useState(3);
   const [mainThread, setMainThread] = useState(false);
@@ -91,7 +92,9 @@ export function OcrHarness() {
       ({ client, initMs } = await mainThreadReader());
     } else {
       const { createLocalOcr } = await import("@/lib/ocr-local/client");
-      client = createLocalOcr();
+      client = createLocalOcr({
+        onProgress: (loaded, total) => setDownload(Math.floor((100 * loaded) / total)),
+      });
       initMs = await (client as LocalOcr).init();
     }
     ocr.current = client;
@@ -180,11 +183,13 @@ export function OcrHarness() {
           Main thread (for CPU throttling)
         </label>
         <Button onClick={readAll} disabled={state.phase === "loading" || state.phase === "reading"}>
-          {state.phase === "loading"
-            ? "Loading model"
-            : state.phase === "reading"
-              ? "Reading"
-              : "Read"}
+          {state.phase === "loading" && download !== null
+            ? `Loading model ${download}%`
+            : state.phase === "loading"
+              ? "Loading model"
+              : state.phase === "reading"
+                ? "Reading"
+                : "Read"}
         </Button>
       </div>
       <p className="font-mono text-sm" role="status" aria-live="polite">
