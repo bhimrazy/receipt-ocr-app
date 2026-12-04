@@ -2,7 +2,7 @@
 
 Receipt OCR turns a photo or PDF of a receipt into structured rows (merchant, date, category, currency, totals and
 line items) that a user can check, correct and export as CSV. It is a Bun and Turborepo monorepo: one Next.js app and
-six internal packages.
+a set of internal packages.
 
 This folder documents what the code does today. Work that is only planned is marked **Planned** and links to its plan.
 When the code and this page disagree, the code wins; fix the page in the same PR (see [Keeping this current](#keeping-this-current)).
@@ -91,9 +91,12 @@ flowchart TD
   ui[packages/ui<br/>primitives]
   calendar[packages/calendar<br/>BS dates, no dependencies]
   vision[packages/vision<br/>image maths]
+  ocrlocal[packages/ocr-local<br/>on-device OCR]
 
   web --> core
   web --> vision
+  web --> ocrlocal
+  ocrlocal --> vision
   web --> ui
   web --> calendar
   web --> email
@@ -110,18 +113,19 @@ flowchart TD
 `packages/db` directly for Better Auth's adapter and a few membership counts. All receipt work goes through
 `packages/core`.
 
-| Path                                                 | Role                                                                                                            | Page                     |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| [`apps/web`](../../apps/web)                         | Pages, route handlers, server actions, Better Auth config. Thin adapters over core.                             | [web.md](web.md)         |
-| [`packages/core`](../../packages/core)               | The receipt workflow, receipt groups, quota, usage ledger, billing, settings, admin writes. Effect TS services. | [core.md](core.md)       |
-| [`packages/ai`](../../packages/ai)                   | One model call: schema, prompt, error kinds, usage, the model list and its prices.                              | [ai.md](ai.md)           |
-| [`packages/calendar`](../../packages/calendar)       | Bikram Sambat month table, AD and BS conversion, and the printed-date resolver. Pure, no dependencies.          | [dates.md](dates.md)     |
-| [`packages/db`](../../packages/db)                   | Drizzle schema for every table and the shared connection pool.                                                  | [db.md](db.md)           |
-| [`packages/storage`](../../packages/storage)         | S3 client, object keys, signed read URLs.                                                                       | [storage.md](storage.md) |
-| [`packages/email`](../../packages/email)             | Resend sender and React Email templates (HTML + plain text).                                                    | [email.md](email.md)     |
-| [`packages/ui`](../../packages/ui)                   | shadcn-style primitives on Base UI, Tailwind v4 theme tokens.                                                   | [ui.md](ui.md)           |
-| [`packages/vision`](../../packages/vision)           | Capture image maths: quad geometry, the perspective warp, receipt-edge detection. No DOM.                       | [vision.md](vision.md)   |
-| `packages/bench/`, `scripts/`, `docker/`, `.github/` | OCR benchmark, load test, dependency checks, images, CI and deploys.                                            | [tooling.md](tooling.md) |
+| Path                                                 | Role                                                                                                            | Page                         |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| [`apps/web`](../../apps/web)                         | Pages, route handlers, server actions, Better Auth config. Thin adapters over core.                             | [web.md](web.md)             |
+| [`packages/core`](../../packages/core)               | The receipt workflow, receipt groups, quota, usage ledger, billing, settings, admin writes. Effect TS services. | [core.md](core.md)           |
+| [`packages/ai`](../../packages/ai)                   | One model call: schema, prompt, error kinds, usage, the model list and its prices.                              | [ai.md](ai.md)               |
+| [`packages/calendar`](../../packages/calendar)       | Bikram Sambat month table, AD and BS conversion, and the printed-date resolver. Pure, no dependencies.          | [dates.md](dates.md)         |
+| [`packages/db`](../../packages/db)                   | Drizzle schema for every table and the shared connection pool.                                                  | [db.md](db.md)               |
+| [`packages/storage`](../../packages/storage)         | S3 client, object keys, signed read URLs.                                                                       | [storage.md](storage.md)     |
+| [`packages/email`](../../packages/email)             | Resend sender and React Email templates (HTML + plain text).                                                    | [email.md](email.md)         |
+| [`packages/ui`](../../packages/ui)                   | shadcn-style primitives on Base UI, Tailwind v4 theme tokens.                                                   | [ui.md](ui.md)               |
+| [`packages/vision`](../../packages/vision)           | Capture image maths: quad geometry, the perspective warp, receipt-edge detection. No DOM.                       | [vision.md](vision.md)       |
+| [`packages/ocr-local`](../../packages/ocr-local)     | On-device OCR (SumoOCR tiny on ONNX Runtime Web, one WASM thread, in a worker). No server calls.                | [ocr-local.md](ocr-local.md) |
+| `packages/bench/`, `scripts/`, `docker/`, `.github/` | OCR benchmark, load test, dependency checks, images, CI and deploys.                                            | [tooling.md](tooling.md)     |
 
 ## Terms used in these pages
 
@@ -164,7 +168,7 @@ flowchart TD
 - [Receipt dates and Bikram Sambat](dates.md): the stored date, the month table and its yearly update, the resolver
 - [CI, deployment and migrations](flows/deployment.md)
 - [ai.md](ai.md) (model boundary, prices), [db.md](db.md), [storage.md](storage.md), [email.md](email.md),
-  [ui.md](ui.md), [vision.md](vision.md), [tooling.md](tooling.md)
+  [ui.md](ui.md), [vision.md](vision.md), [ocr-local.md](ocr-local.md), [tooling.md](tooling.md)
 
 Related documents outside this folder: [STATUS.md](../STATUS.md) (what is shipped and what is next),
 [deployment.md](../deployment.md) (operator steps), [plans](../plans) and [reviews](../reviews).
