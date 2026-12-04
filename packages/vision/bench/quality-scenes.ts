@@ -11,6 +11,8 @@ export type Damage = {
   ink?: number;
   /** Table tone behind the paper. */
   table?: RGB;
+  /** One side of the paper in shadow, the other lit past white: text still reads on both. */
+  uneven?: boolean;
   /** Paper width as a share of the frame's. */
   size?: number;
 };
@@ -31,6 +33,18 @@ export function qualityScene(damage: Damage, seed: number): Scene {
     gain: damage.gain ?? 1,
     vignette: 0,
     noise: 2,
+    ...(damage.uneven
+      ? {
+          shadow: {
+            kind: "half" as const,
+            nx: 1,
+            ny: 0,
+            offset: WIDTH / 2,
+            soft: 120,
+            strength: 0.3,
+          },
+        }
+      : {}),
     ...(damage.glare ? { glare: { x: WIDTH / 2, y: HEIGHT / 2, ...damage.glare } } : {}),
   };
   const camera: Camera = {

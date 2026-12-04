@@ -76,7 +76,7 @@ describe("photo_check group", () => {
         p95: 180,
         p5: 40,
         glare: 0.01,
-        ignored: true,
+        retaken: false,
         ms: 30,
       },
     };

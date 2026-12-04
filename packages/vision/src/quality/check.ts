@@ -10,6 +10,12 @@ import { sharpness, type Sharpness } from "./sharpness";
 export const PHOTO_ISSUES = ["blurry", "dark", "glare", "overexposed", "no_outline"] as const;
 export type PhotoIssue = (typeof PHOTO_ISSUES)[number];
 
+/**
+ * The issues a UI may show. `blurry` is measured and reported, but not shown until its threshold
+ * is calibrated on real photos: on the real fixtures it warns on legible receipts.
+ */
+export const PHOTO_WARNINGS: readonly PhotoIssue[] = ["dark", "glare", "overexposed"];
+
 export type PhotoThresholds = {
   /** Warn "blurry" below this contrast-normalised Laplacian variance. */
   minSharpness: number;
@@ -39,6 +45,8 @@ export const PHOTO_CHECK_VERSION = "q1";
 
 /** Floor for the contrast a Laplacian score is divided by, so a blank receipt doesn't blow it up. */
 const MIN_RANGE = 40;
+/** Smallest mask, in pixels at QUALITY_EDGE, that is worth judging. */
+const MIN_AREA = 1000;
 
 export type PhotoCheck = {
   version: string;
@@ -80,16 +88,26 @@ export function checkPhoto(
   const mask = quadMask(quad ?? FULL, grey.width, grey.height);
   const sharp = sharpness(grey, mask);
   const light = exposure(grey, mask);
-  const flare = glare(small, mask);
+  const flare = glare(small, mask, sharp.score);
   const range = Math.max(MIN_RANGE, light.p95 - light.p5);
   const normalised = sharp.score / (range * range);
 
+  // A mask this small is not a receipt (a degenerate quad, a sliver): there is nothing to judge.
+  let area = 0;
+  for (let i = 0; i < mask.length; i++) area += mask[i]!;
   const issues: PhotoIssue[] = [];
-  if (sharp.tiles > 0 && normalised < thresholds.minSharpness) issues.push("blurry");
-  if (light.p95 < thresholds.maxDarkP95) issues.push("dark");
-  if (flare.largest > thresholds.maxGlareShare) issues.push("glare");
-  if (light.clipped > thresholds.maxClipped && light.p95 - light.p5 < thresholds.minContrast)
-    issues.push("overexposed");
+  if (area >= MIN_AREA) {
+    if (sharp.textTiles > 0 && normalised < thresholds.minSharpness) issues.push("blurry");
+    if (light.p95 < thresholds.maxDarkP95) issues.push("dark");
+    if (flare.largest > thresholds.maxGlareShare) issues.push("glare");
+    // Washed out means the print is gone too, not just that white paper clips.
+    if (
+      light.clipped > thresholds.maxClipped &&
+      light.p95 - light.p5 < thresholds.minContrast &&
+      sharp.textTiles <= 0.1 * sharp.tiles
+    )
+      issues.push("overexposed");
+  }
   if (expectOutline && level === "none") issues.push("no_outline");
 
   return {

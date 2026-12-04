@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { qualityScene } from "../../bench/quality-scenes";
 import { mulberry32 } from "../../bench/rng";
-import type { Pixels } from "../../src/geometry";
+import type { Pixels, Quad } from "../../src/geometry";
 import {
   checkPhoto,
   PHOTO_CHECK_VERSION,
@@ -51,6 +51,23 @@ describe("checkPhoto", () => {
     expect(checkPhoto(big, null, "none").exposure.p95).toBeGreaterThanOrEqual(234);
   });
 
+  it("judges nothing when the mask is too small to be a receipt", () => {
+    const scene = qualityScene({ gain: 0.3 }, 6);
+    const sliver = [
+      { x: 0.5, y: 0.5 },
+      { x: 0.52, y: 0.5 },
+      { x: 0.52, y: 0.52 },
+      { x: 0.5, y: 0.52 },
+    ] as Quad;
+    expect(checkPhoto(scene.pixels, sliver, "apply").issues).toEqual([]);
+    const bowtie = [sliver[0]!, sliver[2]!, sliver[1]!, sliver[3]!] as Quad;
+    expect(checkPhoto(scene.pixels, bowtie, "apply").issues).toEqual([]);
+  });
+
+  it("does not call a clean white receipt with light print washed out", () => {
+    expect(run({ gain: 1.3, ink: 0.3 }).issues).toEqual([]);
+  });
+
   it("pins its version and thresholds so a change shows in review", () => {
     expect(PHOTO_CHECK_VERSION).toBe("q1");
     expect(PHOTO_THRESHOLDS).toEqual({
@@ -62,9 +79,10 @@ describe("checkPhoto", () => {
     });
   });
 
-  it("stays well inside its time budget on a 1024 px photo", () => {
-    const width = 1024;
-    const height = 768;
+  it.each([
+    [1024, 768],
+    [2048, 1536],
+  ])("stays well inside its time budget on a %i x %i photo", (width, height) => {
     const rand = mulberry32(9);
     const data = new Uint8ClampedArray(width * height * 4);
     for (let i = 0; i < width * height; i++) {

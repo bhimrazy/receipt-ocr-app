@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { photoCheckInfo, photoHint } from "@/lib/capture/photo-check";
+import { photoCheckInfo, photoHint, warnedIssues } from "@/lib/capture/photo-check";
 import { checkPhoto } from "@receipt-ocr/vision";
 
 describe("photoHint", () => {
@@ -24,6 +24,13 @@ describe("photoHint", () => {
   });
 });
 
+describe("warnedIssues", () => {
+  it("keeps blurry out of the UI until it is calibrated, and keeps order", () => {
+    expect(warnedIssues(["blurry", "dark", "glare"])).toEqual(["dark", "glare"]);
+    expect(warnedIssues(["blurry"])).toEqual([]);
+  });
+});
+
 describe("photoCheckInfo", () => {
   it("reports aggregate numbers, rounded, and whether a warning went unheeded", () => {
     const width = 64;
@@ -32,13 +39,13 @@ describe("photoCheckInfo", () => {
     const info = photoCheckInfo(checkPhoto({ data, width, height }, null, "none"), 12.6);
     expect(info).toMatchObject({
       version: "q1",
-      issues: ["blurry", "dark"],
-      ignored: true,
+      issues: ["dark"],
+      retaken: false,
       ms: 13,
     });
     expect(Number.isInteger(info.p95)).toBe(true);
     expect(Object.keys(info).sort()).toEqual(
-      ["glare", "ignored", "issues", "ms", "p5", "p95", "sharpness", "version"].sort(),
+      ["glare", "issues", "ms", "p5", "p95", "retaken", "sharpness", "version"].sort(),
     );
   });
 });

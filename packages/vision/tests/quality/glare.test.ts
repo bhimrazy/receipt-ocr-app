@@ -36,6 +36,26 @@ describe("glare", () => {
     expect(checkPhoto(scene.pixels, scene.truth.quad, "apply").issues).not.toContain("glare");
   });
 
+  it("ignores bright, unevenly lit paper whose text still reads", () => {
+    const scene = qualityScene({ uneven: true, gain: 1.35 }, 2);
+    const check = checkPhoto(scene.pixels, scene.truth.quad, "apply");
+    expect(check.issues).not.toContain("glare");
+    expect(check.issues).not.toContain("overexposed");
+  });
+
+  it("ignores a bright patch whose text still reads", () => {
+    const px = paper(100, 100, [200, 198, 192]);
+    paint(px, 10, 10, 40, [255, 255, 255]);
+    for (let y = 12; y < 50; y += 4) {
+      for (let x = 12; x < 50; x++) px.data.set([20, 20, 20, 255], (y * 100 + x) * 4);
+    }
+    const mask = all(px);
+    expect(glare(px, mask, 20000).largest).toBe(0);
+    expect(glare(px, mask).largest).toBe(0);
+    paint(px, 10, 10, 40, [255, 255, 255]);
+    expect(glare(px, mask, 20000).largest).toBeGreaterThan(0.1);
+  });
+
   it("rejects a tinted highlight by chroma", () => {
     const px = paper(100, 100, [200, 198, 192]);
     paint(px, 10, 10, 30, [255, 255, 200]);

@@ -54,8 +54,11 @@ paper's edge and the table don't count. Sharpness is the p80 of 32 px tile Lapla
 print contrast (so faded print in focus is not blur). Darkness is the paper's tone (luma p95), glare is the largest
 near-white, low-chroma blob brighter than the paper's median, and overexposure is clipped paper with little contrast.
 The thresholds are conservative starting values, not yet calibrated on real photos: a missed bad photo costs less
-than a warning on a good one. The review sheet runs it once per photo and again after a crop or turn settles,
-after the first paint; it only warns and never blocks an upload.
+than a warning on a good one. The review sheet runs it on each photo it opens, and again after a crop or turn settles,
+after the first paint (a photo never opened is not checked); it only warns and never blocks an upload. `blurry`
+is measured and sent as telemetry but not shown (`PHOTO_WARNINGS`) until its threshold is calibrated: on the real
+bench receipts it warned on legible ones. Glare needs a blob that has lost its print, and washed-out needs the print
+to have gone too.
 
 ```mermaid
 flowchart LR

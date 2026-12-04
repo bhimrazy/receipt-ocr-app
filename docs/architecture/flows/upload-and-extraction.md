@@ -68,7 +68,7 @@ flowchart LR
   confident, the crop is the whole image.
   - _Photo check_: once a photo is shown, and again about 300 ms after a crop or turn settles, `checkPhoto`
     ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows one amber
-    line for the worst issue (blurry, dark, glare or washed out), with a Retake button for in-app camera photos.
+    line for the worst issue (dark, glare or washed out; blur is measured but not shown yet), with a Retake button for in-app camera photos.
     It never blocks Upload; a warned photo gets a dot on its number.
   - _Step 1, Adjust corners_: the whole photo with the crop outline. Corners drag with pointer events (a circular
     loupe at 2.8x, drawn from the canvas already on screen, shows the exact point above the finger) or move with arrow
@@ -126,8 +126,8 @@ flowchart LR
   phone's camera app, or `library`). The server keeps the crop only if outcome, level and seen are all valid, and writes
   them as `crop.outcome`, `crop.level`, `crop.seen` and `crop.source`; a source outside the list is dropped alone.
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`,
-  `pc_p95`, `pc_p5`, `pc_glare`, `pc_ignored` and `pc_ms`; the server keeps them as `photo_check` only when the
-  version is the current `PHOTO_CHECK_VERSION`, keeps issue tokens from the fixed list, and drops any number outside
+  `pc_p95`, `pc_p5`, `pc_glare`, `pc_retaken` and `pc_ms`; the server keeps them as `photo_check` only when the
+  version is the current `PHOTO_CHECK_VERSION` and sharpness, p95 and p5 are all valid, keeps issue tokens from the fixed list, and drops any number outside
   its range. They are aggregate numbers and fixed tokens, with no pixels and no text. Absent `crop` fields mean an old client, a PDF, or a photo the browser could not
   decode (the original is sent as it is).
 - A file still over 4 MB (`DEPLOYMENT_BODY_LIMIT_BYTES` in

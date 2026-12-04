@@ -17,7 +17,7 @@ export function toRgba(src: Pixels, edge = QUALITY_EDGE): Pixels {
   if (scale === 1) return src;
   const width = Math.max(1, Math.round(src.width * scale));
   const height = Math.max(1, Math.round(src.height * scale));
-  const sum = new Float64Array(width * height * 3);
+  const sum = new Uint32Array(width * height * 3);
   const count = new Uint32Array(width * height);
   const { data } = src;
   for (let y = 0; y < src.height; y++) {

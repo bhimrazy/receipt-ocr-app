@@ -39,10 +39,16 @@ describe("roc and pickThreshold", () => {
   const values = [0.9, 0.8, 0.7, 0.6, 0.2, 0.1];
   const bad = [false, false, false, false, true, true];
 
-  it("lists a cut per value, most sensitive last", () => {
+  it("cuts between values and warns strictly, like checkPhoto", () => {
     const points = roc(values, bad, "below");
-    expect(points.at(-1)).toEqual({ threshold: 0.9, catchRate: 1, falseWarning: 1 });
-    expect(points[1]).toEqual({ threshold: 0.2, catchRate: 1, falseWarning: 0 });
+    expect(points[0]).toMatchObject({ catchRate: 0, falseWarning: 0 });
+    expect(points.at(-1)).toMatchObject({ catchRate: 1, falseWarning: 1 });
+    const cut = points.find((p) => p.threshold === 0.4);
+    expect(cut).toEqual({ threshold: 0.4, catchRate: 1, falseWarning: 0 });
+    // A value equal to the threshold does not warn.
+    expect(roc([0.5, 0.5, 0.9], [true, false, false], "below").map((p) => p.catchRate)).toEqual([
+      0, 1, 1,
+    ]);
   });
 
   it("picks the most sensitive cut within the false-warning limit", () => {
@@ -53,13 +59,13 @@ describe("roc and pickThreshold", () => {
         values.map(() => false),
         "below",
       )?.threshold,
-    ).toBe(0.2);
+    ).toBe(0.4);
   });
 
   it("holds faded fine photos to their own limit", () => {
     const faded = [false, false, false, true, false, false];
     const pick = pickThreshold([0.9, 0.8, 0.7, 0.15, 0.2, 0.1], bad, faded, "below", 0.5, 0);
-    expect(pick?.threshold).toBe(0.1);
+    expect(pick?.threshold).toBeCloseTo(0.125);
     expect(pick?.catchRate).toBe(0.5);
   });
 

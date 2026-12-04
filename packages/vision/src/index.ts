@@ -18,6 +18,7 @@ export {
   PHOTO_CHECK_VERSION,
   PHOTO_ISSUES,
   PHOTO_THRESHOLDS,
+  PHOTO_WARNINGS,
   type PhotoCheck,
   type PhotoIssue,
   type PhotoThresholds,

@@ -44,21 +44,33 @@ export function issueRates(samples: Labelled[], issue: PhotoIssue): IssueRates {
 
 export type RocPoint = { threshold: number; catchRate: number; falseWarning: number };
 
+const warns = (value: number, threshold: number, dir: "below" | "above") =>
+  dir === "below" ? value < threshold : value > threshold;
+
 /**
- * Every cut a metric allows. `dir` is which side of the threshold warns: `below` for a score
- * that falls with damage (sharpness), `above` for one that rises (glare share).
+ * Cuts a metric allows: halfway between neighbouring values, and one past each end. `dir` is
+ * which side warns, strictly like `checkPhoto` does: `below` for a score that falls with damage
+ * (sharpness), `above` for one that rises (glare share).
  */
+function cuts(values: number[], dir: "below" | "above") {
+  const sorted = [...new Set(values)].sort((a, b) => a - b);
+  const mids = sorted.slice(1).map((v, i) => (v + sorted[i]!) / 2);
+  const first = sorted[0]!;
+  const last = sorted[sorted.length - 1]!;
+  const out = [first - 1e-9, ...mids, last + 1e-9];
+  return dir === "below" ? out : out.reverse();
+}
+
+/** Catch and false-warning rates at every cut of a metric, from least to most sensitive. */
 export function roc(values: number[], bad: boolean[], dir: "below" | "above"): RocPoint[] {
   const positives = bad.filter(Boolean).length;
   const negatives = bad.length - positives;
   if (positives === 0 || negatives === 0) return [];
-  const cuts = [...new Set(values)].sort((a, b) => (dir === "below" ? a - b : b - a));
-  return cuts.map((threshold) => {
+  return cuts(values, dir).map((threshold) => {
     let tp = 0;
     let fp = 0;
     values.forEach((v, i) => {
-      const warns = dir === "below" ? v <= threshold : v >= threshold;
-      if (!warns) return;
+      if (!warns(v, threshold, dir)) return;
       if (bad[i]) tp++;
       else fp++;
     });
@@ -89,8 +101,7 @@ export function pickThreshold(
   for (const point of roc(values, bad, dir)) {
     let fadedWarned = 0;
     values.forEach((v, i) => {
-      const warns = dir === "below" ? v <= point.threshold : v >= point.threshold;
-      if (warns && faded[i] && !bad[i]) fadedWarned++;
+      if (warns(v, point.threshold, dir) && faded[i] && !bad[i]) fadedWarned++;
     });
     const fadedRate = fadedOk === 0 ? 0 : fadedWarned / fadedOk;
     if (point.falseWarning <= maxFalse && fadedRate <= maxFadedFalse) {

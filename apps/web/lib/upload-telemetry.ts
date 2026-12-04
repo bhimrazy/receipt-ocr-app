@@ -26,7 +26,7 @@ const FIELDS = {
   pcP95: "pc_p95",
   pcP5: "pc_p5",
   pcGlare: "pc_glare",
-  pcIgnored: "pc_ignored",
+  pcRetaken: "pc_retaken",
   pcMs: "pc_ms",
 } as const;
 
@@ -52,7 +52,7 @@ export function setUploadInfo(form: FormData, info: UploadInfo | undefined) {
     form.set(FIELDS.pcP95, String(check.p95));
     form.set(FIELDS.pcP5, String(check.p5));
     form.set(FIELDS.pcGlare, String(check.glare));
-    form.set(FIELDS.pcIgnored, check.ignored ? "1" : "0");
+    form.set(FIELDS.pcRetaken, check.retaken ? "1" : "0");
     form.set(FIELDS.pcMs, String(check.ms));
   }
 }
@@ -73,8 +73,9 @@ function inRange(value: FormDataEntryValue | null, min: number, max: number, int
 }
 
 /**
- * The photo check, if it names the version this server knows: unknown issue tokens are dropped,
- * and each number is kept only inside its range.
+ * The photo check, if it names the version this server knows and carries the three numbers that
+ * make it useful (sharpness, p95, p5): unknown issue tokens are dropped, and each other number is
+ * kept only inside its range.
  */
 function readPhotoCheck(form: FormData) {
   if (form.get(FIELDS.pcVersion) !== PHOTO_CHECK_VERSION) return undefined;
@@ -86,15 +87,16 @@ function readPhotoCheck(form: FormData) {
   const p5 = inRange(form.get(FIELDS.pcP5), 0, 255, true);
   const glare = inRange(form.get(FIELDS.pcGlare), 0, 1);
   const ms = inRange(form.get(FIELDS.pcMs), 0, 10_000, true);
-  const ignored = form.get(FIELDS.pcIgnored);
+  const retaken = form.get(FIELDS.pcRetaken);
+  if (sharpness === undefined || p95 === undefined || p5 === undefined) return undefined;
   return {
     version: PHOTO_CHECK_VERSION,
     issues,
-    ...(sharpness !== undefined ? { sharpness } : {}),
-    ...(p95 !== undefined ? { p95 } : {}),
-    ...(p5 !== undefined ? { p5 } : {}),
+    sharpness,
+    p95,
+    p5,
     ...(glare !== undefined ? { glare } : {}),
-    ...(ignored === "1" || ignored === "0" ? { ignored: ignored === "1" } : {}),
+    ...(retaken === "1" || retaken === "0" ? { retaken: retaken === "1" } : {}),
     ...(ms !== undefined ? { ms } : {}),
   };
 }

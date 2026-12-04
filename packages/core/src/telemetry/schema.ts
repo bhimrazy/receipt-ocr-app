@@ -138,7 +138,7 @@ export const EVENT_SCHEMA = {
     group: {
       /** `PHOTO_CHECK_VERSION` from `@receipt-ocr/vision` (for example `q1`). Our constant. */
       version: "token",
-      /** Issues shown: `blurry`, `dark`, `glare`, `overexposed`, `no_outline`; empty when none. */
+      /** Issues found: `blurry`, `dark`, `glare`, `overexposed`, `no_outline`. Absent when none (an empty list is dropped). */
       issues: "tokens",
       /** Contrast-normalised Laplacian variance of the receipt (0 to 1000), four decimals. */
       sharpness: "number",
@@ -147,8 +147,8 @@ export const EVENT_SCHEMA = {
       p5: "int",
       /** Largest glare blob as a share of the receipt, three decimals. */
       glare: "number",
-      /** The photo had a warning and was uploaded anyway. */
-      ignored: "bool",
+      /** The photo replaced one the user retook after a warning. */
+      retaken: "bool",
       /** Time the check took on the device, ms. */
       ms: "int",
     },

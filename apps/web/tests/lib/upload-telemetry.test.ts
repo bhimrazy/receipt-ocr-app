@@ -128,7 +128,7 @@ describe("photo check telemetry", () => {
     p95: 180,
     p5: 40,
     glare: 0.012,
-    ignored: true,
+    retaken: true,
     ms: 31,
   };
   const formWith = (fields: Record<string, string>) => {
@@ -172,17 +172,29 @@ describe("photo check telemetry", () => {
         pc_p5: "12.5",
         pc_glare: "1.5",
         pc_ms: "-1",
-        pc_ignored: "yes",
+        pc_retaken: "yes",
       }),
     ).photo_check;
-    expect(photo).toEqual({ version: "q1", issues: ["blurry", "dark"] });
+    expect(photo).toBeUndefined();
+    const kept = readUploadInfo(
+      formWith({ pc_glare: "1.5", pc_ms: "-1", pc_retaken: "yes" }),
+    ).photo_check;
+    expect(kept).toEqual({
+      version: "q1",
+      issues: ["blurry", "dark"],
+      sharpness: 0.0612,
+      p95: 180,
+      p5: 40,
+    });
   });
 
-  it("treats empty and non-numeric values as absent, not zero", () => {
-    const photo = readUploadInfo(formWith({ pc_p95: "", pc_p5: "abc", pc_ms: " " })).photo_check;
-    expect(photo).not.toHaveProperty("p95");
-    expect(photo).not.toHaveProperty("p5");
+  it("treats empty and non-numeric values as absent, not zero, and drops the group without its core numbers", () => {
+    expect(readUploadInfo(formWith({ pc_p95: "" })).photo_check).toBeUndefined();
+    expect(readUploadInfo(formWith({ pc_p5: "abc" })).photo_check).toBeUndefined();
+    expect(readUploadInfo(formWith({ pc_sharpness: "" })).photo_check).toBeUndefined();
+    const photo = readUploadInfo(formWith({ pc_ms: " ", pc_glare: "" })).photo_check;
     expect(photo).not.toHaveProperty("ms");
+    expect(photo).not.toHaveProperty("glare");
   });
 });
 
