@@ -357,36 +357,36 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
   }
 
   it("an invitation accepted mid-batch can't keep an emptied workspace alive", async () => {
-    const sam = await createUser("sam");
-    const joiner = await createUser("sam-joiner");
-    await upload(sam);
+    const stan = await createUser("stan");
+    const joiner = await createUser("stan-joiner");
+    await upload(stan);
     await db((d) =>
       d.insert(invitation).values({
-        id: `${tag}-inv-sam`,
-        organizationId: sam.organizationId,
+        id: `${tag}-inv-stan`,
+        organizationId: stan.organizationId,
         email: `${joiner.userId}@example.com`,
         role: "owner",
         expiresAt: new Date(Date.now() + 86_400_000),
-        inviterId: sam.userId,
+        inviterId: stan.userId,
       }),
     );
     // The batches see no pending invitation (closed by the check), and the joiner arrives anyway.
     const result = await duringBatches(
-      sam.organizationId,
+      stan.organizationId,
       `if exists (select 1 from invitation where organization_id = old.organization_id) then
          raise exception 'invitation still open'; end if;
        insert into member (id, organization_id, user_id, role, created_at)
        select '${tag}-m-joiner', old.organization_id, '${joiner.userId}', 'owner', now()
        where not exists (select 1 from member where id = '${tag}-m-joiner');`,
-      () => run(prepareUserDeletion(sam.userId, auditor)),
+      () => run(prepareUserDeletion(stan.userId, auditor)),
     );
     expect(result).toEqual({ workspacesDeleted: 1, files: 1 });
-    expect(await workspaceExists(sam.organizationId)).toBe(false);
+    expect(await workspaceExists(stan.organizationId)).toBe(false);
     expect(await workspaceExists(joiner.organizationId)).toBe(true);
-    expect(await auditRows("user.delete_started", sam.userId)).toMatchObject([
+    expect(await auditRows("user.delete_started", stan.userId)).toMatchObject([
       { metadata: { workspaces: 1, receipts: 1, files: 1 } },
     ]);
-    expect(await auditRows("user.delete", sam.userId)).toHaveLength(1);
+    expect(await auditRows("user.delete", stan.userId)).toHaveLength(1);
   });
 
   it("a refusal at the final check is audited with what the batches deleted", async () => {
