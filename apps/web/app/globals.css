@@ -117,6 +117,39 @@
   }
 }
 
+/* The read in progress on /receipt-to-csv: a sweep down the photo, faster than the hero's so it
+   reads as work. Under reduced motion the photo gets a still frame instead (set where it is used). */
+.reading-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 72%,
+    color-mix(in oklab, var(--primary) 16%, transparent) 94%,
+    color-mix(in oklab, var(--primary) 55%, transparent)
+  );
+  border-bottom: 2px solid color-mix(in oklab, var(--primary) 80%, transparent);
+  transform: translateY(-100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reading-sweep {
+    animation: reading-sweep 1.6s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reading-sweep {
+    display: none;
+  }
+}
+
+@keyframes reading-sweep {
+  to {
+    transform: translateY(100%);
+  }
+}
+
 .hero-aurora {
   background:
     radial-gradient(
