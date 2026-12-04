@@ -456,6 +456,13 @@ export function UploadPanel({
   const [cameraOpen, setCameraOpen] = useState(false);
   // The reviewed photo the camera is replacing; it stays until a new shot arrives.
   const [retaking, setRetaking] = useState<string | null>(null);
+  // Cancelling the phone's camera app fires no change event; the replacement is off.
+  useEffect(() => {
+    const input = cameraRef.current;
+    const cancel = () => setRetaking(null);
+    input?.addEventListener("cancel", cancel);
+    return () => input?.removeEventListener("cancel", cancel);
+  }, []);
   const [dragging, setDragging] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -680,6 +687,7 @@ export function UploadPanel({
   }
 
   function openCamera() {
+    setRetaking(null);
     if (busy) {
       setNotice(BUSY_NOTICE);
       return;
@@ -1021,7 +1029,7 @@ export function UploadPanel({
             cameraRef.current?.click();
           }}
           open
-          room={room + (retaking ? 1 : 0)}
+          room={retaking ? 1 : room}
         />
       ) : null}
       {reviewing.length > 0 ? (

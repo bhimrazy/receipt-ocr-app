@@ -125,6 +125,7 @@ describe("photo check telemetry", () => {
     version: "q1",
     issues: ["blurry", "dark"] as ("blurry" | "dark")[],
     sharpness: 0.0612,
+    laplacian: 1520,
     p95: 180,
     p5: 40,
     glare: 0.012,
@@ -168,6 +169,7 @@ describe("photo check telemetry", () => {
     const photo = readUploadInfo(
       formWith({
         pc_sharpness: "100000",
+        pc_laplacian: "1e9",
         pc_p95: "300",
         pc_p5: "12.5",
         pc_glare: "1.5",
@@ -177,7 +179,7 @@ describe("photo check telemetry", () => {
     ).photo_check;
     expect(photo).toBeUndefined();
     const kept = readUploadInfo(
-      formWith({ pc_glare: "1.5", pc_ms: "-1", pc_retaken: "yes" }),
+      formWith({ pc_glare: "1.5", pc_ms: "-1", pc_retaken: "yes", pc_laplacian: "2e7" }),
     ).photo_check;
     expect(kept).toEqual({
       version: "q1",

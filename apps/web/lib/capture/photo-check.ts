@@ -6,6 +6,8 @@ export type PhotoCheckInfo = {
   issues: PhotoIssue[];
   /** Contrast-normalised Laplacian variance of the receipt. */
   sharpness: number;
+  /** The raw p80 Laplacian variance behind `sharpness`, rounded. */
+  laplacian: number;
   p95: number;
   p5: number;
   /** Largest glare blob as a share of the receipt. */
@@ -23,6 +25,7 @@ export function photoCheckInfo(check: PhotoCheck, ms: number, retaken = false): 
     version: check.version,
     issues: check.issues,
     sharpness: round(check.sharpness.normalised, 4),
+    laplacian: Math.round(check.sharpness.score),
     p95: check.exposure.p95,
     p5: check.exposure.p5,
     glare: round(check.glare.largest, 3),

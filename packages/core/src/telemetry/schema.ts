@@ -142,6 +142,8 @@ export const EVENT_SCHEMA = {
       issues: "tokens",
       /** Contrast-normalised Laplacian variance of the receipt (0 to 1000), four decimals. */
       sharpness: "number",
+      /** Raw p80 Laplacian variance of the print tiles (0 to 10 million), rounded: the score before normalising. */
+      laplacian: "int",
       /** Luma p95 and p5 inside the receipt, 0..255. */
       p95: "int",
       p5: "int",

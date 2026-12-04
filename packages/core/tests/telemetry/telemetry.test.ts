@@ -73,6 +73,7 @@ describe("photo_check group", () => {
         version: "q1",
         issues: ["blurry", "dark"],
         sharpness: 0.06,
+        laplacian: 1500,
         p95: 180,
         p5: 40,
         glare: 0.01,

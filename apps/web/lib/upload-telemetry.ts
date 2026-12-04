@@ -23,6 +23,7 @@ const FIELDS = {
   pcVersion: "pc_version",
   pcIssues: "pc_issues",
   pcSharpness: "pc_sharpness",
+  pcLaplacian: "pc_laplacian",
   pcP95: "pc_p95",
   pcP5: "pc_p5",
   pcGlare: "pc_glare",
@@ -49,6 +50,7 @@ export function setUploadInfo(form: FormData, info: UploadInfo | undefined) {
     form.set(FIELDS.pcVersion, check.version);
     form.set(FIELDS.pcIssues, check.issues.join(","));
     form.set(FIELDS.pcSharpness, String(check.sharpness));
+    form.set(FIELDS.pcLaplacian, String(check.laplacian));
     form.set(FIELDS.pcP95, String(check.p95));
     form.set(FIELDS.pcP5, String(check.p5));
     form.set(FIELDS.pcGlare, String(check.glare));
@@ -83,6 +85,7 @@ function readPhotoCheck(form: FormData) {
   const named = typeof raw === "string" ? raw.split(",") : [];
   const issues = PHOTO_ISSUES.filter((issue) => named.includes(issue));
   const sharpness = inRange(form.get(FIELDS.pcSharpness), 0, 1000);
+  const laplacian = inRange(form.get(FIELDS.pcLaplacian), 0, 10_000_000, true);
   const p95 = inRange(form.get(FIELDS.pcP95), 0, 255, true);
   const p5 = inRange(form.get(FIELDS.pcP5), 0, 255, true);
   const glare = inRange(form.get(FIELDS.pcGlare), 0, 1);
@@ -93,6 +96,7 @@ function readPhotoCheck(form: FormData) {
     version: PHOTO_CHECK_VERSION,
     issues,
     sharpness,
+    ...(laplacian !== undefined ? { laplacian } : {}),
     p95,
     p5,
     ...(glare !== undefined ? { glare } : {}),

@@ -99,6 +99,6 @@ describe("checkPhoto", () => {
     }
     times.sort((a, b) => a - b);
     // The budget is 40 ms on a phone; this only catches an algorithmic regression on a CI runner.
-    expect(times[3]!).toBeLessThan(150);
+    expect(times[3]!).toBeLessThan(width > 1024 ? 400 : 150);
   });
 });

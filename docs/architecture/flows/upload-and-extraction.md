@@ -125,7 +125,7 @@ flowchart LR
   in the review sheet, so the outcome is a choice and not a default) and `crop_source` (`camera`, `camera_app` for the
   phone's camera app, or `library`). The server keeps the crop only if outcome, level and seen are all valid, and writes
   them as `crop.outcome`, `crop.level`, `crop.seen` and `crop.source`; a source outside the list is dropped alone.
-  Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`,
+  Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,
   `pc_p95`, `pc_p5`, `pc_glare`, `pc_retaken` and `pc_ms`; the server keeps them as `photo_check` only when the
   version is the current `PHOTO_CHECK_VERSION` and sharpness, p95 and p5 are all valid, keeps issue tokens from the fixed list, and drops any number outside
   its range. They are aggregate numbers and fixed tokens, with no pixels and no text. Absent `crop` fields mean an old client, a PDF, or a photo the browser could not

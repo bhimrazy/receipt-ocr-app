@@ -45,7 +45,7 @@ describe("photoCheckInfo", () => {
     });
     expect(Number.isInteger(info.p95)).toBe(true);
     expect(Object.keys(info).sort()).toEqual(
-      ["glare", "issues", "ms", "p5", "p95", "retaken", "sharpness", "version"].sort(),
+      ["glare", "issues", "laplacian", "ms", "p5", "p95", "retaken", "sharpness", "version"].sort(),
     );
   });
 });
