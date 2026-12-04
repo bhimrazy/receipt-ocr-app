@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { signOutAndClearHint } from "@/lib/auth-client";
 import { signedOutPath } from "@/lib/display-mode";
+import { confirmLeave } from "./upload-leave-guard";
 
 /**
- * Sign out with a pending state, one request at a time. A failure is kept in `error`, and
+ * Sign out with a pending state, one request at a time, after the upload panel's leave check. A failure is kept in `error`, and
  * `onError` gets it too (the app shell shows it as a toast).
  */
 export function useSignOut(onError?: (message: string) => void) {
@@ -18,6 +19,10 @@ export function useSignOut(onError?: (message: string) => void) {
   async function signOut() {
     if (running.current) return;
     running.current = true;
+    if (!(await confirmLeave())) {
+      running.current = false;
+      return;
+    }
     setPending(true);
     setError(null);
     const result = await signOutAndClearHint();
