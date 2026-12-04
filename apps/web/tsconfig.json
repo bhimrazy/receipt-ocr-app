@@ -11,6 +11,8 @@
       "@receipt-ocr/calendar": ["../../packages/calendar/src/index.ts"],
       "@receipt-ocr/core": ["../../packages/core/src/index.ts"],
       "@receipt-ocr/db": ["../../packages/db/src/index.ts"],
+      "@receipt-ocr/ocr-local": ["../../packages/ocr-local/src/index.ts"],
+      "@receipt-ocr/ocr-local/runtime": ["../../packages/ocr-local/src/runtime.ts"],
       "@receipt-ocr/storage": ["../../packages/storage/src/index.ts"],
       "@receipt-ocr/ui/*": ["../../packages/ui/src/*"],
       "@receipt-ocr/vision": ["../../packages/vision/src/index.ts"]
