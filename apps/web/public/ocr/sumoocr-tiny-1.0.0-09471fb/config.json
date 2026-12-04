@@ -1,0 +1,7 @@
+{
+ "H": 40,
+ "time_stride": 4,
+ "classes": 758,
+ "rec_input": "BGR line crop resized to height H (aspect kept), (x / 255 - 0.5) / 0.5, N x 3 x H x W; output softmax N x W/4 x classes, class 0 = CTC blank",
+ "det_input": "BGR page resized to multiples of 32, (x / 255 - 0.5) / 0.5, 1 x 3 x h x w; output text probability map 1 x 1 x h x w"
+}

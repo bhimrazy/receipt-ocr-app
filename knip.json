@@ -11,6 +11,9 @@
     "packages/bench": {
       "entry": ["*.{ts,mjs}", "load/*.mjs"]
     },
+    "packages/ocr-local": {
+      "entry": ["bench/run.ts"]
+    },
     "packages/email": {
       "entry": ["scripts/*.ts"]
     }

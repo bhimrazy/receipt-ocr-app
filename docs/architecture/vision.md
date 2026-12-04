@@ -9,17 +9,18 @@ worker, Node and Bun. The web app keeps the camera, canvas and DOM work and the 
 
 All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index.ts)):
 
-| Export                                                           | Does                                                                                                                        |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Point`, `Quad`, `Pixels`, `Homography`                          | Types. A `Quad` is top-left, top-right, bottom-right, bottom-left; `Pixels` is RGBA like `ImageData`                        |
-| `isConvex`, `quadArea`, `cornerAngles`                           | Quad checks                                                                                                                 |
-| `homography`, `applyHomography`                                  | The projective transform between two quads; null for a folded or flat one                                                   |
-| `straightenedSize`, `warpQuad`                                   | Output size within a pixel budget, and the bilinear warp of a quad into a rectangle                                         |
-| `detectQuad(pixels)` → `Detection`                               | The receipt outline, normalised to 0..1, with a confidence and a level: `apply`, `suggest` or `none`                        |
-| `DETECT_EDGE`                                                    | Long edge (256 px) the detector works at, so callers can hand it an already reduced frame                                   |
-| `checkPhoto(rgb, quad, level)` → `PhotoCheck`                    | On-device photo check: `blurry`, `dark`, `glare`, `overexposed` (and `no_outline` on request) with the measures behind them |
-| `PHOTO_CHECK_VERSION`, `PHOTO_THRESHOLDS`                        | Version of the algorithms and thresholds, bumped when either changes so telemetry compares like with like                   |
-| `toLuma`, `toRgba`, `quadMask`, `sharpness`, `exposure`, `glare` | The parts of the check, each pure and tested alone                                                                          |
+| Export                                                           | Does                                                                                                                                     |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `Point`, `Quad`, `Pixels`, `Homography`                          | Types. A `Quad` is top-left, top-right, bottom-right, bottom-left; `Pixels` is RGBA like `ImageData`                                     |
+| `isConvex`, `quadArea`, `cornerAngles`                           | Quad checks                                                                                                                              |
+| `homography`, `applyHomography`                                  | The projective transform between two quads; null for a folded or flat one                                                                |
+| `convexHull`, `minAreaRect`, `rectCorners`                       | Hull of a point set, its smallest rotated rectangle (rotating calipers), and that rectangle's corners; used by [ocr-local](ocr-local.md) |
+| `straightenedSize`, `warpQuad`                                   | Output size within a pixel budget, and the bilinear warp of a quad into a rectangle                                                      |
+| `detectQuad(pixels)` → `Detection`                               | The receipt outline, normalised to 0..1, with a confidence and a level: `apply`, `suggest` or `none`                                     |
+| `DETECT_EDGE`                                                    | Long edge (256 px) the detector works at, so callers can hand it an already reduced frame                                                |
+| `checkPhoto(rgb, quad, level)` → `PhotoCheck`                    | On-device photo check: `blurry`, `dark`, `glare`, `overexposed` (and `no_outline` on request) with the measures behind them              |
+| `PHOTO_CHECK_VERSION`, `PHOTO_THRESHOLDS`                        | Version of the algorithms and thresholds, bumped when either changes so telemetry compares like with like                                |
+| `toLuma`, `toRgba`, `quadMask`, `sharpness`, `exposure`, `glare` | The parts of the check, each pure and tested alone                                                                                       |
 
 ## Key modules
 

@@ -19,6 +19,7 @@ COPY packages/bench/package.json packages/bench/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/email/package.json packages/email/
+COPY packages/ocr-local/package.json packages/ocr-local/
 COPY packages/storage/package.json packages/storage/
 COPY packages/ui/package.json packages/ui/
 COPY packages/vision/package.json packages/vision/

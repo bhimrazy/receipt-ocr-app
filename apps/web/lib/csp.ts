@@ -8,6 +8,10 @@
  * ingest origin joins connect-src only when browser error reporting is built in (a valid DSN).
  * Paddle's origins (Paddle.js from its CDN, the checkout frame, its API calls) join only when
  * billing is configured (a client token is set at build time).
+ *
+ * `'wasm-unsafe-eval'` lets on-device OCR compile ONNX Runtime's WebAssembly; it allows no JS
+ * `eval`. It has to be in this global header: a worker obeys the CSP of its own script's response,
+ * not its page's. Once nonces replace `'unsafe-inline'`, this is the one relaxation left.
  */
 export function buildContentSecurityPolicy(
   turnstileSiteKey: string | undefined,
@@ -27,7 +31,7 @@ export function buildContentSecurityPolicy(
   const paddleConnect = paddle ? " https://*.paddle.com" : "";
   return [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${turnstile}${gaScript}${paddleScript}`,
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${turnstile}${gaScript}${paddleScript}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https: http://localhost:9000",
     "font-src 'self' data:",

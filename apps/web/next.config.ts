@@ -77,6 +77,7 @@ const nextConfig: NextConfig = {
     "@receipt-ocr/core",
     "@receipt-ocr/db",
     "@receipt-ocr/email",
+    "@receipt-ocr/ocr-local",
     "@receipt-ocr/storage",
     "@receipt-ocr/ui",
     "@receipt-ocr/vision",
@@ -134,6 +135,11 @@ const nextConfig: NextConfig = {
           { key: "Cache-Control", value: "no-cache, max-age=0, must-revalidate" },
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },
         ],
+      },
+      // On-device OCR models: each release has its own path, so a served file never changes.
+      {
+        source: "/ocr/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
     ];
   },

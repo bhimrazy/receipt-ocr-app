@@ -18,6 +18,12 @@ describe("buildContentSecurityPolicy", () => {
     }
   });
 
+  it("lets WebAssembly compile for on-device OCR without allowing JS eval", () => {
+    const scriptSrc = directive(buildContentSecurityPolicy(undefined), "script-src")!;
+    expect(scriptSrc.split(" ")).toContain("'wasm-unsafe-eval'");
+    expect(scriptSrc.split(" ")).not.toContain("'unsafe-eval'");
+  });
+
   it("lets the app register its own service worker and manifest, nothing else", () => {
     const csp = buildContentSecurityPolicy(undefined);
     expect(directive(csp, "worker-src")).toBe("worker-src 'self'");

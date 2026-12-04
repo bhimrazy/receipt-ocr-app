@@ -224,6 +224,12 @@ retry returns the existing receipt without a second file, round or job ([flow](a
 Each upload's object key now carries a nonce (`{id}-{nonce}.{ext}`), and the orphan sweep keeps a file only if the row
 names that exact key. No migration.
 
+On-device OCR spike (draft PR, 2026-12-04): owner decision that every signed-out page and free tool runs fully in the
+browser, so the public `/receipt-to-csv` page is on-device only. New `packages/ocr-local` (SumoOCR tiny on
+`onnxruntime-web` 1.31.1, one WASM thread, in a worker), CSP `'wasm-unsafe-eval'`, harness `/dev/ocr-local`
+(also on flagged preview builds). Verdict: go in development only; the launch gate is CDN compression of the WASM,
+phone timings and phone memory, measured on a flagged preview ([results](plans/2026-12-04-try-it-and-photo-check.md#on-device-ocr-spike-results-2026-12-04)).
+
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
 
