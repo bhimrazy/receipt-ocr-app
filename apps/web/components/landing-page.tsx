@@ -27,7 +27,8 @@ import { newsletterEnabled } from "@/lib/env";
 import { SiteHeader } from "@/components/site-header";
 import { StandaloneHome } from "@/components/standalone";
 import { SupportWidget } from "@/components/support-widget";
-import { homeFaqs as faqs } from "@/lib/home-faqs";
+import { homeFaqs, receiptToCsvFaq } from "@/lib/home-faqs";
+import { receiptToCsvEnabled, RECEIPT_TO_CSV_PATH } from "@/lib/receipt-to-csv/enabled";
 import { CUSTOM_PLAN, freeFeatures, pricingHeadline, proFeatures } from "@/lib/plan-copy";
 import { PRO_PRICE_LABEL } from "@/lib/pricing";
 import { homeJsonLd, jsonLdScript } from "@/lib/seo";
@@ -122,7 +123,7 @@ const useCases: Array<{ icon: typeof Users; title: string; href?: string; desc: 
 ];
 
 // The FAQ entity mirrors the visible FAQ section below; keep the two in step.
-const faqJsonLd = {
+const faqJsonLd = (faqs: Array<{ q: string; a: string }>) => ({
   "@context": "https://schema.org",
   "@type": "FAQPage",
   mainEntity: faqs.map((faq) => ({
@@ -130,7 +131,7 @@ const faqJsonLd = {
     name: faq.q,
     acceptedAnswer: { "@type": "Answer", text: faq.a },
   })),
-};
+});
 
 const siteJsonLd = homeJsonLd();
 
@@ -146,6 +147,8 @@ export function LandingPage({
   /** Anyone may buy Pro now; until then Free is featured and Pro marked "Opens soon". */
   checkoutOpen: boolean;
 }) {
+  const tryIt = receiptToCsvEnabled();
+  const faqs = tryIt ? [...homeFaqs, receiptToCsvFaq] : homeFaqs;
   return (
     // Hidden in the installed app, which StandaloneHome sends on to /app or /sign-in.
     <div className="min-h-screen overflow-hidden bg-background text-foreground standalone:invisible">
@@ -156,7 +159,7 @@ export function LandingPage({
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLdScript(faqJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdScript(faqJsonLd(faqs)) }}
       />
       <SiteHeader />
 
@@ -187,9 +190,17 @@ export function LandingPage({
                   Start free <ArrowRight className="size-4" />
                 </Link>
               </Button>
-              <Button asChild variant="outline" size="lg">
-                <a href="#how">See how it works</a>
-              </Button>
+              {tryIt ? (
+                <Button asChild variant="outline" size="lg">
+                  <Link href={RECEIPT_TO_CSV_PATH}>
+                    <ScanLine aria-hidden className="size-4" /> Try it on a receipt
+                  </Link>
+                </Button>
+              ) : (
+                <Button asChild variant="outline" size="lg">
+                  <a href="#how">See how it works</a>
+                </Button>
+              )}
             </div>
             <p className="mt-5 font-mono text-xs text-muted-foreground">
               No card needed · Photos and PDFs
@@ -421,7 +432,20 @@ export function LandingPage({
                       className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open/faq:rotate-45 group-open/faq:text-primary"
                     />
                   </summary>
-                  <p className="pb-5 text-sm leading-7 text-muted-foreground">{faq.a}</p>
+                  <p className="pb-5 text-sm leading-7 text-muted-foreground">
+                    {faq.a}
+                    {faq === receiptToCsvFaq && (
+                      <>
+                        {" "}
+                        <Link
+                          className="font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          href={RECEIPT_TO_CSV_PATH}
+                        >
+                          Open Receipt to CSV
+                        </Link>
+                      </>
+                    )}
+                  </p>
                 </details>
               ))}
             </div>

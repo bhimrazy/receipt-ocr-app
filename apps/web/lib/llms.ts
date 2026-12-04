@@ -1,14 +1,25 @@
 import { contentLlmsSections } from "@/lib/content";
-import { homeFaqs } from "@/lib/home-faqs";
+import { homeFaqs, receiptToCsvFaq } from "@/lib/home-faqs";
 import { PRO_PRICE_LABEL } from "@/lib/pricing";
 import { OWNER, REPO_URL, homeDescription } from "@/lib/seo";
+import { receiptToCsvEnabled, RECEIPT_TO_CSV_PATH } from "@/lib/receipt-to-csv/enabled";
 import { isProductionHost, requestHost } from "@/lib/seo-hosts";
 import { SITE_NAME, siteUrl } from "@/lib/site";
 
 const abs = (path: string) => new URL(path, siteUrl).toString();
 
-const pages = [
+type PageEntry = [label: string, url: string, note: string];
+
+const tool: PageEntry = [
+  "Receipt to CSV",
+  abs(RECEIPT_TO_CSV_PATH),
+  "free reader that runs in the browser, with no account and no upload: the text of a receipt photo and a best guess at merchant, date, total and tax as CSV",
+];
+
+/** The page list; read per request so the receipt-to-CSV flag applies. */
+const pages = (): PageEntry[] => [
   ["Home", abs("/"), "product overview, how it works, pricing and FAQ"],
+  ...(receiptToCsvEnabled() ? [tool] : []),
   [
     "Pricing",
     abs("/pricing"),
@@ -19,7 +30,7 @@ const pages = [
   ["Privacy policy", abs("/privacy"), "what is collected and how it is used"],
   ["Terms of service", abs("/terms"), "the terms of using ReceiptOCR"],
   ["Cookie policy", abs("/cookies"), "which cookies are used and how to change your choice"],
-] as const;
+];
 
 const summary = `> ${homeDescription}`;
 
@@ -34,7 +45,7 @@ export function llmsTxt(): string {
     "",
     "## Pages",
     "",
-    ...pages.map(([label, url, note]) => `- [${label}](${url}): ${note}`),
+    ...pages().map(([label, url, note]) => `- [${label}](${url}): ${note}`),
     "",
     ...contentLlmsSections(),
     "## Source and contact",
@@ -65,7 +76,12 @@ export function llmsFullTxt(): string {
     "",
     "## FAQ",
     "",
-    ...homeFaqs.flatMap((faq) => [`### ${faq.q}`, "", faq.a, ""]),
+    ...(receiptToCsvEnabled() ? [...homeFaqs, receiptToCsvFaq] : homeFaqs).flatMap((faq) => [
+      `### ${faq.q}`,
+      "",
+      faq.a,
+      "",
+    ]),
   ].join("\n");
 }
 
