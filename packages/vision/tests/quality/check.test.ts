@@ -75,7 +75,7 @@ describe("checkPhoto", () => {
       maxDarkP95: 90,
       maxClipped: 0.5,
       minContrast: 50,
-      minInked: 0.002,
+      minInked: 0.0005,
       maxGlareShare: 0.05,
     });
   });

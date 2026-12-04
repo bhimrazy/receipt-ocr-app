@@ -42,7 +42,7 @@ export const PHOTO_THRESHOLDS: PhotoThresholds = {
   maxClipped: 0.5,
   minContrast: 50,
   // A short receipt or a screenshot is mostly clipped white, but its print is still black.
-  minInked: 0.002,
+  minInked: 0.0005,
   maxGlareShare: 0.05,
 };
 

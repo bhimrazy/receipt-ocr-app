@@ -41,7 +41,7 @@ describe("dark and overexposed photos", () => {
    * White paper (or a white screen) with a few lines of black print: mostly clipped, low contrast
    * at p5..p95, few text tiles, and still perfectly legible. Stroke rows alternate ink and paper.
    */
-  function sparse(lines: number, table: number | null) {
+  function sparse(lines: number, table: number | null, span = 250) {
     const width = 600;
     const height = 800;
     const data = new Uint8ClampedArray(width * height * 4);
@@ -54,7 +54,7 @@ describe("dark and overexposed photos", () => {
         const onPaper = x >= paper.x0 && x < paper.x1 && y >= paper.y0 && y < paper.y1;
         const line = Math.floor((y - paper.y0 - 40) / 40);
         const inLine = line >= 0 && line < lines && (y - paper.y0 - 40) % 40 < 14;
-        const glyph = x >= paper.x0 + 30 && x < paper.x1 - 120 && x % 9 < 3;
+        const glyph = x >= paper.x0 + 30 && x < paper.x0 + 30 + span && x % 9 < 3;
         const v = !onPaper ? (table ?? 255) : inLine && glyph ? 20 : 255;
         data.set([v, v, v, 255], (y * width + x) * 4);
       }
@@ -73,6 +73,10 @@ describe("dark and overexposed photos", () => {
 
   it("does not warn about a short receipt with two lines of black print", () => {
     expect(sparse(2, 138)).not.toContain("overexposed");
+  });
+
+  it("does not warn about two short words in small print (about 0.1% of the paper inked)", () => {
+    expect(sparse(1, 138, 60)).not.toContain("overexposed");
   });
 
   it("does not warn about a clean screenshot of an e-receipt", () => {
