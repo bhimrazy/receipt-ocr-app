@@ -3,6 +3,7 @@ import { CookieSettingsButton } from "@/components/consent/cookie-settings-butto
 import { LegalPage } from "@/components/legal-page";
 import { entriesFor, type StorageCategory, type StorageEntry } from "@/lib/consent/cookies";
 import { gaMeasurementId, turnstileOn } from "@/lib/consent/env";
+import { receiptToCsvEnabled } from "@/lib/receipt-to-csv/enabled";
 import { LEGAL_UPDATED, formatLegalDate, pageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = pageMetadata({
@@ -45,7 +46,7 @@ export default function CookiesPage() {
             googleAnalytics
               ? "Google Analytics cookies are optional. They are set only after you choose Accept all, or turn on analytics in Cookie settings. Until then Google's script isn't loaded at all."
               : "We don't use any cookies that need your permission at the moment, so we don't show a cookie banner.",
-            "Analytics never runs inside the app or the admin area, where page addresses contain receipt and workspace ids. It runs only on the home, pricing and use-case pages, the receipt-to-CSV page, the sign-in and sign-up pages and these legal pages, and page addresses are sent without anything after the ?.",
+            `Analytics never runs inside the app or the admin area, where page addresses contain receipt and workspace ids. It runs only on the home, pricing and use-case pages, ${receiptToCsvEnabled() ? "the receipt-to-CSV page, " : ""}the sign-in and sign-up pages and these legal pages, and page addresses are sent without anything after the ?.`,
           ],
         },
         ...(pageCounts

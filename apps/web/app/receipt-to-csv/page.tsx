@@ -41,7 +41,7 @@ export const metadata: Metadata = pageMetadata({
 export const revalidate = 3600;
 
 const links = [
-  { href: "#how", label: "How it works" },
+  { href: "#how", label: "Compare" },
   { href: "#privacy", label: "Privacy" },
   { href: "#faq", label: "FAQ" },
 ];
@@ -90,7 +90,7 @@ export default async function ReceiptToCsvPage() {
               upload.
             </p>
             <p className="mt-3 break-words font-mono text-2xs uppercase tracking-[0.18em] text-muted-foreground">
-              Free · No account · English and other Latin-script receipts
+              Free · No account · Latin-script receipts
             </p>
           </div>
         </section>
@@ -142,31 +142,31 @@ export default async function ReceiptToCsvPage() {
               </TableBody>
             </Table>
 
-            <div className="mt-8 grid gap-4 md:hidden">
-              {(
-                [
-                  ["Free reader (this page)", "free"],
-                  ["Free account", "account"],
-                ] as const
-              ).map(([title, key]) => (
-                <div className="rounded-lg border border-border bg-card p-4" key={key}>
-                  <h3 className="font-semibold">{title}</h3>
-                  <dl className="mt-3 grid gap-3 text-sm">
-                    {rows.map((row) => (
-                      <div key={row.label}>
-                        <dt className="font-mono text-2xs uppercase tracking-[0.14em] text-muted-foreground">
-                          {row.label}
-                        </dt>
-                        <dd className="mt-0.5">{row[key]}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              ))}
-            </div>
+            {/* One block per row, so a row compares at a glance; both are free, so no price row. */}
+            <dl className="mt-8 grid gap-3 md:hidden">
+              {rows
+                .filter((row) => row.label !== "Price")
+                .map((row) => (
+                  <div className="rounded-lg border border-border bg-card p-4" key={row.label}>
+                    <dt className="font-mono text-2xs uppercase tracking-[0.14em] text-muted-foreground">
+                      {row.label}
+                    </dt>
+                    <dd className="mt-2 grid gap-1 text-sm">
+                      <p>
+                        <span className="text-muted-foreground">This page: </span>
+                        {row.free}
+                      </p>
+                      <p>
+                        <span className="text-muted-foreground">Account: </span>
+                        {row.account}
+                      </p>
+                    </dd>
+                  </div>
+                ))}
+            </dl>
 
             <Button asChild className="mt-8" size="lg">
-              <Link href={SIGN_UP_HREF}>
+              <Link href={SIGN_UP_HREF} prefetch={false}>
                 Start free <ArrowRight aria-hidden className="size-4" />
               </Link>
             </Button>
@@ -248,7 +248,7 @@ export default async function ReceiptToCsvPage() {
               Want every field and line item?
             </h2>
             <Button asChild size="lg">
-              <Link href={SIGN_UP_HREF}>
+              <Link href={SIGN_UP_HREF} prefetch={false}>
                 Start free <ArrowRight aria-hidden className="size-4" />
               </Link>
             </Button>

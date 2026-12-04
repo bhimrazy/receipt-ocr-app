@@ -10,7 +10,7 @@ import { Switch } from "@receipt-ocr/ui/components/switch";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Check, ChevronDown, Copy, Download, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { receiptCsv, receiptCsvFilename, type CsvFields } from "@/lib/receipt-to-csv/csv";
 import type { FieldGuess, Guesses } from "@/lib/receipt-to-csv/guess";
 import {
@@ -35,7 +35,8 @@ type Props = {
   result: PageResult;
   guesses: Guesses;
   readMs: number;
-  downloaded: boolean;
+  /** A line under the heading, such as "one photo at a time". */
+  notice: ReactNode;
   onReadAnother: () => void;
   onChoose: () => void;
 };
@@ -45,24 +46,29 @@ export function ReceiptResult({
   result,
   guesses,
   readMs,
-  downloaded,
+  notice,
   onReadAnother,
   onChoose,
 }: Props) {
   const { lines } = result;
   const [fields, setFields] = useState<CsvFields>(() => initialFields(guesses));
-  const [highlight, setHighlight] = useState<number | null>(null);
+  const [highlight, setHighlight] = useState<number[]>([]);
   const [expanded, setExpanded] = useState(false);
-  const photoPanel = useRef<HTMLDivElement>(null);
   const low = isLowConfidence(result);
 
-  /** A source line was chosen: show its box, opening the photo on a phone so it isn't clipped. */
-  function reveal(index: number) {
-    setHighlight(index);
+  /**
+   * A source was chosen: light its boxes and its lines in the text list, and bring the line into
+   * view. The photo opens on a phone too, so its box isn't clipped.
+   */
+  function reveal(indexes: number[]) {
+    setHighlight(indexes);
     setExpanded(true);
-    requestAnimationFrame(() =>
-      photoPanel.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
-    );
+    requestAnimationFrame(() => {
+      const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document
+        .getElementById(`rtc-line-${indexes[0]}`)
+        ?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+    });
   }
 
   return (
@@ -76,14 +82,17 @@ export function ReceiptResult({
           >
             Your receipt
           </h2>
-          <p className="font-mono text-xs text-muted-foreground">
-            {timingLine(readMs, downloaded)}
-          </p>
+          <p className="font-mono text-xs text-muted-foreground">{timingLine(readMs)}</p>
         </div>
-        <Button onClick={onReadAnother} size="sm" variant="outline">
-          Read another
-        </Button>
+        {/* The sample's banner offers "Choose a photo"; a second, near-identical action confuses. */}
+        {!photo.sample && (
+          <Button onClick={onReadAnother} size="sm" variant="outline">
+            Read another
+          </Button>
+        )}
       </div>
+
+      {notice}
 
       {photo.sample && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border bg-wash-subtle px-3 py-2 text-sm">
@@ -99,7 +108,6 @@ export function ReceiptResult({
           expanded={expanded}
           highlight={highlight}
           onExpandedChange={setExpanded}
-          panelRef={photoPanel}
           photo={photo}
           result={result}
         />
@@ -147,27 +155,22 @@ function PhotoPanel({
   highlight,
   expanded,
   onExpandedChange,
-  panelRef,
 }: {
   photo: Photo;
   result: PageResult;
-  highlight: number | null;
+  highlight: readonly number[];
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
-  panelRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const [boxes, setBoxes] = useState(true);
   const { width, height } = result.page;
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 lg:sticky lg:top-24" ref={panelRef}>
-      <div className="flex items-center justify-between gap-3">
-        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-sm">
-          <Switch checked={boxes} onCheckedChange={setBoxes} />
-          Show boxes
-        </label>
-        {photo.sample && <Badge variant="outline">Sample receipt</Badge>}
-      </div>
+    <div className="flex min-w-0 flex-col gap-2 lg:sticky lg:top-24">
+      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 self-start text-sm">
+        <Switch checked={boxes} onCheckedChange={setBoxes} />
+        Show boxes
+      </label>
       <div
         className={cn(
           "relative flex justify-center overflow-hidden rounded-lg bg-muted p-2 ring-1 ring-border",
@@ -190,7 +193,7 @@ function PhotoPanel({
               viewBox={`0 0 ${width} ${height}`}
             >
               {result.lines.map((line, index) => (
-                <LineBox highlighted={highlight === index} key={index} line={line} />
+                <LineBox highlighted={highlight.includes(index)} key={index} line={line} />
               ))}
             </svg>
           )}
@@ -258,8 +261,8 @@ function GuessFields({
   guesses: Guesses;
   lines: readonly OcrLine[];
   onChange: (fields: CsvFields) => void;
-  onHighlight: (index: number | null) => void;
-  onReveal: (index: number) => void;
+  onHighlight: (indexes: number[]) => void;
+  onReveal: (indexes: number[]) => void;
 }) {
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string | null>>>({});
   const symbol = guesses.currency?.symbol ?? null;
@@ -282,7 +285,7 @@ function GuessFields({
       kind={key === "total" || key === "tax" ? "amount" : key === "date" ? "date" : "text"}
       label={label}
       lines={lines}
-      note={key === "date" ? dateNote(guesses.date) : null}
+      note={key === "date" ? dateNote(guesses.date, fields.date) : null}
       onBlur={() => validate(key, fields[key])}
       onChange={(value) => {
         onChange({ ...fields, [key]: value });
@@ -296,13 +299,12 @@ function GuessFields({
   );
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-4">
-      <legend className="sr-only">Best guess, not checked</legend>
+    <fieldset aria-labelledby="rtc-guess-title" className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <div aria-hidden className="flex items-center gap-2">
-          <h3 className="text-base font-semibold tracking-tight">Best guess</h3>
+        <h3 className="flex items-center gap-2" id="rtc-guess-title">
+          <span className="text-base font-semibold tracking-tight">Best guess</span>
           <Badge variant="outline">Not checked</Badge>
-        </div>
+        </h3>
         <p className="text-sm text-muted-foreground">
           Picked from the text by simple rules. Check them before you use them.
         </p>
@@ -339,12 +341,12 @@ function GuessField({
   guess: FieldGuess<unknown> | null;
   lines: readonly OcrLine[];
   symbol: string | null;
-  note: string | null;
+  note: ReturnType<typeof dateNote>;
   error: string | null;
   onChange: (value: string) => void;
   onBlur: () => void;
-  onHighlight: (index: number | null) => void;
-  onReveal: (index: number) => void;
+  onHighlight: (indexes: number[]) => void;
+  onReveal: (indexes: number[]) => void;
 }) {
   const source = sourceOf(guess, lines);
   const describedBy = [`${id}-source`, note && `${id}-note`, error && `${id}-error`]
@@ -382,29 +384,39 @@ function GuessField({
           value={value}
         />
       </div>
+      {note && (
+        <div className="flex flex-col items-start gap-0.5">
+          <p className="text-xs text-warning" id={`${id}-note`}>
+            {note.text}
+          </p>
+          <Button
+            className="-ml-2.5 px-2.5 text-xs"
+            onClick={() => onChange(note.other)}
+            size="sm"
+            variant="ghost"
+          >
+            {note.button}
+          </Button>
+        </div>
+      )}
       {source ? (
         <button
           className="inline-flex min-h-11 w-full min-w-0 items-center rounded-sm text-left text-xs text-muted-foreground underline decoration-dotted underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-6"
           id={`${id}-source`}
-          onBlur={() => onHighlight(null)}
-          onClick={() => onReveal(guess!.lineIndex)}
-          onFocus={() => onHighlight(guess!.lineIndex)}
-          onMouseEnter={() => onHighlight(guess!.lineIndex)}
-          onMouseLeave={() => onHighlight(null)}
+          onBlur={() => onHighlight([])}
+          onClick={() => onReveal(source.indexes)}
+          onFocus={() => onHighlight(source.indexes)}
+          onMouseEnter={() => onHighlight(source.indexes)}
+          onMouseLeave={() => onHighlight([])}
           type="button"
         >
           <span className="truncate">
-            From line {source.number}: {source.text}
+            {source.label}: {source.text}
           </span>
         </button>
       ) : (
         <p className="text-xs text-muted-foreground" id={`${id}-source`}>
           Not found. Type it in if you need it.
-        </p>
-      )}
-      {note && (
-        <p className="text-xs text-warning" id={`${id}-note`}>
-          {note}
         </p>
       )}
       <FieldError className="text-xs" id={`${id}-error`}>
@@ -417,6 +429,7 @@ function GuessField({
 function Actions({ fields, lines }: { fields: CsvFields; lines: readonly OcrLine[] }) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const fallback = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!copied) return;
@@ -444,16 +457,13 @@ function Actions({ fields, lines }: { fields: CsvFields; lines: readonly OcrLine
       setCopied(true);
     } catch {
       setCopyFailed(true);
-      const list = document.getElementById("rtc-lines");
-      const selection = window.getSelection();
-      if (list && selection) {
-        const range = document.createRange();
-        range.selectNodeContents(list);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
     }
   }
+
+  // The fallback box holds exactly what "Copy text" would have copied, selected for the visitor.
+  useEffect(() => {
+    if (copyFailed) fallback.current?.select();
+  }, [copyFailed]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -475,17 +485,36 @@ function Actions({ fields, lines }: { fields: CsvFields; lines: readonly OcrLine
         {copied && <span className="sr-only">Text copied</span>}
         {copyFailed && (
           <span className="text-muted-foreground">
-            Couldn&apos;t copy. Select the text and copy it yourself.
+            Couldn&apos;t copy. The text is selected below; copy it yourself.
           </span>
         )}
       </p>
+      {copyFailed && (
+        <textarea
+          aria-label="Text read from the receipt, to copy"
+          className="h-32 w-full resize-y rounded-md border border-input bg-transparent p-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          readOnly
+          ref={fallback}
+          value={copyText(lines)}
+        />
+      )}
     </div>
   );
 }
 
-function TextLines({ lines, highlight }: { lines: readonly OcrLine[]; highlight: number | null }) {
+function TextLines({
+  lines,
+  highlight,
+}: {
+  lines: readonly OcrLine[];
+  highlight: readonly number[];
+}) {
   const [showAll, setShowAll] = useState(false);
-  const shown = shownLineCount(lines.length, showAll);
+  // A source line past the first 40 is listed, so its button has a line to scroll to.
+  const shown = shownLineCount(
+    lines.length,
+    showAll || highlight.some((i) => i >= shownLineCount(lines.length, false)),
+  );
   const anyUnsure = lines.some(isUnsure);
   return (
     <section
@@ -511,7 +540,7 @@ function TextLines({ lines, highlight }: { lines: readonly OcrLine[]; highlight:
             <li
               className={cn(
                 "grid grid-cols-[2.5rem_minmax(0,1fr)] gap-2 rounded-sm px-1 py-1 motion-safe:transition-colors",
-                highlight === index && "bg-primary/10",
+                highlight.includes(index) && "bg-primary/10",
               )}
               id={`rtc-line-${index}`}
               key={index}
@@ -541,30 +570,22 @@ function TextLines({ lines, highlight }: { lines: readonly OcrLine[]; highlight:
           Show all {lines.length} lines
         </Button>
       )}
-      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-2">
+      {anyUnsure && (
+        <p className="inline-flex items-center gap-2 text-xs text-muted-foreground">
           <svg aria-hidden className="h-2 w-5" viewBox="0 0 20 8">
-            <line className="stroke-primary" strokeWidth="2" x1="0" x2="20" y1="4" y2="4" />
+            <line
+              className="stroke-warning"
+              strokeDasharray="4 3"
+              strokeWidth="2"
+              x1="0"
+              x2="20"
+              y1="4"
+              y2="4"
+            />
           </svg>
-          Read
-        </span>
-        {anyUnsure && (
-          <span className="inline-flex items-center gap-2">
-            <svg aria-hidden className="h-2 w-5" viewBox="0 0 20 8">
-              <line
-                className="stroke-warning"
-                strokeDasharray="4 3"
-                strokeWidth="2"
-                x1="0"
-                x2="20"
-                y1="4"
-                y2="4"
-              />
-            </svg>
-            Unsure: check against the photo
-          </span>
-        )}
-      </div>
+          Unsure: check against the photo
+        </p>
+      )}
     </section>
   );
 }
@@ -580,19 +601,20 @@ function AccountCard({ className }: { className?: string }) {
     >
       <div className="flex flex-col gap-1.5">
         <h3 className="text-base font-semibold tracking-tight" id="rtc-account-title">
-          Need every field and line item?
+          Want every field and line item?
         </h3>
         <p className="text-sm text-muted-foreground">
-          A free account reads receipts with AI: merchant, date, every line item, tax, service
-          charge and total, with checks that the numbers add up. It keeps them in a searchable
-          history and exports them all as one CSV.
+          A free account reads every field and line item with AI, checks that the numbers add up and
+          keeps a searchable history.
         </p>
         <p className="text-xs text-muted-foreground">
           AI reading sends the photo to our servers. This page never does.
         </p>
       </div>
       <Button asChild className="shrink-0 self-start md:self-center">
-        <Link href={SIGN_UP_HREF}>Start free</Link>
+        <Link href={SIGN_UP_HREF} prefetch={false}>
+          Start free
+        </Link>
       </Button>
     </section>
   );

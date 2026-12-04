@@ -4,9 +4,14 @@ import { FIRST_VISIT_SIZE_COPY } from "@receipt-ocr/ocr-local";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Camera, Image as ImageIcon, ReceiptText, ScanLine, ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
+import { SIGN_UP_HREF } from "@/lib/receipt-to-csv/view";
 
 const FORMATS = "JPG, PNG or WebP photo";
+
+/** A note the idle picker shows in place of its formats line: after a PDF or other file was picked. */
+export type PickerNote = "formats";
 
 /**
  * The idle tool. Touch devices get "Take a photo" and "Choose a photo"; a fine pointer gets a drop
@@ -20,7 +25,7 @@ export function PhotoPicker({
   onDrop,
   onSample,
 }: {
-  note: string | null;
+  note: PickerNote | null;
   onChoose: () => void;
   onCamera: () => void;
   onDrop: (files: FileList) => void;
@@ -73,7 +78,7 @@ export function PhotoPicker({
           <ScanLine aria-hidden className="size-5" />
         </span>
         <span className="font-medium">Drop a receipt photo here</span>
-        <span className="text-sm text-muted-foreground">{FORMATS}</span>
+        {!note && <span className="text-sm text-muted-foreground">{FORMATS}</span>}
         {/* Looks like the primary button; the zone around it is the control. */}
         <span
           aria-hidden
@@ -83,16 +88,23 @@ export function PhotoPicker({
         </span>
       </div>
 
-      <p
-        className="hidden text-center text-sm text-muted-foreground pointer-coarse:block"
-        id="rtc-formats"
-      >
-        {FORMATS}
-      </p>
-
-      {note && (
-        <p className="text-sm text-destructive" role="alert">
-          {note}
+      {note ? (
+        <p className="text-center text-sm text-pretty" id="rtc-formats" role="status">
+          This reader takes photos (JPG, PNG or WebP). A free account also reads PDFs.{" "}
+          <Link
+            className="font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            href={SIGN_UP_HREF}
+            prefetch={false}
+          >
+            Start free
+          </Link>
+        </p>
+      ) : (
+        <p
+          className="hidden text-center text-sm text-muted-foreground pointer-coarse:block"
+          id="rtc-formats"
+        >
+          {FORMATS}
         </p>
       )}
 
@@ -109,7 +121,7 @@ export function PhotoPicker({
           <span>
             Reads on this device. Your photo is never uploaded.{" "}
             <a
-              className="font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="-my-3.25 inline-block py-3.25 font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               href="#privacy"
             >
               How we know

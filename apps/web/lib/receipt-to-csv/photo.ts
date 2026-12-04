@@ -11,7 +11,10 @@ import { checkOnBitmap, detectOnBitmap } from "@/lib/capture/render";
 export function photoWarnings(bitmap: ImageBitmap): PhotoIssue[] {
   try {
     const edit = editFromDetection(detectOnBitmap(bitmap), null);
-    return warnedIssues(checkOnBitmap(bitmap, edit).issues);
+    // No crop on this page (D3), so "drag the corners" advice would point at nothing.
+    return warnedIssues(checkOnBitmap(bitmap, edit).issues).filter(
+      (issue) => issue !== "no_outline",
+    );
   } catch {
     return [];
   }

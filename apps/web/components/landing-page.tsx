@@ -193,7 +193,7 @@ export function LandingPage({
               {tryIt ? (
                 <Button asChild variant="outline" size="lg">
                   <Link href={RECEIPT_TO_CSV_PATH}>
-                    <ScanLine aria-hidden className="size-4" /> Try it on a receipt
+                    <ScanLine aria-hidden className="size-4" /> Try the free reader
                   </Link>
                 </Button>
               ) : (

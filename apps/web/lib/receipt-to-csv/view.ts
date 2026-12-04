@@ -18,11 +18,10 @@ export const SIGN_UP_HREF = "/sign-up?from=receipt-to-csv";
 export const SAMPLE = {
   src: "/receipt-to-csv/sample-receipt.png",
   alt: "Sample receipt from Blue Door Bistro",
-  name: "sample-receipt.png",
 } as const;
 
 /** A line read below this mean confidence is marked "unsure" in the text and dashed on the photo. */
-export const UNSURE_CONF = 0.9;
+const UNSURE_CONF = 0.9;
 
 export const isUnsure = (line: Pick<GuessLine, "conf">) => line.conf < UNSURE_CONF;
 
@@ -40,7 +39,7 @@ export function isLowConfidence(result: Pick<PageResult, "lines" | "boxes">): bo
 
 const FIELD_NAMES = { merchant: "merchant", date: "date", total: "total", tax: "tax" } as const;
 type FieldKey = keyof typeof FIELD_NAMES;
-export const FIELD_KEYS = Object.keys(FIELD_NAMES) as FieldKey[];
+const FIELD_KEYS = Object.keys(FIELD_NAMES) as FieldKey[];
 
 function list(words: string[]): string {
   if (words.length <= 1) return words.join("");
@@ -59,10 +58,10 @@ export function resultSummary(lineCount: number, guesses: Guesses): string {
 }
 
 /** "Read in 0.7 s on this device", measured from the read's start to its result. */
-export function timingLine(ms: number, downloaded: boolean): string {
+export function timingLine(ms: number): string {
   const seconds =
     ms < 9_950 ? (Math.max(ms, 100) / 1000).toFixed(1) : String(Math.round(ms / 1000));
-  return `Read in ${seconds} s on this device${downloaded ? " · reader downloaded once" : ""}`;
+  return `Read in ${seconds} s on this device`;
 }
 
 /** Whole percent of the first-visit download, 0 to 100. */
@@ -135,27 +134,53 @@ export function initialFields(guesses: Guesses): CsvFields {
   };
 }
 
-/** The line a guess came from, numbered from 1 as the text list shows it. */
+/**
+ * Where a guess came from, numbered from 1 as the text list shows it: the label's line and, for an
+ * amount printed in its own box, that line too ("From lines 18 and 19: TOTAL $100.42").
+ */
 export function sourceOf(
-  guess: FieldGuess<unknown> | null,
+  guess: Pick<FieldGuess<unknown>, "lineIndex" | "amountLineIndex"> | null,
   lines: readonly Pick<GuessLine, "text">[],
-): { number: number; text: string } | null {
-  const line = guess ? lines[guess.lineIndex] : undefined;
-  return guess && line ? { number: guess.lineIndex + 1, text: line.text } : null;
+): { indexes: number[]; label: string; text: string } | null {
+  if (!guess) return null;
+  const indexes = [guess.lineIndex, guess.amountLineIndex]
+    .filter((i): i is number => i !== undefined && lines[i] !== undefined)
+    .filter((i, at, all) => all.indexOf(i) === at);
+  if (indexes.length === 0) return null;
+  const numbers = indexes.map((i) => i + 1);
+  return {
+    indexes,
+    label:
+      numbers.length === 1 ? `From line ${numbers[0]}` : `From lines ${list(numbers.map(String))}`,
+    text: indexes.map((i) => lines[i]!.text).join(" "),
+  };
 }
 
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** `2026-11-10` as `10 Nov 2026`: a form no reader can take for the other order. */
-export function spelledDate(iso: string): string {
+function spelledDate(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
   return `${day} ${MONTH[month! - 1]} ${year}`;
 }
 
-/** The note under a date whose day and month could swap. */
-export function dateNote(guess: Pick<DateGuess, "value" | "alternative"> | null): string | null {
+/**
+ * The note under a date whose day and month could swap, for the value now in the box, and the
+ * other reading to offer as a one-tap swap. Null once the visitor types a date of their own.
+ */
+export function dateNote(
+  guess: Pick<DateGuess, "value" | "alternative"> | null,
+  current: string,
+): { text: string; other: string; button: string } | null {
   if (!guess?.alternative) return null;
-  return `Could be ${spelledDate(guess.value)} or ${spelledDate(guess.alternative)}. Check the photo.`;
+  const readings = [guess.value, guess.alternative];
+  if (!readings.includes(current)) return null;
+  const other = readings.find((reading) => reading !== current)!;
+  return {
+    text: `Filled in as ${spelledDate(current)}. It could also be ${spelledDate(other)}; check the photo.`,
+    other,
+    button: `Use ${spelledDate(other)}`,
+  };
 }
 
 /** Symbols and codes the visitor may type around an amount; the CSV drops them. */
@@ -190,8 +215,8 @@ export const copyText = (lines: readonly Pick<GuessLine, "text">[]) =>
   lines.map((line) => line.text).join("\n");
 
 /** Above this many lines only the first `LONG_SHOWN` are listed until "Show all". */
-export const LONG_RECEIPT = 60;
-export const LONG_SHOWN = 40;
+const LONG_RECEIPT = 60;
+const LONG_SHOWN = 40;
 
 export const shownLineCount = (total: number, showAll: boolean) =>
   showAll || total <= LONG_RECEIPT ? total : LONG_SHOWN;

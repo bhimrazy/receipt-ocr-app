@@ -52,10 +52,20 @@ describe("the sample receipt", () => {
   });
 
   it("names the line each guess came from, numbered as the text list shows it", () => {
-    expect(sourceOf(guesses.merchant, sample)).toEqual({ number: 1, text: "Blue Door Bistro" });
-    expect(sourceOf(guesses.total, sample)?.text).toBe("TOTAL");
-    expect(sourceOf(guesses.tax, sample)?.text).toBe("Tax");
+    expect(sourceOf(guesses.merchant, sample)).toEqual({
+      indexes: [0],
+      label: "From line 1",
+      text: "Blue Door Bistro",
+    });
     expect(sourceOf(null, sample)).toBeNull();
+  });
+
+  it("names both the label and the amount when the amount is printed beside it", () => {
+    const total = sourceOf(guesses.total, sample)!;
+    expect(total.text).toBe("TOTAL $100.42");
+    expect(total.label).toMatch(/^From lines \d+ and \d+$/);
+    expect(total.indexes.map((i) => sample[i]!.text)).toEqual(["TOTAL", "$100.42"]);
+    expect(sourceOf(guesses.tax, sample)!.text).toMatch(/^Tax \$?6\.82$/);
   });
 
   it("exports one CSV row with a BOM, as the download writes it", () => {
@@ -170,12 +180,19 @@ describe("fields", () => {
     });
   });
 
-  it("notes a date whose day and month could swap, spelled so it can't be misread", () => {
-    expect(dateNote({ value: "2026-11-10", alternative: "2026-10-11" })).toBe(
-      "Could be 10 Nov 2026 or 11 Oct 2026. Check the photo.",
+  it("says which reading of a day/month swap is filled in, and offers the other", () => {
+    const guess = { value: "2026-04-03", alternative: "2026-03-04" };
+    expect(dateNote(guess, "2026-04-03")).toEqual({
+      text: "Filled in as 3 Apr 2026. It could also be 4 Mar 2026; check the photo.",
+      other: "2026-03-04",
+      button: "Use 4 Mar 2026",
+    });
+    expect(dateNote(guess, "2026-03-04")?.text).toBe(
+      "Filled in as 4 Mar 2026. It could also be 3 Apr 2026; check the photo.",
     );
-    expect(dateNote({ value: "2026-10-21", alternative: null })).toBeNull();
-    expect(dateNote(null)).toBeNull();
+    expect(dateNote(guess, "2026-05-01")).toBeNull();
+    expect(dateNote({ value: "2026-10-21", alternative: null }, "2026-10-21")).toBeNull();
+    expect(dateNote(null, "")).toBeNull();
   });
 
   it("accepts amounts with grouping, either decimal mark and a symbol", () => {
@@ -221,10 +238,9 @@ describe("text and files", () => {
   });
 
   it("states the read time as measured", () => {
-    expect(timingLine(712, false)).toBe("Read in 0.7 s on this device");
-    expect(timingLine(1240, true)).toBe("Read in 1.2 s on this device · reader downloaded once");
-    expect(timingLine(30, false)).toBe("Read in 0.1 s on this device");
-    expect(timingLine(12_400, false)).toBe("Read in 12 s on this device");
+    expect(timingLine(712)).toBe("Read in 0.7 s on this device");
+    expect(timingLine(30)).toBe("Read in 0.1 s on this device");
+    expect(timingLine(12_400)).toBe("Read in 12 s on this device");
   });
 });
 
