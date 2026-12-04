@@ -202,9 +202,9 @@ Nightly database backups (#131) were closed for now; the `ops/db-backups` branch
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).
 
-On or after 2026-12-06: drop `--ignore=GHSA-ghv9-86vm-4v8m` from the root `audit` script and add a `cross-spawn`
-`7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day cooldown then). The advisory is
-Windows-only command injection, reached only through eslint.
+On or after 2026-12-06: drop both `--ignore=GHSA-ghv9-86vm-4v8m` and `--ignore=GHSA-m6qr-m48x-3xhh` from the root
+`audit` script and add a `cross-spawn` `7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day
+cooldown then). Both advisories are Windows-only (command and argument injection), reached only through eslint.
 
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
