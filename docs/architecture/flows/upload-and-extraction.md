@@ -67,7 +67,7 @@ flowchart LR
   (Otsu threshold, largest component, convex hull, four corners) and places the corners there; when it isn't
   confident, the crop is the whole image.
   - _Photo check_: once a photo is shown, and again about 300 ms after a crop or turn settles, `checkPhoto`
-    ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows one amber
+    ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows, in place of its usual text, one amber
     line for the worst issue (dark, glare or washed out; blur is measured but not shown yet), with a Retake button for in-app camera photos.
     It never blocks Upload; a warned photo gets a dot on its number.
   - _Step 1, Adjust corners_: the whole photo with the crop outline. Corners drag with pointer events (a circular

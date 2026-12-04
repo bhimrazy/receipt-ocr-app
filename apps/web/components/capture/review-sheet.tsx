@@ -555,6 +555,24 @@ export default function ReviewSheet({
   };
   const warning = current ? photoHint(warnedOf(current.id)) : null;
   const canRetake = onRetake !== undefined && current?.source === "camera";
+  const warningRow = warning ? (
+    <div className="flex h-full items-center gap-2 overflow-hidden text-left text-warning">
+      <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1" data-testid="photo-check">
+        {warning}
+      </p>
+      {canRetake ? (
+        <Button
+          className="min-h-11 shrink-0 px-3 text-foreground"
+          onClick={() => current && onRetake(current.id)}
+          size="sm"
+          variant="outline"
+        >
+          Retake
+        </Button>
+      ) : null}
+    </div>
+  ) : null;
   // The last real file for this photo at this choice, shown dimmed while a new one is encoded.
   const staleFile = !fresh && entry && chosen ? entry.files[chosen.id] : undefined;
   const shownFile = chosenFile ?? staleFile ?? null;
@@ -588,6 +606,9 @@ export default function ReviewSheet({
     >
       <p aria-live="polite" className="sr-only">
         {adjusting ? "Crop" : "Preview"}
+      </p>
+      <p aria-live="polite" className="sr-only">
+        {warning}
       </p>
       <div
         className={cn(
@@ -774,14 +795,18 @@ export default function ReviewSheet({
 
           {/* The size line and hint: a fixed block in both steps; only the open picker adds to it. */}
           <div
-            className="min-h-[10.25rem] shrink-0 text-center text-xs text-muted-foreground md:min-h-[9.5rem] md:text-left"
+            className="min-h-[5.75rem] shrink-0 text-center text-xs text-muted-foreground md:min-h-20 md:text-left"
             data-testid="hint"
           >
             {adjusting ? (
-              <p className="pt-1">
-                Drag a corner or the middle of a side to the edge of the receipt. You can also
-                select one and use the arrow keys.
-              </p>
+              warning ? (
+                <div className="pt-1">{warningRow}</div>
+              ) : (
+                <p className="pt-1">
+                  Drag a corner or the middle of a side to the edge of the receipt. You can also
+                  select one and use the arrow keys.
+                </p>
+              )
             ) : (
               <>
                 <div
@@ -825,39 +850,21 @@ export default function ReviewSheet({
                     />
                   </div>
                 ) : null}
-                <p className="h-12">
-                  {plan?.long ? "Long receipt: sent at the highest size the model reads. " : null}
-                  {fullSize ? null : "Tap the preview to see exactly what uploads."}
-                  {edit?.filter === "bw"
-                    ? chosen?.id === "compact" || chosen?.id === "smaller"
-                      ? ` At ${SIZE_LABELS[chosen.id]}, B&W can lose light print.`
-                      : " B&W suits faded receipts but can lose light print."
-                    : null}
-                </p>
+                {warning ? (
+                  <div className="h-12">{warningRow}</div>
+                ) : (
+                  <p className="h-12">
+                    {plan?.long ? "Long receipt: sent at the highest size the model reads. " : null}
+                    {fullSize ? null : "Tap the preview to see exactly what uploads."}
+                    {edit?.filter === "bw"
+                      ? chosen?.id === "compact" || chosen?.id === "smaller"
+                        ? ` At ${SIZE_LABELS[chosen.id]}, B&W can lose light print.`
+                        : " B&W suits faded receipts but can lose light print."
+                      : null}
+                  </p>
+                )}
               </>
             )}
-            <div
-              aria-live="polite"
-              className="flex h-[4.5rem] items-center gap-2 overflow-hidden text-left text-warning"
-              data-testid="photo-check"
-            >
-              {warning ? (
-                <>
-                  <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
-                  <p className="min-w-0 flex-1">{warning}</p>
-                  {canRetake ? (
-                    <Button
-                      className="min-h-11 shrink-0 px-3 text-foreground"
-                      onClick={() => current && onRetake(current.id)}
-                      size="sm"
-                      variant="outline"
-                    >
-                      Retake
-                    </Button>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
           </div>
 
           {held === "edit" ? (
