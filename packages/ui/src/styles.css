@@ -362,3 +362,13 @@ body {
     animation: none;
   }
 }
+
+/* Indeterminate Progress: a third-width fill sliding across the track. */
+@keyframes progress-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}

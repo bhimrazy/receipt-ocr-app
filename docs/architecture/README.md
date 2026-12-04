@@ -161,6 +161,7 @@ flowchart TD
 - [Background jobs](flows/jobs.md): the Postgres queue, leases, retries and cooldowns
 - [Billing](flows/billing.md): Paddle checkout, webhooks, workspace plans and quota rules
 - [Observability](flows/observability.md): wide events, the schema allowlist and sampling
+- [Receipt to CSV](flows/receipt-to-csv.md): the signed-out, on-device page and its launch flag
 - [Admin actions and the audit log](flows/admin-actions.md)
 - [Data protection](security/data-protection.md): data classes, hashing and encryption, keys, retention, access and backups
 - [Admin operations and jobs](flows/admin-operations.md): charts, their sources, and the job actions

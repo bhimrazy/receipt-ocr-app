@@ -37,6 +37,52 @@ describe("dark and overexposed photos", () => {
     expect(run({ gain: 1.2 })).not.toContain("overexposed");
   });
 
+  /**
+   * White paper (or a white screen) with a few lines of black print: mostly clipped, low contrast
+   * at p5..p95, few text tiles, and still perfectly legible. Stroke rows alternate ink and paper.
+   */
+  function sparse(lines: number, table: number | null, span = 250) {
+    const width = 600;
+    const height = 800;
+    const data = new Uint8ClampedArray(width * height * 4);
+    const paper =
+      table === null
+        ? { x0: 0, x1: width, y0: 0, y1: height }
+        : { x0: 100, x1: 500, y0: 50, y1: 750 };
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const onPaper = x >= paper.x0 && x < paper.x1 && y >= paper.y0 && y < paper.y1;
+        const line = Math.floor((y - paper.y0 - 40) / 40);
+        const inLine = line >= 0 && line < lines && (y - paper.y0 - 40) % 40 < 14;
+        const glyph = x >= paper.x0 + 30 && x < paper.x0 + 30 + span && x % 9 < 3;
+        const v = !onPaper ? (table ?? 255) : inLine && glyph ? 20 : 255;
+        data.set([v, v, v, 255], (y * width + x) * 4);
+      }
+    }
+    const quad =
+      table === null
+        ? null
+        : ([
+            { x: paper.x0 / width, y: paper.y0 / height },
+            { x: paper.x1 / width, y: paper.y0 / height },
+            { x: paper.x1 / width, y: paper.y1 / height },
+            { x: paper.x0 / width, y: paper.y1 / height },
+          ] as const);
+    return checkPhoto({ data, width, height }, quad as never, "apply").issues;
+  }
+
+  it("does not warn about a short receipt with two lines of black print", () => {
+    expect(sparse(2, 138)).not.toContain("overexposed");
+  });
+
+  it("does not warn about two short words in small print (about 0.1% of the paper inked)", () => {
+    expect(sparse(1, 138, 60)).not.toContain("overexposed");
+  });
+
+  it("does not warn about a clean screenshot of an e-receipt", () => {
+    expect(sparse(6, null)).not.toContain("overexposed");
+  });
+
   it("warns when clipped paper has lost its print", () => {
     expect(run({ gain: 1.3, ink: 0.1 })).toContain("overexposed");
   });

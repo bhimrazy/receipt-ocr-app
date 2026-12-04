@@ -11,7 +11,18 @@ const CONTENT = [
   "/use-cases/freelancers-taxes",
   "/use-cases/small-businesses",
 ];
-const INDEXABLE = ["/", "/pricing", "/privacy", "/terms", "/cookies", "/refunds", ...CONTENT];
+// Behind RECEIPT_TO_CSV_PAGE; CI's e2e build sets it.
+const FLAGGED = process.env.RECEIPT_TO_CSV_PAGE === "1" ? ["/receipt-to-csv"] : [];
+const INDEXABLE = [
+  "/",
+  "/pricing",
+  "/privacy",
+  "/terms",
+  "/cookies",
+  "/refunds",
+  ...CONTENT,
+  ...FLAGGED,
+];
 const NOINDEX_PUBLIC = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password"];
 
 const meta = (page: Page, selector: string) =>

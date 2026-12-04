@@ -21,6 +21,8 @@ export type FieldGuess<T> = {
   value: T;
   /** The label's line (or, for merchant and date, the line read) in the input array. */
   lineIndex: number;
+  /** For a total or tax printed in a separate box beside its label: that box's line. */
+  amountLineIndex?: number;
   /** 0 to 1: the weakest line read, lowered when the amounts don't add up or the reading is a guess. */
   confidence: number;
   rule: "label" | "top" | "pattern";
@@ -141,6 +143,10 @@ type Row = {
   text: string;
   /** Text after the label word in the label's own box, then the boxes to its right. */
   after: (matchEnd: number) => string;
+  /** The boxes to the label's right, left to right, with their line index. */
+  mates: { index: number; text: string }[];
+  /** Text after the label word in the label's own box only. */
+  own: (matchEnd: number) => string;
   conf: number;
 };
 
@@ -158,6 +164,8 @@ function rowOf(lines: readonly GuessLine[], rects: Rect[], index: number): Row {
     index,
     text: [label.text, ...right].join(" "),
     after: (matchEnd) => [label.text.slice(matchEnd), ...right].join(" "),
+    mates: mates.map(({ line, i }) => ({ index: i, text: line.text })),
+    own: (matchEnd) => label.text.slice(matchEnd),
     conf: Math.min(label.conf, ...mates.map(({ line }) => line.conf)),
   };
 }
@@ -200,7 +208,14 @@ const fromMilli = (n: number) => {
   return text.endsWith("0") ? text.slice(0, -1) : text;
 };
 
-type Amount = { value: string; negative: boolean; ambiguous: boolean; integer: boolean };
+type Amount = {
+  value: string;
+  negative: boolean;
+  ambiguous: boolean;
+  integer: boolean;
+  /** The line the amount is printed on: the label's own, or a box to its right. */
+  lineIndex: number;
+};
 
 /** One separator and exactly three digits: `6.450` is 6,450 or six and a half. */
 const LONE_THOUSANDS = /^\d{1,3}[.,]\d{3}$/;
@@ -222,6 +237,11 @@ function rowAmount(row: Row, matchEnd: number, threeDecimal: boolean): Amount | 
       !only.raw.startsWith("0") &&
       !/\/\s*[-–]/.test(row.after(matchEnd)),
     integer: /^\d+$/.test(only.raw),
+    lineIndex:
+      amountsIn(row.own(matchEnd), threeDecimal).length > 0
+        ? row.index
+        : (row.mates.find((mate) => amountsIn(mate.text, threeDecimal).length > 0)?.index ??
+          row.index),
   };
 }
 
@@ -286,6 +306,7 @@ function amountStyle(lines: readonly GuessLine[]) {
 
 type Candidate = {
   index: number;
+  amountIndex: number;
   value: string;
   priority: number;
   conf: number;
@@ -301,6 +322,9 @@ function adds(total: string, subtotal: string, taxes: number, adjustments: numbe
   }
   return sums.some((s) => Math.abs(s - milli(total)) <= 11);
 }
+
+const amountLine = (c: Candidate) =>
+  c.amountIndex === c.index ? {} : { amountLineIndex: c.amountIndex };
 
 type Options = { today?: Date };
 
@@ -375,6 +399,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       if (amount && !amount.negative && milli(amount.value) > 0 && !lostDecimal(amount)) {
         totals.push({
           index: row.index,
+          amountIndex: amount.lineIndex,
           value: amount.value,
           priority: label.priority,
           conf: row.conf,
@@ -390,6 +415,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       if (amount && !amount.negative && !lostDecimal(amount)) {
         taxes.push({
           index: row.index,
+          amountIndex: amount.lineIndex,
           value: amount.value,
           priority: 0,
           conf: row.conf,
@@ -445,6 +471,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       total = {
         value: pick,
         lineIndex: source.index,
+        ...amountLine(source),
         confidence: round(source.conf * (ok ? 1 : hasSubtotal ? 0.6 : 0.85) * doubt(source) * weak),
         rule: "label",
       };
@@ -471,6 +498,8 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       tax = {
         value: chosen.value,
         lineIndex: chosen.source.index,
+        // A summed tax has no single line that prints it.
+        ...(chosen.value === chosen.source.value ? amountLine(chosen.source) : {}),
         confidence: round(
           chosen.source.conf *
             (verified || !total || !hasSubtotal ? 1 : 0.6) *

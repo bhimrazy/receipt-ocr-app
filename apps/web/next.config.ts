@@ -141,6 +141,12 @@ const nextConfig: NextConfig = {
         source: "/ocr/:path*",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
+      // The model's LICENSE and NOTICE have no extension, so they would download as octet-stream;
+      // the receipt-to-CSV page links them to be read.
+      {
+        source: "/ocr/:release/:file(LICENSE|NOTICE)",
+        headers: [{ key: "Content-Type", value: "text/plain; charset=utf-8" }],
+      },
     ];
   },
 };

@@ -10,6 +10,8 @@ export type Exposure = {
   clipped: number;
   /** Share of masked pixels with luma <= 16. */
   crushed: number;
+  /** Share of masked pixels with luma <= 128: print, when the paper is white. */
+  inked: number;
 };
 
 /** The luma at fraction `q` (0..1) of the histogram's mass. */
@@ -31,14 +33,16 @@ export function exposure(grey: Grey, mask: Uint8Array): Exposure {
     hist[grey.data[i]!]! += 1;
     n++;
   }
-  if (n === 0) return { mean: 0, p5: 0, p50: 0, p95: 0, clipped: 0, crushed: 0 };
+  if (n === 0) return { mean: 0, p5: 0, p50: 0, p95: 0, clipped: 0, crushed: 0, inked: 0 };
   let sum = 0;
   let clipped = 0;
   let crushed = 0;
+  let inked = 0;
   for (let v = 0; v < 256; v++) {
     sum += v * hist[v]!;
     if (v >= 250) clipped += hist[v]!;
     if (v <= 16) crushed += hist[v]!;
+    if (v <= 128) inked += hist[v]!;
   }
   return {
     mean: sum / n,
@@ -47,5 +51,6 @@ export function exposure(grey: Grey, mask: Uint8Array): Exposure {
     p95: percentile(hist, n, 0.95),
     clipped: clipped / n,
     crushed: crushed / n,
+    inked: inked / n,
   };
 }

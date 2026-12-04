@@ -637,6 +637,19 @@ Set once per provider; recheck after creating a new project. Why each one, and t
 
 ---
 
+### 9f. Receipt-to-CSV page (launch flag)
+
+| Variable              | Example | Type   |
+| --------------------- | ------- | ------ |
+| `RECEIPT_TO_CSV_PAGE` | `1`     | Config |
+
+Off (unset) in Production until the launch gate in the
+[decisions](design/receipt-to-csv-decisions.md) passes. `1` shows the signed-out `/receipt-to-csv` page and its links
+(sitemap, `llms.txt`, landing hero and FAQ, footer); unset or `0`, the page is a 404 and nothing links to it. To try it
+on a preview, set it for **Preview** only and redeploy: the pages that read it are built ahead, so a change needs a
+deploy. The Docker image reads it at build, not at run: `docker build --build-arg RECEIPT_TO_CSV_PAGE=1 ...`.
+[How it works](architecture/flows/receipt-to-csv.md).
+
 ## 10. Payments (Paddle)
 
 Pro subscriptions are sold through Paddle Billing, the merchant of record. Billing is on only when **all six**

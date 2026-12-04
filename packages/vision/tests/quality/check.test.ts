@@ -69,12 +69,13 @@ describe("checkPhoto", () => {
   });
 
   it("pins its version and thresholds so a change shows in review", () => {
-    expect(PHOTO_CHECK_VERSION).toBe("q1");
+    expect(PHOTO_CHECK_VERSION).toBe("q2");
     expect(PHOTO_THRESHOLDS).toEqual({
       minSharpness: 0.08,
       maxDarkP95: 90,
       maxClipped: 0.5,
       minContrast: 50,
+      minInked: 0.0005,
       maxGlareShare: 0.05,
     });
   });

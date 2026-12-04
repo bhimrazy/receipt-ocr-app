@@ -76,11 +76,14 @@ export const LEGAL_UPDATED = {
   terms: "2026-11-17",
   refunds: "2026-11-08",
   pricing: "2026-11-17",
-  cookies: "2026-11-09",
+  cookies: "2026-12-04",
 } as const;
 
 /** Home page copy last changed; the sitemap's lastModified for "/". */
 export const HOME_UPDATED = "2026-11-08";
+
+/** The receipt-to-CSV page last changed; its sitemap lastModified. */
+export const RECEIPT_TO_CSV_UPDATED = "2026-12-04";
 
 export const OWNER = {
   name: "Bhimraj Yadav",

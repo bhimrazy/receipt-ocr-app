@@ -21,9 +21,13 @@ export type PhotoThresholds = {
   minSharpness: number;
   /** Warn "dark" when the masked luma p95 (the paper's tone) is below this. */
   maxDarkP95: number;
-  /** Warn "overexposed" when more than this share is clipped and contrast is under `minContrast`. */
+  /**
+   * Warn "overexposed" when more than `maxClipped` is clipped, contrast is under `minContrast`
+   * and under `minInked` of the receipt is dark print.
+   */
   maxClipped: number;
   minContrast: number;
+  minInked: number;
   /** Warn "glare" when the largest highlight covers more than this share of the receipt. */
   maxGlareShare: number;
 };
@@ -37,11 +41,13 @@ export const PHOTO_THRESHOLDS: PhotoThresholds = {
   maxDarkP95: 90,
   maxClipped: 0.5,
   minContrast: 50,
+  // A short receipt or a screenshot is mostly clipped white, but its print is still black.
+  minInked: 0.0005,
   maxGlareShare: 0.05,
 };
 
 /** Bump when an algorithm or threshold changes, so telemetry compares like with like. */
-export const PHOTO_CHECK_VERSION = "q1";
+export const PHOTO_CHECK_VERSION = "q2";
 
 /** Floor for the contrast a Laplacian score is divided by, so a blank receipt doesn't blow it up. */
 const MIN_RANGE = 40;
@@ -104,6 +110,7 @@ export function checkPhoto(
     if (
       light.clipped > thresholds.maxClipped &&
       light.p95 - light.p5 < thresholds.minContrast &&
+      light.inked < thresholds.minInked &&
       sharp.textTiles <= 0.1 * sharp.tiles
     )
       issues.push("overexposed");

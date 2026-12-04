@@ -27,3 +27,9 @@ export const homeFaqs = [
     a: "ReceiptOCR is a progressive web app (PWA): install it from your browser and it opens from your home screen like any app, with no app store download. On Android and desktop Chrome, tap Get the app at the bottom of this page (or Install app in the account menu); on iPhone, in Safari tap Share (or ••• then Share), then Add to Home Screen.",
   },
 ];
+
+/** Joins the landing FAQ, its JSON-LD and llms-full.txt only while the receipt-to-CSV page is on. */
+export const receiptToCsvFaq = {
+  q: "Can I try it without an account?",
+  a: "Yes. The free Receipt to CSV reader runs in your browser: it reads the text of a receipt photo and guesses the merchant, date, total and tax, with no upload. A free account reads every field and line item with AI.",
+};

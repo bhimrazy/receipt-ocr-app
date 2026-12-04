@@ -5,15 +5,17 @@ import { GitHubIcon } from "@/components/github-icon";
 import { authorName, authorUrl, repoUrl } from "@/lib/site";
 import { CookieSettingsButton } from "@/components/consent/cookie-settings-button";
 import { contentFooterColumns } from "@/lib/content";
+import { receiptToCsvEnabled, RECEIPT_TO_CSV_PATH } from "@/lib/receipt-to-csv/enabled";
 import { GetTheAppEntry } from "@/components/landing-install";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 // One column per content collection sits between Product and Account; the grid below counts them.
-const columns: Array<{ title: string; links: Array<{ label: string; href: string }> }> = [
+const columns = (): Array<{ title: string; links: Array<{ label: string; href: string }> }> => [
   {
     title: "Product",
     links: [
       { label: "How it works", href: "/#how" },
+      ...(receiptToCsvEnabled() ? [{ label: "Receipt to CSV", href: RECEIPT_TO_CSV_PATH }] : []),
       { label: "Pricing", href: "/pricing" },
       { label: "FAQ", href: "/#faq" },
     ],
@@ -62,7 +64,7 @@ export function SiteFooter({ narrow = false }: { narrow?: boolean }) {
               </p>
             </div>
           )}
-          {columns.map((column) => (
+          {columns().map((column) => (
             <div key={column.title}>
               <h2 className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">
                 {column.title}
