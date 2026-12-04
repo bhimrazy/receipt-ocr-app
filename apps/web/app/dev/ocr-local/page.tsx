@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { harnessEnabled } from "@/lib/ocr-local/harness-enabled";
 import { OcrHarness } from "./harness";
 
 export const metadata: Metadata = {
@@ -7,8 +8,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Measures the on-device OCR spike. Not linked from anywhere, and a 404 in production builds. */
+/** Measures the on-device OCR spike. Not linked from anywhere; a 404 unless `harnessEnabled`. */
 export default function OcrHarnessPage() {
-  if (process.env.NODE_ENV === "production") notFound();
+  if (!harnessEnabled()) notFound();
   return <OcrHarness />;
 }

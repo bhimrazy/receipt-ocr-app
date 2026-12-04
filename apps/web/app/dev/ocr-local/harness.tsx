@@ -38,24 +38,20 @@ async function mainThreadReader(): Promise<{ client: Reader; initMs: number }> {
   const t0 = performance.now();
   const { SUMOOCR_TINY, readPage } = await import("@receipt-ocr/ocr-local");
   const { loadModel } = await import("@receipt-ocr/ocr-local/runtime");
+  const { pixels } = await import("@/lib/ocr-local/pixels");
   const loaded = await loadModel(SUMOOCR_TINY);
   const initMs = performance.now() - t0;
   const client: Reader = {
     async read(bitmap) {
-      const start = performance.now();
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext("2d", { willReadFrequently: true })!;
-      context.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      const image = context.getImageData(0, 0, canvas.width, canvas.height);
-      const decodeMs = performance.now() - start;
-      const result = await readPage(
-        { data: image.data, width: image.width, height: image.height },
-        SUMOOCR_TINY,
-        loaded.decoder,
-        loaded.engine,
-      );
-      return { result, decodeMs };
+      try {
+        const start = performance.now();
+        const page = pixels(bitmap);
+        const decodeMs = performance.now() - start;
+        const result = await readPage(page, SUMOOCR_TINY, loaded.decoder, loaded.engine);
+        return { result, decodeMs };
+      } finally {
+        bitmap.close();
+      }
     },
     dispose() {},
   };
@@ -154,7 +150,8 @@ export function OcrHarness() {
       <header className="space-y-1">
         <h1 className="text-lg font-semibold">On-device OCR harness</h1>
         <p className="text-sm text-muted-foreground">
-          SumoOCR tiny in a module worker, ONNX Runtime Web on one WASM thread. Development only.
+          SumoOCR tiny in a module worker, ONNX Runtime Web on one WASM thread. Development and
+          flagged preview builds only.
         </p>
       </header>
       <div className="flex flex-wrap items-end gap-3">
@@ -212,9 +209,10 @@ function RunView({ run }: { run: Run }) {
     let cancelled = false;
     void createImageBitmap(file, { imageOrientation: "from-image" }).then((bitmap) => {
       if (cancelled) return;
-      const scale = Math.min(1, 480 / bitmap.width);
-      el.width = Math.round(bitmap.width * scale);
-      el.height = Math.round(bitmap.height * scale);
+      el.width = Math.round(Math.min(bitmap.width, 480));
+      el.height = Math.round((bitmap.height * el.width) / bitmap.width);
+      // Boxes are in the pixels the pipeline read, which may be a downscaled copy.
+      const scale = el.width / run.last.page.width;
       const ctx = el.getContext("2d")!;
       ctx.drawImage(bitmap, 0, 0, el.width, el.height);
       ctx.strokeStyle = "#10b981";
@@ -237,14 +235,15 @@ function RunView({ run }: { run: Run }) {
   return (
     <section className="space-y-3 border-t pt-4">
       <h2 className="font-mono text-sm font-semibold">
-        {run.file} ({run.width} x {run.height}, detector {run.last.detector.width} x{" "}
-        {run.last.detector.height})
+        {run.file} ({run.width} x {run.height}, read at {run.last.page.width} x{" "}
+        {run.last.page.height}, detector{" "}
+        {run.last.detector.map((d) => `${d.width} x ${d.height}`).join(", ")})
       </h2>
       <p className="font-mono text-xs">
         reads {run.totals.map((v) => Math.round(v)).join(", ")} ms; median {ms(median(run.totals))}
         {" | "}last: decode {ms(run.decodeMs)}, prep {ms(t.prepMs)}, detect {ms(t.detectMs)}, boxes{" "}
         {ms(t.boxesMs)}, crop {ms(t.cropMs)}, recognise {ms(t.recogniseMs)}; {run.last.lines.length}{" "}
-        lines of {run.last.boxes} boxes
+        lines of {run.last.boxes} boxes, {run.last.skipped} skipped
       </p>
       <div className="grid gap-4 md:grid-cols-[480px_1fr]">
         <canvas ref={canvas} className="max-w-full border" />
