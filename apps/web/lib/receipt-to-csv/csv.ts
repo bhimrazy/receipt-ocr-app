@@ -36,7 +36,7 @@ function plainAmount(typed: string): string {
   const body = text
     .replace(/^[-−(\s]+|[)\s]+$/g, "")
     .replace(/^(?:[$€£¥₹]|[A-Za-z]{1,3}\.?)\s*|\s*(?:[$€£¥₹]|[A-Za-z]{1,3}\.?)$/g, "")
-    .replace(/\s+/g, "");
+    .replace(/(?<=\d)\s(?=\d{3}(?!\d))/g, "");
   if (!/^\d[\d.,]*$/.test(body)) return text;
   const sign = negative ? "-" : "";
   if (PLAIN.test(body)) return `${sign}${body}`;

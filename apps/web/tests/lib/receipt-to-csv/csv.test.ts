@@ -41,6 +41,13 @@ describe("receiptCsv", () => {
     expect(total("0.500")).toBe("0.500");
   });
 
+  it("joins a space grouping of three digits but not other spacing", () => {
+    const total = (typed: string) => receiptCsv({ ...fields, total: typed }).split("\n")[1]!;
+    expect(total("1 250")).toMatch(/,1250$/);
+    expect(total("1 250 000")).toMatch(/,1250000$/);
+    expect(total("12 50")).toBe("Blue Door Bistro,2026-10-21,USD,6.82,12 50");
+  });
+
   it("leaves an ambiguous single separator as typed", () => {
     const total = (typed: string) => receiptCsv({ ...fields, total: typed }).split("\n")[1]!;
     expect(total("22, 800")).toBe('Blue Door Bistro,2026-10-21,USD,6.82,"22, 800"');
