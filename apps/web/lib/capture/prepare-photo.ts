@@ -2,6 +2,7 @@ import { TooLargeError } from "@/lib/upload-encoding";
 import { encodeUpload, prepareFile, type SizeId } from "@/lib/upload-prep";
 import { cropInfo, type CropSource } from "./crop-outcome";
 import { isFullFrame, type EditState } from "./edit-state";
+import type { PhotoCheckInfo } from "./photo-check";
 import { FULL_RENDER, loadImage, releaseCanvas, renderEdit } from "./render";
 
 /** A reviewed photo that could not be turned into an upload; it is held back, not sent. */
@@ -19,9 +20,14 @@ export class EditFailedError extends Error {
 export function encodeOptions(
   edit: EditState,
   size: SizeId | undefined,
-  review: { seen: boolean; source?: CropSource },
+  review: { seen: boolean; source?: CropSource; photoCheck?: PhotoCheckInfo },
 ) {
-  return { size, filter: edit.filter, crop: cropInfo(edit, review) };
+  return {
+    size,
+    filter: edit.filter,
+    crop: cropInfo(edit, review),
+    ...(review.photoCheck ? { photoCheck: review.photoCheck } : {}),
+  };
 }
 
 /** True when the upload would look like the photo as taken: no crop, turn or filter. */
@@ -44,7 +50,7 @@ const isUnedited = (edit: EditState) =>
  * the hard cap throws `TooLargeError`.
  */
 export async function preparePhoto(
-  image: { blob: Blob; name: string; source?: CropSource },
+  image: { blob: Blob; name: string; source?: CropSource; photoCheck?: PhotoCheckInfo },
   edit: EditState | undefined,
   startingEdit: (bitmap: ImageBitmap) => EditState,
   size?: SizeId,
@@ -66,7 +72,11 @@ export async function preparePhoto(
     return await encodeUpload(
       canvas,
       image.name,
-      encodeOptions(chosen, size, { seen: edit !== undefined, source: image.source }),
+      encodeOptions(chosen, size, {
+        seen: edit !== undefined,
+        source: image.source,
+        photoCheck: image.photoCheck,
+      }),
     );
   } catch (error) {
     if (error instanceof TooLargeError) throw error;

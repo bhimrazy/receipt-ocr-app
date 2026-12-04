@@ -133,6 +133,28 @@ export const EVENT_SCHEMA = {
       source: "token",
     },
   },
+  /** On-device photo check from the review sheet; client-reported, checked against our own values. */
+  photo_check: {
+    group: {
+      /** `PHOTO_CHECK_VERSION` from `@receipt-ocr/vision` (for example `q1`). Our constant. */
+      version: "token",
+      /** Issues found: `blurry`, `dark`, `glare`, `overexposed`, `no_outline`. Absent when none (an empty list is dropped). */
+      issues: "tokens",
+      /** Contrast-normalised Laplacian variance of the receipt (0 to 1000), four decimals. */
+      sharpness: "number",
+      /** Raw p80 Laplacian variance of the print tiles (0 to 10 million), rounded: the score before normalising. */
+      laplacian: "int",
+      /** Luma p95 and p5 inside the receipt, 0..255. */
+      p95: "int",
+      p5: "int",
+      /** Largest glare blob as a share of the receipt, three decimals. */
+      glare: "number",
+      /** The photo replaced one the user retook after a warning. */
+      retaken: "bool",
+      /** Time the check took on the device, ms. */
+      ms: "int",
+    },
+  },
   /** A named action (admin action, auth endpoint). */
   action: "token",
   /** A short qualifier for events that need one (job kind, settings key). */

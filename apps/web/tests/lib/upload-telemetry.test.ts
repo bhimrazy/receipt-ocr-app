@@ -119,6 +119,87 @@ describe("crop telemetry", () => {
   });
 });
 
+describe("photo check telemetry", () => {
+  const encoded = { width: 1, height: 1, quality: 0.8, attempts: 1, rescued: false };
+  const check = {
+    version: "q1",
+    issues: ["blurry", "dark"] as ("blurry" | "dark")[],
+    sharpness: 0.0612,
+    laplacian: 1520,
+    p95: 180,
+    p5: 40,
+    glare: 0.012,
+    retaken: true,
+    ms: 31,
+  };
+  const formWith = (fields: Record<string, string>) => {
+    const form = new FormData();
+    setUploadInfo(form, { ...encoded, photoCheck: check });
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    return form;
+  };
+
+  it("round-trips what the check reported", () => {
+    const form = new FormData();
+    setUploadInfo(form, { ...encoded, photoCheck: check });
+    expect(readUploadInfo(form).photo_check).toEqual(check);
+  });
+
+  it("sends nothing when the check did not run", () => {
+    const form = new FormData();
+    setUploadInfo(form, encoded);
+    expect([...form.keys()].filter((key) => key.startsWith("pc_"))).toEqual([]);
+    expect(readUploadInfo(form).photo_check).toBeUndefined();
+  });
+
+  it("drops the whole check for a version this server does not know", () => {
+    expect(readUploadInfo(formWith({ pc_version: "q0" })).photo_check).toBeUndefined();
+    expect(
+      readUploadInfo(formWith({ pc_version: "jane@example.com" })).photo_check,
+    ).toBeUndefined();
+  });
+
+  it("keeps only issues from our own list, once each, in report order", () => {
+    const form = formWith({ pc_issues: "dark,jane@example.com,blurry,dark,<script>" });
+    expect(readUploadInfo(form).photo_check?.issues).toEqual(["blurry", "dark"]);
+    expect(readUploadInfo(formWith({ pc_issues: "" })).photo_check?.issues).toEqual([]);
+  });
+
+  it("drops a number outside its range and keeps the rest", () => {
+    const photo = readUploadInfo(
+      formWith({
+        pc_sharpness: "100000",
+        pc_laplacian: "1e9",
+        pc_p95: "300",
+        pc_p5: "12.5",
+        pc_glare: "1.5",
+        pc_ms: "-1",
+        pc_retaken: "yes",
+      }),
+    ).photo_check;
+    expect(photo).toBeUndefined();
+    const kept = readUploadInfo(
+      formWith({ pc_glare: "1.5", pc_ms: "-1", pc_retaken: "yes", pc_laplacian: "2e7" }),
+    ).photo_check;
+    expect(kept).toEqual({
+      version: "q1",
+      issues: ["blurry", "dark"],
+      sharpness: 0.0612,
+      p95: 180,
+      p5: 40,
+    });
+  });
+
+  it("treats empty and non-numeric values as absent, not zero, and drops the group without its core numbers", () => {
+    expect(readUploadInfo(formWith({ pc_p95: "" })).photo_check).toBeUndefined();
+    expect(readUploadInfo(formWith({ pc_p5: "abc" })).photo_check).toBeUndefined();
+    expect(readUploadInfo(formWith({ pc_sharpness: "" })).photo_check).toBeUndefined();
+    const photo = readUploadInfo(formWith({ pc_ms: " ", pc_glare: "" })).photo_check;
+    expect(photo).not.toHaveProperty("ms");
+    expect(photo).not.toHaveProperty("glare");
+  });
+});
+
 describe("imageFields", () => {
   it("reads the size from a PNG header and works out bytes per pixel", () => {
     const png = new Uint8Array(1000);

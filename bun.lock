@@ -76,6 +76,7 @@
       "dependencies": {
         "@receipt-ocr/ai": "workspace:*",
         "@receipt-ocr/core": "workspace:*",
+        "@receipt-ocr/vision": "workspace:*",
         "sharp": "0.35.5",
       },
       "devDependencies": {
