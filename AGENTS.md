@@ -18,7 +18,7 @@ Tests: in each package and in `apps/web`, `tests/` mirrors `src/` (`apps/web` ha
 ## Status and Plans
 
 Start with `docs/STATUS.md`: what has shipped, what is in flight, open owner decisions and the roadmap. Dated plans
-are in `docs/plans/` and reviews in `docs/reviews/`; write new ones there, not in local notes.
+are in `docs/plans/`, reviews in `docs/reviews/` and external research in `docs/research/`; write new ones there, not in local notes.
 
 ## Design Source
 
