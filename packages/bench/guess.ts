@@ -1,8 +1,9 @@
 // Scores the receipt-to-csv field guesses on recorded OCR lines (`ocr-lines/*.json`, made with
 // `packages/ocr-local/bench/run.ts --out` on the on-device OCR branch) against each fixture's
 // ground truth. No model runs here. Three sets: the fixtures the rules were built on, those same
-// recordings tilted by a few degrees, and hand-made traps (`guess-cases.ts`). The last two were
-// written after the rules and are the better guide to unseen receipts.
+// recordings with their coordinates rotated by a few degrees (not photos re-read by OCR), and
+// hand-made regression cases from the reviews (`guess-cases.ts`). The rules were fixed against the
+// regression cases, so none of the three is a holdout.
 //   bun packages/bench/guess.ts [--verbose]
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -53,13 +54,13 @@ const SETS = [
     ],
   },
   {
-    title: `synthetic fixtures tilted ${TILTS.map((d) => `${d > 0 ? "+" : ""}${d}`).join(", ")} degrees`,
+    title: `synthetic fixtures, coordinates rotated ${TILTS.map((d) => `${d > 0 ? "+" : ""}${d}`).join(", ")} degrees`,
     receipts: TILTS.flatMap((deg) =>
       synthetic.map((r) => ({ ...r, name: `${r.name} @${deg}`, lines: rotate(r.lines, deg) })),
     ),
   },
   {
-    title: "hand-made traps (written after the rules, not tuned against)",
+    title: "hand-made regression cases from the reviews (the rules were fixed against these)",
     receipts: ADVERSARIAL.map((c) => ({ name: c.name, lines: layout(c.rows), truth: c.truth })),
   },
 ];
