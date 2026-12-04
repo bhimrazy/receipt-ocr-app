@@ -1,10 +1,11 @@
 // Runs the on-device OCR pipeline over bench fixtures in Bun, with ONNX Runtime Web's own WASM build
 // (one thread), and scores it against the fixtures' ground truth and, optionally, reference output
 // from the Python SumoOCR package.
-// Pages are first reduced to `MAX_INPUT_SIDE` as the worker does (sharp's Lanczos stands in for
-// the browser canvas). `--stack` reads the images as one long receipt, stacked top to bottom, with
-// and without tiling.
-//   bun packages/ocr-local/bench/run.ts [--ref ref.json] [--out lines.json] [--stack] <image>...
+// Pages are first reduced with `inputSize` as the worker does (sharp's Lanczos stands in for the
+// browser canvas). `--stack` reads the images as one long receipt, stacked top to bottom, with and
+// without tiling; `--sweep` repeats the tiled read with 0 to 57 blank rows on top, so the tile
+// edges fall at 20 different places in the text.
+//   bun packages/ocr-local/bench/run.ts [--ref ref.json] [--out lines.json] [--stack [--sweep]] <image>...
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -16,7 +17,12 @@ import { CtcDecoder } from "../src/post/ctc";
 import { keyTokenRecall, matchLines, nameWordRecall, type RefLine } from "./score";
 
 const { values, positionals } = parseArgs({
-  options: { ref: { type: "string" }, out: { type: "string" }, stack: { type: "boolean" } },
+  options: {
+    ref: { type: "string" },
+    out: { type: "string" },
+    stack: { type: "boolean" },
+    sweep: { type: "boolean" },
+  },
   allowPositionals: true,
 });
 
@@ -76,6 +82,48 @@ const truthOf = (image: string) => {
   return existsSync(truthPath) ? JSON.parse(readFileSync(truthPath, "utf8")) : null;
 };
 
+/** The stacked page with `offset` white rows on top, reduced with `inputSize` like any page. */
+async function stackedPage(
+  parts: { data: Uint8ClampedArray; width: number; height: number }[],
+  offset: number,
+) {
+  const width = parts[0]!.width;
+  const height = offset + parts.reduce((sum, p) => sum + p.height, 0);
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  let y = offset;
+  for (const p of parts) {
+    data.set(p.data, y * width * 4);
+    y += p.height;
+  }
+  const size = inputSize(width, height);
+  if (size.width === width && size.height === height) return { data, width, height };
+  const out = await sharp(data, { raw: { width, height, channels: 4 } })
+    .resize(size.width, size.height, { fit: "fill" })
+    .raw()
+    .toBuffer();
+  return { data: new Uint8ClampedArray(out.buffer, out.byteOffset, out.length), ...size };
+}
+
+/** Pairs of lines whose boxes mostly overlap: a line read twice. */
+function doubled(lines: OcrLine[]): number {
+  const b = lines.map((l) => ({
+    x0: Math.min(...l.box.map((p) => p.x)),
+    x1: Math.max(...l.box.map((p) => p.x)),
+    y0: Math.min(...l.box.map((p) => p.y)),
+    y1: Math.max(...l.box.map((p) => p.y)),
+  }));
+  const area = (r: (typeof b)[number]) => (r.x1 - r.x0) * (r.y1 - r.y0);
+  let pairs = 0;
+  for (let i = 0; i < b.length; i++) {
+    for (let j = i + 1; j < b.length; j++) {
+      const w = Math.min(b[i]!.x1, b[j]!.x1) - Math.max(b[i]!.x0, b[j]!.x0);
+      const h = Math.min(b[i]!.y1, b[j]!.y1) - Math.max(b[i]!.y0, b[j]!.y0);
+      if (w > 0 && h > 0 && (w * h) / Math.min(area(b[i]!), area(b[j]!)) >= 0.5) pairs++;
+    }
+  }
+  return pairs;
+}
+
 if (values.stack) {
   // Every image at the narrowest one's width, one under another.
   const widths = await Promise.all(
@@ -83,39 +131,51 @@ if (values.stack) {
   );
   const width = Math.min(...widths);
   const parts = await Promise.all(positionals.map(async (i) => (await load(i, width)).page));
-  const height = parts.reduce((s, p) => s + p.height, 0);
-  const data = new Uint8ClampedArray(width * height * 4);
-  let y = 0;
-  for (const p of parts) {
-    data.set(p.data, y * width * 4);
-    y += p.height;
-  }
-  const page = { data, width, height };
-  console.log(`stacked ${parts.length} images: ${width} x ${height}`);
-  for (const tile of [false, true]) {
-    await readPage(page, SUMOOCR_TINY, decoder, engine, { tile });
-    const result = await readPage(page, SUMOOCR_TINY, decoder, engine, { tile });
-    const text = result.lines.map((l) => l.text);
-    let found = 0;
-    let of = 0;
-    for (const image of positionals) {
-      const truth = truthOf(image);
-      if (!truth) continue;
-      const r = keyTokenRecall(truth, text).overall;
-      found += r.found;
-      of += r.of;
-    }
-    console.log(
-      JSON.stringify({
+  const truths = positionals.map(truthOf).filter(Boolean);
+  const offsets = values.sweep ? Array.from({ length: 20 }, (_, i) => i * 3) : [0];
+  const runs: {
+    offset: number;
+    tile: boolean;
+    page: string;
+    lines: number;
+    doubled: number;
+    found: number;
+    of: number;
+    ms: number;
+  }[] = [];
+  for (const offset of offsets) {
+    const page = await stackedPage(parts, offset);
+    for (const tile of offset === 0 ? [false, true] : [true]) {
+      await readPage(page, SUMOOCR_TINY, decoder, engine, { tile });
+      const result = await readPage(page, SUMOOCR_TINY, decoder, engine, { tile });
+      const text = result.lines.map((l) => l.text);
+      let found = 0;
+      let of = 0;
+      for (const truth of truths) {
+        const r = keyTokenRecall(truth, text).overall;
+        found += r.found;
+        of += r.of;
+      }
+      const run = {
+        offset,
         tile,
-        detector: result.detector,
+        page: `${page.width} x ${page.height}`,
         lines: result.lines.length,
-        skipped: result.skipped,
-        recall: { found, of },
+        doubled: doubled(result.lines),
+        found,
+        of,
         ms: Math.round(result.timings.totalMs),
-      }),
-    );
+      };
+      runs.push(run);
+      console.log(JSON.stringify({ ...run, detector: result.detector.length }));
+    }
   }
+  const tiled = runs.filter((r) => r.tile);
+  const range = (k: "lines" | "doubled" | "found") =>
+    `${Math.min(...tiled.map((r) => r[k]))} to ${Math.max(...tiled.map((r) => r[k]))}`;
+  console.log(
+    `tiled over ${tiled.length} offsets: lines ${range("lines")}, doubled ${range("doubled")}, key tokens ${range("found")} of ${tiled[0]!.of}`,
+  );
   process.exit(0);
 }
 

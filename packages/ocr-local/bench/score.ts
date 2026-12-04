@@ -30,9 +30,13 @@ function digitTokens(lines: string[]): Set<string> {
   return out;
 }
 
-/** The numbers in the OCR text with their separators, such as "22.80" or "1,250". */
+/**
+ * The numbers in the OCR text with their separators, such as "22.80" or "1,250". Digits joined to
+ * other digits by "-", "/" or ":" are a date, time or code ("2020-01-09", "13:18"), not an amount.
+ */
 function numberTokens(lines: string[]): string[] {
-  return lines.flatMap((line) => joinSplitNumbers(line).match(/\d[\d.,]*\d|\d/g) ?? []);
+  const number = /(?<!\d[-/:.,]?)\d(?:[\d.,]*\d)?(?![-/:.,]?\d)/g;
+  return lines.flatMap((line) => joinSplitNumbers(line).match(number) ?? []);
 }
 
 /**

@@ -27,4 +27,12 @@ describe("keyTokenRecall", () => {
     expect(recall.total).toEqual({ found: 1, of: 1 });
     expect(recall.tax).toEqual({ found: 0, of: 1 });
   });
+
+  it("does not find a whole amount inside a date or a time", () => {
+    const lines = ["2020-01-09 13:18", "09/01/2020"];
+    expect(keyTokenRecall({ total: 9 }, lines).total).toEqual({ found: 0, of: 1 });
+    expect(keyTokenRecall({ total: 18 }, lines).total).toEqual({ found: 0, of: 1 });
+    expect(keyTokenRecall({ total: 9 }, ["Rs.9", "-9,00"]).total).toEqual({ found: 1, of: 1 });
+    expect(keyTokenRecall({ tax: 2 }, ["Rabat -2,00"]).tax).toEqual({ found: 1, of: 1 });
+  });
 });
