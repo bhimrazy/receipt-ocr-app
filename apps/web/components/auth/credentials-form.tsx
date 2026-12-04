@@ -13,6 +13,8 @@ import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
+import { readSignals } from "@/lib/consent/state";
+import type { SignUpEntry } from "@/lib/sign-up-entry";
 import {
   AuthDivider,
   AuthError,
@@ -70,6 +72,7 @@ export function CredentialsForm({
   notice,
   initialError,
   freeAllowance,
+  entry,
   productUpdates = false,
 }: {
   mode: "sign-in" | "sign-up";
@@ -83,6 +86,8 @@ export function CredentialsForm({
   notice?: { message: string; kind: "success" | "info" };
   /** Error carried in the URL from an OAuth or email-confirmation redirect. */
   initialError?: string;
+  /** Sign-up only: the page that sent the visitor here, kept for the `signed_up` event. */
+  entry?: SignUpEntry;
   /** Sign-up only: offer the unticked product-updates box (the newsletter is configured). */
   productUpdates?: boolean;
 }) {
@@ -110,6 +115,13 @@ export function CredentialsForm({
   // to `redirectTo` and shows any `?error=` code Better Auth appends.
   const callbackURL = `/sign-in${redirectQuery}`;
 
+  /** The page that sent the visitor, unless their browser asks not to be measured (GPC or DNT). */
+  function entryField(): { entry?: SignUpEntry } {
+    if (!entry || !isSignUp) return {};
+    const signals = readSignals(navigator as Navigator & { globalPrivacyControl?: unknown });
+    return signals.gpc || signals.dnt ? {} : { entry };
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
@@ -129,6 +141,7 @@ export function CredentialsForm({
           callbackURL,
           // Read by the sign-up hook, which mails a confirmation link; the box alone subscribes nobody.
           ...(productUpdates && updates ? { newsletter: true } : {}),
+          ...entryField(),
           fetchOptions: turnstile.fetchOptions,
         } as Parameters<typeof authClient.signUp.email>[0]),
       );
@@ -221,6 +234,7 @@ export function CredentialsForm({
         provider,
         callbackURL: redirectTo,
         errorCallbackURL: callbackURL,
+        ...(entryField().entry ? { additionalData: { entry } } : {}),
       }),
     );
     if (authError) {

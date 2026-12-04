@@ -6,6 +6,7 @@ import { authEnabled, authEnv, newsletterEnabled } from "@/lib/env";
 import { getPlanTable } from "@/lib/plan-limits";
 import { callbackErrorMessage } from "@/lib/auth-errors";
 import { safeRedirect } from "@/lib/redirect";
+import { parseSignUpEntry } from "@/lib/sign-up-entry";
 import { getSession } from "@/lib/session";
 import { redirect as nextRedirect } from "next/navigation";
 import { allowance } from "@/lib/plan-copy";
@@ -21,9 +22,13 @@ export const metadata: Metadata = pageMetadata({
 export default async function SignUpPage({
   searchParams,
 }: {
-  searchParams: Promise<{ redirect?: string | string[]; error?: string | string[] }>;
+  searchParams: Promise<{
+    redirect?: string | string[];
+    error?: string | string[];
+    from?: string | string[];
+  }>;
 }) {
-  const { redirect, error } = await searchParams;
+  const { redirect, error, from } = await searchParams;
   const redirectTo = safeRedirect(redirect);
 
   // Nothing to do here if you're already signed in.
@@ -41,6 +46,7 @@ export default async function SignUpPage({
     >
       {authEnabled ? (
         <CredentialsForm
+          entry={parseSignUpEntry(from)}
           freeAllowance={allowance(free)}
           initialError={callbackErrorMessage(error)}
           mode="sign-up"
