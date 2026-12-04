@@ -230,6 +230,12 @@ browser, so the public `/receipt-to-csv` page is on-device only. New `packages/o
 (also on flagged preview builds). Verdict: go in development only; the launch gate is CDN compression of the WASM,
 phone timings and phone memory, measured on a flagged preview ([results](plans/2026-12-04-try-it-and-photo-check.md#on-device-ocr-spike-results-2026-12-04)).
 
+Receipt to CSV page (track 3, PR open, 2026-12-04): the signed-out `/receipt-to-csv` page, on device only, behind
+`RECEIPT_TO_CSV_PAGE` (off in production; a 404 and no links while off). Eight v1 states, the `Progress` primitive,
+model credit and third-party notices, real-OCR e2e on the sample with no `/api` request. Stacked on #323 (field
+guesses, CSV, sign-up `entry`). Launch still waits on the gate: phones, WASM compression per deployment, guess accuracy
+on the private set, and the Devanagari comparison row ([flow](architecture/flows/receipt-to-csv.md)).
+
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
 

@@ -2,8 +2,8 @@
 
 On-device OCR: a PP-OCR-family text detector and line recogniser, run in the browser with ONNX Runtime Web on one
 WebAssembly thread. It never calls our API or a server model. Today only the development harness at `/dev/ocr-local`
-uses it: it runs in development and on Vercel preview builds with `OCR_LOCAL_HARNESS=1`, and is a 404 in production. The planned public `/receipt-to-csv` page will be its first user
-([plan](../plans/2026-12-04-try-it-and-photo-check.md)).
+uses it: it runs in development and on Vercel preview builds with `OCR_LOCAL_HARNESS=1`, and is a 404 in production. The public `/receipt-to-csv` page is its first user, behind the
+`RECEIPT_TO_CSV_PAGE` flag ([flow](flows/receipt-to-csv.md), [plan](../plans/2026-12-04-try-it-and-photo-check.md)).
 
 The first and only model is SumoOCR tiny 1.0.0 (Docsumo, Apache-2.0, fine-tuned from PaddleOCR PP-OCRv6 tiny): 758
 Latin-script classes, so no Devanagari.
