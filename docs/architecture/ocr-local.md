@@ -34,7 +34,9 @@ its output shape (`ModelShapeError`).
 The WASM URL is `new URL("onnxruntime-web/ort-wasm-simd-threaded.wasm", import.meta.url)`: the bundler resolves it to
 the same hashed file ONNX Runtime's bundle refers to, so one copy is emitted and the binary always matches the pinned
 JS glue. The worker reads it with a stream reader for progress and passes it as `ort.env.wasm.wasmBinary`. The cost:
-the 14.8 MB buffer is held while the module compiles, where ONNX Runtime's own fetch would compile while streaming.
+Emscripten's glue keeps its own reference to `wasmBinary`, so the 14.8 MB buffer stays in the worker for its lifetime,
+and joining the chunks briefly holds a second copy. ONNX Runtime's own fetch would compile while streaming and keep
+neither. The launch gate tries detaching the buffer once both sessions exist.
 `ORT_WASM_BYTES` is checked by a unit test against the installed package, so an upgrade fails until it is updated.
 
 ### Pipeline limits

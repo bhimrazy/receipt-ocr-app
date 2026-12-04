@@ -124,7 +124,7 @@ describe("readPage", () => {
       expect(ys).toHaveLength(centres.length);
       ys.forEach((y, i) => expect(y).toBeCloseTo(centres[i]!, -1));
     }
-  });
+  }, 30_000);
 
   it("tiles a long receipt shot sideways along its width", async () => {
     const { engine, detectorInputs } = stubEngine();

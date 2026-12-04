@@ -40,7 +40,8 @@ export async function loadModel(
     fetchVerified(model.baseUrl, model.files.rec, fetch, track("rec")),
     fetchVerified(model.baseUrl, model.files.classes, fetch, track("classes")),
   ]);
-  // Compiled from a buffer, not streamed: the whole binary is held while it compiles.
+  // Compiled from a buffer, not streamed. Emscripten's glue keeps its own reference to it, so
+  // clearing the env field below does not free the 14.8 MB.
   if (wasm) ort.env.wasm.wasmBinary = wasm;
   const options: ort.InferenceSession.SessionOptions = {
     executionProviders: ["wasm"],
