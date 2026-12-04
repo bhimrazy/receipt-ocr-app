@@ -12,7 +12,7 @@ import { scheduleFlush, type EventRecord } from "@receipt-ocr/core/telemetry";
 type Kind = "token" | "int" | "bool";
 
 const EVENTS = {
-  signed_up: { method: "token", standalone: "bool" },
+  signed_up: { method: "token", standalone: "bool", entry: "token" },
   receipt_uploaded: { mode: "token", plan: "token", size_choice: "token" },
   receipt_scanned: { trigger: "token", model: "token", fallback: "bool", calls: "int" },
   receipt_scan_failed: { trigger: "token", error_kind: "token" },

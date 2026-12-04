@@ -121,6 +121,7 @@ describe("config", () => {
       "/sign-up",
       "/use-cases",
       "/use-cases/expense-reports",
+      "/receipt-to-csv",
     ]) {
       expect(isAnalyticsPath(path)).toBe(true);
     }

@@ -1,5 +1,6 @@
 import "server-only";
 import { standaloneFromCookies } from "./display-mode";
+import { signUpEntryFor } from "./sign-up-entry";
 import { authRateLimitRules } from "./auth-rate-limit";
 import { SITE_NAME } from "./site";
 import {
@@ -22,7 +23,13 @@ import {
   type SendEmailInput,
 } from "@receipt-ocr/email";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  getOAuthState,
+  getSessionFromCtx,
+  isAPIError,
+} from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { deleteSessionCookie } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
@@ -576,13 +583,18 @@ export const auth = betterAuth({
           }
           // The method comes from the endpoint Better Auth ran, never from the request body.
           const provider = (ctx?.params as { id?: unknown } | undefined)?.id;
+          const cookie = ctx?.headers?.get("cookie") ?? ctx?.request?.headers.get("cookie");
           track({
             name: "signed_up",
             userId: user.id,
             props: {
               method: signUpMethod(ctx?.path, typeof provider === "string" ? provider : undefined),
-              standalone: standaloneFromCookies(
-                ctx?.headers?.get("cookie") ?? ctx?.request?.headers.get("cookie"),
+              standalone: standaloneFromCookies(cookie),
+              entry: signUpEntryFor(
+                ctx?.path,
+                ctx?.body,
+                // Throws outside a request (a user created straight through the adapter).
+                await getOAuthState().catch(() => null),
               ),
             },
           });
