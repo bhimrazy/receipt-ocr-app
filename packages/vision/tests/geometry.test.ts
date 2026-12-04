@@ -4,7 +4,9 @@ import {
   cornerAngles,
   homography,
   isConvex,
+  minAreaRect,
   quadArea,
+  rectCorners,
   straightenedSize,
   warpQuad,
   type Pixels,
@@ -164,5 +166,58 @@ describe("warpQuad", () => {
     expect(px(out, 32, 20)).toBeGreaterThan(215);
     expect(px(out, 8, 5)).toBeLessThan(40);
     expect(px(out, 32, 35)).toBeGreaterThan(215);
+  });
+});
+
+describe("minAreaRect", () => {
+  const rotate = (p: { x: number; y: number }, deg: number) => {
+    const t = (deg * Math.PI) / 180;
+    return { x: p.x * Math.cos(t) - p.y * Math.sin(t), y: p.x * Math.sin(t) + p.y * Math.cos(t) };
+  };
+
+  it("fits a tilted rectangle exactly", () => {
+    const hull = [
+      { x: -30, y: -5 },
+      { x: 30, y: -5 },
+      { x: 30, y: 5 },
+      { x: -30, y: 5 },
+    ].map((p) => rotate(p, 20));
+    const rect = minAreaRect(hull)!;
+    const sides = [rect.width, rect.height].sort((a, b) => a - b);
+    expect(sides[0]).toBeCloseTo(10, 6);
+    expect(sides[1]).toBeCloseTo(60, 6);
+    expect(rect.center.x).toBeCloseTo(0, 6);
+    expect(rect.center.y).toBeCloseTo(0, 6);
+    const corners = rectCorners(rect);
+    for (const p of hull) {
+      expect(corners.some((c) => Math.hypot(c.x - p.x, c.y - p.y) < 1e-6)).toBe(true);
+    }
+  });
+
+  it("beats the axis-aligned box for a rotated shape", () => {
+    const hull = [
+      { x: 0, y: 0 },
+      { x: 10, y: 10 },
+      { x: 8, y: 12 },
+      { x: -2, y: 2 },
+    ];
+    const rect = minAreaRect(hull)!;
+    expect(rect.width * rect.height).toBeLessThan(12 * 12);
+    expect(rect.width * rect.height).toBeCloseTo(Math.hypot(10, 10) * Math.hypot(2, 2), 6);
+  });
+
+  it("degenerates to a segment or a point", () => {
+    const seg = minAreaRect([
+      { x: 0, y: 0 },
+      { x: 4, y: 3 },
+    ])!;
+    expect(Math.max(seg.width, seg.height)).toBeCloseTo(5, 6);
+    expect(Math.min(seg.width, seg.height)).toBeCloseTo(0, 6);
+    expect(minAreaRect([{ x: 2, y: 3 }])).toMatchObject({
+      width: 0,
+      height: 0,
+      center: { x: 2, y: 3 },
+    });
+    expect(minAreaRect([])).toBeNull();
   });
 });

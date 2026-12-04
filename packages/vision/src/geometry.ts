@@ -177,3 +177,67 @@ export function warpQuad(src: Pixels, quad: Quad, width: number, height: number)
   }
   return { data: out, width, height };
 }
+
+/** A rectangle at any angle: `axis` is the unit vector along `width`; `height` runs at +90 degrees to it. */
+export type RotatedRect = { center: Point; width: number; height: number; axis: Point };
+
+/**
+ * The smallest-area rectangle around `hull` (a convex hull in order, as `convexHull` returns),
+ * by rotating calipers: the best rectangle has a side on one of the hull's edges. Two points give
+ * a zero-height rectangle and one point a zero-size one.
+ */
+export function minAreaRect(hull: Point[]): RotatedRect | null {
+  if (hull.length === 0) return null;
+  if (hull.length === 1) {
+    return { center: { ...hull[0]! }, width: 0, height: 0, axis: { x: 1, y: 0 } };
+  }
+  let best: RotatedRect | null = null;
+  let bestArea = Infinity;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]!;
+    const b = hull[(i + 1) % hull.length]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 1e-12) continue;
+    const ux = (b.x - a.x) / len;
+    const uy = (b.y - a.y) / len;
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const p of hull) {
+      const s = p.x * ux + p.y * uy;
+      const t = p.y * ux - p.x * uy;
+      if (s < minU) minU = s;
+      if (s > maxU) maxU = s;
+      if (t < minV) minV = t;
+      if (t > maxV) maxV = t;
+    }
+    const area = (maxU - minU) * (maxV - minV);
+    if (area < bestArea - 1e-9) {
+      bestArea = area;
+      const cs = (minU + maxU) / 2;
+      const ct = (minV + maxV) / 2;
+      best = {
+        center: { x: cs * ux - ct * uy, y: cs * uy + ct * ux },
+        width: maxU - minU,
+        height: maxV - minV,
+        axis: { x: ux, y: uy },
+      };
+    }
+  }
+  return best;
+}
+
+/** The four corners of `rect`, going round it (not in top-left-first order). */
+export function rectCorners({ center, width, height, axis }: RotatedRect): Point[] {
+  const ux = (axis.x * width) / 2;
+  const uy = (axis.y * width) / 2;
+  const vx = (-axis.y * height) / 2;
+  const vy = (axis.x * height) / 2;
+  return [
+    { x: center.x - ux - vx, y: center.y - uy - vy },
+    { x: center.x + ux - vx, y: center.y + uy - vy },
+    { x: center.x + ux + vx, y: center.y + uy + vy },
+    { x: center.x - ux + vx, y: center.y - uy + vy },
+  ];
+}
