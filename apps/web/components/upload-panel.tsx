@@ -454,6 +454,8 @@ export function UploadPanel({
   const reviewingRef = useRef<ReviewImage[]>([]);
   const pendingRef = useRef(0);
   const [cameraOpen, setCameraOpen] = useState(false);
+  // The reviewed photo the camera is replacing; it stays until a new shot arrives.
+  const [retaking, setRetaking] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -614,19 +616,29 @@ export function UploadPanel({
 
   function addShots(blobs: Blob[]) {
     setCameraOpen(false);
+    const replaced = retaking;
+    setRetaking(null);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
-    const fit = fitBatch(blobs, inBatchNow(), batchMax);
+    const fit = fitBatch(blobs, inBatchNow() - (replaced ? 1 : 0), batchMax);
     setNotice(fit.notice);
     setSuccess(null);
-    setReviewing((current) => [
-      ...current,
-      ...fit.kept.map((blob, i) => ({
-        id: crypto.randomUUID(),
-        blob,
-        name: `photo-${stamp}-${current.length + i + 1}.jpg`,
-        source: "camera" as const,
-      })),
-    ]);
+    setReviewing((all) => {
+      const current = replaced && blobs.length > 0 ? all.filter((r) => r.id !== replaced) : all;
+      return [
+        ...current,
+        ...fit.kept.map((blob, i) => ({
+          id: crypto.randomUUID(),
+          blob,
+          name: `photo-${stamp}-${current.length + i + 1}.jpg`,
+          source: "camera" as const,
+        })),
+      ];
+    });
+  }
+
+  function retake(id: string) {
+    setRetaking(id);
+    setCameraOpen(true);
   }
 
   /** One file reads in the request and opens; more upload two at a time and read in the background. */
@@ -975,14 +987,17 @@ export function UploadPanel({
       {cameraOpen ? (
         <CameraSheet
           batchMax={batchMax}
-          onClose={() => setCameraOpen(false)}
+          onClose={() => {
+            setCameraOpen(false);
+            setRetaking(null);
+          }}
           onDone={addShots}
           onFallback={() => {
             setCameraOpen(false);
             cameraRef.current?.click();
           }}
           open
-          room={room}
+          room={room + (retaking ? 1 : 0)}
         />
       ) : null}
       {reviewing.length > 0 && !cameraOpen ? (
@@ -992,6 +1007,7 @@ export function UploadPanel({
           key={reviewing.map((r) => r.id).join()}
           preparing={preparing}
           onCancel={() => setReviewing(() => [])}
+          onRetake={retake}
           onUpload={reviewed}
         />
       ) : null}

@@ -1,4 +1,5 @@
 import { imageSize } from "@receipt-ocr/ai/image-size";
+import { PHOTO_CHECK_VERSION, PHOTO_ISSUES } from "@receipt-ocr/vision";
 import { CROP_OUTCOMES, CROP_SOURCES, DETECTION_LEVELS } from "./capture/crop-outcome";
 import { FILTERS } from "./capture/filters";
 import { ENCODING } from "./upload-encoding";
@@ -19,6 +20,14 @@ const FIELDS = {
   cropLevel: "crop_level",
   cropSeen: "crop_seen",
   cropSource: "crop_source",
+  pcVersion: "pc_version",
+  pcIssues: "pc_issues",
+  pcSharpness: "pc_sharpness",
+  pcP95: "pc_p95",
+  pcP5: "pc_p5",
+  pcGlare: "pc_glare",
+  pcIgnored: "pc_ignored",
+  pcMs: "pc_ms",
 } as const;
 
 /** Puts `info` on an upload form. */
@@ -35,6 +44,17 @@ export function setUploadInfo(form: FormData, info: UploadInfo | undefined) {
     form.set(FIELDS.cropSeen, info.crop.seen ? "1" : "0");
     if (info.crop.source) form.set(FIELDS.cropSource, info.crop.source);
   }
+  const check = info.photoCheck;
+  if (check) {
+    form.set(FIELDS.pcVersion, check.version);
+    form.set(FIELDS.pcIssues, check.issues.join(","));
+    form.set(FIELDS.pcSharpness, String(check.sharpness));
+    form.set(FIELDS.pcP95, String(check.p95));
+    form.set(FIELDS.pcP5, String(check.p5));
+    form.set(FIELDS.pcGlare, String(check.glare));
+    form.set(FIELDS.pcIgnored, check.ignored ? "1" : "0");
+    form.set(FIELDS.pcMs, String(check.ms));
+  }
 }
 
 const QUALITIES = new Set<number>([...ENCODING.qualities, ENCODING.rescueQuality]);
@@ -43,11 +63,48 @@ const oneOf = <T extends string>(allowed: readonly T[], value: unknown): T | und
     ? (value as T)
     : undefined;
 
+/** A number from the form within `[min, max]`, else undefined (an empty field is not zero). */
+function inRange(value: FormDataEntryValue | null, min: number, max: number, integer = false) {
+  if (typeof value !== "string" || value.trim() === "") return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= min && n <= max && (!integer || Number.isInteger(n))
+    ? n
+    : undefined;
+}
+
+/**
+ * The photo check, if it names the version this server knows: unknown issue tokens are dropped,
+ * and each number is kept only inside its range.
+ */
+function readPhotoCheck(form: FormData) {
+  if (form.get(FIELDS.pcVersion) !== PHOTO_CHECK_VERSION) return undefined;
+  const raw = form.get(FIELDS.pcIssues);
+  const named = typeof raw === "string" ? raw.split(",") : [];
+  const issues = PHOTO_ISSUES.filter((issue) => named.includes(issue));
+  const sharpness = inRange(form.get(FIELDS.pcSharpness), 0, 1000);
+  const p95 = inRange(form.get(FIELDS.pcP95), 0, 255, true);
+  const p5 = inRange(form.get(FIELDS.pcP5), 0, 255, true);
+  const glare = inRange(form.get(FIELDS.pcGlare), 0, 1);
+  const ms = inRange(form.get(FIELDS.pcMs), 0, 10_000, true);
+  const ignored = form.get(FIELDS.pcIgnored);
+  return {
+    version: PHOTO_CHECK_VERSION,
+    issues,
+    ...(sharpness !== undefined ? { sharpness } : {}),
+    ...(p95 !== undefined ? { p95 } : {}),
+    ...(p5 !== undefined ? { p5 } : {}),
+    ...(glare !== undefined ? { glare } : {}),
+    ...(ignored === "1" || ignored === "0" ? { ignored: ignored === "1" } : {}),
+    ...(ms !== undefined ? { ms } : {}),
+  };
+}
+
 /** What the server accepts back from a form: only known ids and the ladder's own numbers. */
 export function readUploadInfo(form: FormData): {
   size_choice?: SizeId;
   encode?: { quality?: number; attempts?: number; filter?: string; rescued?: boolean };
   crop?: { outcome: string; level: string; seen: boolean; source?: string };
+  photo_check?: NonNullable<ReturnType<typeof readPhotoCheck>>;
 } {
   const quality = Number(form.get(FIELDS.quality));
   const attempts = Number(form.get(FIELDS.attempts));
@@ -65,12 +122,14 @@ export function readUploadInfo(form: FormData): {
   const level = oneOf(DETECTION_LEVELS, form.get(FIELDS.cropLevel));
   const seen = form.get(FIELDS.cropSeen);
   const source = oneOf(CROP_SOURCES, form.get(FIELDS.cropSource));
+  const photoCheck = readPhotoCheck(form);
   return {
     ...(size ? { size_choice: size } : {}),
     ...(Object.keys(encode).length > 0 ? { encode } : {}),
     ...(outcome && level && (seen === "1" || seen === "0")
       ? { crop: { outcome, level, seen: seen === "1", ...(source ? { source } : {}) } }
       : {}),
+    ...(photoCheck ? { photo_check: photoCheck } : {}),
   };
 }
 

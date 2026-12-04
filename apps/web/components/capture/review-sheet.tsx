@@ -14,6 +14,7 @@ import {
   ScanLine,
   ScanText,
   Trash2,
+  TriangleAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -28,8 +29,10 @@ import {
 } from "@/lib/capture/edit-state";
 import { FILTER_LABELS, FILTERS, type Filter } from "@/lib/capture/filters";
 import type { CropSource } from "@/lib/capture/crop-outcome";
+import { photoCheckInfo, photoHint, type PhotoCheckInfo } from "@/lib/capture/photo-check";
 import { EditFailedError, encodeOptions, preparePhoto } from "@/lib/capture/prepare-photo";
 import {
+  checkOnBitmap,
   detectOnBitmap,
   dropRenderCache,
   FULL_RENDER,
@@ -40,8 +43,10 @@ import {
   renderPreview,
   THUMB_RENDER,
 } from "@/lib/capture/render";
+import type { PhotoCheck } from "@receipt-ocr/vision";
 import { ENCODING, TooLargeError } from "@/lib/upload-encoding";
 import {
+  attachPhotoCheck,
   chosenOption,
   encodeUpload,
   SIZE_IDS,
@@ -98,6 +103,25 @@ function startingEdit(bitmap: ImageBitmap): EditState {
 
 /** Wait after the last edit before the full-size render, which blocks the main thread. */
 const ENCODE_DELAY_MS = 400;
+/** Wait after a crop or turn settles before the photo check reads it. */
+const CHECK_DELAY_MS = 300;
+
+/** The edit's shape (crop and turn, not the filter): what the photo check depends on. */
+const shapeKeyOf = (id: string, edit: EditState) =>
+  `${id}:${editKey({ ...edit, filter: "original" })}`;
+
+/** The photo check of one photo's crop, tagged with the shape it was made for. */
+type Checked = { key: string; check: PhotoCheck; info: PhotoCheckInfo };
+
+/** Runs `task` when the browser is idle (Safari has no idle callback); returns how to cancel it. */
+function whenIdle(task: () => void) {
+  if (typeof window.requestIdleCallback === "function") {
+    const handle = window.requestIdleCallback(task, { timeout: 500 });
+    return () => window.cancelIdleCallback(handle);
+  }
+  const handle = window.setTimeout(task, 0);
+  return () => window.clearTimeout(handle);
+}
 const CAP_LABEL = (() => {
   const { value, unit } = formatSize(ENCODING.hardCapBytes);
   return `${value} ${unit}`;
@@ -144,12 +168,15 @@ export default function ReviewSheet({
   images: initial,
   onCancel,
   onUpload,
+  onRetake,
   alsoReading = [],
   preparing = false,
 }: {
   images: ReviewImage[];
   onCancel: () => void;
   onUpload: (files: File[]) => void;
+  /** Reopens the camera to replace the photo with this id; offered for in-app camera photos. */
+  onRetake?: (id: string) => void;
   /** Names of PDFs picked with these photos; they upload in the same batch. */
   alsoReading?: string[];
   /** A PDF is still being prepared, so the batch isn't complete yet. */
@@ -172,6 +199,7 @@ export default function ReviewSheet({
     urls: Partial<Record<Filter, string>>;
   } | null>(null);
   const [working, setWorking] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Record<string, Checked>>({});
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // One upload size for the batch, remembered for the session like the filter.
@@ -301,8 +329,7 @@ export default function ReviewSheet({
   useEffect(() => () => job.current?.cancel(), []);
 
   // Small previews of each filter on the flattened crop (preview step only).
-  const shapeKey =
-    edit && current ? `${current.id}:${editKey({ ...edit, filter: "original" })}` : "";
+  const shapeKey = edit && current ? shapeKeyOf(current.id, edit) : "";
   useEffect(() => {
     if (step !== "preview" || !bitmap || !edit) return;
     const timer = window.setTimeout(() => {
@@ -320,6 +347,33 @@ export default function ReviewSheet({
     // Filters only depend on the shape of the crop, not the chosen filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, bitmap, shapeKey]);
+
+  // Checks the photo for blur, darkness and glare once it is shown and after each crop or turn,
+  // off the first paint. The result is dropped if the photo or crop has moved on.
+  useEffect(() => {
+    if (!bitmap || !edit || !current) return;
+    const id = current.id;
+    const key = shapeKey;
+    let cancelIdle = () => {};
+    const timer = window.setTimeout(() => {
+      cancelIdle = whenIdle(() => {
+        try {
+          const started = performance.now();
+          const check = checkOnBitmap(bitmap, edit);
+          const info = photoCheckInfo(check, performance.now() - started);
+          setChecks((all) => ({ ...all, [id]: { key, check, info } }));
+        } catch {
+          // Out of canvas memory or a closed bitmap: the photo just goes without a check.
+        }
+      });
+    }, CHECK_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      cancelIdle();
+    };
+    // The check depends on the crop and turn, not the filter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bitmap, shapeKey]);
 
   const entry = current ? encodes[current.id] : undefined;
   const fresh = entry && edit && entry.key === editKey(edit) ? entry : undefined;
@@ -392,15 +446,18 @@ export default function ReviewSheet({
         setWorking(`Preparing ${i + 1} of ${images.length}…`);
         const saved = edits[image.id];
         const ready = encodes[image.id];
+        const checked = saved && checks[image.id]?.key === shapeKeyOf(image.id, saved);
+        const photoCheck = checked ? checks[image.id]!.info : undefined;
         if (saved && ready?.key === editKey(saved)) {
           const file = ready.files[chosenOption(ready.plan, size).id];
           if (file) {
+            if (photoCheck) attachPhotoCheck(file, photoCheck);
             files.push(file);
             continue;
           }
         }
         try {
-          files.push(await preparePhoto(image, saved, startingEdit, size));
+          files.push(await preparePhoto({ ...image, photoCheck }, saved, startingEdit, size));
         } catch (error) {
           if (error instanceof TooLargeError) held[image.id] = "too-large";
           else if (error instanceof EditFailedError) held[image.id] = "edit";
@@ -444,6 +501,9 @@ export default function ReviewSheet({
   // Same photo, new crop: the old strip stays until the new one is drawn.
   const stripThumbs = current && thumbs?.key.startsWith(`${current.id}:`) ? thumbs.urls : {};
   const choosable = plan !== null && plan.options.length > 1;
+  const issues = current ? (checks[current.id]?.check.issues ?? []) : [];
+  const warning = photoHint(issues);
+  const canRetake = onRetake !== undefined && current?.source === "camera";
   // The last real file for this photo at this choice, shown dimmed while a new one is encoded.
   const staleFile = !fresh && entry && chosen ? entry.files[chosen.id] : undefined;
   const shownFile = chosenFile ?? staleFile ?? null;
@@ -663,7 +723,7 @@ export default function ReviewSheet({
 
           {/* The size line and hint: a fixed block in both steps; only the open picker adds to it. */}
           <div
-            className="min-h-[5.75rem] shrink-0 text-center text-xs text-muted-foreground md:min-h-20 md:text-left"
+            className="min-h-[8.75rem] shrink-0 text-center text-xs text-muted-foreground md:min-h-32 md:text-left"
             data-testid="hint"
           >
             {adjusting ? (
@@ -725,6 +785,28 @@ export default function ReviewSheet({
                 </p>
               </>
             )}
+            <div
+              aria-live="polite"
+              className="flex min-h-12 items-center gap-2 text-left text-warning"
+              data-testid="photo-check"
+            >
+              {warning ? (
+                <>
+                  <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+                  <p className="min-w-0 flex-1">{warning}</p>
+                  {canRetake ? (
+                    <Button
+                      className="min-h-11 shrink-0 px-3 text-foreground"
+                      onClick={() => current && onRetake(current.id)}
+                      size="sm"
+                      variant="outline"
+                    >
+                      Retake
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
           </div>
 
           {held === "edit" ? (
@@ -762,10 +844,14 @@ export default function ReviewSheet({
                     <button
                       aria-current={i === index ? "true" : undefined}
                       aria-label={
-                        heldBack[image.id] ? `Photo ${i + 1}, not sent` : `Photo ${i + 1}`
+                        heldBack[image.id]
+                          ? `Photo ${i + 1}, not sent`
+                          : (checks[image.id]?.check.issues.length ?? 0) > 0
+                            ? `Photo ${i + 1}, may be hard to read`
+                            : `Photo ${i + 1}`
                       }
                       className={cn(
-                        "flex size-11 items-center justify-center rounded-md border-2 font-mono text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "relative flex size-11 items-center justify-center rounded-md border-2 font-mono text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         i === index
                           ? "border-primary text-foreground"
                           : heldBack[image.id]
@@ -776,6 +862,12 @@ export default function ReviewSheet({
                       type="button"
                     >
                       {i + 1}
+                      {(checks[image.id]?.check.issues.length ?? 0) > 0 ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1 right-1 size-2 rounded-full bg-warning"
+                        />
+                      ) : null}
                     </button>
                   </li>
                 ))}

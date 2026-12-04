@@ -1,9 +1,11 @@
 import {
+  checkPhoto,
   detectQuad,
   DETECT_EDGE,
   straightenedSize,
   warpQuad,
   type Detection,
+  type PhotoCheck,
   type Pixels,
   type Quad,
 } from "@receipt-ocr/vision";
@@ -127,6 +129,50 @@ export function detectOnBitmap(bitmap: ImageBitmap): Detection {
   const canvas = rotatedCanvas(bitmap, 0, DETECT_EDGE * DETECT_EDGE);
   try {
     return detectQuad(context(canvas).getImageData(0, 0, canvas.width, canvas.height));
+  } finally {
+    releaseCanvas(canvas);
+  }
+}
+
+/** Long edge of the crop box the photo check reads; the check shrinks it to its own size. */
+const CHECK_BOX_EDGE = 2048;
+
+/**
+ * Checks the photo inside the edit's crop (rotation and corners, not the filter) for blur,
+ * darkness and glare (never `no_outline`: see PHOTO_ISSUES). Draws only the crop's bounding box, at most `CHECK_BOX_EDGE` on its long
+ * edge, so a big photo with a small receipt costs no more than a small one.
+ */
+export function checkOnBitmap(bitmap: ImageBitmap, edit: EditState): PhotoCheck {
+  const { width: rw, height: rh } = rotatedSize(bitmap.width, bitmap.height, edit.rotation);
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  const x0 = clamp(Math.min(...edit.quad.map((p) => p.x)));
+  const y0 = clamp(Math.min(...edit.quad.map((p) => p.y)));
+  const x1 = clamp(Math.max(...edit.quad.map((p) => p.x)));
+  const y1 = clamp(Math.max(...edit.quad.map((p) => p.y)));
+  const boxW = Math.max(1e-3, x1 - x0);
+  const boxH = Math.max(1e-3, y1 - y0);
+  const scale = Math.min(1, CHECK_BOX_EDGE / Math.max(boxW * rw, boxH * rh));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(boxW * rw * scale));
+  canvas.height = Math.max(1, Math.round(boxH * rh * scale));
+  try {
+    const ctx = context(canvas);
+    ctx.translate(-x0 * rw * scale, -y0 * rh * scale);
+    ctx.translate((rw * scale) / 2, (rh * scale) / 2);
+    ctx.rotate((edit.rotation * Math.PI) / 180);
+    ctx.drawImage(
+      bitmap,
+      (-bitmap.width * scale) / 2,
+      (-bitmap.height * scale) / 2,
+      bitmap.width * scale,
+      bitmap.height * scale,
+    );
+    const quad = edit.quad.map((p) => ({
+      x: (p.x - x0) / boxW,
+      y: (p.y - y0) / boxH,
+    })) as Quad;
+    const pixels = context(canvas).getImageData(0, 0, canvas.width, canvas.height);
+    return checkPhoto(pixels, quad, edit.level);
   } finally {
     releaseCanvas(canvas);
   }

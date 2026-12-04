@@ -5,6 +5,7 @@ import {
 } from "@receipt-ocr/core/upload-limits";
 import type { CropInfo } from "./capture/crop-outcome";
 import type { Filter } from "./capture/filters";
+import type { PhotoCheckInfo } from "./capture/photo-check";
 import { ENCODING, encodeLadder, TooLargeError, type Encoder } from "./upload-encoding";
 
 /** What the file picker is told to offer. */
@@ -200,12 +201,20 @@ export type UploadInfo = {
   filter?: Filter;
   /** What became of the detected crop; absent for a file that was not made from a reviewed edit. */
   crop?: CropInfo;
+  /** The on-device photo check of the edit that was sent, when it ran. */
+  photoCheck?: PhotoCheckInfo;
   quality: number;
   attempts: number;
   rescued: boolean;
 };
 
 const infos = new WeakMap<File, UploadInfo>();
+
+/** Adds the photo check to a file `encodeUpload` made, once the review sheet knows its result. */
+export function attachPhotoCheck(file: File, photoCheck: PhotoCheckInfo) {
+  const info = infos.get(file);
+  if (info) infos.set(file, { ...info, photoCheck });
+}
 
 /** How `encodeUpload` made a file; undefined for a file it didn't make. */
 export const uploadInfo = (file: File): UploadInfo | undefined => infos.get(file);
@@ -222,7 +231,12 @@ function jpegName(name: string) {
 export async function encodeUpload(
   source: EncodeSource,
   name: string,
-  { size, filter, crop }: { size?: SizeId; filter?: Filter; crop?: CropInfo } = {},
+  {
+    size,
+    filter,
+    crop,
+    photoCheck,
+  }: { size?: SizeId; filter?: Filter; crop?: CropInfo; photoCheck?: PhotoCheckInfo } = {},
 ): Promise<File> {
   const option = chosenOption(uploadPlan(source), size);
   const encoder = jpegEncoder(source);
@@ -241,6 +255,7 @@ export async function encodeUpload(
       ...(size ? { size: option.id } : {}),
       ...(filter ? { filter } : {}),
       ...(crop ? { crop } : {}),
+      ...(photoCheck ? { photoCheck } : {}),
       width: out.width,
       height: out.height,
       quality: out.quality,
