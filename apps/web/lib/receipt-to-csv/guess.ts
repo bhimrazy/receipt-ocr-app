@@ -1,5 +1,5 @@
 import { bsToAd } from "@receipt-ocr/calendar";
-import { amountsIn, isThreeDecimal } from "./amount";
+import { amountsIn, CURRENCY_CODES, isThreeDecimal } from "./amount";
 import { datesIn } from "./date";
 
 /**
@@ -50,6 +50,7 @@ export type Guesses = {
 type Rect = { left: number; right: number; top: number; bottom: number };
 
 const MAX_TILT = (20 * Math.PI) / 180;
+const MAX_SPREAD = (2.5 * Math.PI) / 180;
 
 type Tilt = { angle: number; width: number; cy: number; wide: boolean };
 
@@ -70,14 +71,14 @@ function tilts(lines: readonly GuessLine[]): { all: Tilt[]; wide: Tilt[] } {
 
 const median = (values: number[]) => values.sort((x, y) => x - y)[Math.floor(values.length / 2)]!;
 
-/** The median angle weighted by line width, so a long line outvotes a short word. */
-function weightedMedian(items: Tilt[]): number {
+/** The angle at quantile `q`, each line counted by its width so a long line outvotes a short word. */
+function weightedQuantile(items: Tilt[], q: number): number {
   const sorted = [...items].sort((x, y) => x.angle - y.angle);
-  const half = sorted.reduce((s, t) => s + t.width, 0) / 2;
+  const target = sorted.reduce((s, t) => s + t.width, 0) * q;
   let seen = 0;
   for (const t of sorted) {
     seen += t.width;
-    if (seen >= half) return t.angle;
+    if (seen >= target) return t.angle;
   }
   return 0;
 }
@@ -91,7 +92,13 @@ function pageAngle(lines: readonly GuessLine[]): number | null {
   if (lines.length === 0) return 0;
   const { all, wide } = tilts(lines);
   if (all.length === 0) return null;
-  const angle = wide.length >= 3 ? median(wide.map((t) => t.angle)) : weightedMedian(all);
+  // Lines that disagree by more than the spread a straight page allows (a skewed header on a level
+  // body, a keystone) leave no single angle to level the rows by.
+  const pool = wide.length >= 3 ? wide : all;
+  if (weightedQuantile(pool, 0.75) - weightedQuantile(pool, 0.25) > MAX_SPREAD) return null;
+  const angle = weightedQuantile(pool, 0.5);
+  // The wide lines and the short words (the labels and amounts) must agree too.
+  if (Math.abs(median(all.map((t) => t.angle)) - angle) > MAX_SPREAD) return null;
   return Math.abs(angle) <= MAX_TILT ? angle : null;
 }
 
@@ -157,7 +164,7 @@ function rowOf(lines: readonly GuessLine[], rects: Rect[], index: number): Row {
 
 const SUBTOTAL = /\bsub[\s-]*total\b|\bzwischensumme\b/i;
 const TOTAL_NOT =
-  /\b(items?|qty|quantity|pcs|pieces|units?|weight|nights?|guests?|lines|articles?|saved|saving|savings|cash|change|tender(?:ed)?|paid|payment|card|visa|master(?:card)?|credit|debit|round(?:ing|ed)?|points?|discount|tip|gratuity|service|before|excl|exclusive|pre-?tax|without|number|count|invoice|auth)\b/i;
+  /\b(items?|qty|quantity|pcs|pieces|units?|weight|nights?|guests?|lines|articles?|litres?|liters?|gallons?|miles|year|ytd|saved|saving|savings|cash|change|tender(?:ed)?|paid|payment|card|visa|master(?:card)?|credit|debit|round(?:ing|ed)?|points?|discount|tip|gratuity|service|before|excl|exclusive|pre-?tax|without|number|count|invoice|auth)\b/i;
 const TAX_WORD = /\b(?:tax|vat|(?:c|s|i|ut)?gst|hst|pst|iva|mwst|ppn|pb1|ptu)\b/i;
 const TAX_LABEL_NOT =
   /\b(?:tax|vat|gst)\s*(?:invoice|id|no|number|reg\w*|#|sales)\b|\binvoice\b|\bpan\b|\bincl\w*|\bexcl\w*|\bnumber\b|\b(?:tax|vat|gst)\s*(?:and|&)\s*tip|\b(?:exempt|free|before|non|refund\w*|zero)\b/i;
@@ -183,7 +190,7 @@ const TOTAL_LABELS: { pattern: RegExp; priority: number }[] = [
  */
 const FINAL_AMOUNT = /\btotal\b|\bto\s*pay\b|\bpayable\b|\bgross\b|\bbalance\b|\bamount\s*due\b/i;
 const FINAL_NOT =
-  /\b(?:cash|tender(?:ed)?|paid|change|card|visa|master(?:card)?|credit|debit|saved|saving|savings|discount|points?|items?|qty|quantity|pcs|pieces|units?|deposit|excl\w*|before|pre-?tax|without|number|count)\b/i;
+  /\b(?:cash|tender(?:ed)?|paid|change|card|visa|master(?:card)?|credit|debit|saved|saving|savings|discount|points?|items?|qty|quantity|pcs|pieces|units?|weight|nights?|guests?|lines|articles?|litres?|liters?|gallons?|miles|loyalty|previous|round\w*|year|ytd|deposit|excl\w*|before|pre-?tax|without|number|count)\b/i;
 
 const ADJUSTMENT = /\b(?:services?|serv\.?|tip|gratuity|discount|disc|promo|round\w*|surcharge)\b/i;
 
@@ -220,16 +227,15 @@ function rowAmount(row: Row, matchEnd: number, threeDecimal: boolean): Amount | 
 
 const CURRENCIES: { pattern: RegExp; code: string | null; symbol?: string }[] = [
   {
-    pattern:
-      /\b(USD|EUR|GBP|NPR|INR|IDR|KWD|JPY|CAD|AUD|CHF|SGD|MYR|THB|PHP|PLN|HKD|CNY|AED|SAR|BHD|OMR|JOD|TND|PKR|LKR|BDT)\b/g,
+    pattern: new RegExp(`(?<![A-Za-z])(${CURRENCY_CODES})(?![A-Za-z])`, "g"),
     code: null,
   },
   { pattern: /€/g, code: "EUR" },
   { pattern: /£/g, code: "GBP" },
-  { pattern: /\bRp\b\.?/g, code: "IDR", symbol: "Rp" },
-  { pattern: /\bKD\b/g, code: "KWD", symbol: "KD" },
+  { pattern: /(?<![A-Za-z])Rp(?![A-Za-z])\.?/g, code: "IDR", symbol: "Rp" },
+  { pattern: /(?<![A-Za-z])KD(?![A-Za-z])/g, code: "KWD", symbol: "KD" },
   { pattern: /zł/g, code: "PLN", symbol: "zł" },
-  { pattern: /\bRs\b\.?|रू/g, code: null },
+  { pattern: /(?<![A-Za-z])Rs(?![A-Za-z])\.?|रू/g, code: null },
   { pattern: /\$/g, code: null },
 ];
 
@@ -254,6 +260,10 @@ export function guessCurrency(lines: readonly GuessLine[]): CurrencyGuess | null
   return best?.guess ?? null;
 }
 
+/** `0.750` that no unit or multiplier follows: a weight (`0.500 kg`) or a rate is not a price. */
+const ZERO_THREE =
+  /(?<![\w.,])0[.,]\d{3}(?![\d.,])(?!\s*(?:(?:kg|kgs|g|gm|gms|l|lt|ltr|ltrs|ml|lb|lbs|oz|x|pcs|nos|units?|each|ea)\b|[@/×]))/gi;
+
 /**
  * How the receipt prints its amounts: with two decimals, three decimals under one (`0.750`), or
  * with grouped thousands of two groups or more (`1.234.567`; one group, `6.450`, is the question).
@@ -262,14 +272,16 @@ function amountStyle(lines: readonly GuessLine[]) {
   let twoDecimals = 0;
   let grouped = 0;
   let zeroThree = 0;
+  let commaThousands = 0;
   for (const { text } of lines) {
     for (const token of amountsIn(text)) {
       if (/^\d+[.,]\d{2}$/.test(token.raw)) twoDecimals += 1;
-      else if (/^0[.,]\d{3}$/.test(token.raw)) zeroThree += 1;
       else if (/^[1-9]\d{0,2}(?:[.,]\d{3}){2,}$/.test(token.raw)) grouped += 1;
     }
   }
-  return { twoDecimals, grouped, zeroThree };
+  for (const { text } of lines) commaThousands += /\d,\d{3}(?!\d)/.test(text) ? 1 : 0;
+  for (const { text } of lines) zeroThree += [...text.matchAll(ZERO_THREE)].length;
+  return { twoDecimals, grouped, zeroThree, commaThousands };
 }
 
 type Candidate = {
@@ -298,12 +310,29 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   const rects = uprightRects(lines, angle ?? 0);
   const currency = guessCurrency(lines);
   const style = amountStyle(lines);
-  // A `0.750` on a receipt with no currency code is a three-decimal amount: no other reading of it
-  // is a price.
-  const threeDecimal = isThreeDecimal(currency?.code) || (!currency?.code && style.zeroThree > 0);
-  const rows = lines.map((_, i) => {
+  // A `0.750` is a three-decimal amount only on a receipt with no currency symbol and no
+  // two-decimal or comma-grouped amounts: otherwise it is a weight, a rate or a quantity.
+  const threeDecimal =
+    isThreeDecimal(currency?.code) ||
+    (currency === null &&
+      style.zeroThree > 0 &&
+      style.twoDecimals === 0 &&
+      style.commaThousands === 0);
+  // A row is paired with the page's angle and with the angle near its label. A page with no amount
+  // on the page-angle row takes the local pairing (a keystone); two different amounts mean the
+  // page can't be read there, so the row is dropped.
+  const rows = lines.map((_, i): Row | null => {
+    const base = rowOf(lines, rects, i);
     const local = angle === null ? 0 : angleNear(lines, i, angle);
-    return rowOf(lines, local === angle ? rects : uprightRects(lines, local), i);
+    if (local === angle) return base;
+    const near = rowOf(lines, uprightRects(lines, local), i);
+    const [a, b] = [base, near].map((r) =>
+      amountsIn(r.after(lines[i]!.text.length))
+        .map((t) => t.raw)
+        .join("|"),
+    );
+    if (a === "") return near;
+    return a === b ? base : null;
   });
   // `6.450` with no currency code is a doubt unless the other amounts agree it is thousands: some
   // print two decimals, or several print grouped thousands.
@@ -318,6 +347,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   const finals: number[] = [];
 
   for (const row of rows) {
+    if (!row) continue;
     const text = lines[row.index]!.text;
     const sub = SUBTOTAL.exec(text);
     if (sub) {
