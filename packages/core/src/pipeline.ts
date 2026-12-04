@@ -220,14 +220,13 @@ export const findUploadReplay = (scope: ReceiptScope, uploadId: string) =>
  * the row is created, under the user's and the workspace's locks: a parallel
  * burst can't all pass an earlier check.
  *
- * With a client-made `receiptId` the upload is idempotent: it is the receipt's primary key, so
- * a retry returns the receipt it made (`replayed`) without storing, counting or queueing again.
- * Order: look the id up, store the file, then insert; the insert re-checks the id under the user's
- * lock and with ON CONFLICT, so of two parallel requests exactly one inserts. The loser's file is
- * at the same key as the winner's when both are the same user's (nothing to remove, and removing it
- * would strand the receipt); it is removed when another user won, whose key differs.
- */
-export const ingestIdempotent = (input: {
+ * With a client-made `receiptId` the upload is idempotent: it is the receipt's primary key, so a
+ * retry returns the receipt it made (`replayed`) without counting or queueing again. Callers that
+ * want to skip the file's upload too look first with `findUploadReplay`. Here the file is stored,
+ * then the insert checks the id under the user's lock and inserts ON CONFLICT DO NOTHING, so of
+ * parallel requests exactly one inserts. Each request stores its own object (the key has a nonce),
+ * so a request that doesn't insert removes only its own file, never the winner's.
+ */ export const ingestIdempotent = (input: {
   scope: ReceiptScope;
   fileName: string;
   body: Uint8Array;
@@ -238,9 +237,8 @@ export const ingestIdempotent = (input: {
   receiptId?: string;
 }) =>
   Effect.gen(function* () {
-    if (input.receiptId !== undefined) {
-      const replay = yield* findUploadReplay(input.scope, input.receiptId);
-      if (replay) return { ...replay, jobId: null, timings: [] };
+    if (input.receiptId !== undefined && !isUuidV4(input.receiptId)) {
+      return yield* new InvalidInput({ message: "Invalid upload id" });
     }
     const mediaType = yield* validateUpload(input.body);
     const repo = yield* ReceiptRepo;
@@ -256,7 +254,12 @@ export const ingestIdempotent = (input: {
     }
 
     const id = input.receiptId ?? crypto.randomUUID();
-    const imageObjectKey = receiptObjectKey(input.scope.userId, id, mediaType);
+    const imageObjectKey = receiptObjectKey(
+      input.scope.userId,
+      id,
+      mediaType,
+      crypto.randomUUID().slice(0, 8),
+    );
     yield* timed(timings, "storage.put", storage.put(imageObjectKey, input.body, mediaType));
     const gate = yield* quotaGate(input.limits);
     const inserted = yield* timed(
@@ -280,12 +283,9 @@ export const ingestIdempotent = (input: {
           case "inserted":
             return Effect.succeed(result);
           case "exists":
+            // This request's file is not the one the receipt points at. A refusal removes it below.
             return replayOf(result).pipe(
-              Effect.tapError(() =>
-                result.sameUser
-                  ? Effect.void
-                  : storage.remove([imageObjectKey]).pipe(Effect.ignore),
-              ),
+              Effect.tap(() => storage.remove([imageObjectKey]).pipe(Effect.ignore)),
             );
           case "quota":
             return refuseQuota(result.verdict);

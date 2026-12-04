@@ -2,7 +2,6 @@ import {
   EXTRACTION_FAILED_MESSAGE,
   findUploadReplay,
   ingestIdempotent,
-  type Ingested,
   type UploadReplay,
   isUuidV4,
   MAX_UPLOAD_BYTES,
@@ -42,6 +41,9 @@ const UPLOAD_WORKSPACE_CHANGED =
 const workspaceChanged = () =>
   NextResponse.json({ error: UPLOAD_WORKSPACE_CHANGED, kind: "workspace" }, { status: 409 });
 
+/** Marks "no earlier upload with this id": the request goes on. */
+const PROCEED = new Response(null);
+
 export const POST = withRequestEvent({ event: "receipt.upload", route: "/api/receipts" }, upload);
 
 async function upload(request: Request, _context: unknown, event: WideEvent) {
@@ -74,6 +76,16 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
   if (uploadId !== undefined && !isUuidV4(uploadId)) {
     return discardBody(request, jsonError(400, "Invalid upload id"));
   }
+  if (uploadId) {
+    // A retry is answered before the body is read, and before the quota and OCR checks: it was
+    // accepted, and counted, the first time.
+    const answer = await runRoute(
+      findUploadReplay(scope, uploadId),
+      (replay) => (replay ? replayResponse(replay, requestId, event) : PROCEED),
+      event,
+    );
+    if (answer !== PROCEED) return discardBody(request, answer);
+  }
 
   const form = await readFormData(request, MAX_UPLOAD_BYTES);
   if (form instanceof Response) return form;
@@ -94,7 +106,7 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
     ...imageFields(body),
   };
   // Check quota and OCR config first, so nothing is stored for an upload that can't be scanned.
-  const create = enforceUploadQuota(scope).pipe(
+  const ingest = enforceUploadQuota(scope).pipe(
     Effect.tap(({ plan }) => void (event.plan = plan)),
     Effect.tap(() => Effect.flatMap(Ocr, (ocr) => ocr.ready)),
     Effect.flatMap(({ limits }) =>
@@ -109,14 +121,6 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
       }),
     ),
   );
-  // A retry is answered before the quota and OCR checks: it was accepted, and counted, the first time.
-  const ingest: typeof create = uploadId
-    ? findUploadReplay(scope, uploadId).pipe(
-        Effect.flatMap((replay) =>
-          replay ? Effect.succeed<Ingested>({ ...replay, jobId: null, timings: [] }) : create,
-        ),
-      )
-    : create;
   const jobContext = { request_id: requestId, trigger: "upload" };
   // Runs queued work (this upload, its retries, anything else due) after the response.
   const drainAfter = (jobId: string) =>

@@ -72,7 +72,7 @@ describe.skipIf(!enabled)("storage orphan sweep against Postgres and S3", () => 
       }),
     );
     referenced = receipt.imageObjectKey!;
-    orphan = receiptObjectKey(userId, randomUUID(), "image/jpeg");
+    orphan = receiptObjectKey(userId, randomUUID(), "image/jpeg", "ab12cd34");
     await storage((s) => s.put(orphan, JPEG, "image/jpeg"));
     await storage((s) => s.put(stray, JPEG, "text/plain"));
   });
@@ -106,6 +106,24 @@ describe.skipIf(!enabled)("storage orphan sweep against Postgres and S3", () => 
       sweepOrphans({ prefix, olderThan: new Date(Date.now() - 86_400_000), pages: 5 }),
     );
     expect(fresh).toMatchObject({ listed: 3, recent: 3, orphaned: [] });
+  });
+
+  it("finds a file under a live receipt's id that the row doesn't point at, as a request that lost an upload-id race leaves", async () => {
+    const loser = referenced.replace(/-[0-9a-f]{8}\.jpg$/, "-deadbeef.jpg");
+    expect(loser).not.toBe(referenced);
+    await storage((s) => s.put(loser, JPEG, "image/jpeg"));
+    try {
+      const swept = await run(
+        sweepOrphans({
+          prefix: referenced.replace(/-[0-9a-f]{8}\.jpg$/, ""),
+          olderThan: allOld(),
+          pages: 5,
+        }),
+      );
+      expect(swept).toMatchObject({ listed: 2, referenced: 1, orphaned: [loser] });
+    } finally {
+      await storage((s) => s.remove([loser]));
+    }
   });
 
   it("pages through the listing and resumes after the last key", async () => {

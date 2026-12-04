@@ -23,7 +23,7 @@ const params = async (key: string) => new URL(await signedGetUrl(config, key)).s
 
 describe("signedGetUrl (L5)", () => {
   it("serves PDFs as a download with a pinned type", async () => {
-    const query = await params(receiptObjectKey("u1", "r1", "application/pdf"));
+    const query = await params(receiptObjectKey("u1", "r1", "application/pdf", "ab12cd34"));
     expect(query.get("response-content-disposition")).toBe('attachment; filename="receipt.pdf"');
     expect(query.get("response-content-type")).toBe("application/pdf");
     // The default 600 s plus one 5-minute signing window.
@@ -31,13 +31,13 @@ describe("signedGetUrl (L5)", () => {
   });
 
   it("keeps images inline with their sniffed type", async () => {
-    const query = await params(receiptObjectKey("u1", "r1", "image/png"));
+    const query = await params(receiptObjectKey("u1", "r1", "image/png", "ab12cd34"));
     expect(query.get("response-content-disposition")).toBe("inline");
     expect(query.get("response-content-type")).toBe("image/png");
   });
 
   describe("caching", () => {
-    const key = receiptObjectKey("u1", "r1", "image/png");
+    const key = receiptObjectKey("u1", "r1", "image/png", "ab12cd34");
     const at = (iso: string) => signedGetUrl(config, key, 600, Date.parse(iso));
 
     it("returns the same URL for every render inside a 5-minute window", async () => {

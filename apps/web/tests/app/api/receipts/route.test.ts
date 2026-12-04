@@ -187,7 +187,7 @@ describe("POST /api/receipts with an upload id", () => {
     expect(body.cancelled).toBe(true);
   });
 
-  it("answers a retry with 200 and the receipt, before the quota or OCR checks", async () => {
+  it("answers a retry with 200 and the receipt, before the body is read or the quota and OCR checks", async () => {
     const { Effect } = await import("effect");
     const { enforceUploadQuota } = await import("@/lib/quota");
     let quotaChecks = 0;
@@ -202,10 +202,13 @@ describe("POST /api/receipts with an upload id", () => {
     );
     for (const mode of ["queued", "instant"]) {
       readFormData.mockResolvedValueOnce(form(mode));
-      const res = await POST(withId(id).request);
+      const { request, body } = withId(id);
+      const res = await POST(request);
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ receiptId: id, status: "completed" });
+      expect(body.cancelled).toBe(true);
     }
+    expect(readFormData).not.toHaveBeenCalled();
     expect(quotaChecks).toBe(0);
     expect(core.ingestIdempotent).not.toHaveBeenCalled();
   });

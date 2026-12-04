@@ -13,7 +13,6 @@ import {
   sql,
   user,
 } from "@receipt-ocr/db";
-import { receiptObjectKey } from "@receipt-ocr/storage";
 import { Cause, Effect, Exit, ManagedRuntime } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AppLayer, type AppServices } from "../src/index";
@@ -61,6 +60,11 @@ describe.skipIf(!enabled)("idempotent uploads against Postgres + S3", () => {
       ).length,
       jobs: (await d.select({ id: jobs.id }).from(jobs).where(eq(jobs.receiptId, id))).length,
     }));
+  /** The keys stored for a receipt id under a user's prefix, whichever request wrote them. */
+  const objectsOf = (scope: { userId: string }, id: string) =>
+    run(
+      Effect.flatMap(Storage, (s) => s.list({ prefix: `users/${scope.userId}/receipts/${id}` })),
+    ).then(({ objects }) => objects.map((o) => o.key));
   const stored = (key: string) =>
     run(Effect.flatMap(Storage, (s) => s.get(key))).then(
       () => true,
@@ -114,13 +118,13 @@ describe.skipIf(!enabled)("idempotent uploads against Postgres + S3", () => {
     expect(!made.replayed && made.receipt.imageObjectKey).toContain(id);
   });
 
-  it("replays a retry: the same receipt, one row, one round, one job, one object", async () => {
+  it("replays a retry: the same receipt, one row, one round, one job, and only the winner's object", async () => {
     const id = newId();
     const first = await ingest(a, id);
     const again = await ingest(a, id);
     expect(again).toMatchObject({ replayed: true, receiptId: id, jobId: null });
     expect(await rowsFor(id)).toEqual({ receipts: 1, rounds: 1, jobs: 1 });
-    expect(!first.replayed && (await stored(first.receipt.imageObjectKey!))).toBe(true);
+    expect(await objectsOf(a, id)).toEqual([!first.replayed && first.receipt.imageObjectKey]);
   });
 
   it("replays a receipt that has since completed, and one that failed, without a new round", async () => {
@@ -133,6 +137,21 @@ describe.skipIf(!enabled)("idempotent uploads against Postgres + S3", () => {
     expect(await rowsFor(id)).toEqual({ receipts: 1, rounds: 1, jobs: 1 });
   });
 
+  it("answers a conflict, not a 500, for the id of a receipt that was deleted, and creates nothing", async () => {
+    const id = newId();
+    const first = await ingest(a, id);
+    await run(Effect.flatMap(ReceiptRepo, (r) => r.removeMany(a, { ids: [id] })));
+    expect((await rowsFor(id)).receipts).toBe(0);
+    const exit = await runExit(
+      ingestIdempotent({ scope: a, fileName: "r.jpg", body: JPEG, limits, receiptId: id }),
+    );
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "Conflict" });
+    // The ledger keeps its one round and there is no new receipt. Only the deleted receipt's file is
+    // left, for its storage.delete job; the retry's file is gone.
+    expect(await rowsFor(id)).toMatchObject({ receipts: 0, rounds: 1 });
+    expect(await objectsOf(a, id)).toEqual([!first.replayed && first.receipt.imageObjectKey]);
+  });
+
   it("answers a conflict for the same id from another user or workspace, and touches nothing", async () => {
     const id = newId();
     const first = await ingest(a, id);
@@ -142,25 +161,94 @@ describe.skipIf(!enabled)("idempotent uploads against Postgres + S3", () => {
         ingestIdempotent({ scope: other, fileName: "x.jpg", body: JPEG, limits, receiptId: id }),
       );
       expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "Conflict" });
-      // Nothing in the answer says whose receipt it is, or where.
       expect(JSON.stringify(exit)).not.toContain(a.userId);
       expect(JSON.stringify(exit)).not.toContain(a.organizationId);
     }
     expect(await rowsFor(id)).toEqual({ receipts: 1, rounds: 1, jobs: 1 });
-    expect(await stored(key)).toBe(true);
-    // The receipt is still the first user's, in the first workspace.
+    expect(await objectsOf(a, id)).toEqual([key]);
     expect(await run(Effect.flatMap(ReceiptRepo, (r) => r.get(id, b)))).toBeNull();
     expect((await run(Effect.flatMap(ReceiptRepo, (r) => r.get(id, a))))?.id).toBe(id);
   });
 
-  it("two parallel requests with one id make one receipt and one round; the other replays", async () => {
+  it("two parallel requests with one id make one receipt and one round; the others replay", async () => {
     const id = newId();
     const results = await Promise.all(Array.from({ length: 5 }, () => ingest(a, id)));
     expect(results.filter((r) => !r.replayed)).toHaveLength(1);
     expect(results.filter((r) => r.replayed)).toHaveLength(4);
     expect(await rowsFor(id)).toEqual({ receipts: 1, rounds: 1, jobs: 1 });
     const winner = results.find((r) => !r.replayed);
-    expect(winner && !winner.replayed && (await stored(winner.receipt.imageObjectKey!))).toBe(true);
+    // Each request stored its own file; the four that didn't insert removed theirs, not the winner's.
+    expect(await objectsOf(a, id)).toEqual([
+      winner && !winner.replayed && winner.receipt.imageObjectKey,
+    ]);
+  });
+
+  it("the same user racing for one id from two workspaces: one receipt, one Conflict, the winner's object kept", async () => {
+    const id = newId();
+    const exits = await Promise.all(
+      [a, a2].map((scope) =>
+        runExit(ingestIdempotent({ scope, fileName: "r.jpg", body: JPEG, limits, receiptId: id })),
+      ),
+    );
+    const won = exits.findIndex(Exit.isSuccess);
+    const lost = exits.findIndex(Exit.isFailure);
+    expect(won).not.toBe(lost);
+    expect(Cause.squash((exits[lost] as Exit.Failure<unknown, unknown>).cause)).toMatchObject({
+      _tag: "Conflict",
+    });
+    expect(await rowsFor(id)).toEqual({ receipts: 1, rounds: 1, jobs: 1 });
+    const kept = await objectsOf(a, id);
+    expect(kept).toHaveLength(1);
+    const row = await run(Effect.flatMap(ReceiptRepo, (r) => r.get(id, [a, a2][won]!)));
+    expect(kept[0]).toBe(row?.imageObjectKey);
+    expect(await stored(kept[0]!)).toBe(true);
+  });
+
+  it("when another user's insert commits while this one waits on it, ON CONFLICT answers a Conflict and removes the file", async () => {
+    const id = newId();
+    // The other user's insert is open and uncommitted, so the lookup finds nothing and this insert blocks on the key.
+    let commit!: () => void;
+    const gate = new Promise<void>((resolve) => (commit = resolve));
+    let held!: () => void;
+    const inserted = new Promise<void>((resolve) => (held = resolve));
+    const holding = db((d) =>
+      d.transaction(async (tx) => {
+        await tx.insert(receipts).values({
+          id,
+          organizationId: b.organizationId,
+          userId: b.userId,
+          status: "processing",
+          fileName: "held.jpg",
+          imageObjectKey: `users/${b.userId}/receipts/${id}-feedbeef.jpg`,
+          fileBytes: JPEG.byteLength,
+          fileMeta: { contentType: "image/jpeg" },
+        });
+        held();
+        await gate;
+      }),
+    );
+    await inserted;
+    const racing = runExit(
+      ingestIdempotent({ scope: a, fileName: "r.jpg", body: JPEG, limits, receiptId: id }),
+    );
+    let blocked = false;
+    for (let waited = 0; !blocked && waited < 10_000; waited += 20) {
+      const { rows } = await db((d) =>
+        d.execute<{ waiting: number }>(
+          sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and query ilike 'insert into "receipts"%'`,
+        ),
+      );
+      blocked = rows[0]!.waiting > 0;
+      if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    commit();
+    await holding;
+    const exit = await racing;
+
+    expect(blocked).toBe(true);
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "Conflict" });
+    expect(await rowsFor(id)).toEqual({ receipts: 1, rounds: 0, jobs: 0 });
+    expect(await objectsOf(a, id)).toEqual([]);
   });
 
   it("two users racing for one id: one receipt, one Conflict, and the loser's object is removed", async () => {
@@ -177,7 +265,7 @@ describe.skipIf(!enabled)("idempotent uploads against Postgres + S3", () => {
       _tag: "Conflict",
     });
     expect(await rowsFor(id)).toEqual({ receipts: 1, rounds: 1, jobs: 1 });
-    expect(await stored(receiptObjectKey(loser.userId, id, "image/jpeg"))).toBe(false);
+    expect(await objectsOf(loser, id)).toEqual([]);
   });
 
   it("charges quota once: a retry succeeds when the user is at the limit", async () => {
@@ -199,7 +287,9 @@ describe.skipIf(!enabled)("idempotent uploads against Postgres + S3", () => {
         receiptId: newId(),
       }),
     );
-    expect(Exit.isFailure(refused)).toBe(true);
+    expect(Exit.isFailure(refused) && Cause.squash(refused.cause)).toMatchObject({
+      _tag: "QuotaExceeded",
+    });
     // The retry is answered, not refused for quota, and doesn't count again.
     expect(
       await run(

@@ -227,7 +227,6 @@ export type QuotaGate = {
 /** A receipt that already holds an upload id: whether it is the caller's, and its state. */
 export type ExistingUpload = {
   mine: boolean;
-  sameUser: boolean;
   id: string;
   status: Receipt["status"];
 };
@@ -464,11 +463,18 @@ async function existingUpload(
     .from(receipts)
     .where(eq(receipts.id, id))
     .limit(1);
-  if (!row) return null;
+  if (!row) {
+    // A deleted receipt leaves its ledger rows, whose unique (receipt_id, round) would fail a re-insert.
+    const [round] = await db
+      .select({ id: ocrRounds.id })
+      .from(ocrRounds)
+      .where(eq(ocrRounds.receiptId, id))
+      .limit(1);
+    return round ? { id, status: "failed", mine: false } : null;
+  }
   return {
     id: row.id,
     status: row.status,
-    sameUser: row.userId === scope.userId,
     mine: row.organizationId === scope.organizationId && row.userId === scope.userId,
   };
 }

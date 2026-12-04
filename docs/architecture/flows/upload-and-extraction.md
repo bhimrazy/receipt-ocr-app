@@ -142,13 +142,14 @@ sequenceDiagram
   participant O as Ocr chain
 
   B->>R: multipart file, mode=instant, x-upload-id
-  R->>R: Origin check, session, scope, capped body read
-  R->>DB: is the upload id taken? (replay: 200 with that receipt, stop)
+  R->>R: Origin check, session, scope
+  R->>DB: is the upload id taken? (replay: 200 with that receipt, stop, body unread)
+  R->>R: capped body read
   R->>Q: enforceUploadQuota (read-only)
   R->>O: ocr.ready (any model with a key?)
   R->>R: sniff type from bytes, max 10 MB
   R->>DB: sum the workspace's file_bytes (read-only)
-  R->>S: put users/{userId}/receipts/{id}.{ext}
+  R->>S: put users/{userId}/receipts/{id}-{nonce}.{ext}
   R->>DB: lock user and workspace, id still free?, count usage, sum file_bytes, insert receipt (id = upload id, ON CONFLICT DO NOTHING) + ocr_rounds round 1 + jobs row
   R->>DB: claim that job (attempt 1, lease 90 s)
   R->>S: get file
@@ -205,34 +206,39 @@ the id, as before. The queue lives in memory with its `File` objects, so a page 
 to persist; the id lasts as long as the file's queue item.
 
 - **Malformed id**: `400`, before the body is read. The id is never trusted for access: it only names a row.
-- **Replay** (same id, same user, same workspace): answered before the quota and OCR checks, with `200`
-  `{ receiptId, status }` (`completed`, `failed` or `processing`, from the receipt's current state), whatever the mode.
-  Nothing is stored, counted (`ocr_rounds` is untouched) or queued, and the job is left to run on its own. The client
-  treats any `2xx` with a `receiptId` as done.
+- **Replay** (same id, same user, same workspace): looked up before the body is read, and before the quota and OCR
+  checks, and answered `200` `{ receiptId, status }` (`completed`, `failed` or `processing`, from the receipt's
+  current state), whatever the mode. Nothing is stored, counted (`ocr_rounds` is untouched) or queued, and the job is
+  left to run on its own. The client treats any `2xx` with a `receiptId` as done.
 - **Another user or workspace holds the id**: `409` "This upload can't be retried. Reload the page and try again." The
-  message and status are the same whoever holds it, so the answer reveals nothing about the receipt, and it is not
-  touched. A fresh id from a reload avoids it; real ids are random, so this is a bug or a probe.
-- **Race**: the lookup before the upload is only a shortcut. The insert transaction takes the user's quota lock,
-  looks the id up again (this covers two requests by the same user), then inserts with `ON CONFLICT (id) DO NOTHING`
-  (this covers two users). Whichever does not insert returns the replay or the conflict, and writes no round or job, so
-  the quota is charged once.
-- **Objects**: the file is stored before the insert, at `users/{userId}/receipts/{id}.{ext}`. Two same-user requests
-  write the same key, so the loser leaves the object where the winner's row points. When a different user wins, the
-  loser's key is its own and is removed on the spot. Only if that request dies between the put and the delete does
-  the object wait for the orphan sweep ([jobs](jobs.md#orphan-sweep)).
+  message and status are the same whoever holds it, so the answer reveals nothing beyond existence, and the receipt
+  is not touched. A fresh id from a reload avoids it; real ids are random, so this is a bug or a probe.
+- **Deleted receipt**: `ocr_rounds` outlives the receipt and its `(receipt_id, round)` is unique, so a re-insert
+  would fail. Any ledger row for the id counts as taken: the answer is the same `409`, and the receipt is not
+  re-created (its `storage.delete` job still targets the old file).
+- **Race**: the early lookup is only a shortcut. The insert transaction takes the user's quota lock, looks the id up
+  again (this covers two requests by the same user), then inserts with `ON CONFLICT (id) DO NOTHING` (this covers two
+  users). Whichever does not insert returns the replay or the conflict, and writes no round or job, so the quota is
+  charged once.
+- **Objects**: the file is stored before the insert, at a key with a per-request nonce:
+  `users/{userId}/receipts/{id}-{nonce}.{ext}`, and the row stores that key. Every request therefore owns its object,
+  and one that does not insert (a replay, a conflict, a refusal, a database error that can't have committed) removes
+  only its own, never the winner's. Receipts made before the nonce keep their `{id}.{ext}` keys; everything reads the
+  key from the row. If the request dies between the put and the remove, the
+  [orphan sweep](jobs.md#orphan-sweep) finds the file: it keeps one only when the row for its id names that exact key.
 
 ```mermaid
 flowchart TD
   req["POST /api/receipts, x-upload-id"] --> valid{"v4 UUID?"}
   valid -- no --> e400[400]
-  valid -- yes --> look{"Receipt with that id?"}
+  valid -- yes --> look{"Receipt or ledger row with that id?"}
   look -- "mine (same user and workspace)" --> r200["200 existing receipt, nothing written"]
-  look -- "someone else's" --> e409[409]
-  look -- none --> put["Quota and OCR checks, store file"]
+  look -- "someone else's, or deleted" --> e409[409]
+  look -- none --> put["Read body, quota and OCR checks, store file under its own nonce key"]
   put --> tx["Transaction under the quota lock:<br/>id taken? else INSERT ON CONFLICT DO NOTHING"]
   tx -- inserted --> ok["round 1 + job: 200 / 202"]
   tx -- "taken meanwhile" --> look2{"Whose?"}
-  look2 -- mine --> r200
+  look2 -- mine --> rm1["200 existing receipt, remove own object"]
   look2 -- other --> rm["409, remove own object"]
 ```
 

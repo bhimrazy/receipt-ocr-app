@@ -29,7 +29,8 @@ const MAX_PARTS = 20;
 /** At most this many orphaned keys go on the run's event, for review. */
 const SAMPLE_KEYS = 20;
 
-const RECEIPT_KEY = /^users\/[^/]+\/receipts\/([^/]+)\.[a-z]+$/;
+/** `<id>.<ext>` (before uploads carried a nonce) or `<id>-<nonce>.<ext>`. */
+const RECEIPT_KEY = /^users\/[^/]+\/receipts\/([0-9a-f-]{36})(?:-[0-9a-f]{8})?\.[a-z]+$/;
 
 /** The receipt id a key was made for, or undefined for a key `receiptObjectKey` didn't make. */
 export const receiptIdOfKey = (key: string) => {
@@ -72,8 +73,9 @@ type SweepResult = {
 
 /**
  * Lists up to `pages` pages of `prefix` after `startAfter` and returns the files older than
- * `olderThan` whose receipt row doesn't exist. A key carries its receipt's id and only that row
- * ever points at it, so a primary-key lookup decides. Cross-workspace on purpose: this is
+ * `olderThan` that no receipt row points at. A key carries its receipt's id, so a primary-key lookup
+ * finds the one row that could; it must name this very key, since a request that lost an
+ * upload-id race leaves a file under the winner's id that no row points at. Cross-workspace on purpose: this is
  * platform maintenance, not a tenant read.
  */
 export const sweepOrphans = (input: {
@@ -111,11 +113,14 @@ export const sweepOrphans = (input: {
       if (candidates.size > 0) {
         const ids = [...new Set(candidates.values())];
         const rows = yield* use((db) =>
-          db.select({ id: receipts.id }).from(receipts).where(inArray(receipts.id, ids)),
+          db
+            .select({ id: receipts.id, key: receipts.imageObjectKey })
+            .from(receipts)
+            .where(inArray(receipts.id, ids)),
         );
-        const existing = new Set(rows.map((r) => r.id));
-        for (const [key, id] of candidates) {
-          if (existing.has(id)) result.referenced += 1;
+        const pointedAt = new Set(rows.map((r) => r.key));
+        for (const [key] of candidates) {
+          if (pointedAt.has(key)) result.referenced += 1;
           else result.orphaned.push(key);
         }
       }

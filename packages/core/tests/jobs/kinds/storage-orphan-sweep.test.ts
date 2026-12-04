@@ -9,8 +9,14 @@ const id = "0b7f3c1e-8a52-4c3f-9d0e-5a1b2c3d4e5f";
 
 describe("receiptIdOfKey", () => {
   it("reads the receipt id from a key receiptObjectKey made", () => {
-    expect(receiptIdOfKey(receiptObjectKey("user-1", id, "image/jpeg"))).toBe(id);
-    expect(receiptIdOfKey(receiptObjectKey("user-1", id, "application/x-unknown"))).toBe(id);
+    expect(receiptIdOfKey(receiptObjectKey("user-1", id, "image/jpeg", "ab12cd34"))).toBe(id);
+    expect(
+      receiptIdOfKey(receiptObjectKey("user-1", id, "application/x-unknown", "ab12cd34")),
+    ).toBe(id);
+  });
+
+  it("still reads a key made before uploads carried a nonce", () => {
+    expect(receiptIdOfKey(`users/user-1/receipts/${id}.jpg`)).toBe(id);
   });
 
   it("rejects any other key, so the sweep never deletes it", () => {
