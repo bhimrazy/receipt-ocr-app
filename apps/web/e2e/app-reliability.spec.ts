@@ -109,9 +109,11 @@ test("signing out mid-batch asks before dropping the files still waiting", async
   await expect(confirm).toBeHidden();
   await expect(page).toHaveURL(/\/app$/);
 
+  // The menu may still be open behind the dialog; close it so the next open starts clean.
   const signOut = page.getByRole("menuitem", { name: "Sign out" });
-  if (!(await signOut.isVisible()))
-    await page.getByRole("button", { name: "Account menu" }).click();
+  await page.keyboard.press("Escape");
+  await expect(signOut).toBeHidden();
+  await page.getByRole("button", { name: "Account menu" }).click();
   await signOut.click();
   await confirm.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("/");
