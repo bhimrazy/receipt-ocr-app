@@ -331,6 +331,86 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     expect(await deleteJobs(rex.organizationId)).toEqual([]);
   });
 
+  /** Runs `body` while a trigger runs `sql` once per receipt row deleted from `organizationId`. */
+  async function duringBatches<A>(organizationId: string, action: string, body: () => Promise<A>) {
+    const fn = `adm_mid_${Date.now()}`;
+    await db(async (d) => {
+      await d.execute(
+        sql.raw(`create function ${fn}() returns trigger language plpgsql as $$
+          begin if old.organization_id = '${organizationId}' then ${action} end if;
+          return old; end $$`),
+      );
+      await d.execute(
+        sql.raw(
+          `create trigger ${fn} before delete on receipts for each row execute function ${fn}()`,
+        ),
+      );
+    });
+    try {
+      return await body();
+    } finally {
+      await db(async (d) => {
+        await d.execute(sql.raw(`drop trigger if exists ${fn} on receipts`));
+        await d.execute(sql.raw(`drop function if exists ${fn}()`));
+      });
+    }
+  }
+
+  it("an invitation accepted mid-batch can't keep an emptied workspace alive", async () => {
+    const sam = await createUser("sam");
+    const joiner = await createUser("sam-joiner");
+    await upload(sam);
+    await db((d) =>
+      d.insert(invitation).values({
+        id: `${tag}-inv-sam`,
+        organizationId: sam.organizationId,
+        email: `${joiner.userId}@example.com`,
+        role: "owner",
+        expiresAt: new Date(Date.now() + 86_400_000),
+        inviterId: sam.userId,
+      }),
+    );
+    // The batches see no pending invitation (closed by the check), and the joiner arrives anyway.
+    const result = await duringBatches(
+      sam.organizationId,
+      `if exists (select 1 from invitation where organization_id = old.organization_id) then
+         raise exception 'invitation still open'; end if;
+       insert into member (id, organization_id, user_id, role, created_at)
+       select '${tag}-m-joiner', old.organization_id, '${joiner.userId}', 'owner', now()
+       where not exists (select 1 from member where id = '${tag}-m-joiner');`,
+      () => run(prepareUserDeletion(sam.userId, auditor)),
+    );
+    expect(result).toEqual({ workspacesDeleted: 1, files: 1 });
+    expect(await workspaceExists(sam.organizationId)).toBe(false);
+    expect(await workspaceExists(joiner.organizationId)).toBe(true);
+    expect(await auditRows("user.delete_started", sam.userId)).toMatchObject([
+      { metadata: { workspaces: 1, receipts: 1, files: 1 } },
+    ]);
+    expect(await auditRows("user.delete", sam.userId)).toHaveLength(1);
+  });
+
+  it("a refusal at the final check is audited with what the batches deleted", async () => {
+    const tess = await createUser("tess");
+    const shared = await createUser("tess-shared");
+    // Tess co-owns a shared workspace; mid-batch the other owner steps down, which blocks her.
+    await join(tess.userId, shared.organizationId, "owner");
+    await upload(tess);
+    const exit = await duringBatches(
+      tess.organizationId,
+      `update member set role = 'member'
+         where organization_id = '${shared.organizationId}' and user_id = '${shared.userId}';`,
+      () => runExit(prepareUserDeletion(tess.userId, auditor)),
+    );
+    expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("Conflict");
+    expect(await workspaceExists(tess.organizationId)).toBe(true);
+    expect(await auditRows("user.delete", tess.userId)).toHaveLength(0);
+    expect(await auditRows("user.delete_started", tess.userId)).toMatchObject([
+      { metadata: { workspaces: 1, receipts: 1, files: 1 } },
+    ]);
+    // The batch committed its files' deletion job; the refusal doesn't strand them.
+    expect((await deleteJobs(tess.organizationId)).flatMap((job) => job.keys)).toHaveLength(1);
+  });
+
   it("splits a large workspace's files into storage.delete jobs of at most MAX_BULK_DELETE keys", async () => {
     const olga = await createUser("olga");
     await db((d) =>

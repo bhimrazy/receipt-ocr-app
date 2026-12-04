@@ -206,9 +206,14 @@ the rows did; the job retries until the bucket answers. A user's delete (one rec
 queues one job. A workspace delete (`deleteWorkspace`: the owner through Better Auth or an admin) and account deletion
 (`prepareUserDeletion`, for the workspaces only that user belongs to) first run their checks, then delete the
 receipts in transactions of 1,000 (`MAX_BULK_DELETE`), each queueing its files' job, so a full workspace never has to
-cascade through every receipt and item in one statement under the 10 s timeout. The final transaction checks again,
-locks the organization rows so no receipt is added meanwhile, queues the files of any receipt that landed between
-batches and deletes the workspace. On ingest, the just-stored object is removed whenever the insert can't have
+cascade through every receipt and item in one statement under the 10 s timeout. The checking transaction locks the
+organization rows, deletes their pending invitations (so none is accepted mid-batch) and, for an admin, writes a
+`<action>_started` audit row with the receipt count, so batches never commit unaudited. The final transaction checks
+again, locks the organization rows so no receipt is added meanwhile, queues the files of any receipt that landed
+between batches and deletes the workspace. Account deletion deletes the workspaces the first check found solo even if
+someone joined during the batches, rather than leave them emptied; a refusal there (a subscription that started
+charging, a co-owner who stepped down) leaves the account with its receipts already gone and the started row as the
+record. On ingest, the just-stored object is removed whenever the insert can't have
 committed: a quota refusal, or any failure before the transaction's last statement finished. A failure while
 committing (`DbError.atCommit`) keeps the object unless Postgres answered with a SQLSTATE outside class 08 (a
 rollback); a timeout, a lost socket or a pooler's connection error may have committed, so `receipt.ingest_unknown`
