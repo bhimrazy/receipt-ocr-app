@@ -9,10 +9,10 @@ import { reportBoundaryError } from "@/lib/telemetry/client-errors";
 /** Shown when an admin page fails to load, usually a database error. */
 export default function AdminError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     console.error(
@@ -37,7 +37,7 @@ export default function AdminError({
         problem, so trying again often works. Nothing was changed.
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <Button onClick={reset}>
+        <Button onClick={() => retry()}>
           <RotateCw aria-hidden="true" />
           Try again
         </Button>

@@ -4,6 +4,7 @@ import { Button } from "@receipt-ocr/ui/components/button";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { settleAction } from "@/lib/api-request";
 import { sendVerificationAction } from "@/app/app/settings/security/actions";
 
 /** After a send, so a second click doesn't spend the hourly cap on a link that's still on its way. */
@@ -30,7 +31,7 @@ export function ResendVerificationButton({
 
   async function send() {
     setPending(true);
-    const result = await sendVerificationAction();
+    const result = await settleAction(sendVerificationAction());
     setPending(false);
     if (!result.ok) return setMessage({ ok: false, text: result.error });
     if (result.alreadyVerified) {

@@ -10,7 +10,7 @@ The receipt page shows **Try again** when the receipt is `failed` (or stale, see
 ([`receipt-result.tsx`](../../../apps/web/components/receipt-result.tsx)). The server checks the same rules again; the
 button is only a hint.
 
-A receipt is **stale** when it is still `uploaded` or `processing` five minutes after its last update and has no live
+A receipt is **stale** when it is still `uploaded` or `processing` 12 minutes (`STALE_AFTER_MS`) after its last update and has no live
 job (`STALE_AFTER_MS`): no job at all, or an orphaned one that nothing has run
 ([orphaned jobs](jobs.md#orphaned-jobs)). Stale is computed on read: lists, counts and the detail page show it as
 `failed` with "Reading this receipt took too long", and a retry may claim it. While a job is queued or retrying, the

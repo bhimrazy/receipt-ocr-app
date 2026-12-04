@@ -112,7 +112,7 @@ Steps in words:
 4. **Apply.** [`applyBillingEvent`](../../../packages/core/src/billing/service.ts) writes the normalized fields to
    `billing_subscriptions`. The job kind is in
    [`kinds/billing-apply.ts`](../../../packages/core/src/jobs/kinds/billing-apply.ts) (8 attempts, 30 s lease, backoff
-   5 s up to 10 min). A database error is retried. A stored payload the schema refuses is dead at once (no retries) and
+   5 s up to 30 min). A database error is retried. A stored payload the schema refuses is dead at once (no retries) and
    shows in the admin jobs list.
 5. **Plan.** The next upload reads `workspacePlan` fresh from the database (not the session cache), so a webhook or an
    admin change applies at once.

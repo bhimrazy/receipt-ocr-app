@@ -130,6 +130,11 @@ test("offline, the screen stays, a bar says so, and links wait for the connectio
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Receipts" })
     .click();
+  // The file still waiting to be scanned would be dropped, so leaving asks first.
+  await page
+    .getByRole("alertdialog", { name: "Leave and drop 1 receipt?" })
+    .getByRole("button", { name: "Leave" })
+    .click();
   await expect(page).toHaveURL(/\/app\/receipts$/);
 });
 

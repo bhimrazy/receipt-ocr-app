@@ -4,12 +4,13 @@
 #   docker build -f docker/Dockerfile.prod -t receipt-ocr-web .
 # The `builder` stage doubles as the migration runner (see docker-compose.yml).
 
-# Pinned by digest (multi-arch index of oven/bun:1.4.4-alpine, built 2026-10-22).
-FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS base
+# Pinned by digest (multi-arch index of oven/bun:1.4.5-alpine, pushed 2026-11-19).
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS base
 WORKDIR /repo
 
 FROM base AS builder
-# Manifests first so the install layer is reused until a dependency changes.
+# Manifests first so the install layer is reused until a dependency changes. List every workspace
+# package: a frozen install fails on one that bun.lock names but isn't here (CI's docker job catches it).
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/web/package.json apps/web/
 COPY packages/ai/package.json packages/ai/
@@ -20,12 +21,13 @@ COPY packages/db/package.json packages/db/
 COPY packages/email/package.json packages/email/
 COPY packages/storage/package.json packages/storage/
 COPY packages/ui/package.json packages/ui/
+COPY packages/vision/package.json packages/vision/
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
 
 COPY . .
 # Read by next.config.ts at build: a valid DSN builds browser error reporting in (a DSN is
-# public); the commit names the release. Both optional, and kept to this stage: the runtime
-# image takes SENTRY_DSN from its own environment for server reporting.
+# public); the commit names the release. Both optional. The runtime image takes SENTRY_DSN from
+# its own environment for server reporting; the commit is copied into it below.
 #   docker build --build-arg SENTRY_DSN=... --build-arg GIT_COMMIT_SHA=$(git rev-parse HEAD) ...
 ARG SENTRY_DSN=""
 ARG GIT_COMMIT_SHA=""
@@ -46,8 +48,15 @@ ENV NODE_ENV=production \
 
 RUN addgroup -S -g 1001 nextjs && adduser -S -u 1001 -G nextjs nextjs
 
+# /api/health reports this commit; empty reports none. Declared after the user layer, which then
+# stays cached across commits.
+ARG GIT_COMMIT_SHA=""
+ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
+
 COPY --from=builder --chown=nextjs:nextjs /repo/apps/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nextjs /repo/apps/web/.next/static ./apps/web/.next/static
+# The standalone output leaves out public/ (sw.js, offline page, icons, splash screens).
+COPY --from=builder --chown=nextjs:nextjs /repo/apps/web/public ./apps/web/public
 
 USER nextjs
 EXPOSE 3000

@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 /**
  * Runs the job queue once: reaps expired leases, then claims and runs due
  * jobs within a time and job budget. Called by Vercel Cron (GET, daily) and
- * Supabase pg_cron through pg_net (POST, every minute) with
+ * Supabase pg_cron through pg_net (POST, every 5 minutes; see STALE_AFTER_MS) with
  * `Authorization: Bearer $CRON_SECRET`. It sees every workspace's jobs, so
  * the secret is the only gate: a missing one refuses everything.
  */

@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { withStepUp } from "@/components/step-up/step-up";
 import {
   FREE_FAILED_ROUNDS,
@@ -132,7 +133,7 @@ export function PlanLimitsForm({ current, defaults }: { current: PlanTable; defa
     event.preventDefault();
     setPending(true);
     setError(null);
-    const result = await withStepUp(() => savePlansAction(toTable(draft)));
+    const result = await withStepUp(() => settleAction(savePlansAction(toTable(draft))));
     setPending(false);
     if (!result.ok) {
       setError(result.error);

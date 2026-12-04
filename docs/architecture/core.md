@@ -127,7 +127,7 @@ stateDiagram-v2
   failed --> [*]: 3 rounds used
 ```
 
-"Stale" is computed when reading, not written: a row still `processing` five minutes after `updated_at` with no live
+"Stale" is computed when reading, not written: a row still `processing` 12 minutes after `updated_at` with no live
 job (none, or an orphaned one, see [Background jobs](flows/jobs.md#orphaned-jobs)) is shown as `failed` with a "took
 too long" message and can be retried (`STALE_AFTER_MS` in [`jobs/live.ts`](../../packages/core/src/jobs/live.ts)).
 While its job is queued or running, a receipt reads as `processing` however long it waits.
@@ -160,12 +160,12 @@ comes from a log of every attempt that is never edited or deleted. Usage is coun
 default, how it is counted and the check order are in the single
 [Plans and limits table](flows/billing.md#plans-and-limits); in short:
 
-| Window                           | Counts                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A workspace's UTC day and month  | Rounds of the workspace's plan in that workspace, whoever uploaded them, plus the uploader's own rounds of that plan whose workspace was deleted (Free 20 a day and 50 a month, Pro 200 and 500): distinct receipts with a successful call, plus rounds still in flight (their job is live, or no calls yet and under 5 minutes old), plus finished failed paid rounds beyond the first 5 per window |
-| Free pool, UTC day               | Every `free` round started by anyone, failed ones included (default 300)                                                                                                                                                                                                                                                                                                                             |
-| A user's last 60 seconds         | Every round started, failed or not                                                                                                                                                                                                                                                                                                                                                                   |
-| Global UTC day (`OCR_DAILY_CAP`) | Every round started by anyone, plus every automatic retry attempt that called a model; only counted when the cap is set                                                                                                                                                                                                                                                                              |
+| Window                           | Counts                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A workspace's UTC day and month  | Rounds of the workspace's plan in that workspace, whoever uploaded them, plus the uploader's own rounds of that plan whose workspace was deleted (Free 20 a day and 50 a month, Pro 200 and 500): distinct receipts with a successful call, plus rounds still in flight (their job is live, or no calls yet and under 12 minutes old), plus finished failed paid rounds beyond the first 5 per window |
+| Free pool, UTC day               | Every `free` round started by anyone, failed ones included (default 300)                                                                                                                                                                                                                                                                                                                              |
+| A user's last 60 seconds         | Every round started, failed or not                                                                                                                                                                                                                                                                                                                                                                    |
+| Global UTC day (`OCR_DAILY_CAP`) | Every round started by anyone, plus every automatic retry attempt that called a model; only counted when the cap is set                                                                                                                                                                                                                                                                               |
 
 - A round row is written when the upload or retry is accepted, in the same transaction as the quota check, under
   `pg_advisory_xact_lock(7301, hashtext(user_id))` and, on a workspace-scoped plan, the workspace lock
@@ -188,9 +188,9 @@ default, how it is counted and the check order are in the single
 - All steps share a 50 s deadline (`OCR_DEADLINE_MS`), well under the receipt job's 90 s lease. Each step gets
   `min(step.timeoutMs, time left)`, and no step starts with under 2 s left.
 - Inside one step the AI SDK retries once (`STEP_MAX_RETRIES = 1`).
-- `timeout`, `rate-limited`, `provider-error`, `not-configured`, `refused` and `unsupported-file` fall through to the
-  next model. `invalid-output` and `bad-image` stop the chain: the image is usually the problem, and another model
-  would cost another call.
+- `timeout`, `rate-limited`, `provider-error`, `not-configured`, `refused`, `unsupported-file` and `invalid-output`
+  fall through to the next model (a weaker model's output can break the schema where the next one does not).
+  `bad-image` stops the chain: the image is the problem, and another model would cost another call.
 - Every attempt, successful or not, is returned with its kind, latency and usage, and becomes an `ocr_calls` row.
 
 **Settings fail closed.** A missing, invalid or unreadable `app_settings` row falls back to code defaults, never to
@@ -204,8 +204,16 @@ workspace (`FOR UPDATE`) so the "at least one owner" check can't race another ad
 `storage.delete` jobs with the object keys in the transaction that deletes the rows, so the files go if and only if
 the rows did; the job retries until the bucket answers. A user's delete (one receipt or many, `ReceiptRepo.removeMany`)
 queues one job. A workspace delete (`deleteWorkspace`: the owner through Better Auth or an admin) and account deletion
-(`prepareUserDeletion`, for the workspaces only that user belongs to) lock the organization rows, so no receipt is
-added meanwhile, and queue one job per 1,000 keys (`MAX_BULK_DELETE`). On ingest, the just-stored object is removed whenever the insert can't have
+(`prepareUserDeletion`, for the workspaces only that user belongs to) first run their checks, then delete the
+receipts in transactions of 1,000 (`MAX_BULK_DELETE`), each queueing its files' job, so a full workspace never has to
+cascade through every receipt and item in one statement under the 10 s timeout. The checking transaction locks the
+organization rows, deletes their pending invitations (so none is accepted mid-batch) and, for an admin, writes a
+`<action>_started` audit row with the receipt count, so batches never commit unaudited. The final transaction checks
+again, locks the organization rows so no receipt is added meanwhile, queues the files of any receipt that landed
+between batches and deletes the workspace. Account deletion deletes the workspaces the first check found solo even if
+someone joined during the batches, rather than leave them emptied; a refusal there (a subscription that started
+charging, a co-owner who stepped down) leaves the account with its receipts already gone and the started row as the
+record. On ingest, the just-stored object is removed whenever the insert can't have
 committed: a quota refusal, or any failure before the transaction's last statement finished. A failure while
 committing (`DbError.atCommit`) keeps the object unless Postgres answered with a SQLSTATE outside class 08 (a
 rollback); a timeout, a lost socket or a pooler's connection error may have committed, so `receipt.ingest_unknown`
@@ -258,9 +266,12 @@ Add a method to the `ReceiptRepo` tag type and its `Live` implementation. Start 
 
 ### Change a quota rule
 
-Change `usedSql` or `countUsage` in [`usage.ts`](../../packages/core/src/usage.ts) and the decision in
-`decideQuota` ([`quota.ts`](../../packages/core/src/quota.ts)). Keep counting from the ledger, not `receipts`. Update
-[`quota.test.ts`](../../packages/core/tests/quota.test.ts), the receipts integration test, and the table above.
+Change `roundOutcomes` (what each round is: counted, a paid failure) or `usedOf` (how a window adds them up) in
+[`usage.ts`](../../packages/core/src/usage.ts), and the decision in `decideQuota`
+([`quota.ts`](../../packages/core/src/quota.ts)). Keep counting from the ledger, not `receipts`, and keep each round's
+calls read through the LATERAL aggregate, so the plan probes the round's calls and never scans the platform's. Update
+[`quota.test.ts`](../../packages/core/tests/quota.test.ts), [`usage.int.test.ts`](../../packages/core/tests/usage.int.test.ts),
+the receipts integration test, and the table above.
 
 ### Add a failure kind that should fall back
 

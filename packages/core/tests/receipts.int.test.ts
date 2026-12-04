@@ -481,9 +481,17 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     const repo = <A>(f: (r: typeof ReceiptRepo.Service) => Effect.Effect<A, unknown>) =>
       run(Effect.flatMap(ReceiptRepo, f) as Effect.Effect<A, never, AppServices>);
     const asRole = (role: string) => ({ organizationId: a.organizationId, userId: b.userId, role });
+    // Read already: an edit to a receipt still being read is refused for every role.
+    const settled = async (id: string) => {
+      await dropJob(id);
+      await db((d) => d.update(receipts).set({ status: "completed" }).where(eq(receipts.id, id)));
+      return id;
+    };
     const seed = async () =>
-      (await run(ingestUpload({ scope: a, fileName: "policy.jpg", body: JPEG, limits }))).receipt
-        .id;
+      settled(
+        (await run(ingestUpload({ scope: a, fileName: "policy.jpg", body: JPEG, limits }))).receipt
+          .id,
+      );
     const removed = async (id: string, scope: ReturnType<typeof asRole>) => {
       const result = await repo((r) => r.removeMany(scope, { ids: [id] }));
       return result.kind === "deleted" ? result.deleted.length : -1;
@@ -496,9 +504,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     ).toBe(false);
     expect(await removed(alices, asRole("member"))).toBe(0);
     expect((await repo((r) => r.get(alices, a)))?.merchant).not.toBe("=HYPERLINK()");
-    const own = (
-      await run(ingestUpload({ scope: asRole("member"), fileName: "m.jpg", body: JPEG, limits }))
-    ).receipt.id;
+    const own = await settled(
+      (await run(ingestUpload({ scope: asRole("member"), fileName: "m.jpg", body: JPEG, limits })))
+        .receipt.id,
+    );
     expect(await repo((r) => r.update(own, asRole("member"), { merchant: "Mine" }))).toBe(true);
     expect(await removed(own, asRole("member"))).toBe(1);
 
@@ -514,6 +523,41 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       expect(await removed(id, asRole(role))).toBe(1);
     }
     await run(deleteReceipt({ receiptId: alices, scope: a }));
+  });
+
+  it("refuses an edit while the receipt is being read, so the result can't overwrite it", async () => {
+    const reading = (
+      await run(ingestUpload({ scope: a, fileName: "reading.jpg", body: JPEG, limits }))
+    ).receipt.id;
+    const edit = () =>
+      runExit(Effect.flatMap(ReceiptRepo, (r) => r.update(reading, a, { merchant: "Mine" })));
+    const refused = await edit();
+    expect(Exit.isFailure(refused) && JSON.stringify(refused.cause)).toContain("Conflict");
+    expect((await run(Effect.flatMap(ReceiptRepo, (r) => r.get(reading, a))))?.merchant).not.toBe(
+      "Mine",
+    );
+
+    // Once it reads as failed (no live job, too old), the edit goes through.
+    await dropJob(reading);
+    await db((d) =>
+      d
+        .update(receipts)
+        .set({ updatedAt: new Date(Date.now() - STALE_AFTER_MS - 1000) })
+        .where(eq(receipts.id, reading)),
+    );
+    expect(await edit()).toMatchObject({ _tag: "Success", value: true });
+    // The edit stores it as failed, so it doesn't look live again: a second edit and Retry work.
+    const saved = await run(Effect.flatMap(ReceiptRepo, (r) => r.get(reading, a)));
+    expect([saved?.status, saved?.merchant]).toEqual(["failed", "Mine"]);
+    expect(await edit()).toMatchObject({ _tag: "Success", value: true });
+    const quota = await gate();
+    expect(
+      await run(Effect.flatMap(ReceiptRepo, (r) => r.claimRetry(reading, a, quota))),
+    ).toMatchObject({ kind: "claimed" });
+    // Being read again, it refuses edits until the new round ends.
+    const again = await edit();
+    expect(Exit.isFailure(again) && JSON.stringify(again.cause)).toContain("Conflict");
+    await run(deleteReceipt({ receiptId: reading, scope: a }));
   });
 
   it("L3: a non-UUID receipt id is simply not found", async () => {
@@ -653,9 +697,12 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       await run(ingestUpload({ scope: member, fileName: "members.jpg", body: JPEG, limits }))
     ).receipt.id;
 
-    // Still processing: even its uploader can't review it yet.
+    // Still processing: even its uploader can't review or edit it yet.
     expect(await repo((r) => r.setReviewed(id, member, true))).toBe(false);
-    expect(await repo((r) => r.update(id, member, { category: "Other" }))).toBe(true);
+    const edit = await runExit(
+      Effect.flatMap(ReceiptRepo, (r) => r.update(id, member, { category: "Other" })),
+    );
+    expect(Exit.isFailure(edit) && JSON.stringify(edit.cause)).toContain("Conflict");
     expect((await repo((r) => r.get(id, a)))?.reviewedAt).toBeNull();
     await extract(id);
 

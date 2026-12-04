@@ -218,8 +218,8 @@ How the ledger is used:
   any model ran (no stored file, nothing configured). A step skipped before any request (`unsupported-file`, e.g.
   HEIC on Claude) also has a null model, with its provider and step kept: `model is not null` means "a model was
   called" to quota, the global cap, latency and cost rollups, and a skip costs nothing.
-- `ocr_rounds.plan` is the plan of the workspace when the round was accepted (`free` by default). Free usage counts a
-  user's `free` rounds across all workspaces; Pro usage counts a workspace's `pro` rounds. See
+- `ocr_rounds.plan` is the plan of the workspace when the round was accepted (`free` by default). Usage is per
+  workspace on both plans (`DEFAULT_PLANS`): a workspace's `free` or `pro` rounds, whoever uploaded them. See
   [Plans and limits](flows/billing.md#plans-and-limits).
 - Quota, the global daily cap and cost rollups read only these two tables. See
   [core: quota ledger semantics](core.md#design-principles-and-invariants).
@@ -255,7 +255,11 @@ the values: readers show a generic line for a code they don't know.
 
 Every completed receipt shows one review state, the same in the list, the receipt page, the list's filter and Home:
 **Needs review** (above), **Not reviewed** (no reasons, `reviewed_at` null) or **Reviewed** (`reviewed_at` set).
-**Possible duplicate** shows beside any of them while `review_reasons` holds `possible_duplicate`.
+**Possible duplicate** shows beside any of them while `review_reasons` holds `possible_duplicate`. Completion takes a
+per-workspace advisory lock (`LOCK_NAMESPACES.duplicates`, 7307) before it looks for copies, so two copies of one bill
+that finish reading together run one after the other and the second is flagged. An edit is refused (409) while the
+receipt is still being read, since completion writes every field. An edit to a stale round stores it as `failed`, the
+state it already reads as, so the edit doesn't make it look live again and block Retry.
 
 **Recheck** (`receipt.recheck`, [`packages/core/src/recheck.ts`](../../packages/core/src/recheck.ts)) recomputes
 `review_reasons` for every completed receipt from its stored fields and items, with no model call: keyset batches of

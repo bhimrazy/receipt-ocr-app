@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { withStepUp } from "@/components/step-up/step-up";
 import { clearSharedFiles } from "@/lib/share-target";
 import type { PlanTable } from "@receipt-ocr/core/plans";
@@ -68,8 +69,11 @@ const plural = (count: number, one: string) => `${n(count)} ${one}${count === 1 
  * Toast on success; the error string keeps a dialog open and shows inline. No `success` when the
  * action redirects out of the admin panel, where the toast would be lost.
  */
-async function settle(call: () => Promise<ActionResult>, success?: string): Promise<string | void> {
-  const result = await withStepUp(call);
+async function runAdminAction(
+  call: () => Promise<ActionResult>,
+  success?: string,
+): Promise<string | void> {
+  const result = await withStepUp(() => settleAction(call()));
   if (!result.ok) return result.error;
   if (success) notify.success(success);
 }
@@ -131,7 +135,7 @@ export function AccountControls({
                     : `Their workspaces go back to Free unless they have their own subscription: ${allowance(limits)}, ${allowanceOwner(limits)}, and ${n(limits.workspaces)} owned ${limits.workspaces === 1 ? "workspace" : "workspaces"}. Paid subscriptions aren't touched.`,
                 confirmLabel: "Change plan",
                 onConfirm: () =>
-                  settle(
+                  runAdminAction(
                     () => setPlanAction({ userId: user.id, plan: next }),
                     `Moved ${who} to ${next === "pro" ? "Pro" : "Free"}`,
                   ),
@@ -174,7 +178,7 @@ export function AccountControls({
                 confirmLabel: toAdmin ? "Make admin" : "Remove admin access",
                 destructive: !toAdmin,
                 onConfirm: () =>
-                  settle(
+                  runAdminAction(
                     () => setRoleAction({ userId: user.id, role: next as "user" | "admin" }),
                     toAdmin ? `Made ${who} an admin` : `Removed admin access for ${who}`,
                   ),
@@ -213,7 +217,7 @@ export function AccountControls({
                   description: "The old link stops working. The new one is valid for one hour.",
                   confirmLabel: "Send email",
                   onConfirm: () =>
-                    settle(
+                    runAdminAction(
                       () => resendVerificationAction({ userId: user.id }),
                       `Sent a verification email to ${who}`,
                     ),
@@ -309,7 +313,10 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
                   description: "They can sign in again straight away.",
                   confirmLabel: "Lift ban",
                   onConfirm: () =>
-                    settle(() => unbanUserAction({ userId: user.id }), `Lifted the ban on ${who}`),
+                    runAdminAction(
+                      () => unbanUserAction({ userId: user.id }),
+                      `Lifted the ban on ${who}`,
+                    ),
                 })
               }
               size="sm"
@@ -359,7 +366,7 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
                 confirmText: who,
                 destructive: true,
                 onConfirm: (typed) =>
-                  settle(
+                  runAdminAction(
                     () => deleteUserAction({ userId: user.id, confirm: typed }),
                     `Deleted ${who}`,
                   ),
@@ -383,7 +390,7 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
         minLength={3}
         onOpenChange={setBanOpen}
         onSubmit={(reason) =>
-          settle(
+          runAdminAction(
             () =>
               banUserAction({
                 userId: user.id,
@@ -427,7 +434,7 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
         minLength={10}
         onOpenChange={setResetOpen}
         onSubmit={(reason) =>
-          settle(
+          runAdminAction(
             () => resetTwoFactorAction({ userId: user.id, reason }),
             `Reset two-step sign-in for ${who}`,
           )
@@ -444,7 +451,7 @@ export function DangerZone({ user, isSelf }: { user: ActionUser; isSelf: boolean
         minLength={10}
         onOpenChange={setImpersonateOpen}
         onSubmit={(reason) =>
-          settle(() =>
+          runAdminAction(() =>
             clearSharedFiles().then(() => impersonateUserAction({ userId: user.id, reason })),
           )
         }

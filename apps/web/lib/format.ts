@@ -76,6 +76,13 @@ export function formatMoney(
   return `${currency.toUpperCase()} ${amount.toFixed(2)}`;
 }
 
+/** An amount with no currency symbol, for a receipt whose currency was not read. */
+export function formatAmount(value: string | number | null | undefined): string | null {
+  const amount = toNumber(value);
+  if (amount === null) return null;
+  return amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 /** Legacy: 0–1 confidence as a percentage, missing as 0%. */
 export function pct(value?: string | number | null) {
   const amount = Number(value ?? 0);

@@ -145,9 +145,9 @@ killed at its time limit. Two things cover that until a worker or cron drain exi
    claim anyway. A job nobody polls for waits for the next drain.
 2. A job stops counting as live (`liveReceiptJob` in [`live.ts`](../../../packages/core/src/jobs/live.ts), one SQL
    fragment for the stale rule, the quota rule and receipt lookups) only when it is really orphaned:
-   - queued, past its `run_at` by more than 5 minutes, **and** no unfiltered tick serving its kind has run anywhere for
-     5 minutes, so nothing is draining that kind at all (a kind no handler serves ages out this way too); or
-   - running with its lease expired more than 5 minutes ago.
+   - queued, past its `run_at` by more than 12 minutes (`STALE_AFTER_MS`), **and** no unfiltered tick serving its kind has run anywhere for
+     12 minutes, so nothing is draining that kind at all (a kind no handler serves ages out this way too); or
+   - running with its lease expired more than 12 minutes ago.
 
    A job that is only waiting its turn (a backlog, its owner at the running cap, a pause) stays live, because ticks
    keep running, so its receipt reads as processing and its round keeps holding quota. An orphaned job's receipt
@@ -167,7 +167,7 @@ never the address or content).
 `billing.apply_event` ([`kinds/billing-apply.ts`](../../../packages/core/src/jobs/kinds/billing-apply.ts)) applies one
 stored Paddle webhook (`billing_events` row) to `billing_subscriptions`. The payload is the event row id only. It is
 enqueued in the same transaction that stores the event, with the idempotency key `billing:event:<id>`, and started with
-`after()` right after the webhook response. Up to 8 attempts (30 s lease, backoff 5 s doubling to 10 min). A database
+`after()` right after the webhook response. Up to 8 attempts (30 s lease, backoff 5 s doubling to 30 min). A database
 error retries; the outcome (`applied`, `stale`, `ignored`, `unmatched`) is logged. See [Billing](billing.md).
 
 `billing.refund_wait_check` ([`kinds/billing-refund-check.ts`](../../../packages/core/src/jobs/kinds/billing-refund-check.ts))

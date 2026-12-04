@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
+import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
 import { authErrorMessage, twoFactorRestart } from "@/lib/auth-errors";
@@ -58,9 +59,11 @@ export function TwoFactorForm({
     submitting.current = true;
     setPending(true);
     setError(null);
-    const { error: verifyError } = backup
-      ? await authClient.twoFactor.verifyBackupCode({ code: value, trustDevice: trust })
-      : await authClient.twoFactor.verifyTotp({ code: value, trustDevice: trust });
+    const { error: verifyError } = await settle(
+      backup
+        ? authClient.twoFactor.verifyBackupCode({ code: value, trustDevice: trust })
+        : authClient.twoFactor.verifyTotp({ code: value, trustDevice: trust }),
+    );
     if (verifyError) {
       submitting.current = false;
       setPending(false);

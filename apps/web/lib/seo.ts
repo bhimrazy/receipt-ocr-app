@@ -5,16 +5,16 @@ import { SITE_NAME, siteUrl } from "@/lib/site";
  * Home page title and description, also the site-wide defaults. "Receipt scanner" is the term
  * people search for (receipt OCR lives in the brand); the rest names what comes out. Google shows
  * about 60 title and 155 description characters, so each fact is pulled from the site's own copy.
- * Outputs are CSV and JSON only: nothing writes .xlsx, so Excel is never named.
+ * Output is CSV only: nothing writes .xlsx, so Excel is never named.
  */
-export const homeTitle = `Receipt Scanner: Extract Data to CSV & JSON · ${SITE_NAME}`;
+export const homeTitle = `Receipt Scanner: Extract Data to CSV · ${SITE_NAME}`;
 export const homeDescription =
-  "Free receipt scanner: turn photos and PDFs into structured data (merchant, date, line items, tax, total) with review flags. Export CSV or copy JSON.";
+  "Free receipt scanner: turn photos and PDFs into structured data (merchant, date, line items, tax, total) with review flags. Export to CSV.";
 
 // The root opengraph-image. A page's own `openGraph` drops the inherited file image, so it is
 // named here; a segment with its own opengraph-image file still overrides this.
 /** Alt text for the root Open Graph image; must describe what `app/opengraph-image.tsx` draws. */
-export const OG_IMAGE_ALT = `${SITE_NAME}: turn receipt photos into structured data, exported as CSV or JSON`;
+export const OG_IMAGE_ALT = `${SITE_NAME}: turn receipt photos into structured data, exported as CSV`;
 
 const DEFAULT_IMAGE = {
   url: "/opengraph-image",
@@ -105,7 +105,7 @@ const APP_FEATURES = [
   "Lines that don't add up are marked",
   "Totals that do not add up are flagged for review",
   "Searchable receipt history",
-  "CSV export and JSON copy",
+  "CSV export",
   "Shared workspaces",
 ] as const;
 

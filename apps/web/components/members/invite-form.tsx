@@ -1,5 +1,6 @@
 "use client";
 
+import { settle } from "@/lib/api-request";
 import { Alert } from "@receipt-ocr/ui/components/alert";
 import { Button } from "@receipt-ocr/ui/components/button";
 import {
@@ -51,7 +52,7 @@ export function InviteForm({ organizationId, room }: { organizationId: string; r
     setError(null);
     setInviting(true);
     const { data, error: inviteError } = await withStepUp(
-      () => authClient.organization.inviteMember({ email: trimmed, role, organizationId }),
+      () => settle(authClient.organization.inviteMember({ email: trimmed, role, organizationId })),
       "workspace.transfer_ownership",
     );
     setInviting(false);

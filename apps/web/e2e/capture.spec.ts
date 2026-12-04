@@ -969,7 +969,10 @@ test("without getUserMedia, Take photos opens the phone's camera app", async ({ 
   await page.goto("/app");
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Take photos" }).click();
-  await (await chooser).setFiles(receipt);
+  const camera = await chooser;
+  // The camera input, not the plain picker that the drop zone opens.
+  expect(await camera.element().getAttribute("capture")).toBe("environment");
+  await camera.setFiles(receipt);
   await uploadFromReview(page);
   await expect(page).toHaveURL(/\/app\/receipts\//, { timeout: 30_000 });
 });
@@ -986,7 +989,7 @@ test("when camera access is blocked, it says so and offers the camera app", asyn
   await expect(camera.getByRole("alert")).toContainText("Camera access was blocked");
   const chooser = page.waitForEvent("filechooser");
   await camera.getByRole("button", { name: "Use the camera app" }).click();
-  await chooser;
+  expect(await (await chooser).element().getAttribute("capture")).toBe("environment");
   await expect(camera).toHaveCount(0);
 });
 

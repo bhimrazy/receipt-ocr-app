@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { startCheckoutAction } from "@/app/app/settings/billing/actions";
@@ -109,7 +110,7 @@ export function useProCheckout({
   async function create(interval: BillingInterval, via: CheckoutVia): Promise<string | null> {
     setError(null);
     setState("starting");
-    const result = await startCheckoutAction(interval, via, workspaceId);
+    const result = await settleAction(startCheckoutAction(interval, via, workspaceId));
     if (!result.ok) {
       setError(result.error);
       setState("error");

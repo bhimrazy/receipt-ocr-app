@@ -56,7 +56,7 @@ export function freeFeatures(free: PlanPolicy): string[] {
     storageLine(free),
     `${n(free.workspaces, "workspace")} to own`,
     "Merchant, date, items, tax and totals, with review flags",
-    "Searchable history, CSV export and JSON copy",
+    "Searchable history, CSV export",
   ];
 }
 

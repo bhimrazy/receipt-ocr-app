@@ -63,7 +63,7 @@ export function checksFor(receipt: CheckedReceipt, money: (value: string | null)
       case "no_total":
         return "No total was found.";
       case "no_currency":
-        return `No currency was found. Amounts show as USD until you set it.`;
+        return `No currency was found. Amounts show without a currency symbol until you set it.`;
       case "totals_mismatch": {
         const expected = totalsMismatch(receipt);
         return expected === null

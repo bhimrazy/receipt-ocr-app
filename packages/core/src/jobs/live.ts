@@ -8,8 +8,13 @@ import { sql } from "@receipt-ocr/db";
  * waiting its turn (a backlog, its owner at the running cap, a pause) stays
  * live, because those ticks keep running. An orphaned job's receipt reads as failed and frees its
  * quota, and the user's retry cancels the job.
+ *
+ * At least twice the production drain cron's period (pg_cron, every 5 minutes, see
+ * docs/production-environment.md), plus slack for a late call and the tick mark's 30 s interval,
+ * so a job only waiting for the next call never reads as orphaned. Change both together.
  */
-export const STALE_AFTER_MS = 5 * 60_000;
+const DRAIN_CRON_PERIOD_MS = 5 * 60_000;
+export const STALE_AFTER_MS = 2 * DRAIN_CRON_PERIOD_MS + 2 * 60_000;
 
 /**
  * `job_controls` rows `tick:<kind>` whose `updated_at` is the last time any

@@ -34,6 +34,7 @@ async function Panel() {
   return (
     <UploadPanel
       batchMax={policy.batchMax}
+      organizationId={scope?.organizationId}
       plan={{
         plan,
         owner: scope?.role === "owner",

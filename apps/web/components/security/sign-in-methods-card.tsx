@@ -10,6 +10,7 @@ import { Check, ChevronRight, KeyRound, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { settle, settleAction } from "@/lib/api-request";
 import { setPasswordAction } from "@/app/app/settings/security/actions";
 import { ProviderIcon } from "@/components/security/provider-icon";
 import { PasswordInput } from "@/components/password-input";
@@ -45,7 +46,9 @@ function SetPasswordForm({ onDone }: { onDone: (set: boolean) => void }) {
     if (password.length < 8) return setError("Use at least 8 characters for your password.");
     setPending(true);
     setError(null);
-    const result = await withStepUp(() => setPasswordAction({ newPassword: password }));
+    const result = await withStepUp(() =>
+      settleAction(setPasswordAction({ newPassword: password })),
+    );
     setPending(false);
     if (!result.ok) return setError(result.error);
     onDone(true);
@@ -132,11 +135,13 @@ export function SignInMethodsCard({
     setPending(provider.id);
     setError(null);
     setNotice(null);
-    const { error: linkError } = await authClient.linkSocial({
-      provider: provider.id,
-      callbackURL: `/app/settings/security?linked=${provider.id}`,
-      errorCallbackURL: `/app/settings/security?link=${provider.id}`,
-    });
+    const { error: linkError } = await settle(
+      authClient.linkSocial({
+        provider: provider.id,
+        callbackURL: `/app/settings/security?linked=${provider.id}`,
+        errorCallbackURL: `/app/settings/security?link=${provider.id}`,
+      }),
+    );
     // On success the browser is already leaving for the provider.
     if (linkError) {
       setPending(null);
@@ -148,7 +153,7 @@ export function SignInMethodsCard({
     if (!removing?.accountId) return;
     const accountId = removing.accountId;
     const { error: unlinkError } = await withStepUp(
-      () => authClient.unlinkAccount({ accountId }),
+      () => settle(authClient.unlinkAccount({ accountId })),
       "account.unlink",
     );
     if (unlinkError) return authErrorMessage(unlinkError);

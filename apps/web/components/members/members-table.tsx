@@ -1,5 +1,6 @@
 "use client";
 
+import { settle } from "@/lib/api-request";
 import { Alert } from "@receipt-ocr/ui/components/alert";
 import { Badge } from "@receipt-ocr/ui/components/badge";
 import { Button } from "@receipt-ocr/ui/components/button";
@@ -54,7 +55,7 @@ export function MembersTable({
     setError(null);
     // Making someone an owner hands over the workspace: the server asks for a fresh check.
     const { error: updateError } = await withStepUp(
-      () => authClient.organization.updateMemberRole({ memberId, role, organizationId }),
+      () => settle(authClient.organization.updateMemberRole({ memberId, role, organizationId })),
       "workspace.transfer_ownership",
     );
     setBusyMemberId(null);
@@ -73,10 +74,9 @@ export function MembersTable({
   }
 
   async function removeMember(member: WorkspaceMember): Promise<string | void> {
-    const { error: removeError } = await authClient.organization.removeMember({
-      memberIdOrEmail: member.id,
-      organizationId,
-    });
+    const { error: removeError } = await settle(
+      authClient.organization.removeMember({ memberIdOrEmail: member.id, organizationId }),
+    );
     if (removeError) return removeError.message ?? "Couldn't remove this member. Try again.";
     // The row goes away and focus with it, so say what happened.
     notify.success(`Removed ${member.email}`);

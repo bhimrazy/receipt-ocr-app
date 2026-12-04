@@ -41,7 +41,7 @@ Deploying to production, and the steps for each release (migrations, new variabl
 | `postgres`    | Postgres 18                                | `localhost:5433` (override with `POSTGRES_PORT`) |
 | `rustfs`      | S3-compatible storage, stands in for R2    | `localhost:9000`, console on `:9001`             |
 | `rustfs-init` | One-shot: creates the `receipt-ocr` bucket | exits when done                                  |
-| `migrate`     | One-shot: applies drizzle migrations       | exits when done                                  |
+| `migrate`     | One-shot: applies drizzle migrations       | exits when done (profiles `app` and `dev`)       |
 | `app`         | The Next.js app itself (profile `app`)     | `localhost:3000`                                 |
 
 ```bash

@@ -109,7 +109,6 @@ export const useCasePages: ContentPage[] = [
           { name: "Espresso", quantity: 2, unitPrice: 3.5, totalPrice: 7, confidence: 0.92 },
         ],
       },
-      exportView: "history-csv",
       groups: ["Client visit, Toronto"],
       historyRows: [
         {
@@ -247,7 +246,6 @@ export const useCasePages: ContentPage[] = [
         does: [
           "Reads VAT, GST or sales tax as printed, added on top or included",
           "Exports any filtered set (search, status, category, dates, groups) as one CSV",
-          "Copies the full extraction of a receipt as JSON",
           "Escapes cells starting with =, +, - or @ so a merchant name cannot run as a formula",
         ],
         doesnt: [
@@ -298,7 +296,6 @@ export const useCasePages: ContentPage[] = [
           },
         ],
       },
-      exportView: "history-csv",
       groups: ["Client: Novak Design"],
       historyRows: [
         {
@@ -344,7 +341,7 @@ export const useCasePages: ContentPage[] = [
       },
       {
         q: "Does it connect to my accounting software?",
-        a: "No. The output is CSV (per receipt with line items, or one row per receipt from History) and JSON, which you can import or paste wherever your process needs it.",
+        a: "No. The output is CSV (per receipt with line items, or one row per receipt from History), which you can import wherever your process needs it.",
       },
       {
         q: "How do I know which receipts to check?",
@@ -430,7 +427,7 @@ export const useCasePages: ContentPage[] = [
     example: {
       heading: "A camera equipment receipt",
       caption:
-        "A receipt for work equipment with VAT included, and the JSON that Copy JSON puts on your clipboard, ready for your own spreadsheet or script.",
+        "A receipt for work equipment with VAT included, and the Receipts CSV it exports, ready for your own spreadsheet.",
       fileName: "tripod_receipt.heic",
       extraction: {
         merchant: "Lens & Light",
@@ -459,7 +456,6 @@ export const useCasePages: ContentPage[] = [
           },
         ],
       },
-      exportView: "json",
     },
     faqs: [
       {
@@ -607,7 +603,6 @@ export const useCasePages: ContentPage[] = [
           },
         ],
       },
-      exportView: "history-csv",
       groups: ["Job: Elm Street kitchen"],
       historyRows: [
         {

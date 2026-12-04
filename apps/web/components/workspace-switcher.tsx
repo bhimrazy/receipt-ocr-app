@@ -25,7 +25,9 @@ import { ArrowRight, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
+import { pathAfterWorkspaceSwitch } from "@/lib/workspace-switch";
 import type { WorkspaceOption } from "@/lib/workspaces";
 
 // Same rule as packages/core workspace-name.ts: 1–80 characters, no angle brackets or control characters.
@@ -51,6 +53,14 @@ function Initial({ name }: { name: string }) {
   );
 }
 
+/** Leaves pages and filters that belong to the old workspace, then re-renders the layout. */
+function landInNewWorkspace(router: ReturnType<typeof useRouter>) {
+  const { pathname, search } = window.location;
+  const next = pathAfterWorkspaceSwitch(pathname, search);
+  if (next !== pathname + search) router.replace(next);
+  router.refresh();
+}
+
 /** Switches the active workspace; the server layout re-renders with the new one. */
 function useWorkspaceSwitch(activeId: string, onDone?: () => void) {
   const router = useRouter();
@@ -64,14 +74,14 @@ function useWorkspaceSwitch(activeId: string, onDone?: () => void) {
     }
     setError(null);
     setSwitchingTo(organizationId);
-    const { error } = await authClient.organization.setActive({ organizationId });
+    const { error } = await settle(authClient.organization.setActive({ organizationId }));
     setSwitchingTo(null);
     if (error) {
       setError(error.message ?? "Couldn't switch workspace. Try again.");
       return;
     }
     onDone?.();
-    router.refresh();
+    landInNewWorkspace(router);
   }
 
   return { switchTo, switchingTo, error, clearError: () => setError(null) };
@@ -107,18 +117,28 @@ export function CreateWorkspaceDialog({
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, "-")
       .replace(/^-+|-+$/g, "")}-${Math.random().toString(36).slice(2, 7)}`;
-    const { data, error } = await authClient.organization.create({ name: trimmed, slug });
+    const { data, error } = await settle(authClient.organization.create({ name: trimmed, slug }));
     if (error || !data) {
       setCreating(false);
       // The server-side organizationLimit rejects when the plan cap is hit.
       setCreateError(error?.message ?? "Couldn't create the workspace. Try again.");
       return;
     }
-    await authClient.organization.setActive({ organizationId: data.id });
+    const { error: switchError } = await settle(
+      authClient.organization.setActive({ organizationId: data.id }),
+    );
     setCreating(false);
     setName("");
+    if (switchError) {
+      // The workspace exists now: point to it rather than invite a second create.
+      setCreateError(
+        `Created ${trimmed}, but couldn't switch to it. Choose it from the workspace list.`,
+      );
+      router.refresh();
+      return;
+    }
     onOpenChange(false);
-    router.refresh();
+    landInNewWorkspace(router);
   }
 
   return (

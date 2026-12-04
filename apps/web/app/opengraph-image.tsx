@@ -9,6 +9,6 @@ export default function OpengraphImage() {
   return renderOgImage({
     headline: "Turn receipt photos into",
     accent: "structured data",
-    caption: "Merchant · Items · Tax · Total, checked and exported as CSV or JSON",
+    caption: "Merchant · Items · Tax · Total, checked and exported as CSV",
   });
 }

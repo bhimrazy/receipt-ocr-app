@@ -18,6 +18,7 @@ const LABELS: Record<string, string> = {
   "user.session_revoke": "Ended one session",
   "user.verification_resend": "Resent verification email",
   "user.delete": "Deleted user",
+  "user.delete_started": "Started deleting user",
   "user.impersonate_start": "Started signing in as user",
   "user.impersonate_stop": "Stopped signing in as user",
   "user.two_factor_reset": "Reset two-step sign-in",
@@ -25,6 +26,7 @@ const LABELS: Record<string, string> = {
   "workspace.member_remove": "Removed member",
   "workspace.invitation_cancel": "Cancelled invitation",
   "workspace.delete": "Deleted workspace",
+  "workspace.delete_started": "Started deleting workspace",
   "settings.plans": "Changed plan limits",
   "settings.ocr": "Changed OCR models",
   "connections.check": "Checked connections",
@@ -113,6 +115,12 @@ function details(entry: AdminAuditEntry): string | null {
       const files = Number(meta.files ?? 0);
       return `${files} stored ${files === 1 ? "file" : "files"} deleted`;
     }
+    // Written before the receipts go in batches; a matching delete row follows unless refused.
+    case "workspace.delete_started":
+    case "user.delete_started": {
+      const count = Number(meta.receipts ?? 0);
+      return `${count} ${count === 1 ? "receipt" : "receipts"} to delete`;
+    }
     case "settings.plans":
       return planChanges(meta.from as Record<string, Policy>, meta.to as Record<string, Policy>);
     case "settings.ocr":
@@ -129,7 +137,7 @@ function details(entry: AdminAuditEntry): string | null {
 }
 
 function targetHref(entry: AdminAuditEntry): string | null {
-  if (!entry.targetId || entry.action.endsWith(".delete")) return null;
+  if (!entry.targetId || /\.delete(_started)?$/.test(entry.action)) return null;
   if (entry.targetType === "user") return `/admin/users/${entry.targetId}`;
   if (entry.targetType === "workspace") return `/admin/workspaces/${entry.targetId}`;
   if (entry.targetType === "settings") return "/admin/settings";

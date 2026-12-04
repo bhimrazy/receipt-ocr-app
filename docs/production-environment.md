@@ -424,7 +424,8 @@ create extension if not exists pg_net;
 -- 2. The secret, in Vault
 select vault.create_secret('<CRON_SECRET>', 'cron_secret', 'Bearer secret for /api/jobs/drain');
 
--- 3. Every 5 minutes (enough for retries; every minute only adds calls)
+-- 3. Every 5 minutes (enough for retries; every minute only adds calls). A slower schedule needs
+--    STALE_AFTER_MS in packages/core/src/jobs/live.ts raised to at least twice the period.
 select cron.schedule(
   'drain-jobs',
   '*/5 * * * *',

@@ -1,5 +1,6 @@
 "use client";
 
+import { settleAction } from "@/lib/api-request";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { useState } from "react";
@@ -20,7 +21,7 @@ export function PortalButtons({ canceling }: { canceling: boolean }) {
   async function go(target: PortalTarget) {
     setPending(target);
     setError(null);
-    const result = await openBillingPortalAction(target);
+    const result = await settleAction(openBillingPortalAction(target));
     if (!result.ok) {
       setPending(null);
       setError(result.error);

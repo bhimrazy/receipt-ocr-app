@@ -75,16 +75,13 @@ export type ContentSection = {
 type ExampleExtraction = ReceiptExtraction & { merchant: string; total: number; currency: string };
 
 /**
- * A sample receipt, shown the way the receipt page shows it. `extraction` has the shape the OCR
- * model returns, so the JSON view is what Copy JSON gives.
+ * A sample receipt, shown the way the receipt page shows it, with the Receipts CSV below it.
  */
 export type ContentExample = {
   heading: string;
   caption: string;
   fileName: string;
   extraction: ExampleExtraction;
-  /** What the export panel shows: Copy JSON, or the History CSV with `historyRows` as extra rows. */
-  exportView: "json" | "history-csv";
   /** Other receipts in the Receipts CSV, after the example one. */
   historyRows?: Array<Omit<ExampleExtraction, "items"> & { itemCount: number; fileName: string }>;
   /** Group names on every row of the Receipts CSV. */

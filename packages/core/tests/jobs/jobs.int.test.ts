@@ -31,7 +31,7 @@ import {
   settleFailure,
 } from "../../src/pipeline";
 import { checkQuota, quotaGate, usageWindow } from "../../src/quota";
-import { EXTRACTION_FAILED_MESSAGE, ReceiptRepo } from "../../src/repository";
+import { EXTRACTION_FAILED_MESSAGE, ReceiptRepo, STALE_AFTER_MS } from "../../src/repository";
 import { Db, Storage } from "../../src/services";
 import { Settings } from "../../src/settings";
 import { DEFAULT_PLANS } from "../../src/plans";
@@ -161,11 +161,11 @@ const setLastTick = (msAgo: number) =>
         set: { updatedAt: new Date(Date.now() - msAgo) },
       }),
   );
-const SIX_MINUTES = 6 * 60_000;
+const PAST_STALE = STALE_AFTER_MS + 60_000;
 
-/** Ages a receipt, its round and its queued job as if it had waited six minutes. */
+/** Ages a receipt, its round and its queued job as if it had waited past the stale threshold. */
 const age = async (receiptId: string, jobId: string) => {
-  const longAgo = new Date(Date.now() - SIX_MINUTES);
+  const longAgo = new Date(Date.now() - PAST_STALE);
   await db((d) => d.update(receipts).set({ updatedAt: longAgo }).where(eq(receipts.id, receiptId)));
   await db((d) =>
     d.update(ocrRounds).set({ createdAt: longAgo }).where(eq(ocrRounds.receiptId, receiptId)),
@@ -1098,7 +1098,7 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
         run(Effect.flatMap(ReceiptRepo, (r) => r.usage(c, usageWindow(new Date(), true))));
       const start = (await usage()).day;
       const { receipt, jobId } = await upload(c);
-      const longAgo = new Date(Date.now() - 6 * 60_000);
+      const longAgo = new Date(Date.now() - PAST_STALE);
       await db((d) =>
         d.update(receipts).set({ updatedAt: longAgo }).where(eq(receipts.id, receipt.id)),
       );
@@ -1116,7 +1116,7 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
           .where(eq(jobs.id, jobId)),
       );
       // And, for a queued job, nothing has drained the queue for as long.
-      if (state === "queued") await setLastTick(SIX_MINUTES);
+      if (state === "queued") await setLastTick(PAST_STALE);
       expect((await receiptOf(receipt.id, c))?.status).toBe("failed");
       expect((await usage()).day).toBe(start);
       const retried = await run(claimRetry({ receiptId: receipt.id, scope: c, limits }));
@@ -1162,19 +1162,19 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
         .where(and(eq(jobs.userId, c.userId), eq(jobs.kind, COUNT))),
     );
     expect(await queue((q) => q.dueReceiptJob(receipt.id))).toBe(jobId);
-    // Nothing has drained the queue for six minutes: now it is orphaned.
-    await setLastTick(SIX_MINUTES);
+    // Nothing has drained the queue for longer than the threshold: now it is orphaned.
+    await setLastTick(PAST_STALE);
     expect((await receiptOf(receipt.id, c))?.status).toBe("failed");
     expect((await usage()).day).toBe(start);
     await db((d) => d.delete(jobs).where(eq(jobs.userId, c.userId)));
   });
 
-  it("a pause longer than five minutes keeps receipts processing, and a poll doesn't kick them", async () => {
+  it("a pause longer than the stale threshold keeps receipts processing, and a poll doesn't kick them", async () => {
     await queue((q) => q.pause("queue", { reason: "test" }));
     const { receipt, jobId } = await upload(b);
     await age(receipt.id, jobId);
     // Ticks keep running, and recording, while the queue is paused.
-    await setLastTick(SIX_MINUTES);
+    await setLastTick(PAST_STALE);
     resetTickMarks();
     await run(
       tick({
@@ -1196,7 +1196,7 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     const c = await createUser("orphan");
     const { receipt, jobId } = await upload(c);
     await age(receipt.id, jobId);
-    await setLastTick(SIX_MINUTES);
+    await setLastTick(PAST_STALE);
     expect((await receiptOf(receipt.id, c))?.status).toBe("failed");
     // Another upload's first attempt, run in its request (filtered to its id).
     resetTickMarks();
