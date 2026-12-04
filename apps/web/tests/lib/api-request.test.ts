@@ -1,13 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   apiRequest,
+  isNetworkFailure,
   NETWORK_ERROR,
   OFFLINE_MESSAGE,
   settle,
   settleAction,
+  UNEXPECTED_ERROR,
+  UNEXPECTED_MESSAGE,
 } from "@/lib/api-request";
+import { reportCaughtError } from "@/lib/telemetry/client-errors";
 
-afterEach(() => vi.unstubAllGlobals());
+vi.mock("@/lib/telemetry/client-errors", () => ({ reportCaughtError: vi.fn() }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(reportCaughtError).mockClear();
+});
 
 describe("apiRequest", () => {
   it("resolves with the connection message when the request never reaches the server", async () => {
@@ -62,15 +71,53 @@ describe("settle", () => {
       data: null,
       error: { code: NETWORK_ERROR, message: OFFLINE_MESSAGE, status: 0, statusText: "" },
     });
+    expect(reportCaughtError).not.toHaveBeenCalled();
+  });
+
+  it("reports any other throw and gives the generic message, not the offline one", async () => {
+    const bug = new RangeError("bad state");
+    expect(await settle(Promise.reject(bug))).toEqual({
+      data: null,
+      error: { code: UNEXPECTED_ERROR, message: UNEXPECTED_MESSAGE, status: 0, statusText: "" },
+    });
+    expect(reportCaughtError).toHaveBeenCalledWith(bug);
+  });
+});
+
+describe("isNetworkFailure", () => {
+  it("knows each browser's fetch failure, and nothing else while online", () => {
+    for (const message of [
+      "Failed to fetch",
+      "NetworkError when attempting to fetch resource.",
+      "Load failed",
+      "fetch failed",
+    ])
+      expect(isNetworkFailure(new TypeError(message))).toBe(true);
+    expect(isNetworkFailure(new TypeError("x is not a function"))).toBe(false);
+    expect(isNetworkFailure(new Error("Failed to fetch"))).toBe(false);
+  });
+
+  it("counts any throw as a network failure while the browser is offline", () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    expect(isNetworkFailure(new Error("An unexpected response"))).toBe(true);
   });
 });
 
 describe("settleAction", () => {
   it("passes the action's answer through and turns a throw into a refusal", async () => {
     expect(await settleAction(Promise.resolve({ ok: true as const }))).toEqual({ ok: true });
-    expect(await settleAction(Promise.reject(new Error("An unexpected response")))).toEqual({
+    expect(await settleAction(Promise.reject(new TypeError("Failed to fetch")))).toEqual({
       ok: false,
       error: OFFLINE_MESSAGE,
     });
+  });
+
+  it("does not call an unexpected server response offline", async () => {
+    const thrown = new Error("An unexpected response was received from the server.");
+    expect(await settleAction(Promise.reject(thrown))).toEqual({
+      ok: false,
+      error: UNEXPECTED_MESSAGE,
+    });
+    expect(reportCaughtError).toHaveBeenCalledWith(thrown);
   });
 });
