@@ -579,13 +579,13 @@ Previews and Docker builds emit no maps. Docker: pass `--build-arg SENTRY_DSN=..
 5. Check: sign up or upload a receipt, then **Activity** in PostHog shows `signed_up` or `receipt_uploaded` with the
    user's id as the person and no email or name.
 
-Events (server-side only, `lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
+Events (server-side only, `lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
 `receipt_scanned` (`trigger`, `model`, `fallback`, `calls`), `receipt_scan_failed` (`trigger`, `error_kind`),
 `csv_exported` (`count`), `plan_limit_hit` (`limit`: `day`, `month`, `pool`, `minute` or `storage`, `plan`; a user's first 3 a minute),
 `install_offer` (`action`, `surface`, `platform`: the in-app install card, menu rows and Settings),
 `upgrade_cta` (`action`: opened or dismissed, `surface`, `level`) and `checkout_started` (`interval`, `via`, `level`;
 see [billing](architecture/flows/billing.md#upgrade-offer)). `signed_up` also
-carries `standalone` (signed up from the installed app). Each
+carries `standalone` (signed up from the installed app) and `entry` (the tool page that linked to sign-up, from an allowlist in `lib/sign-up-entry.ts`, kept in the `signup_from` cookie so it survives OAuth). Each
 carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the paid group-analytics add-on) and the
 `workspace` group. Nothing is sent for what an admin does while impersonating a user,
 including the scans of receipts they upload. Browser PostHog (page views, landing-page funnels) needs a consent

@@ -13,6 +13,7 @@ import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
+import { rememberSignUpEntry, type SignUpEntry } from "@/lib/sign-up-entry";
 import {
   AuthDivider,
   AuthError,
@@ -70,6 +71,7 @@ export function CredentialsForm({
   notice,
   initialError,
   freeAllowance,
+  entry,
   productUpdates = false,
 }: {
   mode: "sign-in" | "sign-up";
@@ -83,6 +85,8 @@ export function CredentialsForm({
   notice?: { message: string; kind: "success" | "info" };
   /** Error carried in the URL from an OAuth or email-confirmation redirect. */
   initialError?: string;
+  /** Sign-up only: the page that sent the visitor here, kept for the `signed_up` event. */
+  entry?: SignUpEntry;
   /** Sign-up only: offer the unticked product-updates box (the newsletter is configured). */
   productUpdates?: boolean;
 }) {
@@ -104,6 +108,9 @@ export function CredentialsForm({
   const [checkEmail, setCheckEmail] = useState<"sign-up" | "sign-in" | null>(null);
 
   const isSignUp = mode === "sign-up";
+  useEffect(() => {
+    if (isSignUp && entry) rememberSignUpEntry(entry);
+  }, [isSignUp, entry]);
   const redirectQuery =
     redirectTo === DEFAULT_REDIRECT ? "" : `?redirect=${encodeURIComponent(redirectTo)}`;
   // Confirmation links and OAuth failures return through /sign-in: it forwards a signed-in user

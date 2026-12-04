@@ -14,6 +14,7 @@ export const ANALYTICS_PATH_LIST = [
   "/sign-in",
   "/sign-up",
   "/use-cases",
+  "/receipt-to-csv",
 ] as const;
 export const ANALYTICS_PREFIX_LIST = ["/use-cases/"] as const;
 const ANALYTICS_PATHS = new Set<string>(ANALYTICS_PATH_LIST);

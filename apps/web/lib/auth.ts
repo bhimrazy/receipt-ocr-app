@@ -1,5 +1,6 @@
 import "server-only";
 import { standaloneFromCookies } from "./display-mode";
+import { signUpEntryFromCookies } from "./sign-up-entry";
 import { authRateLimitRules } from "./auth-rate-limit";
 import { SITE_NAME } from "./site";
 import {
@@ -576,14 +577,14 @@ export const auth = betterAuth({
           }
           // The method comes from the endpoint Better Auth ran, never from the request body.
           const provider = (ctx?.params as { id?: unknown } | undefined)?.id;
+          const cookie = ctx?.headers?.get("cookie") ?? ctx?.request?.headers.get("cookie");
           track({
             name: "signed_up",
             userId: user.id,
             props: {
               method: signUpMethod(ctx?.path, typeof provider === "string" ? provider : undefined),
-              standalone: standaloneFromCookies(
-                ctx?.headers?.get("cookie") ?? ctx?.request?.headers.get("cookie"),
-              ),
+              standalone: standaloneFromCookies(cookie),
+              entry: signUpEntryFromCookies(cookie),
             },
           });
         },
