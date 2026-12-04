@@ -35,6 +35,7 @@ import { backgroundAllowed, startBackgroundChecks } from "@/lib/capture/backgrou
 import {
   addCheck,
   announcementFor,
+  checkToSend,
   photoCheckInfo,
   photoHint,
   shapeKeyOf,
@@ -517,11 +518,7 @@ export default function ReviewSheet({
         setWorking(`Preparing ${i + 1} of ${images.length}…`);
         const saved = edits[image.id];
         const ready = encodes[image.id];
-        const checked =
-          saved &&
-          !checks[image.id]?.background &&
-          checks[image.id]?.key === shapeKeyOf(image.id, saved);
-        const photoCheck = checked ? checks[image.id]!.info : undefined;
+        const photoCheck = checkToSend(checks[image.id], image.id, saved);
         if (saved && ready?.key === editKey(saved)) {
           const file = ready.files[chosenOption(ready.plan, size).id];
           if (file) {
@@ -617,7 +614,7 @@ export default function ReviewSheet({
       </p>
       {canRetake ? (
         <Button
-          className="relative shrink-0 px-3 after:absolute after:inset-x-0 after:-inset-y-1.5"
+          className="relative shrink-0 px-3 max-md:h-8 after:absolute after:inset-x-0 after:-inset-y-1.5"
           onClick={() => current && onRetake(current.id)}
           size="sm"
           variant="outline"

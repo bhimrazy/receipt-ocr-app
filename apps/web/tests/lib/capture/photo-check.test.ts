@@ -3,6 +3,7 @@ import { editFromDetection, nudgeCorner, rotateClockwise } from "@/lib/capture/e
 import {
   addCheck,
   announcementFor,
+  checkToSend,
   photoCheckInfo,
   photoHint,
   shapeKeyOf,
@@ -25,6 +26,30 @@ describe("shapeKeyOf", () => {
     expect(shapeKeyOf("b", edit)).not.toBe(key);
     expect(shapeKeyOf("a", rotateClockwise(edit))).not.toBe(key);
     expect(shapeKeyOf("a", nudgeCorner(edit, 0, 0.01, 0))).not.toBe(key);
+  });
+});
+
+describe("checkToSend", () => {
+  const info = { version: "q1" } as never;
+  const made = (key: string, background = false) => ({
+    key,
+    check: {} as never,
+    info,
+    background,
+  });
+
+  it("sends a full-size check made for the crop being sent", () => {
+    expect(checkToSend(made(shapeKeyOf("a", edit)), "a", edit)).toBe(info);
+  });
+
+  it("never sends a background check, even one for the same crop", () => {
+    expect(checkToSend(made(shapeKeyOf("a", edit), true), "a", edit)).toBeUndefined();
+  });
+
+  it("never sends a check for another crop, or when there is no edit or check", () => {
+    expect(checkToSend(made(shapeKeyOf("a", edit)), "a", rotateClockwise(edit))).toBeUndefined();
+    expect(checkToSend(made(shapeKeyOf("a", edit)), "a", undefined)).toBeUndefined();
+    expect(checkToSend(undefined, "a", edit)).toBeUndefined();
   });
 });
 

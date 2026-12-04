@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Listener = () => void;
+type Listener = (event?: { pointerId: number }) => void;
 
 function stubWindow(idle: boolean) {
   const listeners: Record<string, Listener[]> = {};
@@ -20,7 +20,7 @@ function stubWindow(idle: boolean) {
   };
   vi.stubGlobal("window", win);
   return {
-    fire: (type: string) => listeners[type]?.forEach((fn) => fn()),
+    fire: (type: string, pointerId = 1) => listeners[type]?.forEach((fn) => fn({ pointerId })),
   };
 }
 
@@ -70,5 +70,29 @@ describe("whenIdle", () => {
     page.fire("pointerup");
     vi.advanceTimersByTime(IDLE_FALLBACK_MS);
     expect(task).toHaveBeenCalledOnce();
+  });
+
+  it("counts each pointer, and lets go of all of them on cancel or blur", async () => {
+    const page = stubWindow(false);
+    const { whenIdle, IDLE_FALLBACK_MS } = await import("@/lib/capture/idle");
+    const task = vi.fn();
+    whenIdle(task);
+    page.fire("pointerdown", 1);
+    page.fire("pointerdown", 2);
+    page.fire("pointerup", 1);
+    vi.advanceTimersByTime(IDLE_FALLBACK_MS * 2);
+    expect(task).not.toHaveBeenCalled();
+    page.fire("pointercancel", 2);
+    vi.advanceTimersByTime(IDLE_FALLBACK_MS);
+    expect(task).toHaveBeenCalledOnce();
+
+    const later = vi.fn();
+    whenIdle(later);
+    page.fire("pointerdown", 3);
+    vi.advanceTimersByTime(IDLE_FALLBACK_MS * 2);
+    expect(later).not.toHaveBeenCalled();
+    page.fire("blur");
+    vi.advanceTimersByTime(IDLE_FALLBACK_MS);
+    expect(later).toHaveBeenCalledOnce();
   });
 });

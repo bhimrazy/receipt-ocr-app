@@ -1,18 +1,17 @@
 /** Spacing between background tasks where the browser has no idle callback (Safari). */
 export const IDLE_FALLBACK_MS = 200;
 
-let pointerDown = false;
+const down = new Set<number>();
 let tracking = false;
 
-function trackPointer() {
+function trackPointers() {
   if (tracking) return;
   tracking = true;
-  const set = (down: boolean) => () => {
-    pointerDown = down;
-  };
-  window.addEventListener("pointerdown", set(true), true);
-  window.addEventListener("pointerup", set(false), true);
-  window.addEventListener("pointercancel", set(false), true);
+  const id = (event: Event) => (event as PointerEvent).pointerId ?? 0;
+  window.addEventListener("pointerdown", (e) => down.add(id(e)), true);
+  window.addEventListener("pointerup", (e) => down.delete(id(e)), true);
+  window.addEventListener("pointercancel", (e) => down.delete(id(e)), true);
+  window.addEventListener("blur", () => down.clear());
 }
 
 /**
@@ -25,10 +24,10 @@ export function whenIdle(task: () => void) {
     const handle = window.requestIdleCallback(task);
     return () => window.cancelIdleCallback(handle);
   }
-  trackPointer();
+  trackPointers();
   let handle = 0;
   const attempt = () => {
-    if (pointerDown) handle = window.setTimeout(attempt, IDLE_FALLBACK_MS);
+    if (down.size > 0) handle = window.setTimeout(attempt, IDLE_FALLBACK_MS);
     else task();
   };
   handle = window.setTimeout(attempt, IDLE_FALLBACK_MS);

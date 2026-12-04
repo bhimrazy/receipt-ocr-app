@@ -92,6 +92,19 @@ export type Checked = {
   background?: boolean;
 };
 
+/**
+ * The telemetry to send with a photo: only a full-size check made for the crop being sent. A
+ * background check (small copy, possibly another crop) and a stale one are never sent.
+ */
+export function checkToSend(
+  made: Checked | undefined,
+  id: string,
+  saved: EditState | undefined,
+): PhotoCheckInfo | undefined {
+  if (!made || !saved || made.background) return undefined;
+  return made.key === shapeKeyOf(id, saved) ? made.info : undefined;
+}
+
 /** Adds a check unless the photo already has one: a background result never replaces a real one. */
 export function addCheck(
   all: Record<string, Checked>,

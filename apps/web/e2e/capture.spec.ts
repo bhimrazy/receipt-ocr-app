@@ -1278,3 +1278,109 @@ for (const viewport of [
     same(base, await rects(), "warning gone");
   });
 }
+
+// A warned camera photo shows Retake, which must not make the hint block taller.
+for (const viewport of [
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+]) {
+  test(`Retake on a warned camera photo keeps the layout still (${viewport.width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await signUp(page, uniqueEmail("retake-layout"));
+    // A fake camera that shows a lit receipt, or a dark one once `dark` is set.
+    await page.addInitScript(() => {
+      const state = window as unknown as { dark: boolean };
+      state.dark = false;
+      navigator.mediaDevices.getUserMedia = async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1200;
+        canvas.height = 1600;
+        const ctx = canvas.getContext("2d")!;
+        const draw = () => {
+          ctx.fillStyle = state.dark ? "#3a3833" : "#efede6";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = state.dark ? "#141414" : "#222222";
+          ctx.font = "44px monospace";
+          for (let y = 120, i = 1; y < canvas.height - 100; y += 70, i++)
+            ctx.fillText(`Item ${i}  ${i}.99`, 160, y);
+        };
+        draw();
+        setInterval(draw, 100);
+        return canvas.captureStream(10);
+      };
+    });
+    await page.goto("/app/upload?capture=1");
+    const camera = page.getByRole("dialog", { name: "Camera" });
+    const shutter = camera.getByRole("button", { name: "Take photo" });
+    const taken = camera.getByRole("list", { name: "Photos taken" }).getByRole("img");
+    await expect(shutter).toBeEnabled({ timeout: 15_000 });
+    await shutter.click();
+    await expect(taken).toHaveCount(1);
+    await page.evaluate(() => ((window as unknown as { dark: boolean }).dark = true));
+    await page.waitForTimeout(500);
+    await shutter.click();
+    await expect(taken).toHaveCount(2);
+    await camera.getByRole("button", { name: /Done/ }).click();
+
+    const review = page.getByRole("dialog", { name: "Review photos" });
+    await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    const spots = {
+      stage: review.getByTestId("stage"),
+      primary: review.getByTestId("primary"),
+      controls: review.getByTestId("controls"),
+      hint: review.getByTestId("hint"),
+      photos: review.getByRole("list", { name: "Photos to upload" }),
+    };
+    const rects = async () => {
+      const out: Record<string, number[]> = {};
+      for (const [name, loc] of Object.entries(spots)) {
+        const box = await loc.boundingBox();
+        out[name] = box ? [box.x, box.y, box.width, box.height] : [];
+      }
+      return out;
+    };
+    const same = (a: Record<string, number[]>, b: Record<string, number[]>, when: string) => {
+      for (const key of Object.keys(a)) {
+        expect(b[key]!.length, `${when}: ${key}`).toBe(4);
+        a[key]!.forEach((n, i) =>
+          expect(
+            Math.abs(n - b[key]![i]!),
+            `${when}: ${key} ${a[key]} vs ${b[key]}`,
+          ).toBeLessThanOrEqual(1),
+        );
+      }
+    };
+    const warning = review.getByTestId("photo-check");
+    const retake = review.getByRole("button", { name: "Retake" });
+    await expect(warning).toHaveCount(0);
+    const base = await rects();
+
+    await review.getByRole("button", { name: /^Photo 2/ }).click();
+    await expect(warning).toHaveText("Photo looks dark. Retake it in more light.", {
+      timeout: 15_000,
+    });
+    await expect(retake).toBeVisible();
+    await page.waitForTimeout(400);
+    same(base, await rects(), "warned photo with Retake");
+    // The pill keeps its 32 px height and the row stays compact; only the hit area is 44 px.
+    expect((await retake.boundingBox())!.height).toBeCloseTo(32, 0);
+    expect((await warning.locator("..").boundingBox())!.height).toBeLessThanOrEqual(48);
+
+    await review.getByRole("button", { name: "Next" }).click();
+    await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(retake).toBeVisible();
+    await page.waitForTimeout(400);
+    same(base, await rects(), "preview with Retake");
+
+    await review.getByRole("button", { name: "Photo 1", exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await page.waitForTimeout(400);
+    same(base, await rects(), "back on the clean photo");
+  });
+}
