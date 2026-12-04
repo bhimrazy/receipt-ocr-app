@@ -1,4 +1,5 @@
 import { PHOTO_WARNINGS, type PhotoCheck, type PhotoIssue } from "@receipt-ocr/vision";
+import { editKey, type EditState } from "./edit-state";
 
 /** What a photo check reports to the upload's wide event: aggregate numbers and fixed tokens only. */
 export type PhotoCheckInfo = {
@@ -38,7 +39,7 @@ export function photoCheckInfo(check: PhotoCheck, ms: number, retaken = false): 
 // the phone's camera app) the line only states the risk; the screen never asks for what it can't do.
 const RETAKE: Record<PhotoIssue, string> = {
   dark: "Photo looks dark. Retake it in more light.",
-  glare: "Glare may hide text. Tilt it and retake.",
+  glare: "Glare may hide text. Tilt the receipt and retake.",
   overexposed: "Photo looks too bright. Retake it out of direct light.",
   blurry: "Photo looks blurry. Hold still and retake.",
   no_outline: "The receipt's edges weren't found. Retake with the whole receipt in view.",
@@ -68,4 +69,38 @@ export function photoHint(issues: readonly PhotoIssue[], canRetake: boolean): st
   if (!first) return null;
   const line = (canRetake ? RETAKE : NOTE)[first];
   return rest.length === 0 ? line : `${line} Also: ${rest.map((i) => SHORT[i]).join(", ")}.`;
+}
+
+/** The edit's shape (crop and turn, not the filter): what the photo check depends on. */
+export const shapeKeyOf = (id: string, edit: EditState) =>
+  `${id}:${editKey({ ...edit, filter: "original" })}`;
+
+/** The photo check of one photo's crop, tagged with the shape it was made for. */
+export type Checked = { key: string; check: PhotoCheck; info: PhotoCheckInfo };
+
+/** Adds a check unless the photo already has one: a background result never replaces a real one. */
+export function addCheck(
+  all: Record<string, Checked>,
+  id: string,
+  made: Checked,
+): Record<string, Checked> {
+  return all[id] ? all : { ...all, [id]: made };
+}
+
+/**
+ * What the live region should say now: `prefix` plus the warning, "" to clear it (a clean
+ * photo), or null to leave it. `seen` holds the last warning text per photo and is updated. Within
+ * a photo it speaks only when the warning text changes; on moving to another photo (`switched`)
+ * it always says that photo's state.
+ */
+export function announcementFor(
+  seen: Record<string, string>,
+  id: string,
+  warning: string | null,
+  prefix = "",
+  switched = false,
+): string | null {
+  if (!switched && seen[id] === (warning ?? "")) return null;
+  seen[id] = warning ?? "";
+  return warning ? `${prefix}${warning}` : "";
 }

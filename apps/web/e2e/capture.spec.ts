@@ -1133,3 +1133,113 @@ test("a daily 429 stops the batch and keeps the rest", async ({ page }) => {
   await expect.poll(() => calls).toBe(2);
   await expect(page.getByRole("button", { name: "Scan 3 receipts" })).toBeEnabled();
 });
+
+// A synthetic dark copy of a public bench fixture (gain 0.25), so the photo check really warns.
+const darkReceipt = path.join(import.meta.dirname, "fixtures/dark-receipt.png");
+
+test.describe("photo check warning (375px)", () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test("a dark picked photo warns without moving anything, and keeps the warning while dragging", async ({
+    page,
+  }) => {
+    await signUp(page, uniqueEmail("photo-check"));
+    await page.goto("/app");
+    await expect(page.locator("[data-ready]")).toBeAttached();
+    // The first photo is fine, so the layout is measured before any warning exists.
+    await page.locator('input[type="file"][multiple]').setInputFiles([receipt, darkReceipt]);
+    const review = page.getByRole("dialog", { name: "Review photos" });
+    await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    const warning = review.getByTestId("photo-check");
+    const hint = review.getByTestId("hint");
+    await expect(warning).toHaveCount(0);
+
+    const spots = {
+      stage: review.getByTestId("stage"),
+      primary: review.getByTestId("primary"),
+      controls: review.getByTestId("controls"),
+      hint,
+      photos: review.getByRole("list", { name: "Photos to upload" }),
+    };
+    const rects = async () => {
+      const out: Record<string, number[]> = {};
+      for (const [name, loc] of Object.entries(spots)) {
+        const box = await loc.boundingBox();
+        out[name] = box ? [box.x, box.y, box.width, box.height] : [];
+      }
+      return out;
+    };
+    const same = (a: Record<string, number[]>, b: Record<string, number[]>, when: string) => {
+      for (const key of Object.keys(a)) {
+        expect(b[key]!.length, `${when}: ${key}`).toBe(4);
+        a[key]!.forEach((n, i) =>
+          expect(
+            Math.abs(n - b[key]![i]!),
+            `${when}: ${key} ${a[key]} vs ${b[key]}`,
+          ).toBeLessThanOrEqual(1),
+        );
+      }
+    };
+    const base = await rects();
+
+    // The batch dot marks the dark photo before it is opened (checked in the background).
+    const dark = review.getByRole("button", { name: "Photo 2, may be hard to read" });
+    await expect(dark).toBeVisible({ timeout: 15_000 });
+    await expect(review.getByRole("button", { name: "Photo 1", exact: true })).toBeVisible();
+
+    await dark.click();
+    await expect(warning).toBeVisible({ timeout: 15_000 });
+    // A picked file can't be retaken, so the copy states the risk and asks for nothing.
+    await expect(warning).toHaveText("Photo looks dark, so some text may not be read.");
+    await expect(review.getByRole("button", { name: "Retake" })).toHaveCount(0);
+    await expect(review.locator("[aria-live=polite].sr-only").last()).toHaveText(
+      "Photo 2: Photo looks dark, so some text may not be read.",
+    );
+    // Adjust step: the warning and the shortened crop hint show together.
+    await expect(
+      hint.getByText(
+        "Drag a corner or side to the edge of the receipt, or select one and use the arrow keys.",
+      ),
+    ).toBeVisible();
+    await page.waitForTimeout(400);
+    same(base, await rects(), "warning shown");
+
+    // Dragging a corner never hides the warning: the last check stays until a new one lands.
+    const corner = review.getByRole("button", { name: /^Top-left corner/ });
+    const box = (await corner.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 4; step++) {
+      await page.mouse.move(x + step * 8, y + step * 8);
+      await expect(warning).toBeVisible();
+      same(base, await rects(), "during drag");
+    }
+    await page.mouse.up();
+    await expect(warning).toBeVisible();
+
+    await review.getByRole("button", { name: "Rotate" }).click();
+    await page.waitForTimeout(400);
+    await expect(warning).toBeVisible();
+    same(base, await rects(), "after rotate");
+
+    // Preview step: the warning stays, Upload stays enabled, nothing moves.
+    await review.getByRole("button", { name: "Next" }).click();
+    await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(warning).toHaveText("Photo looks dark, so some text may not be read.");
+    await page.waitForTimeout(400);
+    same(base, await rects(), "preview step");
+    await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeEnabled();
+
+    // Back on the clean photo there is no warning and the layout is unchanged.
+    await review.getByRole("button", { name: "Photo 1", exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await page.waitForTimeout(400);
+    same(base, await rects(), "warning gone");
+  });
+});
