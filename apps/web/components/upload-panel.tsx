@@ -824,10 +824,12 @@ export function UploadPanel({
         <Alert className="px-4 py-3" variant="destructive">
           <CircleAlert aria-hidden="true" />
           <p>
-            {snapshot.stopped}{" "}
+            {snapshot.stopped}
             {snapshot.stoppedBy === "storage"
-              ? "These are still in the list; scan them once there's room."
-              : "The rest are still here; scan them when your limit resets."}
+              ? " These are still in the list; scan them once there's room."
+              : snapshot.stoppedBy === "limit"
+                ? " The rest are still here; scan them when your limit resets."
+                : null}
           </p>
         </Alert>
       ) : null}

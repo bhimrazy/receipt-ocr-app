@@ -115,7 +115,20 @@ describe("POST /api/receipts and the workspace the page showed", () => {
     readFormData.mockResolvedValue(form({ organizationId: "o2", mode: "queued" }));
     const res = await POST(upload().request);
     expect(res.status).toBe(409);
-    expect((await res.json()).error).toMatch(/switched workspace/);
+    expect(await res.json()).toMatchObject({
+      error: expect.stringMatching(/switched workspace/),
+      kind: "workspace",
+    });
+  });
+
+  it("refuses from the header without reading the body", async () => {
+    const { request, body } = upload();
+    request.headers.set("x-workspace-id", "o2");
+    const res = await POST(request);
+    expect(res.status).toBe(409);
+    expect((await res.json()).kind).toBe("workspace");
+    expect(readFormData).not.toHaveBeenCalled();
+    expect(body.cancelled).toBe(true);
   });
 
   it("goes on when the workspace matches, or when none was sent", async () => {
