@@ -219,6 +219,10 @@ On or after 2026-12-06: drop both `--ignore=GHSA-ghv9-86vm-4v8m` and `--ignore=G
 `audit` script and add a `cross-spawn` `7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day
 cooldown then). Both advisories are Windows-only (command and argument injection), reached only through eslint.
 
+Migration `0014_purge_indexes` (fix/purge-indexes, closes #293 and the 2026-12-03 database review's P1-1, P2-3,
+P2-4): needs the owner's go and the usual rollout, off-peak. The same PR makes `maintenance.purge` go on past a
+failing table (stopping after two in a row or 30 s), and purges `verification` (P3-6).
+
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
 
