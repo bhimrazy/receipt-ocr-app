@@ -3,6 +3,12 @@
 //     [--fixtures fixtures] [--prep none,app,long:1568,short:1000] [--only id,id]
 //     [--concurrency 2] [--prompt v1|v2|v3] [--effort low,medium] [--set all|tune|holdout] [--dry-run]
 //     [--repeat 1] [--out results] [--tag name] [--timeout 45000] [--interval 0] [--unlisted] [--schema-mode full|no-array-bounds|no-bounds]
+//     [--ocr-hint] [--labels hand-labels.json]
+// --prep takes image steps before the sizing, e.g. crop-hand+app, crop-detect+app, enhance+app (see prep.ts).
+// crop-hand and upright read hand labels (`corners`, `rotation`) from `--labels <file.json>` keyed by fixture id,
+// else from each truth's optional `_meta`.
+// --ocr-hint runs the on-device OCR (packages/ocr-local, free) on each prepared image and sends its lines
+// after the image; `hint-check.ts` measures that OCR's bill-number reading first.
 // --repeat calls every fixture N times; with N > 1 the summary adds how often the calls agree, per field.
 // --timeout is the per-call budget in ms (the library default is 45000; the app gives a chain step 50000).
 // --interval is the minimum gap in ms between call starts across all workers, to stay under a free tier's
@@ -32,7 +38,18 @@ import {
   type ModelId,
   type PromptVersion,
 } from "@receipt-ocr/ai";
-import { imageTokens, parsePrep, prepare, prepLabel, type Prepared, type PrepSpec } from "./prep";
+import { localReader } from "./ocr-hint";
+import {
+  imageTokens,
+  parsePrep,
+  prepare,
+  prepLabel,
+  handLabels,
+  type HandLabel,
+  type Prepared,
+  type PrepSpec,
+  type PrepSteps,
+} from "./prep";
 import {
   agreement,
   AMOUNT_FIELDS,
@@ -67,6 +84,10 @@ type Run = {
   prep: string;
   /** False when the prep mode didn't apply (a PDF is always sent as is). */
   prepApplied: boolean;
+  /** What each image step did, e.g. whether crop-detect found an outline. */
+  prepSteps: PrepSteps;
+  /** Lines of on-device OCR text sent with the image, under --ocr-hint. */
+  ocrHintLines?: number;
   bytesSent: number;
   mediaTypeSent: string;
   width: number | null;
@@ -95,7 +116,13 @@ const keyEnvOf = (model: string) =>
   OCR_PROVIDERS.find((p) => p.id === providerOf(model))?.keyEnv ?? null;
 
 // Scored as the app stores it: the date resolved against the fixture's upload day (`_meta.uploadDay`, else today).
-async function extract(model: string, sent: Prepared, uploadDay: string, effort?: string) {
+async function extract(
+  model: string,
+  sent: Prepared,
+  uploadDay: string,
+  effort?: string,
+  ocrText?: string,
+) {
   const keys = Object.fromEntries(
     OCR_PROVIDERS.flatMap((p) => (p.keyEnv ? [[p.id, process.env[p.keyEnv]]] : [])),
   );
@@ -107,6 +134,7 @@ async function extract(model: string, sent: Prepared, uploadDay: string, effort?
     effort,
     ...(timeoutMs ? { timeoutMs } : {}),
     ...(schemaMode ? { schemaMode } : {}),
+    ...(ocrText ? { ocrText } : {}),
   });
   return { got: storedPrediction(extraction, uploadDay), usage };
 }
@@ -121,6 +149,7 @@ const outDir = path.resolve(arg("out", path.join(root, "results")));
 const tag = arg("tag", "");
 const timeoutMs = Number(arg("timeout", "0")) || undefined;
 const unlisted = process.argv.includes("--unlisted");
+const ocrHint = process.argv.includes("--ocr-hint");
 const SCHEMA_MODES = ["full", "no-array-bounds", "no-bounds"] as const;
 const schemaMode = (arg("schema-mode", "") || undefined) as
   (typeof SCHEMA_MODES)[number] | undefined;
@@ -214,19 +243,28 @@ if (fixtures.length === 0) {
 
 const truthOf = (id: string) =>
   JSON.parse(readFileSync(path.join(fixtureDir, `${id}.json`), "utf8")) as Receipt & {
-    _meta?: { uploadDay?: string };
+    _meta?: { uploadDay?: string } & HandLabel;
   };
 const today = new Date().toISOString().slice(0, 10);
 
-// Every fixture under every prep mode, once, shared by all models.
+// Every fixture under every prep mode, once, shared by all models; with --ocr-hint, its OCR text too.
 const prepared = new Map<string, Prepared>();
+const hints = new Map<string, string[]>();
+const read = ocrHint ? await localReader() : null;
+const labelOf = handLabels(arg("labels", "") || undefined);
 for (const spec of preps) {
   for (const { id, file } of fixtures) {
     const bytes = new Uint8Array(readFileSync(path.join(fixtureDir, file)));
     const mediaType = MIME[path.extname(file).toLowerCase()]!;
-    prepared.set(`${prepLabel(spec)}|${id}`, await prepare(bytes, mediaType, spec));
+    const key = `${prepLabel(spec)}|${id}`;
+    const sent = await prepare(bytes, mediaType, spec, labelOf(id, truthOf(id)._meta));
+    prepared.set(key, sent);
+    if (read && sent.width !== null) hints.set(key, await read(sent.data));
   }
 }
+const hintText = (key: string) => hints.get(key)?.join("\n") || undefined;
+// Under --ocr-hint the prep column and file names say so, so hinted and plain runs sit side by side.
+const variantOf = (prep: string) => (ocrHint ? `${prep}+ocr-hint` : prep);
 
 async function runOne(
   model: string,
@@ -236,11 +274,14 @@ async function runOne(
   repeat: number,
 ): Promise<Run> {
   const sent = prepared.get(`${prep}|${id}`)!;
+  const ocrText = hintText(`${prep}|${id}`);
   const base = {
     fixture: id,
     repeat,
-    prep,
+    prep: variantOf(prep),
     prepApplied: sent.applied,
+    prepSteps: sent.steps,
+    ...(ocrHint ? { ocrHintLines: hints.get(`${prep}|${id}`)?.length ?? 0 } : {}),
     bytesSent: sent.data.byteLength,
     mediaTypeSent: sent.mediaType,
     width: sent.width,
@@ -250,7 +291,13 @@ async function runOne(
   const truth = truthOf(id);
   const keyed = keyedFields(truth);
   try {
-    const { got, usage } = await extract(model, sent, truth._meta?.uploadDay ?? today, effort);
+    const { got, usage } = await extract(
+      model,
+      sent,
+      truth._meta?.uploadDay ?? today,
+      effort,
+      ocrText,
+    );
     return {
       ...base,
       ok: true,
@@ -314,7 +361,8 @@ const safe = (s: string) => s.replace(/[^A-Za-z0-9.-]+/g, "_");
  * A rough, generous estimate with no calls. Prompt + schema + structured-output overhead
  * ~2000 tokens for v1, ~3500 for v2 (its system prompt and field definitions) and ~4400 for v3 (about 3,000 more
  * characters of rules and definitions); the image per `imageTokens` on the prepared size (1600 when unknown, e.g. a
- * PDF page); output the ground truth's JSON at ~3 characters a token plus 1000 thinking tokens.
+ * PDF page); output the ground truth's JSON at ~3 characters a token plus 1000 thinking tokens. An OCR hint adds
+ * its text at ~3 characters a token plus 80 for the wrapper.
  */
 function printEstimate() {
   const FIXED_INPUT = { v1: 2000, v2: 3500, v3: 4400 }[promptVersion];
@@ -323,8 +371,8 @@ function printEstimate() {
   const lines = [
     `Dry run: ${fixtures.length} fixtures in ${setName} x ${repeats} calls x ${entries.length} models x ${preps.length} prep modes, prompt ${promptVersion}, no calls made.`,
     "",
-    "| model | prep | avg bytes | avg size | input tokens | output tokens | est. cost |",
-    "|---|---|---|---|---|---|---|",
+    "| model | prep | avg bytes | avg size | avg Claude image tokens | input tokens | output tokens | est. cost |",
+    "|---|---|---|---|---|---|---|---|",
   ];
   let grand = 0;
   for (const { model, label } of entries) {
@@ -336,8 +384,11 @@ function printEstimate() {
       let micro = 0;
       fixtures.forEach(({ id }, i) => {
         const s = sent[i]!;
+        const hint = hintText(`${prep}|${id}`);
         const inputTokens =
-          FIXED_INPUT + (imageTokens(providerOf(model), s.width, s.height) ?? 1600);
+          FIXED_INPUT +
+          (imageTokens(providerOf(model), s.width, s.height) ?? 1600) +
+          (hint ? Math.ceil(hint.length / 3) + 80 : 0);
         const truth = readFileSync(path.join(fixtureDir, `${id}.json`), "utf8");
         const outputTokens = Math.ceil(truth.length / 3) + THINKING;
         input += inputTokens * repeats;
@@ -353,13 +404,38 @@ function printEstimate() {
       });
       grand += micro;
       const bytes = kb(mean(sent.map((s) => s.data.byteLength)));
+      // Claude's count (ceil(w/28) x ceil(h/28), capped) whatever the model, so variants compare on cost.
+      const claude = mean(sent.map((s) => imageTokens("anthropic", s.width, s.height) ?? NaN));
       lines.push(
-        `| ${label} | ${prep} | ${bytes} | ${mp(sent)} | ${input} | ${output} | $${(micro / 1e6).toFixed(4)} |`,
+        `| ${label} | ${variantOf(prep)} | ${bytes} | ${mp(sent)} | ${Math.round(claude)} | ${input} | ${output} | $${(micro / 1e6).toFixed(4)} |`,
       );
     }
   }
-  lines.push(`| total | | | | | | $${(grand / 1e6).toFixed(4)} |`);
+  lines.push(`| total | | | | | | | $${(grand / 1e6).toFixed(4)} |`);
+  const crops = cropSummary();
+  if (crops.length) lines.push("", ...crops);
   console.log(lines.join("\n"));
+}
+
+/** How often each crop step cropped, and on what detection level. */
+function cropSummary() {
+  return preps.flatMap((spec) => {
+    if (!spec.crop) return [];
+    const prep = prepLabel(spec);
+    const steps = fixtures.map(({ id }) => prepared.get(`${prep}|${id}`)!.steps.crop);
+    const cropped = steps.filter((c) => c?.applied).length;
+    const kinds = new Map<string, number>();
+    for (const c of steps) {
+      const kind = c?.detection
+        ? `detect ${c.detection.level}`
+        : c?.applied
+          ? "hand"
+          : "no corners";
+      kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+    }
+    const counts = [...kinds].map(([kind, n]) => `${kind} ${n}`).join(", ");
+    return [`${prep}: cropped ${cropped} of ${steps.length} (${counts}).`];
+  });
 }
 
 if (dryRun) {
@@ -410,11 +486,11 @@ for (const { model, effort, label } of entries) {
     const cost =
       unpriced === runs.length ? "n/a" : `$${(micro / 1e6).toFixed(4)}${unpriced ? "*" : ""}`;
     md.push(
-      `| ${label} | ${prep} | ${fieldNames.map((f) => pct(fields[f]?.all ?? NaN)).join(" | ")} | ${sec(percentile(latencies, 50))} | ${sec(percentile(latencies, 95))} | ${sec(okRuns[0]?.ms ?? NaN)} | ${runs.length - okRuns.length}/${runs.length} | ${runs.filter((r) => r.timeout).length} | ${kb(mean(runs.map((r) => r.bytesSent)))} | ${mp(runs)} | ${Number.isNaN(avgIn) ? "n/a" : Math.round(avgIn)} | ${tokens.i}/${tokens.o} | ${cost} |`,
+      `| ${label} | ${variantOf(prep)} | ${fieldNames.map((f) => pct(fields[f]?.all ?? NaN)).join(" | ")} | ${sec(percentile(latencies, 50))} | ${sec(percentile(latencies, 95))} | ${sec(okRuns[0]?.ms ?? NaN)} | ${runs.length - okRuns.length}/${runs.length} | ${runs.filter((r) => r.timeout).length} | ${kb(mean(runs.map((r) => r.bytesSent)))} | ${mp(runs)} | ${Number.isNaN(avgIn) ? "n/a" : Math.round(avgIn)} | ${tokens.i}/${tokens.o} | ${cost} |`,
     );
     details.push(
       "",
-      `### ${label}, prep ${prep}`,
+      `### ${label}, prep ${variantOf(prep)}`,
       "",
       "| field | n | all runs | 95% interval | of successful | made up | dropped |",
       "|---|---|---|---|---|---|---|",
@@ -439,16 +515,18 @@ for (const { model, effort, label } of entries) {
         ),
       );
     }
-    const raw = path.join(outDir, `${runId}-${safe(label)}-${safe(prep)}.json`);
+    const raw = path.join(outDir, `${runId}-${safe(label)}-${safe(variantOf(prep))}.json`);
     writeFileSync(
       raw,
-      `${JSON.stringify({ date, set: setName, model, effort: effort ?? null, prep, promptVersion, repeats, priceFrom: priceFrom(model), runs }, null, 2)}\n`,
+      `${JSON.stringify({ date, set: setName, model, effort: effort ?? null, prep, ocrHint, promptVersion, repeats, priceFrom: priceFrom(model), runs }, null, 2)}\n`,
     );
     for (const r of runs.filter((r) => !r.ok)) console.error(`  ${r.fixture}: ${r.error}`);
   }
 }
 
 md.push(...details);
+const crops = cropSummary();
+if (crops.length) md.push("", ...crops);
 md.push(
   "",
   "Prices: the model registry (packages/ai/src/models.ts), row in effect today. * = some calls reported no usage, so the cost is a lower bound. Cold = first finished call. Bytes and size are what was sent after prep; a PDF is always sent as is.",
