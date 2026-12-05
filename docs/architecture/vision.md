@@ -32,9 +32,9 @@ All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index
 | File                                                                       | Holds                                                                                                                                                                         |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`geometry.ts`](../../packages/vision/src/geometry.ts)                     | Points, quads, homography, warp                                                                                                                                               |
-| [`detect/channels.ts`](../../packages/vision/src/detect/channels.ts)       | Area-averaged luma at 256 px, 3x3 blur, Otsu threshold                                                                                                                        |
-| [`detect/outline.ts`](../../packages/vision/src/detect/outline.ts)         | Largest connected component, convex hull, the four hull corners of the quad                                                                                                   |
-| [`detect/detect-quad.ts`](../../packages/vision/src/detect/detect-quad.ts) | Scoring a candidate (cover, angles, fill, share) and the `apply` evidence rules                                                                                               |
+| [`detect/channels.ts`](../../packages/vision/src/detect/channels.ts)       | Area-averaged luma and a paper channel (luma minus twice chroma) at 256 px, 3x3 blur, Otsu threshold (optionally above a floor, for a second split)                           |
+| [`detect/outline.ts`](../../packages/vision/src/detect/outline.ts)         | Largest connected components, convex hull, the four hull corners of the quad                                                                                                  |
+| [`detect/detect-quad.ts`](../../packages/vision/src/detect/detect-quad.ts) | Five masks, scoring a candidate (cover, angles, fill, share), ranking by confidence plus the weakest side's luma step, and the `apply` evidence rules (plain luma split only) |
 | [`layout/amount.ts`](../../packages/vision/src/layout/amount.ts)           | Amount parsing, shared by the segmenter and the receipt-to-csv guess, CSV and view                                                                                            |
 | [`layout/rows.ts`](../../packages/vision/src/layout/rows.ts)               | Levelling, the price column fit and grouping lines into rows                                                                                                                  |
 | [`layout/segment.ts`](../../packages/vision/src/layout/segment.ts)         | The block cuts and the item rows                                                                                                                                              |
@@ -45,12 +45,21 @@ All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index
 ```mermaid
 flowchart LR
   px[Pixels RGBA] --> luma[luma at 256 px + blur]
+  px --> paper[paper channel: luma minus 2x chroma, + blur]
   luma --> otsu[Otsu threshold]
   otsu --> light[lighter mask]
   otsu --> dark[darker mask]
-  light --> cand[largest component, hull, four corners, score]
+  otsu --> light2[second split inside the lighter class]
+  paper --> potsu[Otsu threshold]
+  potsu --> plight[lighter mask]
+  potsu --> plight2[second split inside the lighter class]
+  light --> cand[largest component per mask, hull, four corners, score]
   dark --> cand
-  cand --> det[Detection: quad, confidence, level]
+  light2 --> cand
+  plight --> cand
+  plight2 --> cand
+  cand --> rank[rank: confidence + weakest side's luma step]
+  rank --> det[Detection: quad, confidence, level]
 ```
 
 The camera sheet and the review sheet (`apps/web/lib/capture/render.ts`) draw the photo to a canvas, read its pixels

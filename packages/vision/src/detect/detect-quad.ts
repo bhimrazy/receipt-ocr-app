@@ -1,12 +1,15 @@
 import { cornerAngles, isConvex, quadArea, type Pixels, type Point, type Quad } from "../geometry";
-import { blur, otsu, toSmallLuma, type Grey } from "./channels";
-import { convexHull, hullCorners, largestComponent, polygonArea } from "./outline";
+import { blur, otsu, toSmall, type Grey } from "./channels";
+import { components, convexHull, hullCorners, polygonArea, type Component } from "./outline";
 
 /**
- * Finds a receipt's outline in a photo without OpenCV: downscale to ~256 px luma, blur,
- * Otsu threshold (and its inverse, for paper darker than the table), largest connected
- * component, convex hull, then the four hull points that span the largest quad. A few
- * milliseconds at this size, so it runs on the main thread.
+ * Finds a receipt's outline in a photo without OpenCV. It downscales to ~256 px and splits
+ * five masks: Otsu on luma (the lighter class, and the darker for paper darker than the
+ * table), Otsu on a paper channel that sinks coloured surfaces such as wood and skin, and a
+ * second Otsu inside each lighter class, which parts paper from a lighter table or a glare
+ * patch. Each mask's largest component gives a candidate: convex hull, then the four hull
+ * points that span the largest quad. The candidate with the best shape and the strongest
+ * weakest side wins. A few milliseconds at this size, so it runs on the main thread.
  *
  * `quad` is the outline, corners normalised to 0..1, or null when nothing is trustworthy.
  * `level` says what a caller may do with it:
@@ -104,12 +107,26 @@ function lineStep(grey: Grey, q: Quad, i: number, t0: number, t1: number, min = 
   return n >= min ? sum / n : Number.NaN;
 }
 
-/** `polarity` is 1 when the mask holds the lighter class, -1 for the darker. */
-function candidate(mask: Uint8Array, grey: Grey, polarity: 1 | -1): Detection {
+/**
+ * Each side's luma step (inner minus outer, signed so paper against table is positive), NaN
+ * where the side runs along the frame. `first` marks the two masks the plain Otsu split gives.
+ */
+export type Candidate = Detection & { sides: number[]; first: boolean };
+
+/**
+ * `polarity` is 1 when the mask holds the lighter class of `grey`, -1 for the darker. The
+ * apply rules read `grey`, the channel the mask came from; `sides` always reads luma, so
+ * candidates from different channels compare on one scale.
+ */
+function candidate(
+  component: Component,
+  foreground: number,
+  grey: Grey,
+  polarity: 1 | -1,
+  luma: Grey,
+  first: boolean,
+): Candidate | null {
   const { width, height } = grey;
-  const found = largestComponent(mask, width, height);
-  if (!found) return NONE;
-  const { component, foreground } = found;
   const points: Point[] = [];
   let spanArea = 0;
   for (const [y, [x0, x1]] of component.rows) {
@@ -119,7 +136,7 @@ function candidate(mask: Uint8Array, grey: Grey, polarity: 1 | -1): Detection {
   }
   const hull = convexHull(points);
   const corners = hullCorners(hull);
-  if (!corners) return NONE;
+  if (!corners) return null;
   const area = quadArea(corners);
   const cover = area / (width * height);
   const angles = cornerAngles(corners);
@@ -135,43 +152,153 @@ function candidate(mask: Uint8Array, grey: Grey, polarity: 1 | -1): Detection {
     isConvex(corners) &&
     angles.every((a) => a >= MIN_ANGLE && a <= MAX_ANGLE) &&
     confidence >= MIN_CONFIDENCE;
-  if (!ok) return NONE;
+  if (!ok) return null;
   const quad = corners.map((p) => ({ x: p.x / width, y: p.y / height })) as Quad;
   const touchesFrame = [...component.rows].some(
     ([y, [x0, x1]]) => x0 === 0 || x1 === width - 1 || y === 0 || y === height - 1,
   );
   const outside = Math.max(...hull.map((p) => outsideBy(corners, p)));
-  // Middle 80% of each side: its corners blur both ways.
-  const steps = corners.map((_, i) => polarity * lineStep(grey, corners, i, 0.1, 0.9));
-  const weakest = Math.min(...steps);
-  // The same step carrying on past a corner means the side is a boundary across the paper.
-  const runsOn = corners.some((_, i) =>
-    [lineStep(grey, corners, i, -0.3, -0.08, 4), lineStep(grey, corners, i, 1.08, 1.3, 4)].some(
-      (s) => polarity * s >= Math.max(APPLY_MIN_STEP, APPLY_MAX_RUN_ON * steps[i]!),
-    ),
-  );
-  const apply =
+  const shapeHolds =
     polarity === 1 &&
     cover >= APPLY_MIN_COVER &&
     !touchesFrame &&
     outside <= APPLY_MAX_OUTSIDE &&
-    share >= APPLY_MIN_SHARE &&
-    weakest >= APPLY_MIN_STEP &&
-    weakest >= APPLY_MIN_SIDE_RATIO * Math.max(...steps) &&
-    !runsOn;
-  return { quad, confidence, level: apply ? "apply" : "suggest" };
+    share >= APPLY_MIN_SHARE;
+  // Only the plain luma split may apply. On the paper channel a coloured header or footer
+  // reads as table, with a step strong enough to pass, so the crop would drop it unseen.
+  const apply = first && shapeHolds && edgesHold(grey, corners);
+  const sides = corners.map((_, i) => polarity * lineStep(luma, corners, i, 0.1, 0.9));
+  return { quad, confidence, level: apply ? "apply" : "suggest", sides, first };
 }
 
-export function detectQuad(src: Pixels): Detection {
-  const small = blur(toSmallLuma(src));
-  const t = otsu(small.data);
-  const light = new Uint8Array(small.data.length);
-  const dark = new Uint8Array(small.data.length);
-  for (let i = 0; i < light.length; i++) {
-    light[i] = small.data[i]! > t ? 1 : 0;
-    dark[i] = 1 - light[i]!;
+/**
+ * The apply rules on each side's step in `grey`: every side clear, none much weaker than the
+ * strongest, and none carrying on past a corner (a boundary across the paper, not its edge).
+ */
+function edgesHold(grey: Grey, corners: Quad) {
+  // Middle 80% of each side: its corners blur both ways.
+  const steps = corners.map((_, i) => lineStep(grey, corners, i, 0.1, 0.9));
+  const weakest = Math.min(...steps);
+  const runsOn = corners.some((_, i) =>
+    [lineStep(grey, corners, i, -0.3, -0.08, 4), lineStep(grey, corners, i, 1.08, 1.3, 4)].some(
+      (s) => s >= Math.max(APPLY_MIN_STEP, APPLY_MAX_RUN_ON * steps[i]!),
+    ),
+  );
+  return (
+    weakest >= APPLY_MIN_STEP && weakest >= APPLY_MIN_SIDE_RATIO * Math.max(...steps) && !runsOn
+  );
+}
+
+/** Scratch buffers shared by the five masks. */
+type Work = { mask: Uint8Array; label: Int32Array; stack: Int32Array };
+
+/**
+ * The candidate from the largest component of `grey` split at `threshold`. With `floor`, the
+ * mask first grows by one pixel into values above `floor` (see `grow`).
+ */
+function fromMask(
+  grey: Grey,
+  threshold: number,
+  polarity: 1 | -1,
+  luma: Grey,
+  work: Work,
+  first: boolean,
+  floor?: number,
+): Candidate | null {
+  const { mask } = work;
+  const light = polarity === 1;
+  for (let i = 0; i < mask.length; i++) mask[i] = grey.data[i]! > threshold === light ? 1 : 0;
+  if (floor !== undefined) grow(mask, grey, floor);
+  const { list, foreground } = components(mask, grey.width, grey.height, 1, work.label, work.stack);
+  return list[0] ? candidate(list[0], foreground, grey, polarity, luma, first) : null;
+}
+
+/**
+ * Adds to `mask` each pixel above `floor` beside it. A threshold above the edge's midpoint
+ * leaves the paper's blurred rim out; one pass puts it back without reaching far into a
+ * lighter patch that only the higher threshold split off.
+ */
+export function grow(mask: Uint8Array, grey: Grey, floor: number) {
+  const { width, data } = grey;
+  const add: number[] = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i] || data[i]! <= floor) continue;
+    const x = i % width;
+    if (
+      (x > 0 && mask[i - 1]) ||
+      (x < width - 1 && mask[i + 1]) ||
+      (i >= width && mask[i - width]) ||
+      (i < mask.length - width && mask[i + width])
+    )
+      add.push(i);
   }
-  const a = candidate(light, small, 1);
-  const b = candidate(dark, small, -1);
-  return b.confidence > a.confidence ? b : a;
+  for (const i of add) mask[i] = 1;
+}
+
+/** In order: luma light, luma dark, paper light, luma second split, paper second split. */
+function detectCandidates(src: Pixels): (Candidate | null)[] {
+  const small = toSmall(src);
+  const luma = blur(small.luma);
+  const paper = blur(small.paper);
+  const t = otsu(luma.data);
+  const tp = otsu(paper.data);
+  const n = luma.data.length;
+  const work: Work = {
+    mask: new Uint8Array(n),
+    label: new Int32Array(n),
+    stack: new Int32Array(n),
+  };
+  return [
+    fromMask(luma, t, 1, luma, work, true),
+    fromMask(luma, t, -1, luma, work, true),
+    fromMask(paper, tp, 1, luma, work, false),
+    fromMask(luma, otsu(luma.data, t), 1, luma, work, false, t),
+    fromMask(paper, otsu(paper.data, tp), 1, luma, work, false, tp),
+  ];
+}
+
+/** Luma step (0..255) at which a side counts as fully clear in the ranking. */
+const CLEAR_STEP = 60;
+/** Weight of the weakest side against confidence (0.75..1) in the ranking. */
+const EDGE_WEIGHT = 0.5;
+
+/**
+ * Ranks a candidate by confidence plus how clear its weakest side is. A side along the frame
+ * counts as 0: a quad whose sides are mostly frame (a lit table corner) has nothing to show.
+ */
+export function rank(c: Candidate) {
+  const weakest = Math.min(...c.sides.map((s) => (Number.isFinite(s) ? s : 0)));
+  return c.confidence + EDGE_WEIGHT * Math.min(1, Math.max(0, weakest) / CLEAR_STEP);
+}
+
+/**
+ * The plain split's candidates stand as before. The others must show a step on at least two
+ * sides and no reversed side: a second split also finds light bars and panels in
+ * screenshots, and pieces of a sheet under a hand.
+ */
+export function admissible(c: Candidate) {
+  if (c.first) return true;
+  const measured = c.sides.filter((s) => Number.isFinite(s));
+  return measured.length >= 2 && Math.min(...measured) >= 0;
+}
+
+/** Largest corner distance between two quads, as a share of the frame. */
+function cornerGap(a: Quad, b: Quad) {
+  return Math.max(...a.map((p, i) => Math.hypot(p.x - b[i]!.x, p.y - b[i]!.y)));
+}
+
+/** Corners within this share of the frame count as the same outline. */
+const SAME_OUTLINE = 0.02;
+
+export function detectQuad(src: Pixels): Detection {
+  const found = detectCandidates(src).filter((c): c is Candidate => c !== null);
+  let best: Candidate | null = null;
+  for (const c of found) if (admissible(c) && (!best || rank(c) > rank(best))) best = c;
+  if (!best) return NONE;
+  // A winner from another mask still applies when the plain split's applying outline agrees.
+  const backed = found.find(
+    (c) => c.level === "apply" && cornerGap(c.quad!, best.quad!) <= SAME_OUTLINE,
+  );
+  const pick = backed ?? best;
+  return { quad: pick.quad, confidence: pick.confidence, level: pick.level };
 }
