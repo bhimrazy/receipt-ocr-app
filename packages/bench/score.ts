@@ -292,6 +292,8 @@ const valueOf = (got: Predicted, field: string) => {
     );
   }
   const v = got[field as keyof Predicted] ?? null;
+  // The scorer reads an absent amount and zero as the same statement ("no discount").
+  if (v === 0 && (AMOUNT_FIELDS as readonly string[]).includes(field)) return "null";
   return JSON.stringify(typeof v === "string" ? normalize(v) : v);
 };
 

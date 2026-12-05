@@ -2,11 +2,14 @@
 //   bun run bench:ocr [--models google:gemini-3.8-flash,anthropic:claude-haiku-5-5,...]
 //     [--fixtures fixtures] [--prep none,app,long:1568,short:1000] [--only id,id]
 //     [--concurrency 2] [--prompt v1|v2|v3] [--effort low,medium] [--set all|tune|holdout] [--dry-run]
-//     [--repeat 1] [--out results] [--tag name] [--timeout 45000] [--interval 0]
+//     [--repeat 1] [--out results] [--tag name] [--timeout 45000] [--interval 0] [--unlisted] [--schema-mode full|no-array-bounds|no-bounds]
 // --repeat calls every fixture N times; with N > 1 the summary adds how often the calls agree, per field.
 // --timeout is the per-call budget in ms (the library default is 45000; the app gives a chain step 50000).
 // --interval is the minimum gap in ms between call starts across all workers, to stay under a free tier's
 // requests-per-minute limit (e.g. 7000 for 10 RPM with headroom).
+// --unlisted also takes a provider model that is not in OCR_MODELS (e.g. a free-tier model being evaluated); it has
+// no price or effort entry, so its cost is n/a and --effort skips it.
+// --schema-mode overrides the registry's schema mode, e.g. for an unlisted model that refuses bounds.
 // --out writes the results elsewhere (a private folder); --tag goes into the file names so same-day runs don't overwrite.
 // --set tune|holdout picks the frozen split in split.ts (default all). Never read holdout misses while editing the prompt.
 // --effort runs every model once per level it supports (a model without that level is skipped);
@@ -85,7 +88,8 @@ type Run = {
 
 // The single call into packages/ai. Bare model names default to the Google provider.
 const modelId = (model: string) => (model.includes(":") ? model : `google:${model}`) as ModelId;
-const providerOf = (model: string) => ocrModel(modelId(model))?.provider ?? "google";
+const providerOf = (model: string) =>
+  ocrModel(modelId(model))?.provider ?? modelId(model).split(":")[0]!;
 
 const keyEnvOf = (model: string) =>
   OCR_PROVIDERS.find((p) => p.id === providerOf(model))?.keyEnv ?? null;
@@ -102,6 +106,7 @@ async function extract(model: string, sent: Prepared, uploadDay: string, effort?
     promptVersion,
     effort,
     ...(timeoutMs ? { timeoutMs } : {}),
+    ...(schemaMode ? { schemaMode } : {}),
   });
   return { got: storedPrediction(extraction, uploadDay), usage };
 }
@@ -115,6 +120,14 @@ const repeats = Math.max(1, Math.floor(Number(arg("repeat", "1"))) || 1);
 const outDir = path.resolve(arg("out", path.join(root, "results")));
 const tag = arg("tag", "");
 const timeoutMs = Number(arg("timeout", "0")) || undefined;
+const unlisted = process.argv.includes("--unlisted");
+const SCHEMA_MODES = ["full", "no-array-bounds", "no-bounds"] as const;
+const schemaMode = (arg("schema-mode", "") || undefined) as
+  (typeof SCHEMA_MODES)[number] | undefined;
+if (schemaMode && !SCHEMA_MODES.includes(schemaMode)) {
+  console.error(`unknown --schema-mode "${schemaMode}" (one of ${SCHEMA_MODES.join(", ")})`);
+  process.exit(2);
+}
 const intervalMs = Math.max(0, Number(arg("interval", "0")) || 0);
 let nextStart = 0;
 // Reserves the next start slot before waiting, so concurrent workers never share one.
@@ -146,8 +159,9 @@ const preps: PrepSpec[] = arg("prep", "none").split(",").filter(Boolean).map(par
 const models = arg("models", "google:gemini-3.8-flash")
   .split(",")
   .map((spec) => {
-    // Allowlisted models only: their prices are what the run is costed with.
-    if (spec === "fixture" || !ocrModel(modelId(spec))) {
+    // Allowlisted models only (their prices cost the run), unless --unlisted names a provider we hold a key for.
+    const known = OCR_PROVIDERS.some((p) => p.keyEnv && modelId(spec).startsWith(`${p.id}:`));
+    if (spec === "fixture" || (!ocrModel(modelId(spec)) && !(unlisted && known))) {
       throw new Error(`unknown model "${spec}" (see OCR_MODELS in packages/ai/src/models.ts)`);
     }
     return spec;

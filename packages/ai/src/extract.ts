@@ -48,6 +48,8 @@ export type ExtractReceiptInput = {
   promptVersion?: PromptVersion;
   /** Reasoning effort, one of the model's `effort.values`; unset or unsupported: the model's default. */
   effort?: string;
+  /** Overrides the model's `schemaMode`; the benchmark sets it for a model not in the registry. */
+  schemaMode?: OcrModel["schemaMode"];
 };
 
 export type ExtractReceiptResult = {
@@ -316,7 +318,7 @@ export async function extractReceipt(input: ExtractReceiptInput): Promise<Extrac
     ...input,
     providerOptions: providerOptionsFor(input.model, input.effort),
     maxOutputTokens: maxOutputTokensFor(effortFor(input.model, input.effort)),
-    schemaMode: ocrModel(input.model)?.schemaMode,
+    schemaMode: input.schemaMode ?? ocrModel(input.model)?.schemaMode,
   });
   return { ...result, model: input.model };
 }
