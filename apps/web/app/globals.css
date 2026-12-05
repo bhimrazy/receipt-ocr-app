@@ -257,8 +257,9 @@
   }
 }
 
-/* Pushed screens (components/pushed-screen.tsx) slide in a little from the right and back out on
-   Back, while the rest of the page (root) cross-fades. Transitions draw snapshots above the page,
+/* At phone widths, pushed screens (components/pushed-screen.tsx) slide in a little from the right
+   and back out on Back, while the rest of the page (root) cross-fades; on desktop they only fade.
+   Transitions draw snapshots above the page,
    so layout never moves, and clicks during them reach the new page. */
 ::view-transition {
   pointer-events: none;
@@ -279,15 +280,29 @@
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root),
   ::view-transition-new(root),
-  ::view-transition-old(app-bar),
   ::view-transition-new(app-bar) {
     animation-duration: 150ms;
+  }
+  /* The old bar is gone before the new one is half in, so Back and the brand mark never blend. */
+  ::view-transition-old(app-bar) {
+    animation-duration: 90ms;
   }
   ::view-transition-new(.push-in) {
     animation: push-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
+  /* Fades out in its first half, so its text never sits over the page behind at full opacity. */
   ::view-transition-old(.push-out) {
-    animation: push-in 160ms cubic-bezier(0.4, 0, 1, 1) both reverse;
+    animation: push-out 160ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+}
+
+/* Desktop has no app bar or Back, so no stack to slide along: the screen fades with the page. */
+@media (prefers-reduced-motion: no-preference) and (width >= 48rem) {
+  ::view-transition-new(.push-in) {
+    animation: screen-fade-in 150ms ease-out both;
+  }
+  ::view-transition-old(.push-out) {
+    animation: screen-fade-out 150ms ease-out both;
   }
 }
 
@@ -299,6 +314,32 @@
   to {
     opacity: 1;
     transform: translateX(0);
+  }
+}
+
+@keyframes push-out {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  50% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(48px);
+  }
+}
+
+@keyframes screen-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes screen-fade-out {
+  to {
+    opacity: 0;
   }
 }
 

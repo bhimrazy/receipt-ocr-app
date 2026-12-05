@@ -455,7 +455,10 @@ From the [combined plan](plans/2026-11-06-combined-plan.md):
     `VALIDATE`, and the index `CONCURRENTLY`, in separate migrations (`0002` runs as one transaction).
 - **From the 2026-11-09 Home incident** ([note](reviews/2026-11-09-home-stuck-incident.md), fixed in #210 by moving to
   node-postgres; server role timeouts applied the same day, see [db.md](architecture/db.md)):
-  - Restore the pushed-screen slide transitions turned off in #205 (`TODO(2026-11-16)` in `pushed-screen.tsx`).
+  - Pushed-screen slide transitions, off since #205, are restored (2026-12-05). The incident note had already ruled
+    them out as the cause. Restoring them found two smaller faults in Back, both fixed: a double tap stepped back
+    twice, and every Back froze for its full 300 ms wait because `requestAnimationFrame` never fires inside a view
+    transition's update callback. e2e covers a double tap, Back while loading, a reload and no View Transitions API.
   - Sentry source maps: upload built (`production.yml`); needs the `vercel-production` environment ([deployment.md](deployment.md#5-deploy)), and the first deploy proves it.
   - `db.pool_error` is only logged once core's Db layer is built; a process that has only built the auth pool logs
     nothing for an idle-client error.
