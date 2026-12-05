@@ -68,8 +68,9 @@ flowchart LR
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.
 - **Review.** Every photo opens here before upload, in two steps like a document scanner, shared by the whole batch
-  (the photo dots move between photos in either step). `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px greyscale copy
-  (Otsu threshold, largest component, convex hull, four corners) and places the corners there; when it isn't
+  (the photo dots move between photos in either step). `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px copy
+  (Otsu thresholds on luma and on a paper channel that sinks coloured tables, largest component of each mask, convex
+  hull, four corners, best-ranked candidate) and places the corners there; when it isn't
   confident, the crop is the whole image.
   - _Photo check_: once a photo is shown, and again about 300 ms after a crop or turn settles, `checkPhoto`
     ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows, in place of its usual text, one amber

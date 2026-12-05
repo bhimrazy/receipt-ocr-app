@@ -1,16 +1,25 @@
 import { quadArea, type Point, type Quad } from "../geometry";
 
-type Component = { size: number; rows: Map<number, [number, number]> };
+export type Component = { size: number; rows: Map<number, [number, number]> };
 
-/** Largest 4-connected component of `mask`, with its leftmost and rightmost pixel per row. */
-export function largestComponent(mask: Uint8Array, width: number, height: number) {
-  const label = new Int32Array(mask.length).fill(-1);
-  const stack = new Int32Array(mask.length);
-  let best: { id: number; size: number } = { id: -1, size: 0 };
+/**
+ * The `max` largest 4-connected components of `mask`, largest first, each with its leftmost and
+ * rightmost pixel per row, and the mask's total foreground.
+ */
+export function components(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  max = 1,
+  label: Int32Array = new Int32Array(mask.length),
+  stack: Int32Array = new Int32Array(mask.length),
+) {
+  label.fill(-1);
+  const sizes: number[] = [];
   let foreground = 0;
-  let id = 0;
   for (let start = 0; start < mask.length; start++) {
     if (!mask[start] || label[start] !== -1) continue;
+    const id = sizes.length;
     let top = 0;
     let size = 0;
     stack[top++] = start;
@@ -19,34 +28,57 @@ export function largestComponent(mask: Uint8Array, width: number, height: number
       const p = stack[--top]!;
       size++;
       const x = p % width;
-      const neighbours = [
-        x > 0 ? p - 1 : -1,
-        x < width - 1 ? p + 1 : -1,
-        p >= width ? p - width : -1,
-        p < mask.length - width ? p + width : -1,
-      ];
-      for (const n of neighbours) {
-        if (n >= 0 && mask[n] && label[n] === -1) {
-          label[n] = id;
-          stack[top++] = n;
-        }
+      if (x > 0 && mask[p - 1] && label[p - 1] === -1) {
+        label[p - 1] = id;
+        stack[top++] = p - 1;
+      }
+      if (x < width - 1 && mask[p + 1] && label[p + 1] === -1) {
+        label[p + 1] = id;
+        stack[top++] = p + 1;
+      }
+      if (p >= width && mask[p - width] && label[p - width] === -1) {
+        label[p - width] = id;
+        stack[top++] = p - width;
+      }
+      if (p < mask.length - width && mask[p + width] && label[p + width] === -1) {
+        label[p + width] = id;
+        stack[top++] = p + width;
       }
     }
     foreground += size;
-    if (size > best.size) best = { id, size };
-    id++;
+    sizes.push(size);
   }
-  if (best.id < 0) return null;
-  const rows = new Map<number, [number, number]>();
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (label[y * width + x] !== best.id) continue;
-      const row = rows.get(y);
-      if (row) row[1] = x;
-      else rows.set(y, [x, x]);
+  const picked: { id: number; size: number }[] = [];
+  sizes.forEach((size, id) => {
+    if (picked.length === max && size <= picked[max - 1]!.size) return;
+    let at = picked.length;
+    while (at > 0 && picked[at - 1]!.size < size) at--;
+    picked.splice(at, 0, { id, size });
+    if (picked.length > max) picked.pop();
+  });
+  const slot = new Int32Array(sizes.length).fill(-1);
+  picked.forEach((c, i) => (slot[c.id] = i));
+  const left = picked.map(() => new Int32Array(height).fill(width));
+  const right = picked.map(() => new Int32Array(height).fill(-1));
+  for (let y = 0, p = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, p++) {
+      const l = label[p]!;
+      if (l < 0) continue;
+      const i = slot[l]!;
+      if (i < 0) continue;
+      if (x < left[i]![y]!) left[i]![y] = x;
+      right[i]![y] = x;
     }
   }
-  return { component: { size: best.size, rows } satisfies Component, foreground };
+  return {
+    list: picked.map((c, i) => {
+      const rows = new Map<number, [number, number]>();
+      for (let y = 0; y < height; y++)
+        if (right[i]![y]! >= 0) rows.set(y, [left[i]![y]!, right[i]![y]!]);
+      return { size: c.size, rows } satisfies Component;
+    }),
+    foreground,
+  };
 }
 
 /** Andrew's monotone chain; counter-clockwise in screen space is irrelevant, area is absolute. */
