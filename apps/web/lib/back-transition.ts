@@ -4,6 +4,12 @@ const MAX_WAIT_MS = 300;
 let stepping = false;
 
 /**
+ * True from a Back tap until MAX_WAIT_MS after it lands. A second tap in that window lands on
+ * whatever has replaced Back under the finger (the brand mark on a tab), so it is dropped.
+ */
+export const backInFlight = () => stepping;
+
+/**
  * Calls `back` and settles once it has landed: when `screen` leaves the page, or without one on
  * popstate. Settles after MAX_WAIT_MS if neither happens. It can't wait for a frame: inside a view
  * transition's update callback the browser renders nothing, so requestAnimationFrame never fires.
@@ -24,7 +30,7 @@ function stepBack(back: () => void, screen?: HTMLElement) {
     back();
   }).finally(() => {
     cleanup.abort();
-    stepping = false;
+    window.setTimeout(() => (stepping = false), MAX_WAIT_MS);
   });
 }
 
@@ -35,7 +41,6 @@ function stepBack(back: () => void, screen?: HTMLElement) {
  * or under prefers-reduced-motion.
  */
 export function backWithTransition(back: () => void) {
-  // A second tap before the first step lands would step back twice and skip a screen.
   if (stepping) return;
   stepping = true;
   const screen = document.querySelector<HTMLElement>("[data-pushed-screen]");
@@ -54,7 +59,6 @@ export function backWithTransition(back: () => void) {
   // If the screen is still there (Back went nowhere), it must not keep the name: React names
   // elements for its own transitions, and two of a name would cancel them.
   void transition.finished.finally(() => {
-    stepping = false;
     screen.style.removeProperty("view-transition-name");
     screen.style.removeProperty("view-transition-class");
   });

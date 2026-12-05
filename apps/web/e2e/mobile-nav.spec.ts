@@ -297,7 +297,7 @@ test("a receipt slides in from Receipts and back out, fast", async ({ page }) =>
   await expect(page).toHaveURL(/\/app\/receipts$/);
   await expect
     .poll(() => transitions(page))
-    .toContainEqual(expect.stringMatching(/old\(.+\) push-in 160$/));
+    .toContainEqual(expect.stringMatching(/old\(.+\) push-out 160$/));
   // Back starts sliding as soon as the list commits, not when its 300 ms wait runs out.
   const frozen = await page.evaluate(() => (window as unknown as { __frozen: number[] }).__frozen);
   expect(frozen.at(-1)).toBeLessThan(200);
@@ -311,12 +311,8 @@ test("leaving a receipt for Home shows Home, not its loading skeletons", async (
   await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0, { timeout: 15_000 });
 });
 
-/** Back has landed, nothing is mid-transition or on a skeleton, and the list still opens a receipt. */
-async function expectSettledOnReceipts(page: Page) {
-  await expect(page).toHaveURL(/\/app\/receipts$/);
-  await expect(page.getByRole("link", { name: "Phone Market" })).toBeVisible();
-  await expect(page.locator("[data-pushed-screen]")).toHaveCount(0);
-  await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0);
+/** Waits until no view transition is animating. */
+async function expectNoViewTransition(page: Page) {
   await expect
     .poll(() =>
       page.evaluate(
@@ -329,6 +325,15 @@ async function expectSettledOnReceipts(page: Page) {
       ),
     )
     .toBe(0);
+}
+
+/** Back has landed, nothing is mid-transition or on a skeleton, and the list still opens a receipt. */
+async function expectSettledOnReceipts(page: Page) {
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+  await expect(page.getByRole("link", { name: "Phone Market" })).toBeVisible();
+  await expect(page.locator("[data-pushed-screen]")).toHaveCount(0);
+  await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0);
+  await expectNoViewTransition(page);
   await page.getByRole("link", { name: "Phone Market" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toBeVisible();
 }
@@ -398,8 +403,23 @@ test.describe("Back never gets stuck", () => {
     release();
     await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toBeVisible();
     await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0);
-    await page.getByRole("link", { name: /^Back to / }).click();
+    await page.getByRole("link", { name: "Back to Receipts" }).click();
     await expectSettledOnReceipts(page);
+  });
+
+  test("a second tap 50 to 150 ms after Back stays on Receipts", async ({ page }) => {
+    for (const gap of [50, 100, 150]) {
+      await openReceiptFromList(page);
+      // Raw mouse clicks don't wait for the push-in to finish, and taps during it are dropped.
+      await expectNoViewTransition(page);
+      const box = (await page.getByRole("link", { name: "Back to Receipts" }).boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(gap);
+      // Back has landed by now, so this lands on the brand mark that replaced it.
+      await page.mouse.click(x, y);
+      await expectSettledOnReceipts(page);
+    }
   });
 
   test("after a reload, Back slides out by a link", async ({ page }) => {
@@ -410,7 +430,7 @@ test.describe("Back never gets stuck", () => {
     await page.getByRole("link", { name: "Back to Receipts" }).click();
     await expect
       .poll(() => transitions(page))
-      .toContainEqual(expect.stringMatching(/old\(.+\) push-in 160$/));
+      .toContainEqual(expect.stringMatching(/old\(.+\) push-out 160$/));
     await expectSettledOnReceipts(page);
   });
 
@@ -419,6 +439,32 @@ test.describe("Back never gets stuck", () => {
     await openReceiptFromList(page);
     await page.getByRole("link", { name: "Back to Receipts" }).click();
     await expectSettledOnReceipts(page);
+  });
+});
+
+test("after browser Back, the app bar's Back names the screen it goes to", async ({ page }) => {
+  await openReceiptFromList(page);
+  await tabBar(page).getByRole("link", { name: "Home" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Home" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to Receipts" }).click();
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+});
+
+test.describe("on desktop", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("a receipt fades in instead of sliding", async ({ page }) => {
+    await recordViewTransitions(page);
+    await page.goto("/app/receipts");
+    await page.getByRole("link", { name: "Phone Market" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toBeVisible();
+    await expect
+      .poll(() => transitions(page))
+      .toContainEqual(expect.stringMatching(/new\(.+\) screen-fade-in 150$/));
+    expect(await transitions(page)).not.toContainEqual(expect.stringMatching(/push-in/));
   });
 });
 

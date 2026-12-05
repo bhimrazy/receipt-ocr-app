@@ -26,7 +26,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
-import { backWithTransition } from "@/lib/back-transition";
+import { backInFlight, backWithTransition } from "@/lib/back-transition";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -337,6 +337,14 @@ function useScrolledTitle(pathname: string) {
   return title;
 }
 
+/** Where the last history step (Back, Forward, a swipe) landed; set before React renders it. */
+let traversedTo: string | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => (traversedTo = window.location.pathname), {
+    capture: true,
+  });
+}
+
 /**
  * The phone app bar: Back on detail pages (the brand mark on top-level ones), the page title
  * once it has scrolled away, and the account sheet. Sticky, and clear of the status bar when
@@ -364,7 +372,14 @@ export function MobileTopBar({
     path: pathname,
     previous: null,
   });
-  if (visit.path !== pathname) setVisit({ path: pathname, previous: visit.path });
+  if (visit.path !== pathname) {
+    // After a history step the page left isn't the one behind this one, so Back uses `parent`.
+    setVisit({ path: pathname, previous: traversedTo === pathname ? null : visit.path });
+  }
+  useEffect(() => {
+    // Only once the step's own page has rendered: a navigation that was pending can commit first.
+    if (traversedTo === pathname) traversedTo = null;
+  }, [pathname]);
   const previousLabel = visit.previous ? labelFor(visit.previous) : null;
   const cameFrom =
     visit.previous && previousLabel ? { href: visit.previous, label: previousLabel } : null;
@@ -397,6 +412,9 @@ export function MobileTopBar({
             aria-label="Home"
             className="ml-2 flex min-h-11 min-w-11 shrink-0 items-center rounded-md outline-none select-none focus-visible:ring-2 focus-visible:ring-ring"
             href={home}
+            onClick={(event) => {
+              if (backInFlight()) event.preventDefault();
+            }}
           >
             {leading}
           </Link>
