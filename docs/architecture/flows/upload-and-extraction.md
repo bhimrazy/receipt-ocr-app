@@ -260,14 +260,15 @@ flowchart TD
   next -- no --> fail([OcrError with every attempt])
   next -- yes --> time{"At least 2 s left<br/>of the 50 s deadline?"}
   time -- no --> fail
-  time -- yes --> model["Call the model<br/>timeout = min(step timeout, time left)<br/>1 retry inside the call"]
+  time -- yes --> model["Call the model<br/>timeout = min(step timeout, time left),<br/>or all of it for the first step after a timeout<br/>1 retry inside the call"]
   model -- ok --> success([extraction + attempts])
   model -- "timeout, rate-limited,<br/>provider-error, not-configured,<br/>refused, unsupported-file,<br/>invalid-output" --> next
   model -- "bad-image" --> fail
 ```
 
 - Each step's default timeout is 30 s (`DEFAULT_STEP_TIMEOUT_MS`), settable from 5 to 50 s per step in Admin →
-  Settings.
+  Settings. When the job's previous attempt timed out, the first step gets the whole deadline instead
+  (`extendFirstStep`), and a second timeout ends the round ([jobs](jobs.md#retries-dead-jobs-and-cooldowns)).
 - A bad image stops the chain because a second model would usually fail the same way and cost a second call. A reply that breaks the schema (`invalid-output`) goes on to the next model.
 - One model call is [packages/ai](../ai.md)'s `extractReceipt`; it classifies the error into a kind and returns any
   token usage the provider reported, even on failure.
@@ -283,7 +284,11 @@ flowchart TD
 | A step is skipped before its request  | `ocr_calls`  | One with `model = null`, its provider and step, `status = unsupported-file`, cost 0      |
 
 Each call row holds the step, model, provider, status, latency, input, cached, cache-write, output and reasoning
-tokens, and the cost in micro-USD priced at write time (`null` when unknown). Calls are written even when the receipt
+tokens, and the cost in micro-USD priced at write time (`null` when unknown). A call that timed out with no usage
+may still be billed, so it gets an estimated cost (`estimatedCostOf` in packages/ai): 8,000 input tokens per image or
+PDF page, and 200 output tokens per second it ran, at the model's price. Both figures err high. Its token columns stay
+`null`, which is how an estimate is told apart: a priced call with `output_tokens` null (`isEstimatedCost`). Spend
+totals include estimates; the wide event counts them in `ocr.estimated_calls`. Calls are written even when the receipt
 was deleted or superseded meanwhile: they were made and are billed. The unique index on
 `(receipt_id, round, job_attempt, step)` stops an attempt being billed twice.
 
@@ -298,19 +303,20 @@ any `review_reasons` (missing merchant, date, total or currency, totals that don
 
 ## Failure cases
 
-| What went wrong                         | What the user sees                                      | Receipt state                                             |
-| --------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------- |
-| `Origin` is not the app's own           | `403` "Cross-origin request rejected"                   | No receipt created                                        |
-| No active workspace                     | `409` "No active workspace…"                            | No receipt created                                        |
-| Over the daily or per-minute limit      | `429` with a message and `Retry-After`                  | No receipt created                                        |
-| No model configured                     | `503` "not configured"                                  | No receipt created                                        |
-| Not an accepted type, empty, over 10 MB | `400` / `413`                                           | No receipt created                                        |
-| Upload id malformed                     | `400` "Invalid upload id"                               | No receipt created                                        |
-| Upload id held by someone else          | `409` "This upload can't be retried…"                   | Theirs, untouched                                         |
-| Retry of an upload already accepted     | `200` with the same `receiptId`                         | As it is; not counted or queued again                     |
-| A retryable failure (timeout, 429, 5xx) | "Reading" while the job retries (up to 4 attempts)      | `processing`; `failed`, retryable, once the job is dead   |
-| Not retryable (unreadable image)        | Instant: `200` with `status: failed` and a retry hint   | `failed`, retryable                                       |
-| The function died mid-extraction        | The lease expires; the next drain or poll runs it again | `processing`; read as failed if nothing runs it for 5 min |
-| Receipt deleted while being read        | Nothing to show                                         | Gone; the calls are still recorded                        |
+| What went wrong                                | What the user sees                                      | Receipt state                                             |
+| ---------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------- |
+| `Origin` is not the app's own                  | `403` "Cross-origin request rejected"                   | No receipt created                                        |
+| No active workspace                            | `409` "No active workspace…"                            | No receipt created                                        |
+| Over the daily or per-minute limit             | `429` with a message and `Retry-After`                  | No receipt created                                        |
+| No model configured                            | `503` "not configured"                                  | No receipt created                                        |
+| Not an accepted type, empty, over 10 MB        | `400` / `413`                                           | No receipt created                                        |
+| Upload id malformed                            | `400` "Invalid upload id"                               | No receipt created                                        |
+| Upload id held by someone else                 | `409` "This upload can't be retried…"                   | Theirs, untouched                                         |
+| Retry of an upload already accepted            | `200` with the same `receiptId`                         | As it is; not counted or queued again                     |
+| A retryable failure (timeout, 429, 5xx)        | "Reading" while the job retries (up to 4 attempts)      | `processing`; `failed`, retryable, once the job is dead   |
+| A timeout, then a timeout at the longer budget | "Reading this receipt took too long and was stopped…"   | `failed`, retryable (a new round)                         |
+| Not retryable (unreadable image)               | Instant: `200` with `status: failed` and a retry hint   | `failed`, retryable                                       |
+| The function died mid-extraction               | The lease expires; the next drain or poll runs it again | `processing`; read as failed if nothing runs it for 5 min |
+| Receipt deleted while being read               | Nothing to show                                         | Gone; the calls are still recorded                        |
 
 Retrying is described in [Retry](retry.md).

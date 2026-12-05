@@ -291,6 +291,44 @@ export function costOf(modelId: string, usage: ExtractionUsage | null, at: Date)
   };
 }
 
+/**
+ * Input tokens assumed per image or PDF page, prompt included, for a call that reported none.
+ * Above the largest per-set average measured (Claude Haiku 5.5, about 6,900, bench 2026-11-07).
+ */
+export const ESTIMATED_INPUT_TOKENS_PER_PAGE = 8_000;
+
+/**
+ * Output tokens a second assumed for a call that reported none: the top of the 100-200 range
+ * in the 2026-12-03 AI/OCR review, so the estimate errs high. A step ends by the chain's
+ * 50 s deadline, so this stays under every model's output cap.
+ */
+export const ESTIMATED_OUTPUT_TOKENS_PER_SECOND = 200;
+
+/**
+ * An upper-bound price for a call that timed out with no usage: a provider may still bill
+ * it. Input from the page count, output from the time the call ran. Null when the model has
+ * no price that day.
+ */
+export function estimatedCostOf(
+  modelId: string,
+  call: { pages: number; elapsedMs: number },
+  at: Date,
+): CallCost {
+  const model = ocrModel(modelId);
+  const price = model && priceAt(model, at);
+  if (!price) return { microUsd: null, priceFrom: null };
+  const usage = {
+    inputTokens: Math.max(1, call.pages) * ESTIMATED_INPUT_TOKENS_PER_PAGE,
+    cachedInputTokens: null,
+    cacheWriteTokens: null,
+    outputTokens: Math.ceil(
+      (Math.max(0, call.elapsedMs) / 1000) * ESTIMATED_OUTPUT_TOKENS_PER_SECOND,
+    ),
+    reasoningTokens: null,
+  };
+  return { microUsd: priceCall(price, usage), priceFrom: price.from };
+}
+
 /** Micro-USD for known token counts at one price row, rounded once. */
 export function priceCall(
   price: ModelPrice,

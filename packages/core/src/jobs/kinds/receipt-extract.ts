@@ -37,11 +37,21 @@ export const EXTRACTION_UNSUPPORTED_MESSAGE =
 export const EXTRACTION_FILE_MISSING_MESSAGE =
   "The file for this receipt is missing from storage, so it can't be read. Delete this receipt and upload the file again.";
 
+/** Reading timed out at the normal budget and again with the whole deadline. */
+export const EXTRACTION_TIMED_OUT_MESSAGE =
+  "Reading this receipt took too long and was stopped. A very long receipt can need more time than the AI models allow. Try again, or upload a copy with only the pages you need.";
+
+/** A second timeout in one round, the second with the extended budget: retrying it would time out again. */
+export const TIMEOUT_REPEATED = "timeout-repeated";
+
 const FINAL_MESSAGES = new Map<string, string>([
   ["cancelled", EXTRACTION_CANCELLED_MESSAGE],
   ["refused", EXTRACTION_REFUSED_MESSAGE],
   ["unsupported-file", EXTRACTION_UNSUPPORTED_MESSAGE],
   ["stored-file-missing", EXTRACTION_FILE_MISSING_MESSAGE],
+  [TIMEOUT_REPEATED, EXTRACTION_TIMED_OUT_MESSAGE],
+  // Every attempt used up, the last one on a timeout.
+  ["timeout", EXTRACTION_TIMED_OUT_MESSAGE],
 ]);
 
 /** The receipt's message for the job's final error kind; undefined means the generic one. */
@@ -70,6 +80,10 @@ const MAX_COOLDOWN_MS = 10 * 60_000;
  *   once keys are fixed), refused and unsupported-file (every model in the
  *   chain was already tried), and a stored file that is unreadable or missing from the bucket;
  * - deferred, without spending an attempt: every provider is cooling down.
+ * A timeout anywhere in the chain retries as `timeout`, and the next attempt
+ * gives the first model the whole deadline (`afterTimeout`). If that attempt
+ * times out too, the round is dead (`timeout-repeated`): the same receipt at
+ * the same budget would only time out, and bill, again.
  * The chain reports its last step's kind, but a transient failure anywhere in
  * it makes the whole round worth retrying: [429, HEIC skipped] is a 429. The
  * retry waits at least as long as the cooldowns this failure starts, or the
@@ -77,12 +91,22 @@ const MAX_COOLDOWN_MS = 10 * 60_000;
  * out for cooling and the rest failed for good, the round is retried once the
  * first of those providers is back (as an attempt, so the cap still ends it).
  */
-export function classifyExtractionError(error: ExtractionError, now = Date.now()): JobFailure {
+export function classifyExtractionError(
+  error: ExtractionError,
+  now = Date.now(),
+  options: { afterTimeout?: boolean } = {},
+): JobFailure {
   switch (error._tag) {
     case "OcrError": {
-      const transient = RETRYABLE_OCR.has(error.kind)
-        ? error.kind
-        : error.attempts.find((a) => a.kind !== "ok" && RETRYABLE_OCR.has(a.kind))?.kind;
+      const timedOut = error.kind === "timeout" || error.attempts.some((a) => a.kind === "timeout");
+      if (timedOut && options.afterTimeout) {
+        return new NonRetryableJobError({ kind: TIMEOUT_REPEATED });
+      }
+      const transient = timedOut
+        ? "timeout"
+        : RETRYABLE_OCR.has(error.kind)
+          ? error.kind
+          : error.attempts.find((a) => a.kind !== "ok" && RETRYABLE_OCR.has(a.kind))?.kind;
       if (transient === undefined) {
         if (error.coolingUntil) {
           return new RetryableJobError({
@@ -160,10 +184,13 @@ export const receiptExtract: JobDefinition<
   leaseSeconds: 90,
   backoff: { baseMs: 10_000, capMs: 10 * 60_000 },
 
-  run: (payload, { attempt }) =>
+  run: (payload, { attempt, job }) =>
     Effect.gen(function* () {
       const queue = yield* JobQueue;
       yield* annotateEvent({ round: payload.round });
+      // The claim reads the kind the previous attempt ended with.
+      const afterTimeout = job.lastErrorKind === "timeout";
+      if (afterTimeout) yield* annotateEvent({ ocr: { extended_budget: true } });
       // Unknown cooldowns (database blip) mean "try every provider", not a failed attempt.
       const cooling = (yield* queue.cooldowns.pipe(
         Effect.orElseSucceed(() => new Map()),
@@ -175,6 +202,7 @@ export const receiptExtract: JobDefinition<
         round: payload.round,
         jobAttempt: attempt,
         cooling,
+        extendFirstStep: afterTimeout,
       }).pipe(
         Effect.tapError((error) =>
           Effect.zipRight(
@@ -184,7 +212,7 @@ export const receiptExtract: JobDefinition<
             ),
           ),
         ),
-        Effect.mapError(classifyExtractionError),
+        Effect.mapError((error) => classifyExtractionError(error, Date.now(), { afterTimeout })),
       );
       if (outcome.kind === "skipped") {
         yield* annotateEvent({ queue: { skipped: outcome.reason } });

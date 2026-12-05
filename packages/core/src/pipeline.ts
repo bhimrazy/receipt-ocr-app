@@ -1,4 +1,4 @@
-import { costOf, PROMPT_VERSION, type ModelId } from "@receipt-ocr/ai";
+import { costOf, estimatedCostOf, PROMPT_VERSION, type ModelId } from "@receipt-ocr/ai";
 import { imageSize } from "@receipt-ocr/ai/image-size";
 import type { Receipt, ReceiptFileMeta } from "@receipt-ocr/db";
 import { receiptObjectKey } from "@receipt-ocr/storage";
@@ -15,8 +15,9 @@ import {
   type QuotaExceeded,
   type StorageError,
 } from "./errors";
-import { sniffMediaType, validateUpload } from "./files";
+import { MAX_PDF_PAGES, sniffMediaType, validateUpload } from "./files";
 import { isUuidV4 } from "./ids";
+import { countPdfPages } from "./pdf-pages";
 import {
   canManageAnyReceipt,
   MAX_BULK_DELETE,
@@ -81,6 +82,7 @@ export function ocrFields(rows: readonly OcrCallRow[]): NonNullable<WideEventFie
     tokens_cached: sum((row) => row.cachedInputTokens),
     tokens_reasoning: sum((row) => row.reasoningTokens),
     cost_micro_usd: totalCost(rows) ?? undefined,
+    estimated_calls: called.filter(isEstimatedCost).length || undefined,
     failure_kind: last && last.status !== "ok" ? last.status : undefined,
   };
 }
@@ -91,13 +93,31 @@ type CallContext = {
   round: number;
   jobAttempt: number;
   at: Date;
+  /** Images or PDF pages sent; prices a timed-out call that reported no usage. */
+  pages?: number;
 };
+
+/**
+ * A cost estimated for a call that timed out (`estimatedCostOf`): a model was
+ * called and priced, but it reported no output tokens. A priced call always
+ * has them otherwise, so this needs no column of its own.
+ */
+export const isEstimatedCost = (row: Pick<OcrCallRow, "model" | "costMicroUsd" | "outputTokens">) =>
+  row.model !== null && row.costMicroUsd != null && row.outputTokens == null;
+
+/** Images or pages a model is sent for this file: a PDF counts each page, an image is one. */
+export function pagesOf(data: Uint8Array, mediaType: string): number {
+  if (mediaType !== "application/pdf") return 1;
+  const count = countPdfPages(data);
+  return "pages" in count ? Math.max(1, count.pages) : MAX_PDF_PAGES;
+}
 
 /**
  * One `ocr_calls` row per step, priced now; the price is never recomputed later.
  * A step skipped before any request keeps its provider but no model: queries
  * read `model is not null` as "a model was called", so a skip doesn't use quota,
- * count as unpriced or show up in latency.
+ * count as unpriced or show up in latency. A timeout with no usage gets an
+ * estimated cost (the provider may still bill it) and keeps null tokens.
  */
 export function ocrCallRows(attempts: readonly OcrAttempt[], context: CallContext): OcrCallRow[] {
   return attempts.map((attempt) => {
@@ -108,7 +128,15 @@ export function ocrCallRows(attempts: readonly OcrAttempt[], context: CallContex
         provider: providerOf(attempt.model as ModelId),
       };
     }
-    const cost = costOf(attempt.model, attempt.usage, context.at);
+    const known = costOf(attempt.model, attempt.usage, context.at);
+    const cost =
+      known.microUsd === null && attempt.kind === "timeout" && context.pages !== undefined
+        ? estimatedCostOf(
+            attempt.model,
+            { pages: context.pages, elapsedMs: attempt.ms },
+            context.at,
+          )
+        : known;
     return {
       receiptId: context.receiptId,
       organizationId: context.scope.organizationId,
@@ -329,6 +357,8 @@ export type ExtractionInput = {
   jobAttempt: number;
   /** Providers cooling down after a 429; their models are skipped. */
   cooling?: ProviderCooldowns;
+  /** The previous attempt timed out: the first model gets the chain's whole deadline. */
+  extendFirstStep?: boolean;
 };
 
 /** A run that had nothing to do: the receipt is gone, or a newer round or a final state replaced this one. */
@@ -365,12 +395,14 @@ export const runExtraction = (input: ExtractionInput) =>
     // call is billed and counted even when the receipt is gone or superseded.
     let calls: OcrCallRow[] = [];
     let recorded = false;
-    const context = () => ({
+    let pages: number | undefined;
+    const context = (): CallContext => ({
       receiptId: input.receiptId,
       scope: input.scope,
       round: input.round,
       jobAttempt: input.jobAttempt,
       at: new Date(),
+      ...(pages === undefined ? {} : { pages }),
     });
     const rowsFor = (attempts: readonly OcrAttempt[]) => ocrCallRows(attempts, context());
     /** What the failure path writes: the calls made, or one row saying none was. */
@@ -399,16 +431,22 @@ export const runExtraction = (input: ExtractionInput) =>
       if (!mediaType) {
         return yield* new InvalidInput({ message: "The stored file is not a supported type" });
       }
+      pages = pagesOf(data, mediaType);
       const result = yield* timed(
         timings,
         "ai.extract",
-        ocr.extract({ data, mediaType }, { cooling: input.cooling }).pipe(
-          Effect.tapError((error) =>
-            Effect.sync(() => {
-              if (error._tag === "OcrError") calls = rowsFor(error.attempts);
-            }),
+        ocr
+          .extract(
+            { data, mediaType },
+            { cooling: input.cooling, extendFirstStep: input.extendFirstStep === true },
+          )
+          .pipe(
+            Effect.tapError((error) =>
+              Effect.sync(() => {
+                if (error._tag === "OcrError") calls = rowsFor(error.attempts);
+              }),
+            ),
           ),
-        ),
       );
       const written = rowsFor(result.attempts);
       calls = written;

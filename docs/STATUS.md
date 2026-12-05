@@ -259,6 +259,14 @@ totals and footer with no model, scored by `bun run bench:segment` against hand 
 uses it only to empty a merchant read from among the items and to lower, never raise, the total's confidence
 ([vision](architecture/vision.md#receipt-layout)). Line items are not shown or exported yet.
 
+OCR timeout retries and cost (in review, `fix/ocr-timeout-retry-cost`; AI/OCR review P1-1, CTO review 2026-12-05
+P1-2a): the job attempt after a timeout gives the first model the whole 50 s deadline, and a second timeout ends
+the round (`timeout-repeated`, its own receipt message) instead of four attempts at the same budget. A timed-out call
+with no usage gets an upper-bound estimated cost (8,000 input tokens per page, 200 output tokens a second), told apart
+by null tokens, so spend stops reading low. No migration. Still open from P1-1: measure output tokens a second and
+seconds per line per model, and bound the item cap to what a step can emit. AI/OCR P1-2 (benchmark) is not in this
+track.
+
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
 

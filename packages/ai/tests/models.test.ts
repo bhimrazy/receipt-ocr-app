@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   costOf,
   effortFor,
+  estimatedCostOf,
   OCR_MODELS,
   priceAt,
   priceCall,
@@ -204,5 +205,36 @@ describe("effort", () => {
     expect(effortFor("openai:gpt-6-luna", "low")).toBe("low");
     expect(effortFor("anthropic:claude-haiku-5-5", "max")).toBe("low");
     expect(effortFor("fixture", "low")).toBeNull();
+  });
+});
+
+describe("estimatedCostOf", () => {
+  it("prices a timed-out call from its page count and the time it ran", () => {
+    // 8000 x 0.10 + (30 s x 200) x 0.50 = 800 + 3000
+    expect(
+      estimatedCostOf(
+        "anthropic:claude-haiku-5-5",
+        { pages: 1, elapsedMs: 30_000 },
+        day("2026-12-05"),
+      ),
+    ).toEqual({ microUsd: 3800, priceFrom: "2026-11-07" });
+    // 3 pages: 24000 x 0.10 + 2000 x 0.50
+    expect(
+      estimatedCostOf(
+        "anthropic:claude-haiku-5-5",
+        { pages: 3, elapsedMs: 10_000 },
+        day("2026-12-05"),
+      ).microUsd,
+    ).toBe(3400);
+  });
+
+  it("is never zero input for a call that was sent, and null without a price", () => {
+    expect(
+      estimatedCostOf("anthropic:claude-haiku-5-5", { pages: 0, elapsedMs: 0 }, day("2026-12-05"))
+        .microUsd,
+    ).toBe(800);
+    expect(
+      estimatedCostOf("google:unknown", { pages: 1, elapsedMs: 1_000 }, day("2026-12-05")),
+    ).toEqual({ microUsd: null, priceFrom: null });
   });
 });

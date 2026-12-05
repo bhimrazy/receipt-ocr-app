@@ -9,8 +9,10 @@ import {
   fileMetaOf,
   ingestIdempotent,
   ingestUpload,
+  isEstimatedCost,
   ocrCallRows,
   ocrFields,
+  pagesOf,
   runExtraction,
   settleFailure,
 } from "../src/pipeline";
@@ -737,6 +739,57 @@ describe("ocrCallRows", () => {
       context,
     );
     expect(row).toMatchObject({ model: "anthropic:claude-haiku-5-5", latencyMs: 400 });
+  });
+
+  it("prices a timeout with no usage as an estimate and keeps its tokens unknown", () => {
+    const rows = ocrCallRows(
+      [
+        { model: "anthropic:claude-haiku-5-5", step: 0, kind: "timeout", ms: 31_000, usage: null },
+        { model: "google:gemini-3.5-flash-lite", step: 1, kind: "ok", ms: 4_000, usage },
+      ],
+      { ...context, pages: 1 },
+    );
+    // 8000 x 0.10 + 6200 x 0.50
+    expect(rows[0]).toMatchObject({
+      costMicroUsd: 3900,
+      priceFrom: "2026-11-07",
+      inputTokens: null,
+      outputTokens: null,
+    });
+    expect(rows.map(isEstimatedCost)).toEqual([true, false]);
+    expect(ocrFields(rows)).toMatchObject({ estimated_calls: 1, tokens_in: 1000 });
+  });
+
+  it("leaves a timeout unpriced when the file's pages are unknown, and other failures unpriced", () => {
+    const rows = ocrCallRows(
+      [{ model: "anthropic:claude-haiku-5-5", step: 0, kind: "timeout", ms: 31_000, usage: null }],
+      context,
+    );
+    expect(rows[0]?.costMicroUsd).toBeNull();
+    const [error] = ocrCallRows(
+      [
+        {
+          model: "anthropic:claude-haiku-5-5",
+          step: 0,
+          kind: "provider-error",
+          ms: 1,
+          usage: null,
+        },
+      ],
+      { ...context, pages: 1 },
+    );
+    expect(error?.costMicroUsd).toBeNull();
+  });
+});
+
+describe("pagesOf", () => {
+  it("counts an image as one and a PDF by its pages", () => {
+    expect(pagesOf(new Uint8Array([0xff, 0xd8]), "image/jpeg")).toBe(1);
+    const pdf = new TextEncoder().encode(
+      "%PDF-1.4\n1 0 obj << /Type /Pages /Count 3 /Kids [2 0 R 3 0 R 4 0 R] >> endobj\n" +
+        "2 0 obj << /Type /Page >> endobj\n3 0 obj << /Type /Page >> endobj\n4 0 obj << /Type /Page >> endobj\n",
+    );
+    expect(pagesOf(pdf, "application/pdf")).toBe(3);
   });
 });
 
