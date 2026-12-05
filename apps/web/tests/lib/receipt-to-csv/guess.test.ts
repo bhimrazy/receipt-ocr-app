@@ -3,10 +3,14 @@ import { guessFields, type GuessLine } from "@/lib/receipt-to-csv/guess";
 
 const today = new Date("2026-12-04T10:00:00Z");
 
-/** One OCR line per cell: rows go down the page, cells left to right, like a printed receipt. */
-function page(rows: string[][], conf = 0.99): GuessLine[] {
+/**
+ * One OCR line per cell: rows go down the page, cells left to right, like a printed receipt. Every
+ * box is 200 wide, so cells in one column share a right edge; a null cell leaves its column empty.
+ */
+function page(rows: (string | null)[][], conf = 0.99): GuessLine[] {
   return rows.flatMap((cells, r) =>
-    cells.map((text, c) => {
+    cells.flatMap((text, c) => {
+      if (text === null) return [];
       const x = 20 + c * 220;
       const y = 40 + r * 22;
       return {
@@ -23,7 +27,7 @@ function page(rows: string[][], conf = 0.99): GuessLine[] {
   );
 }
 
-const guess = (rows: string[][]) => guessFields(page(rows), { today });
+const guess = (rows: (string | null)[][]) => guessFields(page(rows), { today });
 
 describe("guessFields", () => {
   it("reads the four fields from labelled rows and points at their lines", () => {
@@ -166,14 +170,15 @@ describe("guessFields", () => {
     describe("item rows", () => {
       const items = [["Shop"], ["Coffee", "3.50"], ["Bagel", "4.00"]];
 
-      it("raises confidence when the items add up to the total", () => {
-        const g = guess([...items, ["TOTAL", "7.50"]]);
-        expect(g.total).toMatchObject({ value: "7.50", confidence: 0.99 });
-      });
-
-      it("counts the items as a subtotal that tax adds to", () => {
-        const g = guess([...items, ["Tax", "0.75"], ["TOTAL", "8.25"]]);
-        expect(g.total).toMatchObject({ value: "8.25", confidence: 0.99 });
+      it("never raises confidence when the items add up", () => {
+        // A total printed before the tip, or a pre-tax "Total", adds up too.
+        expect(guess([...items, ["TOTAL", "7.50"]]).total).toMatchObject({
+          value: "7.50",
+          confidence: 0.84,
+        });
+        const tipped = guess([...items, ["Total", "7.50"], ["Tip", "1.50"], ["Visa", "9.00"]]);
+        expect(tipped.total).toMatchObject({ value: "7.50", confidence: 0.84 });
+        expect(guess([...items, ["Tax", "0.75"], ["TOTAL", "8.25"]]).total?.confidence).toBe(0.84);
       });
 
       it("lowers it, without changing the value, when the items clearly disagree", () => {
@@ -186,6 +191,19 @@ describe("guessFields", () => {
           0.59,
         );
         expect(guess([...items, ["Water"], ["TOTAL", "9.00"]]).total?.confidence).toBe(0.84);
+      });
+
+      it("leaves it when a wrapped row was joined, or a separator could be a decimal point", () => {
+        const counted = [
+          ["Shop"],
+          ["1", "Burger", "9.00"],
+          [null, "with fries"],
+          ["2", "Cola", "4.00"],
+        ];
+        expect(guess([...counted, [null, "TOTAL", "20.00"]]).total?.confidence).toBe(0.84);
+        const grouped = [["Shop"], ["Tea", "1.250"], ["Cake", "2.500"], ["TOTAL", "9.000"]];
+        const alone = [["Shop"], ["Tea", "1.250"], ["TOTAL", "9.000"]];
+        expect(guess(grouped).total?.confidence).toBe(guess(alone).total?.confidence);
       });
 
       it("ignores a single item", () => {
@@ -304,6 +322,21 @@ describe("guessFields", () => {
         ["TOTAL", "137,000"],
       ]);
       expect(g.merchant).toBeNull();
+    });
+
+    it("keeps a name below an order number, a phone or a postcode at the price column", () => {
+      const items = [
+        ["Coffee", "4.00"],
+        ["Bagel", "3.00"],
+        ["TOTAL", "7.00"],
+      ];
+      for (const above of ["Order 55", "+1 555 010 1234", "Springfield 62704", "Server Anna 14"]) {
+        expect(guess([[null, above], ["ACME STORE"], ...items]).merchant?.value).toBe("ACME STORE");
+      }
+      expect(guess([["Check", "1042"], ["ACME STORE"], ...items]).merchant?.value).toBe(
+        "ACME STORE",
+      );
+      expect(guess([[null, "CAFE STUDIO 54"], ...items]).merchant?.value).toBe("CAFE STUDIO 54");
     });
 
     it("looks only near the top", () => {

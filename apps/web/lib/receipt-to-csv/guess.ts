@@ -330,12 +330,14 @@ const amountLine = (c: Candidate) =>
   c.amountIndex === c.index ? {} : { amountLineIndex: c.amountIndex };
 
 /**
- * Whether the item rows back the total. `agree`: two or more items, a free item counting as 0, add
- * up to the total, alone or as a subtotal with a tax reading and the adjustments. `disagree`: two or
- * more items all print an amount, and their sum is neither that nor any amount printed in the totals
- * block. Null otherwise, and whenever the total's own line is outside the totals block.
+ * Whether the item rows clearly contradict the total: two or more items, each printing its own
+ * amount on its own row, whose sum is not the total (alone or as a subtotal with a tax reading and
+ * the adjustments) nor any amount printed in the totals block. Items that do add up never raise the
+ * total's confidence: a total printed before the tip, or a pre-tax "Total", adds up too. False when
+ * the items can't be trusted: a wrapped row, an item with no amount, an amount whose thousands
+ * separator could be a decimal point, or a total outside the totals block.
  */
-function itemsCheck(
+function itemsContradict(
   segments: ReceiptSegments,
   lines: readonly GuessLine[],
   source: Candidate,
@@ -343,22 +345,20 @@ function itemsCheck(
   taxHypotheses: readonly number[],
   adjustments: number[],
   threeDecimal: boolean,
-): "agree" | "disagree" | null {
+  thousandsDoubt: boolean,
+): boolean {
   const items = segments.itemRows;
-  if (items.length < 2 || segments.blockOf[source.amountIndex] !== "totals") return null;
-  const sum = items.reduce((s, item) => s + (item.amount === null ? 0 : toMilli(item.amount)), 0);
-  if (sum <= 0) return null;
+  if (items.length < 2 || thousandsDoubt || threeDecimal) return false;
+  if (segments.blockOf[source.amountIndex] !== "totals") return false;
+  if (items.some((item) => item.wrapped || item.amount === null)) return false;
+  const sum = items.reduce((s, item) => s + toMilli(item.amount!), 0);
+  if (sum <= 0) return false;
   const asSubtotal = fromMilli(sum);
-  if ([0, ...taxHypotheses].some((tax) => adds(total, asSubtotal, tax, adjustments))) {
-    return "agree";
-  }
-  if (items.some((item) => item.amount === null)) return null;
+  if ([0, ...taxHypotheses].some((tax) => adds(total, asSubtotal, tax, adjustments))) return false;
   const printed = segments.totals.flatMap((i) =>
-    amountsIn(lines[i]!.text, threeDecimal).flatMap((t) =>
-      t.value === null ? [] : [toMilli(t.value)],
-    ),
+    amountsIn(lines[i]!.text).flatMap((t) => (t.value === null ? [] : [toMilli(t.value)])),
   );
-  return printed.includes(sum) ? null : "disagree";
+  return !printed.includes(sum);
 }
 
 type Options = { today?: Date };
@@ -396,6 +396,10 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   // `6.450` with no currency code is a doubt unless the other amounts agree it is thousands: some
   // print two decimals, or several print grouped thousands.
   const readsAsThousands = style.twoDecimals >= 1 || style.grouped >= 3;
+  // Any `6.450` on the page: the item sum could be off by a factor of a thousand.
+  const thousandsDoubt = lines.some(({ text }) =>
+    amountsIn(text).some((t) => LONE_THOUSANDS.test(t.raw) && !t.raw.startsWith("0")),
+  );
   // A bare `59500` on a receipt that prints `595.00` is a lost decimal point, not an amount.
   const lostDecimal = (amount: Amount) => amount.integer && style.twoDecimals >= 1;
   const segments = segmentReceipt(lines, { threeDecimal });
@@ -504,25 +508,26 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       const sources = strongest.filter((c) => c.value === pick);
       const source = sources[sources.length - 1]!;
       const weak = best >= 3 ? 0.6 : 1;
-      const items = itemsCheck(
-        segments,
-        lines,
-        source,
-        pick,
-        taxHypotheses,
-        adjustments,
-        threeDecimal,
-      );
-      // Items that disagree only lower a total no printed subtotal backs: when two printed amounts
-      // agree, the item rows are the likelier misread.
-      const unbacked = items === "disagree" ? 0.6 : hasSubtotal ? 0.6 : 0.85;
+      // Items that contradict only lower a total no printed subtotal backs: when two printed
+      // amounts agree, the item rows are the likelier misread.
+      const contradicted =
+        !ok &&
+        itemsContradict(
+          segments,
+          lines,
+          source,
+          pick,
+          taxHypotheses,
+          adjustments,
+          threeDecimal,
+          thousandsDoubt,
+        );
+      const backing = ok ? 1 : hasSubtotal || contradicted ? 0.6 : 0.85;
       total = {
         value: pick,
         lineIndex: source.index,
         ...amountLine(source),
-        confidence: round(
-          source.conf * (ok || items === "agree" ? 1 : unbacked) * doubt(source) * weak,
-        ),
+        confidence: round(source.conf * backing * doubt(source) * weak),
         rule: "label",
       };
     }
@@ -577,6 +582,28 @@ const NOT_MERCHANT =
 /** The top line is a position guess, not a label match, so it never reads as sure. */
 const MERCHANT_MAX_CONFIDENCE = 0.7;
 
+/**
+ * Whether line `i` sits below a priced item row, on a receipt whose item rows look like items: two
+ * or more priced, one printing decimals or grouped thousands. Whole numbers alone (`Check 5258`,
+ * `Reg 3` on a receipt with no items) are too little to say the header is missing.
+ */
+function belowPricedItem(
+  segments: ReceiptSegments,
+  lines: readonly GuessLine[],
+  rects: Rect[],
+  i: number,
+): boolean {
+  const priced = segments.itemRows.flatMap(({ priceLine }) =>
+    priceLine === null ? [] : [priceLine],
+  );
+  const middle = (rects[i]!.top + rects[i]!.bottom) / 2;
+  return (
+    priced.length >= 2 &&
+    priced.some((p) => /\d[.,]\d{1,3}(?!\d)/.test(lines[p]!.text)) &&
+    priced.some((p) => rects[p]!.bottom <= middle)
+  );
+}
+
 function guessMerchant(
   lines: readonly GuessLine[],
   rects: Rect[],
@@ -599,9 +626,9 @@ function guessMerchant(
       (l, j) => j !== i && onSameRow(rects[i]!, rects[j]!) && /\d/.test(l.text),
     );
     if (priced) continue;
-    // The first name-like line outside the header is an item or a total: the photo has no header,
-    // and a later line would only be further from one.
-    if (segments.blockOf[i] !== "header") return null;
+    // A name-like line among the items, below a priced item, is an item (a free one, a wrapped
+    // name): the photo starts below the header, and a later line would only be further from one.
+    if (segments.blockOf[i] !== "header" && belowPricedItem(segments, lines, rects, i)) return null;
     return {
       value: text,
       lineIndex: i,
