@@ -48,6 +48,12 @@ flowchart LR
   [`make-fixtures.mjs`](../../packages/bench/make-fixtures.mjs) (`bun run bench:fixtures`).
 - [`score.ts`](../../packages/bench/score.ts) scores exact fields, amounts within 0.01, merchant by edit similarity, and line
   items by F1. It is unit-tested ([`score.test.ts`](../../packages/bench/tests/score.test.ts)).
+- Accuracy is reported over all runs: a failed call counts as wrong on every field the key scores, and a per-field
+  table gives n, a 95% Wilson interval, the figure over successful runs only, and made-up (a value where the key has
+  none) and dropped (no value where the key has one) counts. A key of `null` is scored.
+- `--set tune|holdout` picks a frozen split of the fixtures ([`split.ts`](../../packages/bench/split.ts): 3 of the 9
+  real receipts are held out). Edit the prompt against tune; holdout is only reported, and its misses are never read
+  while editing the prompt.
 - Cost uses `costOf` from [`packages/ai/src/models.ts`](../../packages/ai/src/models.ts), so benchmark and app agree.
 - Details and flags: [`packages/bench/README.md`](../../packages/bench/README.md).
 

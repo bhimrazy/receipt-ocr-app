@@ -1,7 +1,8 @@
 // OCR accuracy, latency and cost benchmark.
 //   bun run bench:ocr [--models google:gemini-3.8-flash,anthropic:claude-haiku-5-5,...]
 //     [--fixtures fixtures] [--prep none,app,long:1568,short:1000] [--only id,id]
-//     [--concurrency 2] [--prompt v1|v2|v3] [--effort low,medium] [--dry-run]
+//     [--concurrency 2] [--prompt v1|v2|v3] [--effort low,medium] [--set all|tune|holdout] [--dry-run]
+// --set tune|holdout picks the frozen split in split.ts (default all). Never read holdout misses while editing the prompt.
 // --effort runs every model once per level it supports (a model without that level is skipped);
 // without it each runs at its default. Rows read `model@level`.
 // Needs each chosen provider's key (GOOGLE_GENERATIVE_AI_API_KEY, ANTHROPIC_API_KEY, GROQ_API_KEY, OPENAI_API_KEY); --dry-run needs none
@@ -27,12 +28,17 @@ import {
   AMOUNT_FIELDS,
   EXACT_FIELDS,
   IDENTIFIER_FIELDS,
+  keyedFields,
   percentile,
   scoreReceipt,
   storedPrediction,
+  summarizeFields,
+  valueFlags,
   type Predicted,
   type Receipt,
+  type ValueFlags,
 } from "./score";
+import { inSet, SETS, type FixtureSet } from "./split";
 
 const root = import.meta.dirname;
 const MIME: Record<string, string> = {
@@ -60,6 +66,9 @@ type Run = {
   /** Micro-USD from the model registry's price table; null when unknown. */
   costMicroUsd: number | null;
   scores: Record<string, number>;
+  /** Every field the key scores, so a failed call counts as wrong on each. */
+  keyed: string[];
+  flags: Record<string, ValueFlags>;
   /** The model's extraction, to inspect misses. The raw file is gitignored. */
   got?: Predicted;
   error?: string;
@@ -100,10 +109,15 @@ if (!PROMPT_VERSIONS.includes(promptVersion)) {
   console.error(`unknown prompt "${promptVersion}" (one of ${PROMPT_VERSIONS.join(", ")})`);
   process.exit(2);
 }
+const fixtureSet = arg("set", "all") as FixtureSet;
+if (!SETS.includes(fixtureSet)) {
+  console.error(`unknown set "${fixtureSet}" (one of ${SETS.join(", ")})`);
+  process.exit(2);
+}
 const efforts = arg("effort", "").split(",").filter(Boolean);
 const fixtureDir = path.resolve(arg("fixtures", path.join(root, "fixtures")));
 // Names the result files, so runs over different sets don't overwrite each other.
-const setName = path.basename(fixtureDir);
+const setName = path.basename(fixtureDir) + (fixtureSet === "all" ? "" : `-${fixtureSet}`);
 const preps: PrepSpec[] = arg("prep", "none").split(",").filter(Boolean).map(parsePrep);
 const models = arg("models", "google:gemini-3.8-flash")
   .split(",")
@@ -153,6 +167,7 @@ const fixtures: Fixture[] = readdirSync(fixtureDir)
   // Ground truth is required; the load test's receipt has none.
   .filter(({ id }) => existsSync(path.join(fixtureDir, `${id}.json`)))
   .filter(({ id }) => only.length === 0 || only.includes(id))
+  .filter(({ id }) => inSet(id, fixtureSet))
   .sort((a, b) => a.id.localeCompare(b.id));
 if (fixtures.length === 0) {
   console.error(`no fixtures with ground truth in ${fixtureDir}`);
@@ -192,8 +207,9 @@ async function runOne(
     height: sent.height,
   };
   const started = performance.now();
+  const truth = truthOf(id);
+  const keyed = keyedFields(truth);
   try {
-    const truth = truthOf(id);
     const { got, usage } = await extract(model, sent, truth._meta?.uploadDay ?? today, effort);
     return {
       ...base,
@@ -203,6 +219,8 @@ async function runOne(
       usage,
       costMicroUsd: costOf(modelId(model), usage, new Date()).microUsd,
       scores: scoreReceipt(truth, got),
+      keyed,
+      flags: valueFlags(truth, got),
       got,
     };
   } catch (error) {
@@ -217,6 +235,8 @@ async function runOne(
       usage,
       costMicroUsd: costOf(modelId(model), usage, new Date()).microUsd,
       scores: {},
+      keyed,
+      flags: {},
       error: message.slice(0, 300),
     };
   }
@@ -321,10 +341,13 @@ const md = [
   "",
   `${fixtures.length} fixtures from \`${setName}\`, prompt ${promptVersion}, concurrency ${concurrency}, prep ${preps.map(prepLabel).join(", ")}.`,
   "",
+  "Field columns are accuracy over all runs: a failed call counts as wrong on every keyed field. The detail tables below give n, the 95% Wilson interval, the figure over successful runs only, and made-up and dropped counts.",
+  "",
   `| model | prep | ${fieldNames.join(" | ")} | p50 | p95 | cold | failed | timeouts | avg bytes | avg size | avg tokens in | tokens in/out | cost |`,
   `|${"---|".repeat(fieldNames.length + 12)}`,
 ];
 
+const details: string[] = [];
 for (const { model, effort, label } of entries) {
   for (const spec of preps) {
     const prep = prepLabel(spec);
@@ -332,8 +355,7 @@ for (const { model, effort, label } of entries) {
     const runs = await runModel(model, effort, prep);
     const okRuns = runs.filter((r) => r.ok);
     const latencies = okRuns.map((r) => r.ms);
-    const field = (f: string) =>
-      mean(okRuns.map((r) => r.scores[f]).filter((v): v is number => v !== undefined));
+    const fields = summarizeFields(runs);
     const tokens = runs.reduce(
       (t, r) => ({ i: t.i + (r.usage?.inputTokens ?? 0), o: t.o + (r.usage?.outputTokens ?? 0) }),
       { i: 0, o: 0 },
@@ -346,7 +368,21 @@ for (const { model, effort, label } of entries) {
     const cost =
       unpriced === runs.length ? "n/a" : `$${(micro / 1e6).toFixed(4)}${unpriced ? "*" : ""}`;
     md.push(
-      `| ${label} | ${prep} | ${fieldNames.map((f) => pct(field(f))).join(" | ")} | ${sec(percentile(latencies, 50))} | ${sec(percentile(latencies, 95))} | ${sec(okRuns[0]?.ms ?? NaN)} | ${runs.length - okRuns.length}/${runs.length} | ${runs.filter((r) => r.timeout).length} | ${kb(mean(runs.map((r) => r.bytesSent)))} | ${mp(runs)} | ${Number.isNaN(avgIn) ? "n/a" : Math.round(avgIn)} | ${tokens.i}/${tokens.o} | ${cost} |`,
+      `| ${label} | ${prep} | ${fieldNames.map((f) => pct(fields[f]?.all ?? NaN)).join(" | ")} | ${sec(percentile(latencies, 50))} | ${sec(percentile(latencies, 95))} | ${sec(okRuns[0]?.ms ?? NaN)} | ${runs.length - okRuns.length}/${runs.length} | ${runs.filter((r) => r.timeout).length} | ${kb(mean(runs.map((r) => r.bytesSent)))} | ${mp(runs)} | ${Number.isNaN(avgIn) ? "n/a" : Math.round(avgIn)} | ${tokens.i}/${tokens.o} | ${cost} |`,
+    );
+    details.push(
+      "",
+      `### ${label}, prep ${prep}`,
+      "",
+      "| field | n | all runs | 95% interval | of successful | made up | dropped |",
+      "|---|---|---|---|---|---|---|",
+      ...fieldNames.flatMap((f) => {
+        const s = fields[f];
+        if (!s) return [];
+        return [
+          `| ${f} | ${s.n} | ${pct(s.all)} | ${pct(s.low)} to ${pct(s.high)} | ${pct(s.ofOk)} | ${s.madeUp} | ${s.dropped} |`,
+        ];
+      }),
     );
     const raw = path.join(root, "results", `${runId}-${safe(label)}-${safe(prep)}.json`);
     writeFileSync(
@@ -357,6 +393,7 @@ for (const { model, effort, label } of entries) {
   }
 }
 
+md.push(...details);
 md.push(
   "",
   "Prices: the model registry (packages/ai/src/models.ts), row in effect today. * = some calls reported no usage, so the cost is a lower bound. Cold = first finished call. Bytes and size are what was sent after prep; a PDF is always sent as is.",

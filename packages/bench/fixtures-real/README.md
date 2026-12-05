@@ -18,4 +18,5 @@ These files are **not** covered by the repository's LICENSE: each keeps its own 
 folder's README. Add only images whose licence is verified per file, never photos with someone's personal data.
 Private or unlicensed receipts go in the gitignored `packages/bench/fixtures-local/` instead.
 
-Run: `bun run bench:ocr --fixtures fixtures-real/cord` (the flag lands with the Anthropic provider PR).
+Run: `bun run bench:ocr --fixtures fixtures-real/cord`. Add `--set tune` or `--set holdout` for the frozen split
+([README](../README.md)); never read holdout misses while editing the prompt.

@@ -5,11 +5,16 @@ import { describe, expect, it } from "vitest";
 import type { ReceiptExtraction } from "@receipt-ocr/ai";
 import {
   itemsF1,
+  keyedFields,
   percentile,
   scoreReceipt,
   similarity,
   storedPrediction,
+  summarizeFields,
+  valueFlags,
+  wilson,
   type Receipt,
+  type ScoredRun,
 } from "../score";
 
 const truth = {
@@ -251,5 +256,110 @@ describe("merchant scoring", () => {
       scoreReceipt(truthNames, { ...truth, merchant: "Bhat Bhateni Super Market" }).merchant,
     ).toBe(1);
     expect(scoreReceipt(truthNames, { ...truth, merchant: "Salesberry" }).merchant).toBe(0);
+  });
+});
+
+describe("null keys are scored", () => {
+  it("fails a merchant the model invented where the key has none", () => {
+    expect(scoreReceipt({ merchant: null }, { merchant: "Invented Cafe" }).merchant).toBe(0);
+    expect(scoreReceipt({ merchant: null }, { merchant: null }).merchant).toBe(1);
+  });
+
+  it("keeps skipping a field the key leaves out", () => {
+    expect(scoreReceipt({}, { merchant: "Anything" })).toEqual({});
+  });
+});
+
+describe("valueFlags", () => {
+  it("flags a value where the key has none as made up", () => {
+    const flags = valueFlags(
+      { total: 10, tip: null, merchant: null },
+      { total: 10, tip: 2, merchant: "X" },
+    );
+    expect(flags.tip).toEqual({ madeUp: true, dropped: false });
+    expect(flags.merchant).toEqual({ madeUp: true, dropped: false });
+    expect(flags.total).toEqual({ madeUp: false, dropped: false });
+  });
+
+  it("flags a missing value where the key has one as dropped", () => {
+    const flags = valueFlags({ total: 10, currency: "EUR" }, { total: null, currency: undefined });
+    expect(flags.total).toEqual({ madeUp: false, dropped: true });
+    expect(flags.currency).toEqual({ madeUp: false, dropped: true });
+  });
+
+  it("counts a wrong value as neither, and zero as no value", () => {
+    const flags = valueFlags({ total: 10, tip: 0 }, { total: 11, tip: null });
+    expect(flags.total).toEqual({ madeUp: false, dropped: false });
+    expect(flags.tip).toEqual({ madeUp: false, dropped: false });
+  });
+
+  it("skips fields the key leaves out", () => {
+    expect(valueFlags({}, { total: 5 })).toEqual({});
+  });
+});
+
+describe("keyedFields", () => {
+  it("lists every scored field, null keys included", () => {
+    expect(keyedFields({ merchant: null, total: 3, items: [] }).sort()).toEqual([
+      "itemsF1",
+      "merchant",
+      "total",
+    ]);
+  });
+});
+
+describe("wilson", () => {
+  it("matches known values", () => {
+    const { low, high } = wilson(8, 10);
+    expect(low).toBeCloseTo(0.4902, 3);
+    expect(high).toBeCloseTo(0.9433, 3);
+  });
+
+  it("stays inside 0 to 1 at the edges and is wide for small n", () => {
+    expect(wilson(0, 5).low).toBe(0);
+    expect(wilson(5, 5).high).toBe(1);
+    expect(wilson(5, 5).low).toBeLessThan(0.6);
+    expect(Number.isNaN(wilson(0, 0).low)).toBe(true);
+  });
+});
+
+describe("summarizeFields", () => {
+  const good = (extra: Partial<ScoredRun> = {}): ScoredRun => ({
+    ok: true,
+    keyed: ["total", "tip"],
+    scores: { total: 1, tip: 1 },
+    ...extra,
+  });
+  const failed: ScoredRun = { ok: false, keyed: ["total", "tip"], scores: {} };
+
+  it("counts a failed call as wrong, so failures can't hide behind the successes", () => {
+    const runs = [
+      ...Array.from({ length: 21 }, () => good()),
+      ...Array.from({ length: 10 }, () => failed),
+    ];
+    const total = summarizeFields(runs)["total"]!;
+    expect(total.ofOk).toBe(1);
+    expect(total.all).toBeCloseTo(21 / 31, 5);
+    expect(total.n).toBe(31);
+    expect(total.nOk).toBe(21);
+    expect(total.high).toBeLessThan(0.9);
+  });
+
+  it("counts made-up and dropped on successful runs only", () => {
+    const runs: ScoredRun[] = [
+      good({ scores: { total: 0, tip: 0 }, flags: { tip: { madeUp: true, dropped: false } } }),
+      good({ scores: { total: 0, tip: 1 }, flags: { total: { madeUp: false, dropped: true } } }),
+      good(),
+      failed,
+    ];
+    const s = summarizeFields(runs);
+    expect(s["tip"]).toMatchObject({ madeUp: 1, dropped: 0, n: 4, nOk: 3 });
+    expect(s["total"]).toMatchObject({ madeUp: 0, dropped: 1 });
+  });
+
+  it("uses each run's own keyed list, so a field keyed on some fixtures has a smaller n", () => {
+    const s = summarizeFields([good(), { ok: true, keyed: ["total"], scores: { total: 1 } }]);
+    expect(s["total"]!.n).toBe(2);
+    expect(s["tip"]!.n).toBe(1);
   });
 });
