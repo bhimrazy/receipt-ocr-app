@@ -209,14 +209,28 @@ Nightly database backups (#131) were closed for now; the `ops/db-backups` branch
 - #310 the production Docker image builds again, and CI builds it.
 - #311 the quota statement reads each round's calls once, day and month in one pass.
 
-Pending: #307 (migration `0014`, awaiting the owner's go); #309 and #312 (reliability).
+- #309 forms recover from network errors, uploads are guarded on leave, error pages retry.
+- #312 duplicate lock on complete, 12 min stale threshold, upload workspace check, batched workspace deletion.
+- #313 copy and docs match the code (no Copy JSON claims, no assumed USD on the receipt page).
+- #314 a second Windows-only `cross-spawn` advisory ignored until its fix clears the cooldown.
+- #315 workspace rows are locked before member rows in deletion and role checks.
+- #316 idempotent uploads keyed by a client-made id (details under In flight).
+- #317, #318 research on tiny OCR models and the plan for a photo check and a public receipt-to-CSV page.
+- #319, #321 on-device photo check in the review sheet (`photo_check` telemetry; `blurry` is telemetry only).
+- #320 `packages/ocr-local`: SumoOCR tiny in the browser; about 4.9 MB first visit on Vercel (#324).
+- #322 `/receipt-to-csv` design spec, second opinion and decisions.
+- #323 receipt field guesses, the page's CSV and the sign-up `entry` (no cookie).
+- #325 the signed-out `/receipt-to-csv` page behind `RECEIPT_TO_CSV_PAGE` (off in production until the launch gate).
+  The photo check is now `q2`: "overexposed" also needs almost no dark print.
+
+Pending: #307 (migration `0014`, awaiting the owner's go).
 
 ## In flight
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).
 
-On or after 2026-12-06: drop both `--ignore=GHSA-ghv9-86vm-4v8m` and `--ignore=GHSA-m6qr-m48x-3xhh` from the root
-`audit` script and add a `cross-spawn` `7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day
+On or after 2026-12-06: drop all three `cross-spawn` ignores (`GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`,
+`GHSA-w3gc-668g-rf8f`) from the root `audit` script and add a `cross-spawn` `7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day
 cooldown then). Both advisories are Windows-only (command and argument injection), reached only through eslint.
 
 Idempotent uploads (#316, 2026-12-04): the browser sends a per-file `x-upload-id` (v4 UUID) that becomes the receipt id; a
@@ -224,17 +238,15 @@ retry returns the existing receipt without a second file, round or job ([flow](a
 Each upload's object key now carries a nonce (`{id}-{nonce}.{ext}`), and the orphan sweep keeps a file only if the row
 names that exact key. No migration.
 
-On-device OCR spike (draft PR, 2026-12-04): owner decision that every signed-out page and free tool runs fully in the
-browser, so the public `/receipt-to-csv` page is on-device only. New `packages/ocr-local` (SumoOCR tiny on
-`onnxruntime-web` 1.31.1, one WASM thread, in a worker), CSP `'wasm-unsafe-eval'`, harness `/dev/ocr-local`
-(also on flagged preview builds). Verdict: go in development only; the launch gate is CDN compression of the WASM,
-phone timings and phone memory, measured on a flagged preview ([results](plans/2026-12-04-try-it-and-photo-check.md#on-device-ocr-spike-results-2026-12-04)).
-
-Receipt to CSV page (track 3, PR open, 2026-12-04): the signed-out `/receipt-to-csv` page, on device only, behind
-`RECEIPT_TO_CSV_PAGE` (off in production; a 404 and no links while off). Eight v1 states, the `Progress` primitive,
-model credit and third-party notices, real-OCR e2e on the sample with no `/api` request. Stacked on #323 (field
-guesses, CSV, sign-up `entry`). Launch still waits on the gate: phones, WASM compression per deployment, guess accuracy
-on the private set, and the Devanagari comparison row ([flow](architecture/flows/receipt-to-csv.md)).
+Receipt to CSV page (merged, #325, 2026-12-05): the signed-out `/receipt-to-csv` page reads a photo on the device
+with `packages/ocr-local`, guesses merchant, date, total and tax, and downloads a one-row CSV. It is gated by
+`RECEIPT_TO_CSV_PAGE`: off in any build unless set, a 404 and no links while off ([flow](architecture/flows/receipt-to-csv.md)).
+No request carries the photo, its text or its results; page counts and consented analytics run as on the rest of
+the public site, and browser Sentry is off on this page (decided in review, open for the owner to reverse).
+Launch gate, still open: timing and memory on a budget Android and an iPhone 11 or newer (needs the owner's go on
+`OCR_LOCAL_HARNESS=1` for Vercel Preview), guess accuracy on the private set, the Devanagari comparison row, and
+photo-check thresholds from labelled real photos ([plan](plans/2026-12-04-try-it-and-photo-check.md)). v1.1:
+offline chip, sticky action bar, all-lines CSV, Undo, paste, Save-Data confirm.
 
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
@@ -451,7 +463,6 @@ From the [combined plan](plans/2026-11-06-combined-plan.md):
   - `db.pool_error` is only logged once core's Db layer is built; a process that has only built the auth pool logs
     nothing for an idle-client error.
   - A CI job against a real PgBouncer in transaction mode.
-  - Home still reads `member` three times and counts passkeys twice per render.
 - **From the [database review](reviews/2026-11-09-database-review.md)** (owner said go on D4 only so far): D1 backups
   (#131, then Supabase Pro at launch), D2 turn off the Supabase Data API and revoke `anon`/`authenticated` grants, D3
   retention and a purge job.

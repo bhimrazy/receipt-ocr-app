@@ -1,6 +1,7 @@
 import "server-only";
-import { securityPromptDue } from "@receipt-ocr/core";
+import { loadSecuritySignals, securityPromptDue } from "@receipt-ocr/core";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { errorFields, logger } from "./log";
 import { runtime } from "./runtime";
 
@@ -12,6 +13,11 @@ import { runtime } from "./runtime";
  */
 export const SECURITY_PROMPT_COOKIE = "receiptocr_security_prompt";
 
+/** Passkey and scanned-receipt counts, read once per request for the nudge and the card. */
+export const getSecuritySignals = cache((userId: string) =>
+  runtime.runPromise(loadSecuritySignals(userId)),
+);
+
 export async function showSecurityPrompt(session: {
   user: { id: string; twoFactorEnabled?: boolean | null };
   session: { impersonatedBy?: string | null };
@@ -20,7 +26,7 @@ export async function showSecurityPrompt(session: {
   const dismissed = (await cookies()).get(SECURITY_PROMPT_COOKIE)?.value;
   if (dismissed === session.user.id) return false;
   try {
-    return await runtime.runPromise(securityPromptDue(session.user.id));
+    return securityPromptDue(await getSecuritySignals(session.user.id));
   } catch (error) {
     logger.error({ event: "app.security_prompt_failed", unit: "log", error: errorFields(error) });
     return false;

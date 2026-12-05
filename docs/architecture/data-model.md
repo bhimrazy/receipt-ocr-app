@@ -129,7 +129,7 @@ counter 2 days after its window starts.
 Notes:
 
 - `session.active_organization_id` has no foreign key. The app treats it as a preference and resolves the real
-  workspace through `member` on every request ([`resolveScope`](../../packages/core/src/workspace.ts)).
+  workspace through `member` on every request ([`listMemberships`](../../packages/core/src/workspace.ts)).
 - `account.access_token`, `refresh_token`, `id_token` and their expiry columns stay null: the account hooks in
   [`lib/auth-accounts.ts`](../../apps/web/lib/auth-accounts.ts) drop Google and GitHub tokens before every write, and
   `0009_oauth_tokens` cleared the ones stored before. `encryptOAuthTokens` stays on as a backstop.

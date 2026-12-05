@@ -1,31 +1,69 @@
-import { appRateLimits, asc, desc, eq, inArray, member, organization, sql } from "@receipt-ocr/db";
+import {
+  alias,
+  and,
+  appRateLimits,
+  asc,
+  eq,
+  exists,
+  inArray,
+  member,
+  ne,
+  organization,
+  sql,
+} from "@receipt-ocr/db";
 import { Effect } from "effect";
-import type { ReceiptScope } from "./repository";
 import { Db } from "./services";
 import { personalWorkspaceName } from "./workspace-name";
 
+/** A workspace the user belongs to, with their role in it. */
+export interface Membership {
+  id: string;
+  name: string;
+  role: string;
+  /** Someone besides the user is a member (the security nudge targets those). */
+  shared: boolean;
+}
+
 /**
- * The workspace a request acts in, resolved through `member` on every call.
- * The session's activeOrganizationId is only a preference: Better Auth does
- * not clear it on other sessions when a member is removed, so trusting it
- * would let removed members keep access. A stale preference falls back to the
- * user's oldest remaining membership; no membership means no scope.
+ * Every workspace the user belongs to, oldest membership first, read through `member` on every
+ * call. The session's activeOrganizationId is only a preference (see `pickMembership`):
+ * Better Auth does not clear it on other sessions when a member is removed, so trusting it
+ * would let removed members keep access.
  */
-export const resolveScope = (userId: string, preferredOrganizationId?: string | null) =>
+export const listMemberships = (userId: string) =>
   Effect.flatMap(Db, ({ use }) =>
-    use(async (db): Promise<Required<Omit<ReceiptScope, "impersonatedBy">> | null> => {
-      const [row] = await db
-        .select({ organizationId: member.organizationId, role: member.role })
+    use(async (db): Promise<Membership[]> => {
+      const others = alias(member, "m2");
+      return db
+        .select({
+          id: organization.id,
+          name: organization.name,
+          role: member.role,
+          shared: sql<boolean>`${exists(
+            db
+              .select({ one: sql`1` })
+              .from(others)
+              .where(
+                and(
+                  eq(others.organizationId, member.organizationId),
+                  ne(others.userId, member.userId),
+                ),
+              ),
+          )}`,
+        })
         .from(member)
+        .innerJoin(organization, eq(organization.id, member.organizationId))
         .where(eq(member.userId, userId))
-        .orderBy(
-          desc(sql`${member.organizationId} = ${preferredOrganizationId ?? ""}`),
-          asc(member.createdAt),
-        )
-        .limit(1);
-      return row ? { organizationId: row.organizationId, userId, role: row.role } : null;
+        .orderBy(asc(member.createdAt));
     }),
   );
+
+/** The preferred workspace if the user is still in it, else their oldest; null when in none. */
+export const pickMembership = (
+  memberships: readonly Membership[],
+  preferredOrganizationId?: string | null,
+): Membership | null =>
+  memberships.find((m) => m.id === preferredOrganizationId) ?? memberships[0] ?? null;
 
 const slugFor = (userId: string) => userId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
 

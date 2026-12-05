@@ -3,13 +3,14 @@
 External research we consult before designing a feature. Each note is dated and cites its sources. Vendor numbers
 are claims, not measurements: check them on our own receipts with `packages/bench` before relying on them.
 
-| Note                                                                                     | What it covers                                                                                   |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [Tiny OCR models and a playground](2026-12-04-tiny-ocr-models-playground.md)             | SumoOCR tiny and OCRia-nano-1, and whether a browser playground or free tool fits our site       |
-| [Docsumo blog sweep](2026-12-04-docsumo-blog.md)                                         | All 249 posts triaged, 55 read; ideas on validation, review queues, benchmarks, pricing          |
-| [LlamaIndex blog sweep](2026-12-04-llamaindex-blog.md)                                   | All 453 posts triaged, 55 read; ideas on schemas, confidence, routing, failure modes, benchmarks |
-| [Public try-it page: product](2026-12-04-public-try-it-page-product.md)                  | Competitor free tools, page design, limits, cost, metrics, owner decisions                       |
-| [Photo check and browser OCR: technical](2026-12-04-photo-check-and-browser-ocr-tech.md) | Photo check functions and thresholds, SumoOCR tiny in the browser, spike plan                    |
+| Note                                                                                     | What it covers                                                                                     |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [Tiny OCR models and a playground](2026-12-04-tiny-ocr-models-playground.md)             | SumoOCR tiny and OCRia-nano-1, and whether a browser playground or free tool fits our site         |
+| [Docsumo blog sweep](2026-12-04-docsumo-blog.md)                                         | All 249 posts triaged, 55 read; ideas on validation, review queues, benchmarks, pricing            |
+| [LlamaIndex blog sweep](2026-12-04-llamaindex-blog.md)                                   | All 453 posts triaged, 55 read; ideas on schemas, confidence, routing, failure modes, benchmarks   |
+| [Public try-it page: product](2026-12-04-public-try-it-page-product.md)                  | Competitor free tools, page design, limits, cost, metrics, owner decisions                         |
+| [Photo check and browser OCR: technical](2026-12-04-photo-check-and-browser-ocr-tech.md) | Photo check functions and thresholds, SumoOCR tiny in the browser, spike plan                      |
+| [Receipt layout analysis](2026-12-05-receipt-layout-analysis.md)                         | PP-DocLayoutV4 family sizes and browser fit, and a model-free receipt segmenter scored on fixtures |
 
 ## Ideas both blogs agree on
 

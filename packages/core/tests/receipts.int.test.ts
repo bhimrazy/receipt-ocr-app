@@ -34,7 +34,8 @@ import {
   ensurePersonalWorkspace,
   clearRateLimit,
   hitRateLimit,
-  resolveScope,
+  listMemberships,
+  pickMembership,
 } from "../src/workspace";
 
 const enabled = process.env.INTEGRATION === "1";
@@ -50,6 +51,12 @@ const limits = { perMinute: 1000, perDay: 1000 };
 const gate = () => run(quotaGate(limits));
 const db = <A>(f: (d: Parameters<Parameters<typeof Db.Service.use>[0]>[0]) => Promise<A>) =>
   run(Effect.flatMap(Db, ({ use }) => use(f)));
+
+/** The scope a request resolves to: the preferred workspace if still a member, else the oldest. */
+async function resolve(userId: string, preferred?: string) {
+  const m = pickMembership(await run(listMemberships(userId)), preferred);
+  return m ? { organizationId: m.id, userId, role: m.role } : null;
+}
 
 /**
  * Runs the receipt's live job to the end, skipping its backoff waits: a
@@ -157,7 +164,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
 
   it("U4: bootstraps one workspace with an owner, idempotently", async () => {
     expect(await run(ensurePersonalWorkspace({ id: a.userId, email: "x@example.com" }))).toBeNull();
-    const scope = await run(resolveScope(a.userId));
+    const scope = await resolve(a.userId);
     expect(scope).toEqual({ organizationId: a.organizationId, userId: a.userId, role: "owner" });
   });
 
@@ -175,10 +182,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
         }),
       ),
     );
-    expect(await run(resolveScope(id))).toBeNull();
+    expect(await resolve(id)).toBeNull();
     const orgId = await run(ensurePersonalWorkspace({ id, email: `${id}@example.com` }));
     expect(orgId).toBeTruthy();
-    expect(await run(resolveScope(id))).toMatchObject({ organizationId: orgId, role: "owner" });
+    expect(await resolve(id)).toMatchObject({ organizationId: orgId, role: "owner" });
     expect(await run(ensurePersonalWorkspace({ id, email: `${id}@example.com` }))).toBeNull();
   });
 
@@ -464,15 +471,13 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
         ),
       ),
     );
-    expect((await run(resolveScope(b.userId, a.organizationId)))?.organizationId).toBe(
-      a.organizationId,
-    );
+    expect((await resolve(b.userId, a.organizationId))?.organizationId).toBe(a.organizationId);
     await run(
       Effect.flatMap(Db, ({ use }) =>
         use((db) => db.delete(member).where(sql`${member.id} = ${`${tag}-m`}`)),
       ),
     );
-    const scope = await run(resolveScope(b.userId, a.organizationId));
+    const scope = await resolve(b.userId, a.organizationId);
     expect(scope?.organizationId).toBe(b.organizationId);
     expect(await run(Effect.flatMap(ReceiptRepo, (r) => r.get(receiptId, scope!)))).toBeNull();
   });
