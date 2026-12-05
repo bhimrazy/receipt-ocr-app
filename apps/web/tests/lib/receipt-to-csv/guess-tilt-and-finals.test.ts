@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountsIn } from "@/lib/receipt-to-csv/amount";
+import { amountsIn } from "@receipt-ocr/vision";
 import { guessFields, type GuessLine } from "@/lib/receipt-to-csv/guess";
 
 const today = new Date("2026-12-04T10:00:00Z");

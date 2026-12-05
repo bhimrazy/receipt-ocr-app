@@ -1,12 +1,21 @@
 import { bsToAd } from "@receipt-ocr/calendar";
-import { amountsIn, CURRENCY_CODES, isThreeDecimal } from "./amount";
+import {
+  amountsIn,
+  CURRENCY_CODES,
+  fromMilli,
+  isThreeDecimal,
+  segmentReceipt,
+  toMilli,
+  type ReceiptSegments,
+} from "@receipt-ocr/vision";
 import { datesIn } from "./date";
 
 /**
  * Field guesses for the signed-out receipt-to-CSV page, from OCR lines. Pure and client-safe: no
- * imports beyond the helpers beside it. Every guess is matched by a printed label (or, for the
- * merchant and a date, by position and shape), and a field is left empty when the lines can't
- * settle it: a wrong amount in a box is worse than an empty box. No line text goes into an error.
+ * imports beyond pure packages and the helpers beside it. Every guess is matched by a printed label
+ * (or, for the merchant and a date, by position and shape), and a field is left empty when the
+ * lines can't settle it: a wrong amount in a box is worse than an empty box. No line text goes into
+ * an error.
  */
 
 /** Structurally an `OcrLine` from `@receipt-ocr/ocr-local`, so this file doesn't depend on it. */
@@ -202,12 +211,6 @@ const FINAL_NOT =
 
 const ADJUSTMENT = /\b(?:services?|serv\.?|tip|gratuity|discount|disc|promo|round\w*|surcharge)\b/i;
 
-const milli = (value: string) => Math.round(Number(value) * 1000);
-const fromMilli = (n: number) => {
-  const text = (n / 1000).toFixed(3);
-  return text.endsWith("0") ? text.slice(0, -1) : text;
-};
-
 type Amount = {
   value: string;
   negative: boolean;
@@ -316,15 +319,47 @@ type Candidate = {
 
 /** Whether `total` is the subtotal plus tax and any service, tip, discount or rounding line, in either sign. */
 function adds(total: string, subtotal: string, taxes: number, adjustments: number[]): boolean {
-  let sums = [milli(subtotal) + taxes];
+  let sums = [toMilli(subtotal) + taxes];
   for (const adjustment of adjustments.slice(0, 6)) {
     sums = sums.flatMap((s) => [s, s + adjustment, s - adjustment]);
   }
-  return sums.some((s) => Math.abs(s - milli(total)) <= 11);
+  return sums.some((s) => Math.abs(s - toMilli(total)) <= 11);
 }
 
 const amountLine = (c: Candidate) =>
   c.amountIndex === c.index ? {} : { amountLineIndex: c.amountIndex };
+
+/**
+ * Whether the item rows clearly contradict the total: two or more items, each printing its own
+ * amount on its own row, whose sum is not the total (alone or as a subtotal with a tax reading and
+ * the adjustments) nor any amount printed in the totals block. Items that do add up never raise the
+ * total's confidence: a total printed before the tip, or a pre-tax "Total", adds up too. False when
+ * the items can't be trusted: a wrapped row, an item with no amount, an amount whose thousands
+ * separator could be a decimal point, or a total outside the totals block.
+ */
+function itemsContradict(
+  segments: ReceiptSegments,
+  lines: readonly GuessLine[],
+  source: Candidate,
+  total: string,
+  taxHypotheses: readonly number[],
+  adjustments: number[],
+  threeDecimal: boolean,
+  thousandsDoubt: boolean,
+): boolean {
+  const items = segments.itemRows;
+  if (items.length < 2 || thousandsDoubt || threeDecimal) return false;
+  if (segments.blockOf[source.amountIndex] !== "totals") return false;
+  if (items.some((item) => item.wrapped || item.amount === null)) return false;
+  const sum = items.reduce((s, item) => s + toMilli(item.amount!), 0);
+  if (sum <= 0) return false;
+  const asSubtotal = fromMilli(sum);
+  if ([0, ...taxHypotheses].some((tax) => adds(total, asSubtotal, tax, adjustments))) return false;
+  const printed = segments.totals.flatMap((i) =>
+    amountsIn(lines[i]!.text).flatMap((t) => (t.value === null ? [] : [toMilli(t.value)])),
+  );
+  return !printed.includes(sum);
+}
 
 type Options = { today?: Date };
 
@@ -361,8 +396,13 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   // `6.450` with no currency code is a doubt unless the other amounts agree it is thousands: some
   // print two decimals, or several print grouped thousands.
   const readsAsThousands = style.twoDecimals >= 1 || style.grouped >= 3;
+  // Any `6.450` on the page: the item sum could be off by a factor of a thousand.
+  const thousandsDoubt = lines.some(({ text }) =>
+    amountsIn(text).some((t) => LONE_THOUSANDS.test(t.raw) && !t.raw.startsWith("0")),
+  );
   // A bare `59500` on a receipt that prints `595.00` is a lost decimal point, not an amount.
   const lostDecimal = (amount: Amount) => amount.integer && style.twoDecimals >= 1;
+  const segments = segmentReceipt(lines, { threeDecimal });
 
   const adjustments: number[] = [];
   const subtotals: string[] = [];
@@ -382,7 +422,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     const adjust = ADJUSTMENT.exec(text);
     if (adjust && !TAX_WORD.test(text)) {
       const amount = rowAmount(row, adjust.index + adjust[0].length, threeDecimal);
-      if (amount) adjustments.push(milli(amount.value));
+      if (amount) adjustments.push(toMilli(amount.value));
     }
 
     const label = TOTAL_LABELS.find(({ pattern }) => pattern.test(text));
@@ -391,12 +431,12 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     if (FINAL_AMOUNT.test(text) && !FINAL_NOT.test(text) && !taxed) {
       const match = FINAL_AMOUNT.exec(text)!;
       const amount = rowAmount(row, match.index + match[0].length, threeDecimal);
-      if (amount && !amount.negative) finals.push(milli(amount.value));
+      if (amount && !amount.negative) finals.push(toMilli(amount.value));
     }
     if (label && !TOTAL_NOT.test(text) && !taxed) {
       const match = label.pattern.exec(text)!;
       const amount = rowAmount(row, match.index + match[0].length, threeDecimal);
-      if (amount && !amount.negative && milli(amount.value) > 0 && !lostDecimal(amount)) {
+      if (amount && !amount.negative && toMilli(amount.value) > 0 && !lostDecimal(amount)) {
         totals.push({
           index: row.index,
           amountIndex: amount.lineIndex,
@@ -443,7 +483,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   );
   const totalTax = uniqueTaxes.find((t) => /total|suma|summe|gesamt|ukupno/i.test(t.label));
   const taxPool = totalTax ? [totalTax] : uniqueTaxes;
-  const taxSum = taxPool.reduce((s, t) => s + milli(t.value), 0);
+  const taxSum = taxPool.reduce((s, t) => s + toMilli(t.value), 0);
 
   // Total: the strongest label wins; equal-strength lines with different amounts are told apart by
   // the subtotal check, and left empty if that can't settle it. A weaker label (amount due, gross
@@ -453,7 +493,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   const best = Math.min(...totals.map((c) => c.priority));
   const strongest = totals.filter((c) => c.priority === best);
   const taxHypotheses =
-    taxPool.length === 0 ? [0] : [...new Set([...taxPool.map((t) => milli(t.value)), taxSum])];
+    taxPool.length === 0 ? [0] : [...new Set([...taxPool.map((t) => toMilli(t.value)), taxSum])];
   if (strongest.length > 0) {
     const values = [...new Set(strongest.map((c) => c.value))];
     const verified = values.filter((v) => taxHypotheses.some((t) => checks(v, t)));
@@ -462,17 +502,32 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     const outgrown =
       pick !== null &&
       !ok &&
-      (finals.some((f) => f > milli(pick)) ||
-        totals.some((c) => c.priority > best && milli(c.value) > milli(pick)));
+      (finals.some((f) => f > toMilli(pick)) ||
+        totals.some((c) => c.priority > best && toMilli(c.value) > toMilli(pick)));
     if (pick !== null && !outgrown) {
       const sources = strongest.filter((c) => c.value === pick);
       const source = sources[sources.length - 1]!;
       const weak = best >= 3 ? 0.6 : 1;
+      // Items that contradict only lower a total no printed subtotal backs: when two printed
+      // amounts agree, the item rows are the likelier misread.
+      const contradicted =
+        !ok &&
+        itemsContradict(
+          segments,
+          lines,
+          source,
+          pick,
+          taxHypotheses,
+          adjustments,
+          threeDecimal,
+          thousandsDoubt,
+        );
+      const backing = ok ? 1 : hasSubtotal || contradicted ? 0.6 : 0.85;
       total = {
         value: pick,
         lineIndex: source.index,
         ...amountLine(source),
-        confidence: round(source.conf * (ok ? 1 : hasSubtotal ? 0.6 : 0.85) * doubt(source) * weak),
+        confidence: round(source.conf * backing * doubt(source) * weak),
         rule: "label",
       };
     }
@@ -489,12 +544,12 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       taxPool.length === 1
         ? hypotheses
         : total && hasSubtotal
-          ? hypotheses.filter((h) => checks(total.value, milli(h.value)))
+          ? hypotheses.filter((h) => checks(total.value, toMilli(h.value)))
           : [];
     const values = [...new Set(usable.map((h) => h.value))];
     if (values.length === 1) {
       const chosen = usable[0]!;
-      const verified = !!total && hasSubtotal && checks(total.value, milli(chosen.value));
+      const verified = !!total && hasSubtotal && checks(total.value, toMilli(chosen.value));
       tax = {
         value: chosen.value,
         lineIndex: chosen.source.index,
@@ -511,7 +566,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   }
 
   return {
-    merchant: guessMerchant(lines, rects),
+    merchant: guessMerchant(lines, rects, segments),
     date: guessDate(lines, rects, today, currency),
     total,
     tax,
@@ -527,7 +582,33 @@ const NOT_MERCHANT =
 /** The top line is a position guess, not a label match, so it never reads as sure. */
 const MERCHANT_MAX_CONFIDENCE = 0.7;
 
-function guessMerchant(lines: readonly GuessLine[], rects: Rect[]): FieldGuess<string> | null {
+/**
+ * Whether line `i` sits below a priced item row, on a receipt whose item rows look like items: two
+ * or more priced, one printing decimals or grouped thousands. Whole numbers alone (`Check 5258`,
+ * `Reg 3` on a receipt with no items) are too little to say the header is missing.
+ */
+function belowPricedItem(
+  segments: ReceiptSegments,
+  lines: readonly GuessLine[],
+  rects: Rect[],
+  i: number,
+): boolean {
+  const priced = segments.itemRows.flatMap(({ priceLine }) =>
+    priceLine === null ? [] : [priceLine],
+  );
+  const middle = (rects[i]!.top + rects[i]!.bottom) / 2;
+  return (
+    priced.length >= 2 &&
+    priced.some((p) => /\d[.,]\d{1,3}(?!\d)/.test(lines[p]!.text)) &&
+    priced.some((p) => rects[p]!.bottom <= middle)
+  );
+}
+
+function guessMerchant(
+  lines: readonly GuessLine[],
+  rects: Rect[],
+  segments: ReceiptSegments,
+): FieldGuess<string> | null {
   if (lines.length === 0) return null;
   const top = Math.min(...rects.map((r) => r.top));
   const bottom = Math.max(...rects.map((r) => r.bottom));
@@ -545,6 +626,9 @@ function guessMerchant(lines: readonly GuessLine[], rects: Rect[]): FieldGuess<s
       (l, j) => j !== i && onSameRow(rects[i]!, rects[j]!) && /\d/.test(l.text),
     );
     if (priced) continue;
+    // A name-like line among the items, below a priced item, is an item (a free one, a wrapped
+    // name): the photo starts below the header, and a later line would only be further from one.
+    if (segments.blockOf[i] !== "header" && belowPricedItem(segments, lines, rects, i)) return null;
     return {
       value: text,
       lineIndex: i,

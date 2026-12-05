@@ -108,6 +108,21 @@ The lines are the output of `packages/ocr-local/bench/run.ts --out` on the on-de
 the committed fixtures; `synthetic.json` is our own renders and `real.json` the public `fixtures-real` images.
 Record them again when the OCR model changes.
 
+## Receipt segmenter
+
+```bash
+bun run bench:segment
+bun packages/bench/segment.ts --verbose
+```
+
+Scores `segmentReceipt` from `packages/vision` on the same recorded lines. Each fixture has three hand-labelled cuts on
+a line's centre y (`segment-labels.ts`: header above `items`, then items, totals and footer); the bench reports lines
+in the right block per fixture and per block, and the item rows against each fixture's `items`: matched on the line
+total alone (price F1) and on the line total plus a name similarity of 0.7 (name + price F1; an item with no printed
+price matches a free item). `--verbose` prints the wrong lines and the items found. The synthetic fixtures are also
+scored with their coordinates rotated by -5, -3, 3 and 5 degrees. The segmenter was tuned on these fixtures, so
+neither set is a holdout.
+
 ## Image shrinker
 
 ```bash

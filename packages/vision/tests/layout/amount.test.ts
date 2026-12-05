@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountsIn, normaliseAmount } from "@/lib/receipt-to-csv/amount";
+import { amountsIn, normaliseAmount } from "../../src/layout/amount";
 
 describe("normaliseAmount", () => {
   it.each([

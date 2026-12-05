@@ -11,7 +11,8 @@ This repo is a Bun/Turborepo Receipt OCR MVP.
 - `packages/ai`: AI SDK OCR extraction. Gemini is the first provider, but do not hard-code orchestration to Gemini-only concepts.
 - `packages/bench`: OCR benchmark and k6 load test.
 - `packages/core`: Effect TS services and receipt processing workflow.
-- `packages/vision`: pure capture image maths (quad geometry, warp, receipt-edge detection); no DOM, no dependencies.
+- `packages/vision`: pure capture image maths (quad geometry, warp, receipt-edge detection) and receipt layout over
+  OCR lines (amount parsing, `segmentReceipt`); no DOM, no dependencies.
 - `packages/ocr-local`: on-device OCR (PP-OCR-family models on onnxruntime-web, one WASM thread, in a worker); never calls the server.
 
 Tests: in each package and in `apps/web`, `tests/` mirrors `src/` (`apps/web` has no `src`: `lib/x.ts` is tested by `tests/lib/x.test.ts`). Playwright specs stay in `apps/web/e2e`.

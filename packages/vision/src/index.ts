@@ -14,6 +14,24 @@ export {
   type Quad,
   type RotatedRect,
 } from "./geometry";
+export {
+  amountsIn,
+  CURRENCY_CODES,
+  fromMilli,
+  isThreeDecimal,
+  normaliseAmount,
+  toMilli,
+  type AmountToken,
+} from "./layout/amount";
+export type { LayoutLine } from "./layout/rows";
+export {
+  RECEIPT_BLOCKS,
+  segmentReceipt,
+  type ItemRow,
+  type ReceiptBlock,
+  type ReceiptSegments,
+  type SegmentOptions,
+} from "./layout/segment";
 export { DETECT_EDGE } from "./detect/channels";
 export { detectQuad, type Detection } from "./detect/detect-quad";
 export { convexHull } from "./detect/outline";

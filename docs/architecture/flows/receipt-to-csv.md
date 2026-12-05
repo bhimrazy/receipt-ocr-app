@@ -36,7 +36,8 @@ flowchart TD
   prep --> read
   load -->|fails| errd[Error: couldn't download the reader]
   read -->|no lines| none[No text found]
-  read -->|lines| guess[guessFields, lib/receipt-to-csv/guess]
+  read -->|lines| seg[segmentReceipt, packages/vision<br/>header, items, totals, footer]
+  seg --> guess[guessFields, lib/receipt-to-csv/guess]
   guess --> result[Result: photo with boxes, four fields with their source lines, CSV, Copy text, text list]
   read -->|oom, timeout, runtime| errr[Error: couldn't read on this device]
 ```
@@ -48,6 +49,13 @@ flowchart TD
   warns. The bundled sample skips it, and `no_outline` is never shown here (no corners to drag).
 - A total or tax printed in its own box beside the label names both lines ("From lines 18 and 19: TOTAL $100.42"),
   from `amountLineIndex` in `guess.ts`, and lights both boxes and both lines in the text list.
+- `guessFields` runs the model-free segmenter (`segmentReceipt` in [vision](../vision.md#receipt-layout)) on the
+  lines first. The merchant is left empty only when the first name-like line sits outside the header and below a
+  priced item row, on a receipt with two or more priced item rows, one of them printing decimals (a photo that starts
+  below the header). The items' sum only ever lowers the total's confidence, never raises it: when two or more items
+  each print an amount, none was joined from a wrapped row, the separators can't be read as decimal points, and their
+  sum (alone or with any tax) matches nothing printed in the totals block, it is lowered unless a printed subtotal
+  already backs the total. The segments never change a value. The page shows no line items yet.
 - The reader is started and dropped in `lib/receipt-to-csv/reader.ts`. A Cancel before the client module arrives
   starts no download, and a warm read may take 30 s before it times out.
 - Focus moves only to the result heading, a warning and an error title; the waiting states hold focus on the tool card
@@ -57,15 +65,15 @@ flowchart TD
 
 ## Files
 
-| File                                                                                     | Holds                                                                                                     |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [`app/receipt-to-csv/page.tsx`](../../../apps/web/app/receipt-to-csv/page.tsx)           | Server-rendered page: intro, comparison, privacy, FAQ, closing band, model credit and third-party notices |
-| [`components/receipt-to-csv`](../../../apps/web/components/receipt-to-csv)               | The client island: state machine (`tool.tsx`), picker, result view with the SVG box overlay               |
-| [`lib/receipt-to-csv/reader.ts`](../../../apps/web/lib/receipt-to-csv/reader.ts)         | Starts and drops the on-device reader (worker client), with the page's 30 s warm timeout                  |
-| [`lib/receipt-to-csv/view.ts`](../../../apps/web/lib/receipt-to-csv/view.ts)             | Pure rules and copy the island shows: low confidence, errors, validation, summaries                       |
-| [`lib/receipt-to-csv/page-copy.ts`](../../../apps/web/lib/receipt-to-csv/page-copy.ts)   | Static copy, FAQ and JSON-LD                                                                              |
-| [`lib/receipt-to-csv/guess.ts`](../../../apps/web/lib/receipt-to-csv/guess.ts), `csv.ts` | Field guesses from lines, and the CSV (UTF-8 BOM, formula guard, dot decimals)                            |
-| [`packages/ui` `progress.tsx`](../../../packages/ui/src/components/progress.tsx)         | The `Progress` primitive (Base UI), determinate or indeterminate                                          |
+| File                                                                                     | Holds                                                                                                                   |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [`app/receipt-to-csv/page.tsx`](../../../apps/web/app/receipt-to-csv/page.tsx)           | Server-rendered page: intro, comparison, privacy, FAQ, closing band, model credit and third-party notices               |
+| [`components/receipt-to-csv`](../../../apps/web/components/receipt-to-csv)               | The client island: state machine (`tool.tsx`), picker, result view with the SVG box overlay                             |
+| [`lib/receipt-to-csv/reader.ts`](../../../apps/web/lib/receipt-to-csv/reader.ts)         | Starts and drops the on-device reader (worker client), with the page's 30 s warm timeout                                |
+| [`lib/receipt-to-csv/view.ts`](../../../apps/web/lib/receipt-to-csv/view.ts)             | Pure rules and copy the island shows: low confidence, errors, validation, summaries                                     |
+| [`lib/receipt-to-csv/page-copy.ts`](../../../apps/web/lib/receipt-to-csv/page-copy.ts)   | Static copy, FAQ and JSON-LD                                                                                            |
+| [`lib/receipt-to-csv/guess.ts`](../../../apps/web/lib/receipt-to-csv/guess.ts), `csv.ts` | Field guesses from lines, and the CSV (UTF-8 BOM, formula guard, dot decimals); amounts are parsed by `packages/vision` |
+| [`packages/ui` `progress.tsx`](../../../packages/ui/src/components/progress.tsx)         | The `Progress` primitive (Base UI), determinate or indeterminate                                                        |
 
 The sample is `public/receipt-to-csv/sample-receipt.png`, a copy of the synthetic bench fixture `usd-tip.png` until
 our own printed sample exists (D1). Sign-up links carry `?from=receipt-to-csv`, recorded on `signed_up` as `entry`.

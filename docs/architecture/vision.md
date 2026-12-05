@@ -1,6 +1,7 @@
 # packages/vision
 
-Pure image code for capture: quad geometry, the perspective warp, the receipt-edge detector and the photo check. It has no
+Pure image code for capture: quad geometry, the perspective warp, the receipt-edge detector and the photo check; and
+pure receipt maths over OCR lines: amount parsing and the receipt layout segmenter. It has no
 dependencies and its `tsconfig.json` leaves out the DOM and Node libraries, so the same code runs in the browser, a
 worker, Node and Bun. The web app keeps the camera, canvas and DOM work and the crop editor's edge handles
 ([`apps/web/lib/capture`](../../apps/web/lib/capture)) and imports the maths from here.
@@ -9,18 +10,22 @@ worker, Node and Bun. The web app keeps the camera, canvas and DOM work and the 
 
 All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index.ts)):
 
-| Export                                                           | Does                                                                                                                                     |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `Point`, `Quad`, `Pixels`, `Homography`                          | Types. A `Quad` is top-left, top-right, bottom-right, bottom-left; `Pixels` is RGBA like `ImageData`                                     |
-| `isConvex`, `quadArea`, `cornerAngles`                           | Quad checks                                                                                                                              |
-| `homography`, `applyHomography`                                  | The projective transform between two quads; null for a folded or flat one                                                                |
-| `convexHull`, `minAreaRect`, `rectCorners`                       | Hull of a point set, its smallest rotated rectangle (rotating calipers), and that rectangle's corners; used by [ocr-local](ocr-local.md) |
-| `straightenedSize`, `warpQuad`                                   | Output size within a pixel budget, and the bilinear warp of a quad into a rectangle                                                      |
-| `detectQuad(pixels)` → `Detection`                               | The receipt outline, normalised to 0..1, with a confidence and a level: `apply`, `suggest` or `none`                                     |
-| `DETECT_EDGE`                                                    | Long edge (256 px) the detector works at, so callers can hand it an already reduced frame                                                |
-| `checkPhoto(rgb, quad, level)` → `PhotoCheck`                    | On-device photo check: `blurry`, `dark`, `glare`, `overexposed` (and `no_outline` on request) with the measures behind them              |
-| `PHOTO_CHECK_VERSION`, `PHOTO_THRESHOLDS`                        | Version of the algorithms and thresholds, bumped when either changes so telemetry compares like with like                                |
-| `toLuma`, `toRgba`, `quadMask`, `sharpness`, `exposure`, `glare` | The parts of the check, each pure and tested alone                                                                                       |
+| Export                                                             | Does                                                                                                                                     |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `Point`, `Quad`, `Pixels`, `Homography`                            | Types. A `Quad` is top-left, top-right, bottom-right, bottom-left; `Pixels` is RGBA like `ImageData`                                     |
+| `isConvex`, `quadArea`, `cornerAngles`                             | Quad checks                                                                                                                              |
+| `homography`, `applyHomography`                                    | The projective transform between two quads; null for a folded or flat one                                                                |
+| `convexHull`, `minAreaRect`, `rectCorners`                         | Hull of a point set, its smallest rotated rectangle (rotating calipers), and that rectangle's corners; used by [ocr-local](ocr-local.md) |
+| `straightenedSize`, `warpQuad`                                     | Output size within a pixel budget, and the bilinear warp of a quad into a rectangle                                                      |
+| `detectQuad(pixels)` → `Detection`                                 | The receipt outline, normalised to 0..1, with a confidence and a level: `apply`, `suggest` or `none`                                     |
+| `DETECT_EDGE`                                                      | Long edge (256 px) the detector works at, so callers can hand it an already reduced frame                                                |
+| `checkPhoto(rgb, quad, level)` → `PhotoCheck`                      | On-device photo check: `blurry`, `dark`, `glare`, `overexposed` (and `no_outline` on request) with the measures behind them              |
+| `PHOTO_CHECK_VERSION`, `PHOTO_THRESHOLDS`                          | Version of the algorithms and thresholds, bumped when either changes so telemetry compares like with like                                |
+| `toLuma`, `toRgba`, `quadMask`, `sharpness`, `exposure`, `glare`   | The parts of the check, each pure and tested alone                                                                                       |
+| `segmentReceipt(lines, { threeDecimal })` → `ReceiptSegments`      | Header, items, totals and footer as line indices, each line's block, and the items block read as `ItemRow`s (name, lines, amount)        |
+| `LayoutLine`, `ReceiptBlock`, `RECEIPT_BLOCKS`, `ItemRow`          | Types. A `LayoutLine` is `{ text, box }`, structurally an OCR line from [ocr-local](ocr-local.md)                                        |
+| `amountsIn`, `normaliseAmount`, `isThreeDecimal`, `CURRENCY_CODES` | Printed amounts as plain decimal strings (`22800.00`): thousands, lakhs, decimal commas, three-decimal currencies                        |
+| `toMilli`, `fromMilli`                                             | Decimal strings to and from thousandths, so sums of amounts are exact                                                                    |
 
 ## Key modules
 
@@ -30,6 +35,9 @@ All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index
 | [`detect/channels.ts`](../../packages/vision/src/detect/channels.ts)       | Area-averaged luma at 256 px, 3x3 blur, Otsu threshold                                                                                                                        |
 | [`detect/outline.ts`](../../packages/vision/src/detect/outline.ts)         | Largest connected component, convex hull, the four hull corners of the quad                                                                                                   |
 | [`detect/detect-quad.ts`](../../packages/vision/src/detect/detect-quad.ts) | Scoring a candidate (cover, angles, fill, share) and the `apply` evidence rules                                                                                               |
+| [`layout/amount.ts`](../../packages/vision/src/layout/amount.ts)           | Amount parsing, shared by the segmenter and the receipt-to-csv guess, CSV and view                                                                                            |
+| [`layout/rows.ts`](../../packages/vision/src/layout/rows.ts)               | Levelling, the price column fit and grouping lines into rows                                                                                                                  |
+| [`layout/segment.ts`](../../packages/vision/src/layout/segment.ts)         | The block cuts and the item rows                                                                                                                                              |
 | [`quality/`](../../packages/vision/src/quality)                            | The photo check: area-averaged copy at 1024 px, a mask of the receipt shrunk 4%, p80 tile Laplacian variance (normalised by print contrast), luma percentiles and glare blobs |
 
 ## Data flow
@@ -73,9 +81,55 @@ flowchart LR
   gl --> issues
 ```
 
+### Receipt layout
+
+`segmentReceipt` splits OCR lines into header, items, totals and footer with no model: it is geometry and a few
+label words over the line boxes the on-device OCR already returns, and it runs in about 0.04 ms a receipt. The method
+and its first scores are in the [layout research note](../research/2026-12-05-receipt-layout-analysis.md).
+
+```mermaid
+flowchart LR
+  lines[OCR lines: text + box] --> level[Level by the median top-edge angle of wide lines]
+  level --> cand[Candidates: lines that end in their amount, no bare whole number above the first decimal one]
+  cand --> col[Price column: right-most cluster of right edges, least-squares line against y, refitted twice]
+  col --> rows[Rows: cluster by centre within 0.4 pitch, each price to its nearest row]
+  rows --> cuts[Cuts: first item price, first totals label or labelled running sum, final total, first row after it with no amount]
+  cuts --> blocks[header, items, totals, footer]
+  cuts --> items[Item rows: discount folded, wrapped product joined, wrapped name continued]
+```
+
+- Candidates are lines that end in their amount, after trailing marks and currency words (`4,50 €`, `TOTAL Rs`).
+  When any candidate prints decimals or grouped thousands, a bare whole number above the first such line (`Order 55`,
+  a postcode) is not one; one beside or below it stays, as a price whose decimal point the OCR lost. A unit after a
+  number (`Milk 1L`) is not an amount, and ids of seven or more bare digits are not either.
+- The price column is seeded from the right-most cluster of right edges holding at least 40% as many lines as the
+  biggest, so a quantity or unit-price column does not win. A line through the seed against y is fitted by least
+  squares and refitted twice on every candidate within 1.5 line heights; with fewer than three lines it stays at the
+  seed's median right edge.
+- The items block starts at the first price row that is not a header field (a colon, No., Date, PAN, Table), moved
+  up over quantity rows and a product whose total wrapped. The totals block starts at the first totals label, or at an
+  amount equal to the running sum of item prices when that row has no name (a subtotal whose label the OCR can't
+  read) or a totals label follows it. A totals label holds a totals word and only label words (`Service Charge 10%`,
+  `ITEMS TOTAL`), so `Tip Top Bread`, `Round Steak` and `Service Kit` stay items. Discount words do not open it.
+- A row with no price is an item with no printed price (CORD's free items), except on a receipt that prints a
+  quantity column: there a row with no price and no quantity, aligned with the name above, continues that name,
+  unless it holds its own amount, a bare price sits just below it, it looks like a section heading (short, all
+  capitals, below a lower-case name) or it starts with `Free`. Joined rows are marked `wrapped`.
+- Known limits: a wrapped name on a receipt with no quantity column becomes an item with no price; a short
+  lower-case product line under another can still be joined to it as a wrapped name; a wrapped name
+  above the first price reads as header; payment words are English and Indonesian only; a curled page that
+  leans differently across a row is not levelled per row. The rules were tuned on the 23 bench fixtures, with no
+  holdout yet.
+
+`bun run bench:segment` ([`packages/bench/segment.ts`](../../packages/bench/segment.ts)) scores it against the hand
+labels in `packages/bench/segment-labels.ts` and each fixture's item list, and on the synthetic fixtures rotated by
+-5, -3, 3 and 5 degrees.
+
 ## Design principles and invariants
 
 - No DOM, no Node, no dependencies. A new module that needs `document` or `Buffer` belongs in `apps/web`.
+- `segmentReceipt` puts every line in exactly one block and is deterministic. It never decides a field value; the
+  receipt-to-csv guess uses it only to keep the merchant in the header and to lower the total's confidence.
 - Detection is deterministic: the same pixels give the same `Detection`.
 - `apply` is only returned when the evidence says the quad holds the whole paper; anything less is `suggest` or
   `none`. The rules and their reasons sit next to the constants in `detect-quad.ts`.
@@ -109,3 +163,6 @@ issue at the given thresholds and a threshold table per metric, using the pure h
 - **A new export**: add it to `src/index.ts`. The package has one entry point, so no Vitest alias or `exports` line
   is needed.
 - **A new detector stage**: a file under `src/detect/` with its test under `tests/detect/`.
+- **A segmenter rule**: change `src/layout/segment.ts`, add a unit test in `tests/layout/segment.test.ts`, and run
+  `bun run bench:segment` and `bun packages/bench/guess.ts` before and after; a line or item that goes wrong on the
+  fixtures needs a reason in the PR.
