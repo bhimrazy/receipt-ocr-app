@@ -314,8 +314,8 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
       const gap = other - preferred;
       // BS on an NPR bill, else AD, unless the other reading is more than 31 days later and the same shift forward
       // again would pass the upload day. Then a misread that moved the date later would usually be out of bounds
-      // and dropped, so the later reading is likelier the printed one. Long after the sale a later misread
-      // survives too, and the default stands.
+      // and dropped, so the later reading is likelier the printed one. On a late upload a later misread past the
+      // midpoint of the default and the upload day still wins: the accepted cost, flagged like every conflict.
       chosen = dayNumberToIso(
         gap > MAX_DAY_SHIFT && other + gap > latestDay + 1 ? other : preferred,
       );

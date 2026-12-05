@@ -240,6 +240,38 @@ describe("resolveReceiptDate", () => {
       ).toEqual(result("2026-03-10", "bikram-sambat", ["date_conflict"]));
     });
 
+    // The known cost of the later-reading rule: past the midpoint of the default and the upload day, a later misread
+    // passes the guard. Still flagged.
+    it("trade-off: takes a late upload's later misread past the midpoint", () => {
+      const late = { uploadDay: "2026-12-05" };
+      expect(
+        resolve({
+          ...late,
+          dates: [date("10/08/2026", "Date"), date("26/11/2082", "Miti")],
+          currency: "NPR",
+          modelReading: "2026-08-10",
+        }),
+      ).toEqual(result("2026-08-10", "bikram-sambat", ["date_conflict"]));
+      expect(
+        resolve({
+          ...late,
+          dates: [date("10/03/2026", "Date"), date("26/04/2083", "Miti")],
+          currency: "USD",
+          modelReading: "2026-03-10",
+        }),
+      ).toEqual(result("2026-08-11", "bikram-sambat", ["date_conflict"]));
+    });
+
+    it("trade-off: with no model reading, a misread Miti can pull the AD order the wrong way", () => {
+      expect(
+        resolve({
+          uploadDay: "2026-11-10",
+          dates: [date("05/11/2026", "Date"), date("19/01/2083", "Miti")],
+          currency: "USD",
+        }),
+      ).toEqual(result("2026-05-11", "bikram-sambat", ["date_conflict"]));
+    });
+
     it("keeps the flag and the calendar of a Miti whose year reads as AD", () => {
       expect(
         resolve({

@@ -77,8 +77,9 @@ decides.
   nearer the BS date; the other order is never chosen. By default the BS date wins on an NPR bill, and the AD date
   wins otherwise. The other reading wins instead only when it is more than 31 days later and the same shift
   forward again would pass the upload day + 1. A misread that moves a date that far later would then usually be
-  out of bounds and dropped, so the later reading is likelier the printed one. On a receipt uploaded long after
-  the sale, a later misread survives too, so the default stands.
+  out of bounds and dropped, so the later reading is likelier the printed one. The guard means the later reading
+  must be past the midpoint of the default and the upload day. On a receipt uploaded long after the sale, a later
+  misread past that midpoint still wins: that is the trade for fixing prompt uploads, and it stays flagged.
 - **Only one calendar valid.** When the BS date isn't a valid day inside the bounds, the AD date wins, and the
   reverse. Either way the date gets `date_conflict`.
 - **Also `date_conflict`:** a label that contradicts the year (`मिति 2024-…`), and a date outside a fiscal year
