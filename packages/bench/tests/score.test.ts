@@ -4,6 +4,7 @@ import { RECEIPT_CATEGORIES } from "@receipt-ocr/ai/categories";
 import { describe, expect, it } from "vitest";
 import type { ReceiptExtraction } from "@receipt-ocr/ai";
 import {
+  agreement,
   itemsF1,
   keyedFields,
   percentile,
@@ -361,5 +362,52 @@ describe("summarizeFields", () => {
     const s = summarizeFields([good(), { ok: true, keyed: ["total"], scores: { total: 1 } }]);
     expect(s["total"]!.n).toBe(2);
     expect(s["tip"]!.n).toBe(1);
+  });
+});
+
+describe("similarity with a missing name", () => {
+  it("scores a null name as empty instead of throwing", () => {
+    expect(similarity(null, "")).toBe(1);
+    expect(similarity(null, "Tea")).toBe(0);
+    expect(
+      itemsF1([{ name: null as never, totalPrice: 5 }], [{ name: "Tea", totalPrice: 5 }]),
+    ).toBe(0);
+  });
+});
+
+describe("agreement", () => {
+  const keyed = ["total", "itemsF1"];
+  const run = (fixture: string, total: number | null, ok = true) => ({
+    fixture,
+    ok,
+    keyed,
+    got: ok ? { total, items: [{ name: "Tea", totalPrice: 50 }] } : undefined,
+  });
+
+  it("counts a fixture as agreeing only when every call gave the same value", () => {
+    const out = agreement([run("a", 100), run("a", 100), run("b", 100), run("b", 90)]);
+    expect(out.total).toEqual({ n: 2, share: 0.5 });
+    expect(out.itemsF1).toEqual({ n: 2, share: 1 });
+  });
+
+  it("ignores what the scorer ignores: item confidence, case and punctuation", () => {
+    const a = {
+      fixture: "a",
+      ok: true,
+      keyed,
+      got: { total: 1, items: [{ name: "Tea-1", totalPrice: 5, confidence: 0.9 }] },
+    };
+    const b = {
+      fixture: "a",
+      ok: true,
+      keyed,
+      got: { total: 1, items: [{ name: "tea 1", totalPrice: 5, confidence: 0.4 }] },
+    };
+    expect(agreement([a, b] as never).itemsF1?.share).toBe(1);
+  });
+
+  it("treats a failed call as disagreement and skips single-call fixtures", () => {
+    const out = agreement([run("a", 100), run("a", 100, false), run("c", 100)]);
+    expect(out.total).toEqual({ n: 1, share: 0 });
   });
 });

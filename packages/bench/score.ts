@@ -71,9 +71,10 @@ function levenshtein(a: string, b: string) {
 }
 
 /** 1 for identical (after normalising case and punctuation), 0 for nothing in common. */
-export function similarity(a: string, b: string) {
-  const x = normalize(a);
-  const y = normalize(b);
+// Nullable: a truth or model item can lack a name, and a crash here would turn a billed call into a failed row.
+export function similarity(a: string | null | undefined, b: string | null | undefined) {
+  const x = normalize(a ?? "");
+  const y = normalize(b ?? "");
   if (!x && !y) return 1;
   return 1 - levenshtein(x, y) / Math.max(x.length, y.length);
 }
@@ -269,4 +270,49 @@ export function summarizeFields(runs: readonly ScoredRun[]) {
     };
   }
   return out;
+}
+
+export type RepeatedRun = {
+  fixture: string;
+  ok: boolean;
+  keyed: readonly string[];
+  got?: Predicted;
+};
+
+// Only what the scorer reads: per-item confidence and name spacing or case are not a change.
+const valueOf = (got: Predicted, field: string) => {
+  if (field === "itemsF1") {
+    return JSON.stringify(
+      (got.items ?? []).map((i) => [
+        normalize(i.name),
+        i.quantity ?? null,
+        i.unitPrice ?? null,
+        i.totalPrice ?? null,
+      ]),
+    );
+  }
+  const v = got[field as keyof Predicted] ?? null;
+  return JSON.stringify(typeof v === "string" ? normalize(v) : v);
+};
+
+/**
+ * Per field, the share of fixtures whose repeated calls all gave the same value (items compared as a whole list).
+ * A failed call disagrees, so a fixture with any failure counts against every field it keys.
+ */
+export function agreement(runs: readonly RepeatedRun[]) {
+  const byFixture = new Map<string, RepeatedRun[]>();
+  for (const r of runs) byFixture.set(r.fixture, [...(byFixture.get(r.fixture) ?? []), r]);
+  const tally: Record<string, { n: number; same: number }> = {};
+  for (const group of byFixture.values()) {
+    if (group.length < 2) continue;
+    for (const f of new Set(group.flatMap((r) => r.keyed))) {
+      const t = (tally[f] ??= { n: 0, same: 0 });
+      t.n++;
+      const values = group.map((r) => (r.ok && r.got ? valueOf(r.got, f) : null));
+      if (values.every((v) => v !== null && v === values[0])) t.same++;
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(tally).map(([f, t]) => [f, { n: t.n, share: t.same / t.n }]),
+  );
 }
