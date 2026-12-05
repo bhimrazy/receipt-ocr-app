@@ -25,6 +25,8 @@ test-results/
 /packages/bench/results/latest.md
 # Private receipts never belong in the repo; this catches an accidental copy.
 /packages/bench/fixtures-local/
+# Local research data (private receipt photos and labels); never committed.
+/.research/
 
 # Rendered email previews (bun run email:preview)
 .email-preview/
