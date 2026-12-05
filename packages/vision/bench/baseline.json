@@ -14,36 +14,36 @@
       "id": "hand",
       "weight": 15,
       "fingerprint": "96de894a",
-      "outcomes": "lllhlhlhhlllghlhlllhllglhhllhlgglhglglll",
-      "levels": "ssssssssssssssssssssssssssssssssssssasss"
+      "outcomes": "gglglhghhgglghlhllghlgglgglgllgglgglggll",
+      "levels": "sssassssssssssssssssssssssssssssssssasss"
     },
     {
       "id": "thumb",
       "weight": 4,
       "fingerprint": "d82cd426",
-      "outcomes": "ggggmmghhlgghghglghgggghlhggllggghhgghhh",
-      "levels": "ssssnnssssssssssssssssssssssssssssssssss"
+      "outcomes": "ggggggghgggggghglghgggghghggllgggghgglhg",
+      "levels": "ssssssssssssssssssssssssssssssssssssssss"
     },
     {
       "id": "white",
       "weight": 10,
       "fingerprint": "7a89261a",
-      "outcomes": "mmgmmmgmlmggmmggmmglmmgmmmggmmgmmmgmmlgm",
-      "levels": "nnsnnnansnasnnasnnssnnannnasnnannnannsan"
+      "outcomes": "mmglglgmlmggmmggmmgllmgmmmggmmgmglglglgm",
+      "levels": "nnssssansnasnnasnnassnannnasnnanssasssan"
     },
     {
       "id": "clutter",
       "weight": 7,
       "fingerprint": "c67fbb98",
-      "outcomes": "mgmhmlgmlllglhmlglhllgmlllgglmlgglllghlg",
-      "levels": "nansnsansssassnsassssanssssssnsassssasss"
+      "outcomes": "mgmgllglglgglhllgggllghghggggmlgggllghgg",
+      "levels": "nansssassssassssassssasssssssnsassssasss"
     },
     {
       "id": "patterned",
       "weight": 7,
       "fingerprint": "0e61cc0e",
-      "outcomes": "gggghgggghgggghmggghmggghgggghmggghlgggh",
-      "levels": "saasssaaassaaasnaaasnaaassaaasnasassaaas"
+      "outcomes": "ggggggggggggggggggggggggggggggggggglgggg",
+      "levels": "saasasaaaasaaaasaaaasaaaasaaaasasaasaaaa"
     },
     {
       "id": "thermal",
@@ -70,28 +70,28 @@
       "id": "shadow",
       "weight": 5,
       "fingerprint": "3232aed9",
-      "outcomes": "gggmhgmghhggghhgggmhgghhmggghhmhghhggghm",
-      "levels": "aasnssnssssaassasanssassnaaassnsssssaasn"
+      "outcomes": "gggmhggghhggghgggghhgghhmgggggghghhggggm",
+      "levels": "aasnsssssssaassasasssassnasaaassssssaaan"
     },
     {
       "id": "lowlight",
       "weight": 4,
       "fingerprint": "5e05dada",
       "outcomes": "gggggggggggggggggggggggggggggggggggggggg",
-      "levels": "saaaaaaaaaaaaaasaaaaaaaaaaassaaaaaaaaaaa"
+      "levels": "saaaaaaaaaaaaaaaaaaaaaaaaaassaaaaaaaaaaa"
     },
     {
       "id": "glare",
       "weight": 2,
       "fingerprint": "f8e08c1e",
-      "outcomes": "glhlhlggglgggghlghgghgggggglgggggghlglgl",
-      "levels": "sssassaasassassaassasssssssaaaaasssasaaa"
+      "outcomes": "glglglggglggggglggggggggggglggggggglglgl",
+      "levels": "asaaasaaaaasasaaasaassasasaaaaaaasaaaaaa"
     },
     {
       "id": "partial",
       "weight": 5,
       "fingerprint": "9e4462d3",
-      "outcomes": "gggggghggghggghgggggghghghhhghhhghghhggg",
+      "outcomes": "gggggghggghggghgggggghhhghhhghhhghghhggg",
       "levels": "ssssssssssssssssssssssssssssssssssssssss"
     },
     {
@@ -105,8 +105,8 @@
       "id": "a4",
       "weight": 4,
       "fingerprint": "24f1ff15",
-      "outcomes": "ggggggggggggggggggggggggggghgggggggggggg",
-      "levels": "aaaaaaaaaaaaaaaaasaaaaaaaaasaaaaaaaaaaaa"
+      "outcomes": "gggggggggggggggggggggggggggggggggggggggg",
+      "levels": "aaaaaaassaaaaaaaasaaaaaaaaasaaaaaaaaaaaa"
     },
     {
       "id": "digital",

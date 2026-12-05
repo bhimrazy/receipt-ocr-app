@@ -293,8 +293,10 @@ describe("detectQuad: cropping a photo nobody reviews", () => {
     expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
   });
 
-  it("returns nothing for a white receipt on a light table", () => {
-    expect(detectQuad(paint(() => 215, [{ quad: tilted, tone: printed() }])).level).toBe("none");
+  it("only suggests a white receipt on a light table, split off by the second threshold", () => {
+    const result = detectQuad(paint(() => 215, [{ quad: tilted, tone: printed() }]));
+    expect(result.level).toBe("suggest");
+    expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
   });
 
   // Each case below fails exactly one apply rule, so removing any rule fails a test.
@@ -422,6 +424,82 @@ describe("detectQuad: cropping a photo nobody reviews", () => {
       [{ quad: tilted, tone: printed() }, ...fingers],
     );
     expect(detectQuad(byWall).level).toBe("suggest");
+  });
+});
+
+type Rgb = [number, number, number];
+
+/** Like `paint`, in colour: `background` and each layer's tone give R, G, B. */
+function paintRgb(
+  background: (x: number, y: number) => Rgb,
+  layers: { quad: Quad; tone: (u: number, v: number) => Rgb }[],
+  noise = 6,
+): Pixels {
+  const unit: Quad = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: 0, y: 1 },
+  ];
+  const maps = layers.map((l) => ({ toUnit: homography(l.quad, unit)!, tone: l.tone }));
+  const data = new Uint8ClampedArray(W * H * 4);
+  let seed = 5;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff - 0.5) * noise;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let v = background(x, y);
+      for (const { toUnit, tone } of maps) {
+        const p = applyHomography(toUnit, { x: x + 0.5, y: y + 0.5 });
+        if (p.x >= 0 && p.y >= 0 && p.x < 1 && p.y < 1) v = tone(p.x, p.y);
+      }
+      const n = rand();
+      data.set([v[0] + n, v[1] + n, v[2] + n, 255], (y * W + x) * 4);
+    }
+  }
+  return { data, width: W, height: H };
+}
+
+/** Orange-brown wood, lit on the left so that part of it is as light as the paper in luma. */
+const litWood = (x: number, y: number): Rgb => {
+  const grain = 18 * Math.sin(x / 9 + Math.sin(y / 40) * 2);
+  const k = x < 330 ? 1.35 : 0.85;
+  return [Math.min(255, (175 + grain) * k), (118 + grain * 0.6) * k, (68 + grain * 0.3) * k];
+};
+const printedRgb = (u: number, v: number): Rgb => {
+  const t = printed()(u, v);
+  return [t, t - 2, t - 6];
+};
+
+describe("detectQuad on colour photos", () => {
+  it("finds white paper on wood that a lamp lights to the paper's luma", () => {
+    const result = detectQuad(paintRgb(litWood, [{ quad: tilted, tone: printedRgb }]));
+    expect(result.quad).not.toBeNull();
+    expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
+  });
+
+  it("keeps a near-white glare patch on the table out of the paper's outline", () => {
+    const glare: Quad = [
+      { x: 330, y: 20 },
+      { x: 560, y: 40 },
+      { x: 540, y: 200 },
+      { x: 300, y: 230 },
+    ];
+    const result = detectQuad(
+      paintRgb(litWood, [
+        { quad: glare, tone: () => [212, 206, 196] },
+        { quad: tilted, tone: printedRgb },
+      ]),
+    );
+    expect(result.quad).not.toBeNull();
+    expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
+    // The glare meets the paper's top side, so that side's step is too weak to crop unseen.
+    expect(result.level).toBe("suggest");
+  });
+
+  it("still applies grey paper on a grey table, where colour says nothing", () => {
+    const result = detectQuad(paintRgb(() => [70, 70, 70], [{ quad: tilted, tone: printedRgb }]));
+    expect(result.level).toBe("apply");
+    expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
   });
 });
 
