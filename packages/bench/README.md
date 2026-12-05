@@ -79,8 +79,26 @@ test's receipt) are skipped.
   - `long:<px>`: longest edge at most px. `short:<px>[/<maxLong>]`: shortest edge brought down to px with the
     longest edge capped (default 6000), which keeps tall receipts readable where a long-edge cap alone would not.
     Both never upscale and re-encode as JPEG quality 85 with sharp.
-  - Each run records the prep, bytes, media type and pixel size sent, input tokens, latency and field scores; the
-    summary has one row per model x prep.
+  - Image steps go before the sizing, joined with `+` in this order: `crop-hand` or `crop-detect`, then `upright`,
+    then `enhance` or `enhance-strong` (e.g. `crop-hand+upright+enhance+long:1200`).
+    - `crop-hand` straightens to hand-placed corners (`warpQuad` from `packages/vision`, each side out by 0.5% of the
+      long edge). `crop-detect` straightens to the app's `detectQuad` outline (found on a ~256 px copy, as in the
+      app) when its level is `suggest` or `apply`, and sends the photo whole otherwise.
+    - `upright` turns the photo by the labelled quarter turn; after `crop-hand` it is a no-op, as the corners start
+      at the text's top left.
+    - `enhance` is greyscale, CLAHE (tiles 1/8 of the long edge, slope cap 3) and a light unsharp mask, applied after
+      resizing; `enhance-strong` adds a full-range stretch and slope cap 5.
+    - Hand labels come from `--labels <file.json>` (`{ "<id>": { "corners": { "tl", "tr", "br", "bl" }, "rotation" } }`,
+      corners normalised, rotation the clockwise turn to upright), else from each truth's `_meta`. A photo without
+      a label goes uncropped or unturned, and the raw results say so.
+  - Each run records the prep, what each step did (`prepSteps`), bytes, media type and pixel size sent, input tokens,
+    latency and field scores; the summary has one row per model x prep and how often each crop step cropped. The dry
+    run adds the Claude image tokens per variant (ceil(w/28) x ceil(h/28)), to read accuracy against cost.
+- **OCR hint** (`--ocr-hint`). Runs the on-device OCR (`packages/ocr-local`, SumoOCR tiny, free) on each prepared
+  image and sends its lines right after the image, wrapped as untrusted text (`ocrText` in `extractReceipt`; unset,
+  the request is unchanged). Rows read `<prep>+ocr-hint`. Check first with
+  `bun packages/bench/hint-check.ts --fixtures <dir>[,<dir>] --prep app[,...] [--labels f.json] [--out f.md]`, which
+  scores how well that OCR reads each bill number; a hint that reads worse than the model is likely to mislead it.
 - **Reading resolution results.** Claude Haiku, Sonnet and Opus 5.5 are on Anthropic's high-resolution tier ("Claude
   4.7 and later"): an image whose long edge is over **2576 px** or whose cost would exceed **4784 visual tokens** is
   downscaled by the API, and an image costs ceil(w/28) x ceil(h/28) tokens. Older models are on the standard tier,
