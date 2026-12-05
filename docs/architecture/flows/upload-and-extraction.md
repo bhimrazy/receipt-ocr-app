@@ -62,8 +62,8 @@ flowchart LR
   (`createImageBitmap` shrinks it, `detectQuad` runs on an `OffscreenCanvas`; one frame at a time, and the page itself
   runs the check where the browser has no worker or `OffscreenCanvas`). `createStabiliser` smooths those checks into one
   steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
-  it every animation frame, with a one-line hint. The shutter hands the review sheet that outline, which it refines once
-  on the full photo and keeps only if the two agree; see the
+  it every animation frame, with a one-line hint. The shutter hands the review sheet that outline, which the photo starts
+  from as it is (solid gives a crop, dashed starts whole); the full photo is detected again only when no outline showed; see the
   [design spec](../../plans/2026-12-06-steady-camera-outline-spec.md). The stream stops on close, when the page is hidden and when the panel unmounts. Without getUserMedia
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.

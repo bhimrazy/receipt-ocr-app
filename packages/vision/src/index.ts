@@ -47,7 +47,6 @@ export {
 } from "./quality/check";
 export {
   createStabiliser,
-  quadDistance,
   interpolate,
   type Stabiliser,
   type StabiliserOptions,

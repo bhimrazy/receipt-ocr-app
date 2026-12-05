@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { Quad } from "../../src/geometry";
 import {
   createStabiliser,
+  HIDE_AFTER_MS,
   interpolate,
-  LOST_AFTER_CHECKS,
   quadDistance,
+  SURE_AFTER_MS,
+  UNSURE_AFTER_MS,
   type Stabiliser,
 } from "../../src/stabilise/stabiliser";
 
-const STEP = 1000 / 6;
 const W = 1000;
 const H = 1000;
 const rect = (x0: number, y0: number, x1: number, y1: number): Quad => [
@@ -23,28 +24,77 @@ const suggest = (quad: Quad) => ({ quad, level: "suggest" as const });
 const none = { quad: null, level: "none" as const };
 
 type Check = Parameters<Stabiliser["push"]>[0];
-/** Feeds checks one STEP apart starting at check `from`; returns the last result. */
-function feed(s: Stabiliser, checks: Check[], from = 0) {
-  let last = s.push(null, -1);
-  checks.forEach((c, i) => (last = s.push(c, (from + i) * STEP)));
-  return last;
+const make = () => createStabiliser({ width: W, height: H });
+
+/** Feeds `check` every `step` ms from `from` for `ms` ms; returns the last result and end time. */
+function run(s: Stabiliser, check: Check, from: number, ms: number, step: number) {
+  let last = s.push(check, from);
+  let t = from;
+  while (t - from < ms) last = s.push(check, (t += step));
+  return { last, t };
 }
-const make = (reducedMotion = false) => createStabiliser({ width: W, height: H, reducedMotion });
+
+describe.each([4, 6, 8])("createStabiliser at %i checks a second", (hz) => {
+  const step = 1000 / hz;
+
+  it("is sure after SURE_AFTER_MS of apply checks, not before", () => {
+    const s = make();
+    expect(run(s, apply(base), 0, SURE_AFTER_MS - step - 1, step).last.sure).toBe(false);
+    const done = run(s, apply(base), 0, SURE_AFTER_MS + step, step);
+    expect(done.last.sure).toBe(true);
+  });
+
+  it("leaves sure after UNSURE_AFTER_MS without apply, but not for one odd check", () => {
+    const s = make();
+    const { t } = run(s, apply(base), 0, 2000, step);
+    expect(s.push(suggest(base), t + step).sure).toBe(true);
+    expect(s.push(apply(base), t + 2 * step).sure).toBe(true);
+    const left = run(s, suggest(base), t + 3 * step, UNSURE_AFTER_MS + step, step);
+    expect(left.last.sure).toBe(false);
+  });
+
+  it("ignores a lone outlier and jumps to a different outline once it holds", () => {
+    const s = make();
+    const other = rect(0.05, 0.05, 0.4, 0.5);
+    const { t } = run(s, apply(base), 0, 1500, step);
+    expect(s.push(apply(other), t + step).quad![0].x).toBeCloseTo(0.2);
+    expect(s.push(apply(base), t + 2 * step).jumps).toBe(0);
+    let jumped = s.push(apply(other), t + 3 * step);
+    for (let at = t + 4 * step; jumped.jumps === 0 && at < t + 3000; at += step) {
+      jumped = s.push(apply(other), at);
+    }
+    expect(jumped.jumps).toBe(1);
+    expect(jumped.quad![0].x).toBeCloseTo(0.05);
+    expect(jumped.sure).toBe(false);
+  });
+
+  it("keeps the outline through a short gap and hides it after HIDE_AFTER_MS", () => {
+    const s = make();
+    const { t } = run(s, apply(base), 0, 1000, step);
+    expect(s.push(none, t + step).quad).not.toBeNull();
+    const gone = run(s, none, t + 2 * step, HIDE_AFTER_MS + step, step).last;
+    expect(gone.quad).toBeNull();
+  });
+});
 
 describe("createStabiliser", () => {
   it("shows the first detection at once and nothing before it", () => {
     const s = make();
     expect(s.push(none, 0).quad).toBeNull();
-    expect(s.push(suggest(base), STEP).quad).toEqual(base);
+    expect(s.push(suggest(base), 100).quad).toEqual(base);
   });
 
-  it("moves the target halfway to each new check and ignores changes inside the dead zone", () => {
-    const s = make();
-    s.push(apply(base), 0);
-    const moved = s.push(apply(rect(0.22, 0.1, 0.8, 0.9)), STEP).quad!;
-    expect(moved[0].x).toBeCloseTo(0.21);
-    const still = s.push(apply(rect(0.2105, 0.1, 0.8, 0.9)), 2 * STEP).quad!;
-    expect(still[0].x).toBeCloseTo(0.21);
+  it("smooths by time: the same gap moves the outline further after a longer wait", () => {
+    const a = make();
+    const b = make();
+    a.push(apply(base), 0);
+    b.push(apply(base), 0);
+    const moved = rect(0.22, 0.1, 0.8, 0.9);
+    const shortStep = a.push(apply(moved), 100).quad![0].x;
+    const longStep = b.push(apply(moved), 500).quad![0].x;
+    expect(shortStep).toBeGreaterThan(0.2);
+    expect(longStep).toBeGreaterThan(shortStep);
+    expect(longStep).toBeLessThan(0.22);
   });
 
   it("smooths jitter: output moves less than the input noise", () => {
@@ -56,87 +106,35 @@ describe("createStabiliser", () => {
     for (let i = 0; i < 60; i++) {
       const dx = noise();
       ins.push(0.2 + dx);
-      outs.push(s.push(apply(rect(0.2 + dx, 0.1, 0.8, 0.9)), i * STEP).quad![0].x);
+      outs.push(s.push(apply(rect(0.2 + dx, 0.1, 0.8, 0.9)), i * (1000 / 6)).quad![0].x);
     }
     const spread = (v: number[]) => Math.max(...v.slice(10)) - Math.min(...v.slice(10));
-    expect(spread(outs)).toBeLessThan(spread(ins) * 0.7);
-  });
-
-  it("ignores one outlier and jumps after two that agree", () => {
-    const s = make();
-    const other = rect(0.05, 0.05, 0.4, 0.5);
-    feed(s, [apply(base), apply(base)]);
-    expect(s.push(apply(other), 3 * STEP).quad![0].x).toBeCloseTo(0.2);
-    expect(s.push(apply(base), 4 * STEP).jumps).toBe(0);
-    s.push(apply(other), 5 * STEP);
-    const jumped = s.push(apply(other), 6 * STEP);
-    expect(jumped.quad).toEqual(other);
-    expect(jumped.jumps).toBe(1);
-    expect(jumped.sure).toBe(false);
-  });
-
-  it("keeps the outline through a missed check and loses it after enough", () => {
-    const s = make();
-    feed(s, [apply(base), apply(base)]);
-    for (let i = 0; i < LOST_AFTER_CHECKS - 1; i++) {
-      expect(s.push(none, (3 + i) * STEP).quad).not.toBeNull();
-    }
-    expect(s.push(none, 6 * STEP).quad).toBeNull();
-  });
-
-  it("is sure after three apply checks over 400 ms, not before", () => {
-    const s = make();
-    expect(s.push(apply(base), 0).sure).toBe(false);
-    expect(s.push(apply(base), STEP).sure).toBe(false);
-    expect(s.push(apply(base), 2 * STEP).sure).toBe(false);
-    expect(s.push(apply(base), 3 * STEP).sure).toBe(true);
+    expect(spread(outs)).toBeLessThan(spread(ins) * 0.6);
   });
 
   it("does not become sure while the outline is still moving", () => {
     const s = make();
     let sure = false;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       const dx = i * 0.012;
-      sure = s.push(apply(rect(0.2 + dx, 0.1, 0.8, 0.9)), i * STEP).sure;
+      sure = s.push(apply(rect(0.2 + dx, 0.1, 0.8, 0.9)), i * (1000 / 6)).sure;
     }
     expect(sure).toBe(false);
   });
 
-  it("leaves sure only after three checks not at apply", () => {
+  it("counts steady time and restarts it when the outline moves", () => {
     const s = make();
-    feed(s, Array(5).fill(apply(base)));
-    expect(s.push(suggest(base), 6 * STEP).sure).toBe(true);
-    expect(s.push(none, 7 * STEP).sure).toBe(true);
-    expect(s.push(suggest(base), 8 * STEP).sure).toBe(false);
-  });
-
-  it("a single suggest between apply checks does not flip sure", () => {
-    const s = make();
-    feed(s, Array(5).fill(apply(base)));
-    s.push(suggest(base), 6 * STEP);
-    expect(s.push(apply(base), 7 * STEP).sure).toBe(true);
-    expect(s.push(suggest(base), 8 * STEP).sure).toBe(true);
-  });
-
-  it("counts steady time and restarts it when the target moves", () => {
-    const s = make();
-    let out = feed(s, Array(7).fill(apply(base)));
-    expect(out.steadyMs).toBeCloseTo(6 * STEP, 0);
-    for (let i = 7; i < 12; i++) out = s.push(apply(rect(0.3, 0.1, 0.9, 0.9)), i * STEP);
-    expect(out.steadyMs).toBeLessThan(5 * STEP);
-  });
-
-  it("uses a wider dead zone under reduced motion", () => {
-    const s = make(true);
-    s.push(apply(base), 0);
-    expect(s.push(apply(rect(0.21, 0.1, 0.8, 0.9)), STEP).quad![0].x).toBeCloseTo(0.2);
+    const { last, t } = run(s, apply(base), 0, 1000, 1000 / 6);
+    expect(last.steadyMs).toBeGreaterThan(900);
+    const moved = run(s, apply(rect(0.3, 0.1, 0.9, 0.9)), t + 167, 800, 1000 / 6).last;
+    expect(moved.steadyMs).toBeLessThan(700);
   });
 
   it("starts over after reset", () => {
     const s = make();
-    feed(s, Array(5).fill(apply(base)));
+    run(s, apply(base), 0, 1500, 167);
     s.reset();
-    expect(s.push(none, 10 * STEP)).toEqual({ quad: null, sure: false, steadyMs: 0, jumps: 0 });
+    expect(s.push(none, 5000)).toEqual({ quad: null, sure: false, steadyMs: 0, jumps: 0 });
   });
 });
 

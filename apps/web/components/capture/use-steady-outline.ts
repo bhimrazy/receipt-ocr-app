@@ -134,7 +134,6 @@ export function useSteadyOutline(
         stabiliser = createStabiliser({
           width: el.videoWidth,
           height: el.videoHeight,
-          reducedMotion: reduced.matches,
         });
         setVideo({ w: el.videoWidth, h: el.videoHeight });
       }

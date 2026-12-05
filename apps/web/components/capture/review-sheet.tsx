@@ -26,7 +26,7 @@ import {
   resetToDetected,
   rotateClockwise,
   fullImage,
-  reconcileDetection,
+  startingDetection,
   type EditState,
   type LiveOutline,
 } from "@/lib/capture/edit-state";
@@ -121,8 +121,7 @@ function rememberSize(size: SizeId) {
 const rememberedFilter = () => remembered(FILTER_KEY, FILTERS);
 
 function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): EditState {
-  const refined = detectOnBitmap(bitmap);
-  const detection = reconcileDetection(refined, live, bitmap.width, bitmap.height);
+  const detection = startingDetection(live, () => detectOnBitmap(bitmap));
   return editFromDetection(detection, rememberedFilter());
 }
 

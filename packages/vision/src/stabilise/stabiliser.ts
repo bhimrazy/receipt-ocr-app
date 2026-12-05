@@ -1,33 +1,31 @@
 import type { Detection } from "../detect/detect-quad";
 import type { Quad } from "../geometry";
+import { quadIoU } from "./quad-iou";
 
 /*
  * Turns the viewfinder's noisy per-check detections into one steady outline. The values are
- * the design spec's starting values (docs/plans/2026-12-06-steady-camera-outline-spec.md,
- * section 3), not yet tuned on a phone. An EMA is used rather than a 1 euro filter: with a
- * dead zone and an outlier rule in front of it, a fixed alpha at a fixed check rate is
- * enough, and it is the filter the stability sweep measured
- * (.research/receipts/benchmarks/crop/improve/stability-sweep.md).
+ * the measured ones from the crop detector report (.research/receipts/benchmarks/crop/
+ * detector-improvements.md, section 4): EMA alpha 0.4 and IoU 0.85 at 4 checks a second,
+ * a different outline after 2 checks, hide after 2 misses, sure after 3 and dropped after 2.
+ * Each is kept as a duration or time constant (those counts at 4 Hz), so the outline behaves
+ * the same at the 6 checks a second the camera runs. The report found that keeping the 4 Hz
+ * counts at a higher rate makes the outline jumpier.
  */
 
-/** Share of the way each check moves the target corners toward the new ones. */
-export const SMOOTHING_ALPHA = 0.5;
-/** Corner changes under this share of the frame's long side leave the target alone. */
-export const DEAD_ZONE = 0.004;
-/** The same, for people who asked for less motion, so the outline does not step on a held phone. */
-export const DEAD_ZONE_REDUCED_MOTION = 0.02;
-/** A corner this far from the target marks the check as an outlier, held back. */
-export const OUTLIER_DISTANCE = 0.12;
-/** Consecutive outliers that agree with each other before the target jumps to them. */
-export const JUMP_AFTER = 2;
-/** Consecutive checks (and at least this long) to enter sure, to leave it, and to lose the outline. */
-export const SURE_AFTER_CHECKS = 3;
-export const SURE_AFTER_MS = 400;
-export const UNSURE_AFTER_CHECKS = 3;
-export const UNSURE_AFTER_MS = 400;
-export const LOST_AFTER_CHECKS = 2;
-export const LOST_AFTER_MS = 300;
-/** The target may not have moved more than this (share of the long side) to count as steady. */
+/** Two corners-worth of overlap: a detection above this IoU with the shown outline is the same paper. */
+export const MATCH_IOU = 0.85;
+/** EMA time constant: alpha 0.4 at a 250 ms check, so alpha = 1 - exp(-dt / tau) at any rate. */
+export const SMOOTHING_TAU_MS = 489;
+/** How long a different outline must hold before the outline jumps to it. */
+export const JUMP_AFTER_MS = 500;
+/** How long checks may find nothing before the outline is hidden. */
+export const HIDE_AFTER_MS = 500;
+/** How long checks must say `apply` before the outline is sure, and how long without before it is not. */
+export const SURE_AFTER_MS = 750;
+export const UNSURE_AFTER_MS = 500;
+/** A run needs at least this many checks as well, so a slow device cannot jump on one frame. */
+export const MIN_RUN_CHECKS = 2;
+/** The outline may not have moved more than this (share of the long side) to become sure. */
 export const STEADY_MOVE = 0.02;
 
 /** Time constant of the per-frame ease toward the steady quad. */
@@ -38,9 +36,9 @@ export type Steady = {
   quad: Quad | null;
   /** Detection has called the outline sure for long enough that a crop may start on it. */
   sure: boolean;
-  /** Milliseconds the target has stayed within STEADY_MOVE; 0 with no outline. */
+  /** Milliseconds the outline has stayed within STEADY_MOVE; 0 with no outline. */
   steadyMs: number;
-  /** Counts up each time the target jumped to a different outline, so a drawing can fade across. */
+  /** Counts up each time the outline jumped to a different one, so a drawing can fade across. */
   jumps: number;
 };
 
@@ -48,7 +46,6 @@ export type StabiliserOptions = {
   /** The frame's size in pixels; corner distances are shares of its long side. */
   width: number;
   height: number;
-  reducedMotion?: boolean;
 };
 
 export type Stabiliser = {
@@ -59,120 +56,107 @@ export type Stabiliser = {
 
 /** Largest corner distance between two quads, as a share of the long side. */
 export function quadDistance(a: Quad, b: Quad, width: number, height: number) {
-  const long = Math.max(width, height);
   let far = 0;
   for (let i = 0; i < 4; i++) {
     far = Math.max(far, Math.hypot((a[i]!.x - b[i]!.x) * width, (a[i]!.y - b[i]!.y) * height));
   }
-  return far / long;
+  return far / Math.max(width, height);
 }
 
 /** A run of consecutive checks of one kind: how many, and when the check before it was. */
 type Run = { count: number; before: number };
 
-export function createStabiliser({
-  width,
-  height,
-  reducedMotion = false,
-}: StabiliserOptions): Stabiliser {
-  const deadZone = reducedMotion ? DEAD_ZONE_REDUCED_MOTION : DEAD_ZONE;
-  const apart = (a: Quad, b: Quad) => quadDistance(a, b, width, height);
-
-  let target: Quad | null = null;
+export function createStabiliser({ width, height }: StabiliserOptions): Stabiliser {
+  let shown: Quad | null = null;
   let anchor: Quad | null = null;
   let anchorMs = 0;
-  let pending: { quad: Quad; count: number } | null = null;
+  let pending: { quad: Quad; run: Run } | null = null;
   let jumps = 0;
   let sure = false;
-  let lastMs = 0;
-  let sureRun: Run | null = null;
+  let lastMs: number | null = null;
+  let sureRun: (Run & { from: Quad }) | null = null;
   let unsureRun: Run | null = null;
   let missRun: Run | null = null;
-  /** The target when the current sure run began, to see whether it stayed put. */
-  let sureRunStart: { quad: Quad } | null = null;
 
   const clear = () => {
-    target = anchor = null;
+    shown = anchor = null;
     pending = null;
     sure = false;
     sureRun = unsureRun = missRun = null;
-    sureRunStart = null;
   };
 
   const place = (q: Quad, t: number) => {
-    target = q;
-    anchor = q;
+    shown = anchor = q;
     anchorMs = t;
     pending = null;
   };
 
   const extend = (run: Run | null, t: number): Run =>
-    run ? { ...run, count: run.count + 1 } : { count: 1, before: lastMs || t };
-  const long = (run: Run, t: number, checks: number, ms: number) =>
-    run.count >= checks && t - run.before >= ms;
+    run ? { ...run, count: run.count + 1 } : { count: 1, before: lastMs ?? t };
+  const held = (run: Run, t: number, ms: number) =>
+    run.count >= MIN_RUN_CHECKS && t - run.before >= ms;
 
   return {
     reset() {
       clear();
       jumps = 0;
+      lastMs = null;
     },
     push(detection, t) {
       const found = detection?.quad ?? null;
+      const dt = lastMs === null ? 0 : t - lastMs;
 
       if (!found) {
         missRun = extend(missRun, t);
-        if (target && long(missRun, t, LOST_AFTER_CHECKS, LOST_AFTER_MS)) clear();
+        pending = null;
+        if (shown && held(missRun, t, HIDE_AFTER_MS)) clear();
       } else {
         missRun = null;
-        if (!target) place(found, t);
-        else if (apart(found, target) > OUTLIER_DISTANCE) {
-          // One odd frame is ignored; a run of outliers that agree is a new receipt or a big move.
-          const agrees = pending !== null && apart(found, pending.quad) <= OUTLIER_DISTANCE;
-          const count: number = agrees ? pending!.count + 1 : 1;
-          pending = { quad: found, count };
-          if (count >= JUMP_AFTER) {
+        if (!shown) place(found, t);
+        else if (quadIoU(found, shown) > MATCH_IOU) {
+          pending = null;
+          const w = 1 - Math.exp(-dt / SMOOTHING_TAU_MS);
+          const prev: Quad = shown;
+          shown = prev.map((p, i) => ({
+            x: p.x + (found[i]!.x - p.x) * w,
+            y: p.y + (found[i]!.y - p.y) * w,
+          })) as Quad;
+          if (anchor && quadDistance(shown, anchor, width, height) > STEADY_MOVE) {
+            anchor = shown;
+            anchorMs = t;
+          }
+        } else {
+          // A different outline: one odd frame is ignored; one that holds is a new outline.
+          const same = pending !== null && quadIoU(found, pending.quad) > MATCH_IOU;
+          const run = extend(same ? pending!.run : null, t);
+          pending = { quad: found, run };
+          if (held(run, t, JUMP_AFTER_MS)) {
             place(found, t);
             jumps++;
             sure = false;
             sureRun = unsureRun = null;
           }
-        } else {
-          pending = null;
-          const prev: Quad = target;
-          if (apart(found, prev) >= deadZone) {
-            target = prev.map((p, i) => ({
-              x: p.x + (found[i]!.x - p.x) * SMOOTHING_ALPHA,
-              y: p.y + (found[i]!.y - p.y) * SMOOTHING_ALPHA,
-            })) as Quad;
-          }
-          if (anchor && apart(target, anchor) > STEADY_MOVE) {
-            anchor = target;
-            anchorMs = t;
-          }
         }
       }
 
-      const isSure = found !== null && detection?.level === "apply";
-      if (target && isSure) {
+      const isSure = found !== null && detection?.level === "apply" && pending === null;
+      if (shown && isSure) {
         unsureRun = null;
-        if (!sureRun) sureRunStart = { quad: target };
-        sureRun = extend(sureRun, t);
-        const stayed = sureRunStart ? apart(target, sureRunStart.quad) <= STEADY_MOVE : true;
-        if (!stayed) {
-          sureRun = { count: 1, before: lastMs || t };
-          sureRunStart = { quad: target };
-        } else if (long(sureRun, t, SURE_AFTER_CHECKS, SURE_AFTER_MS)) sure = true;
-      } else if (target) {
+        if (!sureRun || quadDistance(shown, sureRun.from, width, height) > STEADY_MOVE) {
+          sureRun = { ...extend(null, t), from: shown };
+        } else sureRun = { ...extend(sureRun, t), from: sureRun.from };
+        if (held(sureRun, t, SURE_AFTER_MS)) sure = true;
+      } else if (shown) {
         sureRun = null;
         unsureRun = extend(unsureRun, t);
-        if (long(unsureRun, t, UNSURE_AFTER_CHECKS, UNSURE_AFTER_MS)) sure = false;
+        if (held(unsureRun, t, UNSURE_AFTER_MS)) sure = false;
       }
       lastMs = t;
 
       return {
-        quad: target,
-        sure: target !== null && sure,
-        steadyMs: target ? Math.max(0, t - anchorMs) : 0,
+        quad: shown,
+        sure: shown !== null && sure,
+        steadyMs: shown ? Math.max(0, t - anchorMs) : 0,
         jumps,
       };
     },
