@@ -1,5 +1,13 @@
 import { bsToAd } from "@receipt-ocr/calendar";
-import { amountsIn, CURRENCY_CODES, fromMilli, isThreeDecimal, toMilli } from "@receipt-ocr/vision";
+import {
+  amountsIn,
+  CURRENCY_CODES,
+  fromMilli,
+  isThreeDecimal,
+  segmentReceipt,
+  toMilli,
+  type ReceiptSegments,
+} from "@receipt-ocr/vision";
 import { datesIn } from "./date";
 
 /**
@@ -321,6 +329,38 @@ function adds(total: string, subtotal: string, taxes: number, adjustments: numbe
 const amountLine = (c: Candidate) =>
   c.amountIndex === c.index ? {} : { amountLineIndex: c.amountIndex };
 
+/**
+ * Whether the item rows back the total. `agree`: two or more items, a free item counting as 0, add
+ * up to the total, alone or as a subtotal with a tax reading and the adjustments. `disagree`: two or
+ * more items all print an amount, and their sum is neither that nor any amount printed in the totals
+ * block. Null otherwise, and whenever the total's own line is outside the totals block.
+ */
+function itemsCheck(
+  segments: ReceiptSegments,
+  lines: readonly GuessLine[],
+  source: Candidate,
+  total: string,
+  taxHypotheses: readonly number[],
+  adjustments: number[],
+  threeDecimal: boolean,
+): "agree" | "disagree" | null {
+  const items = segments.itemRows;
+  if (items.length < 2 || segments.blockOf[source.amountIndex] !== "totals") return null;
+  const sum = items.reduce((s, item) => s + (item.amount === null ? 0 : toMilli(item.amount)), 0);
+  if (sum <= 0) return null;
+  const asSubtotal = fromMilli(sum);
+  if ([0, ...taxHypotheses].some((tax) => adds(total, asSubtotal, tax, adjustments))) {
+    return "agree";
+  }
+  if (items.some((item) => item.amount === null)) return null;
+  const printed = segments.totals.flatMap((i) =>
+    amountsIn(lines[i]!.text, threeDecimal).flatMap((t) =>
+      t.value === null ? [] : [toMilli(t.value)],
+    ),
+  );
+  return printed.includes(sum) ? null : "disagree";
+}
+
 type Options = { today?: Date };
 
 export function guessFields(lines: readonly GuessLine[], options: Options = {}): Guesses {
@@ -358,6 +398,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   const readsAsThousands = style.twoDecimals >= 1 || style.grouped >= 3;
   // A bare `59500` on a receipt that prints `595.00` is a lost decimal point, not an amount.
   const lostDecimal = (amount: Amount) => amount.integer && style.twoDecimals >= 1;
+  const segments = segmentReceipt(lines, { threeDecimal });
 
   const adjustments: number[] = [];
   const subtotals: string[] = [];
@@ -463,11 +504,25 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       const sources = strongest.filter((c) => c.value === pick);
       const source = sources[sources.length - 1]!;
       const weak = best >= 3 ? 0.6 : 1;
+      const items = itemsCheck(
+        segments,
+        lines,
+        source,
+        pick,
+        taxHypotheses,
+        adjustments,
+        threeDecimal,
+      );
+      // Items that disagree only lower a total no printed subtotal backs: when two printed amounts
+      // agree, the item rows are the likelier misread.
+      const unbacked = items === "disagree" ? 0.6 : hasSubtotal ? 0.6 : 0.85;
       total = {
         value: pick,
         lineIndex: source.index,
         ...amountLine(source),
-        confidence: round(source.conf * (ok ? 1 : hasSubtotal ? 0.6 : 0.85) * doubt(source) * weak),
+        confidence: round(
+          source.conf * (ok || items === "agree" ? 1 : unbacked) * doubt(source) * weak,
+        ),
         rule: "label",
       };
     }
@@ -506,7 +561,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   }
 
   return {
-    merchant: guessMerchant(lines, rects),
+    merchant: guessMerchant(lines, rects, segments),
     date: guessDate(lines, rects, today, currency),
     total,
     tax,
@@ -522,7 +577,11 @@ const NOT_MERCHANT =
 /** The top line is a position guess, not a label match, so it never reads as sure. */
 const MERCHANT_MAX_CONFIDENCE = 0.7;
 
-function guessMerchant(lines: readonly GuessLine[], rects: Rect[]): FieldGuess<string> | null {
+function guessMerchant(
+  lines: readonly GuessLine[],
+  rects: Rect[],
+  segments: ReceiptSegments,
+): FieldGuess<string> | null {
   if (lines.length === 0) return null;
   const top = Math.min(...rects.map((r) => r.top));
   const bottom = Math.max(...rects.map((r) => r.bottom));
@@ -540,6 +599,9 @@ function guessMerchant(lines: readonly GuessLine[], rects: Rect[]): FieldGuess<s
       (l, j) => j !== i && onSameRow(rects[i]!, rects[j]!) && /\d/.test(l.text),
     );
     if (priced) continue;
+    // The first name-like line outside the header is an item or a total: the photo has no header,
+    // and a later line would only be further from one.
+    if (segments.blockOf[i] !== "header") return null;
     return {
       value: text,
       lineIndex: i,

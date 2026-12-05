@@ -163,6 +163,38 @@ describe("guessFields", () => {
       expect(g.total?.confidence).toBe(0.99);
     });
 
+    describe("item rows", () => {
+      const items = [["Shop"], ["Coffee", "3.50"], ["Bagel", "4.00"]];
+
+      it("raises confidence when the items add up to the total", () => {
+        const g = guess([...items, ["TOTAL", "7.50"]]);
+        expect(g.total).toMatchObject({ value: "7.50", confidence: 0.99 });
+      });
+
+      it("counts the items as a subtotal that tax adds to", () => {
+        const g = guess([...items, ["Tax", "0.75"], ["TOTAL", "8.25"]]);
+        expect(g.total).toMatchObject({ value: "8.25", confidence: 0.99 });
+      });
+
+      it("lowers it, without changing the value, when the items clearly disagree", () => {
+        const g = guess([...items, ["TOTAL", "9.00"]]);
+        expect(g.total).toMatchObject({ value: "9.00", confidence: 0.59 });
+      });
+
+      it("leaves it when the items match another printed amount, or an item has no price", () => {
+        expect(guess([...items, ["Subtotal", "7.50"], ["TOTAL", "9.00"]]).total?.confidence).toBe(
+          0.59,
+        );
+        expect(guess([...items, ["Water"], ["TOTAL", "9.00"]]).total?.confidence).toBe(0.84);
+      });
+
+      it("ignores a single item", () => {
+        expect(guess([["Shop"], ["Coffee", "3.50"], ["TOTAL", "9.00"]]).total?.confidence).toBe(
+          0.84,
+        );
+      });
+    });
+
     it("has no fallback: an unlabelled amount is not a total", () => {
       expect(guess([["Shop"], ["Coffee", "3.50"], ["Bagel", "4.00"], ["7.50"]]).total).toBeNull();
     });
@@ -257,6 +289,19 @@ describe("guessFields", () => {
       const g = guess([
         ["Nasi Campur Bali", "75,000"],
         ["Ice Tea", "18,000"],
+      ]);
+      expect(g.merchant).toBeNull();
+    });
+
+    it("takes no item as the merchant when the photo starts at the items", () => {
+      // A free item with no price, between priced items, is in the items block.
+      const g = guess([
+        ["Nasi Campur", "75,000"],
+        ["Free Ice Tea"],
+        ["Ice Tea", "18,000"],
+        ["Hot Tea", "12,000"],
+        ["Ice Kopi", "32,000"],
+        ["TOTAL", "137,000"],
       ]);
       expect(g.merchant).toBeNull();
     });
