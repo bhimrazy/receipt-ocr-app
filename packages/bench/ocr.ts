@@ -2,6 +2,10 @@
 //   bun run bench:ocr [--models google:gemini-3.8-flash,anthropic:claude-haiku-5-5,...]
 //     [--fixtures fixtures] [--prep none,app,long:1568,short:1000] [--only id,id]
 //     [--concurrency 2] [--prompt v1|v2|v3] [--effort low,medium] [--set all|tune|holdout] [--dry-run]
+//     [--repeat 1] [--out results] [--tag name] [--timeout 45000]
+// --repeat calls every fixture N times; with N > 1 the summary adds how often the calls agree, per field.
+// --timeout is the per-call budget in ms (the library default is 45000; the app gives a chain step 50000).
+// --out writes the results elsewhere (a private folder); --tag goes into the file names so same-day runs don't overwrite.
 // --set tune|holdout picks the frozen split in split.ts (default all). Never read holdout misses while editing the prompt.
 // --effort runs every model once per level it supports (a model without that level is skipped);
 // without it each runs at its default. Rows read `model@level`.
@@ -25,6 +29,7 @@ import {
 } from "@receipt-ocr/ai";
 import { imageTokens, parsePrep, prepare, prepLabel, type Prepared, type PrepSpec } from "./prep";
 import {
+  agreement,
   AMOUNT_FIELDS,
   EXACT_FIELDS,
   IDENTIFIER_FIELDS,
@@ -52,6 +57,8 @@ const MIME: Record<string, string> = {
 type Fixture = { id: string; file: string };
 type Run = {
   fixture: string;
+  /** 0-based call number under --repeat. */
+  repeat: number;
   prep: string;
   /** False when the prep mode didn't apply (a PDF is always sent as is). */
   prepApplied: boolean;
@@ -92,6 +99,7 @@ async function extract(model: string, sent: Prepared, uploadDay: string, effort?
     keys,
     promptVersion,
     effort,
+    ...(timeoutMs ? { timeoutMs } : {}),
   });
   return { got: storedPrediction(extraction, uploadDay), usage };
 }
@@ -101,6 +109,10 @@ function arg(name: string, fallback: string) {
   return i === -1 ? fallback : (process.argv[i + 1] ?? fallback);
 }
 
+const repeats = Math.max(1, Math.floor(Number(arg("repeat", "1"))) || 1);
+const outDir = path.resolve(arg("out", path.join(root, "results")));
+const tag = arg("tag", "");
+const timeoutMs = Number(arg("timeout", "0")) || undefined;
 const only = arg("only", "").split(",").filter(Boolean);
 const concurrency = Math.max(1, Number(arg("concurrency", "2")) || 2);
 const dryRun = process.argv.includes("--dry-run");
@@ -195,10 +207,12 @@ async function runOne(
   effort: string | undefined,
   prep: string,
   { id }: Fixture,
+  repeat: number,
 ): Promise<Run> {
   const sent = prepared.get(`${prep}|${id}`)!;
   const base = {
     fixture: id,
+    repeat,
     prep,
     prepApplied: sent.applied,
     bytesSent: sent.data.byteLength,
@@ -244,13 +258,13 @@ async function runOne(
 
 async function runModel(model: string, effort: string | undefined, prep: string) {
   const runs: Run[] = [];
-  const queue = [...fixtures];
+  const queue = Array.from({ length: repeats }, (_, r) => fixtures.map((f) => ({ f, r }))).flat();
   const worker = async () => {
-    for (let f = queue.shift(); f; f = queue.shift())
-      runs.push(await runOne(model, effort, prep, f));
+    for (let job = queue.shift(); job; job = queue.shift())
+      runs.push(await runOne(model, effort, prep, job.f, job.r));
   };
   await Promise.all(Array.from({ length: concurrency }, worker));
-  return runs.sort((a, b) => a.fixture.localeCompare(b.fixture));
+  return runs.sort((a, b) => a.fixture.localeCompare(b.fixture) || a.repeat - b.repeat);
 }
 
 const priceFrom = (model: string) => {
@@ -279,7 +293,7 @@ function printEstimate() {
   const THINKING = 1000;
   const now = new Date();
   const lines = [
-    `Dry run: ${fixtures.length} fixtures in ${setName} x ${entries.length} models x ${preps.length} prep modes, prompt ${promptVersion}, no calls made.`,
+    `Dry run: ${fixtures.length} fixtures in ${setName} x ${repeats} calls x ${entries.length} models x ${preps.length} prep modes, prompt ${promptVersion}, no calls made.`,
     "",
     "| model | prep | avg bytes | avg size | input tokens | output tokens | est. cost |",
     "|---|---|---|---|---|---|---|",
@@ -298,8 +312,8 @@ function printEstimate() {
           FIXED_INPUT + (imageTokens(providerOf(model), s.width, s.height) ?? 1600);
         const truth = readFileSync(path.join(fixtureDir, `${id}.json`), "utf8");
         const outputTokens = Math.ceil(truth.length / 3) + THINKING;
-        input += inputTokens;
-        output += outputTokens;
+        input += inputTokens * repeats;
+        output += outputTokens * repeats;
         const usage = {
           inputTokens,
           cachedInputTokens: 0,
@@ -307,7 +321,7 @@ function printEstimate() {
           outputTokens,
           reasoningTokens: THINKING,
         };
-        micro += costOf(modelId(model), usage, now).microUsd ?? 0;
+        micro += (costOf(modelId(model), usage, now).microUsd ?? 0) * repeats;
       });
       grand += micro;
       const bytes = kb(mean(sent.map((s) => s.data.byteLength)));
@@ -326,8 +340,8 @@ if (dryRun) {
 }
 
 const date = new Date().toISOString().slice(0, 10);
-const runId = `${setName === "fixtures" ? date : `${date}-${safe(setName)}`}-prompt-${promptVersion}`;
-mkdirSync(path.join(root, "results"), { recursive: true });
+const runId = `${setName === "fixtures" ? date : `${date}-${safe(setName)}`}-prompt-${promptVersion}${tag ? `-${safe(tag)}` : ""}`;
+mkdirSync(outDir, { recursive: true });
 const fieldNames = [
   ...EXACT_FIELDS,
   ...IDENTIFIER_FIELDS,
@@ -339,7 +353,7 @@ const fieldNames = [
 const md = [
   `# OCR benchmark ${date}`,
   "",
-  `${fixtures.length} fixtures from \`${setName}\`, prompt ${promptVersion}, concurrency ${concurrency}, prep ${preps.map(prepLabel).join(", ")}.`,
+  `${fixtures.length} fixtures from \`${setName}\`, ${repeats} call${repeats > 1 ? "s" : ""} each, prompt ${promptVersion}, concurrency ${concurrency}, prep ${preps.map(prepLabel).join(", ")}.`,
   "",
   "Field columns are accuracy over all runs: a failed call counts as wrong on every keyed field. The detail tables below give n, the 95% Wilson interval, the figure over successful runs only, and made-up and dropped counts.",
   "",
@@ -351,7 +365,7 @@ const details: string[] = [];
 for (const { model, effort, label } of entries) {
   for (const spec of preps) {
     const prep = prepLabel(spec);
-    console.log(`running ${label}, prep ${prep}, on ${fixtures.length} fixtures...`);
+    console.log(`running ${label}, prep ${prep}, on ${fixtures.length} fixtures x ${repeats}...`);
     const runs = await runModel(model, effort, prep);
     const okRuns = runs.filter((r) => r.ok);
     const latencies = okRuns.map((r) => r.ms);
@@ -384,10 +398,23 @@ for (const { model, effort, label } of entries) {
         ];
       }),
     );
-    const raw = path.join(root, "results", `${runId}-${safe(label)}-${safe(prep)}.json`);
+    if (repeats > 1) {
+      const agree = agreement(runs);
+      details.push(
+        "",
+        `Agreement across the ${repeats} calls: share of fixtures where every call gave the same value (failed calls count as disagreeing).`,
+        "",
+        "| field | fixtures | all calls agree |",
+        "|---|---|---|",
+        ...fieldNames.flatMap((f) =>
+          agree[f] ? [`| ${f} | ${agree[f].n} | ${pct(agree[f].share)} |`] : [],
+        ),
+      );
+    }
+    const raw = path.join(outDir, `${runId}-${safe(label)}-${safe(prep)}.json`);
     writeFileSync(
       raw,
-      `${JSON.stringify({ date, set: setName, model, effort: effort ?? null, prep, promptVersion, priceFrom: priceFrom(model), runs }, null, 2)}\n`,
+      `${JSON.stringify({ date, set: setName, model, effort: effort ?? null, prep, promptVersion, repeats, priceFrom: priceFrom(model), runs }, null, 2)}\n`,
     );
     for (const r of runs.filter((r) => !r.ok)) console.error(`  ${r.fixture}: ${r.error}`);
   }
@@ -398,6 +425,6 @@ md.push(
   "",
   "Prices: the model registry (packages/ai/src/models.ts), row in effect today. * = some calls reported no usage, so the cost is a lower bound. Cold = first finished call. Bytes and size are what was sent after prep; a PDF is always sent as is.",
 );
-const summary = path.join(root, "results", `${runId}.md`);
+const summary = path.join(outDir, `${runId}.md`);
 writeFileSync(summary, `${md.join("\n")}\n`);
 console.log(`\n${md.join("\n")}\nwrote ${path.relative(process.cwd(), summary)}`);
