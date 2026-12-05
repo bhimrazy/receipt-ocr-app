@@ -227,9 +227,11 @@ never date-suffixed). Haiku 5.5 is the first step of the [default chain](#defaul
   with `cache_read_input_tokens` and `cache_creation_input_tokens` split out, and thinking tokens inside output.
 - **Prices:** Haiku 5.5 $0.10 / $0.50 per MTok up to a 100K-token prompt and $0.50 / $2.50 for the whole call
   beyond (`longContext`); Sonnet 5.5 $2 / $10 and Opus 5.5 $4 / $20, cache reads $0.20 for both. Haiku 5.5 cache reads
-  are 0.1x input ($0.01, $0.05 past 100K). 5-minute cache writes are 1.25x input on all three. No request sets
-  `cache_control`, so there are no cache reads or writes today. A row without a cache rate charges those tokens as
-  input.
+  are 0.1x input ($0.01, $0.05 past 100K). 5-minute cache writes are 1.25x input on all three. Claude requests
+  carry one `cache_control` breakpoint on the system prompt (the image and the date line follow it); measured on
+  Haiku, the 4,772-token prefix includes the schema and caching cut cost per call by 29% in a burst, and pays above a
+  22% hit rate (`packages/bench/results/2026-12-05-prompt-cache.md`). A row without a cache rate charges those
+  tokens as input.
 - **Not used:** Anthropic's server-side refusal `fallbacks`. Core's chain is the fallback, and a fallback served by
   another model inside one call would be recorded under the wrong model and price.
 

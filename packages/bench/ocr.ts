@@ -10,6 +10,7 @@
 // --unlisted also takes a provider model that is not in OCR_MODELS (e.g. a free-tier model being evaluated); it has
 // no price or effort entry, so its cost is n/a and --effort skips it.
 // --schema-mode overrides the registry's schema mode, e.g. for an unlisted model that refuses bounds.
+// --no-cache sends Claude requests without the prompt-cache breakpoint (the uncached arm of an A/B).
 // --out writes the results elsewhere (a private folder); --tag goes into the file names so same-day runs don't overwrite.
 // --set tune|holdout picks the frozen split in split.ts (default all). Never read holdout misses while editing the prompt.
 // --effort runs every model once per level it supports (a model without that level is skipped);
@@ -107,6 +108,7 @@ async function extract(model: string, sent: Prepared, uploadDay: string, effort?
     effort,
     ...(timeoutMs ? { timeoutMs } : {}),
     ...(schemaMode ? { schemaMode } : {}),
+    ...(noCache ? { promptCache: false } : {}),
   });
   return { got: storedPrediction(extraction, uploadDay), usage };
 }
@@ -121,6 +123,7 @@ const outDir = path.resolve(arg("out", path.join(root, "results")));
 const tag = arg("tag", "");
 const timeoutMs = Number(arg("timeout", "0")) || undefined;
 const unlisted = process.argv.includes("--unlisted");
+const noCache = process.argv.includes("--no-cache");
 const SCHEMA_MODES = ["full", "no-array-bounds", "no-bounds"] as const;
 const schemaMode = (arg("schema-mode", "") || undefined) as
   (typeof SCHEMA_MODES)[number] | undefined;

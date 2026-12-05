@@ -123,6 +123,24 @@ describe("the Anthropic request body", () => {
     },
   );
 
+  it("puts one cache breakpoint on the system prompt, before the image, and none with promptCache: false", async () => {
+    const calls = mockFetch(json(message()));
+    await run("anthropic:claude-haiku-5-5");
+    const system = calls[0]!.body.system as Array<Record<string, unknown>>;
+    expect(system).toHaveLength(1);
+    expect(system[0]).toMatchObject({ type: "text", cache_control: { type: "ephemeral" } });
+    expect(JSON.stringify(calls[0]!.body.messages)).not.toContain("cache_control");
+
+    await extractReceipt({
+      model: "anthropic:claude-haiku-5-5",
+      keys,
+      file: jpeg,
+      maxRetries: 0,
+      promptCache: false,
+    });
+    expect(JSON.stringify(calls[1]!.body)).not.toContain("cache_control");
+  });
+
   it("sends the v3 field definitions in the schema, and v1 as it was for the A/B", async () => {
     const calls = mockFetch(json(message()));
     const v3 = await run("anthropic:claude-haiku-5-5");
