@@ -72,8 +72,16 @@ decides.
   an invalid one.
 - **Both AD orders valid.** The model's reading is kept if it is one of them, else day first. The date gets
   `date_ambiguous`.
-- **AD and BS printed but disagreeing:** `date_conflict`. On an NPR bill the BS date wins. Otherwise the AD date
-  wins, and it also wins when the BS date isn't a valid day.
+- **AD and BS printed.** A day that an AD reading and any printed BS date share wins, with no flag.
+- **AD and BS printed but disagreeing:** `date_conflict`. The AD order is the model's reading, else the order
+  nearer the BS date; the other order is never chosen. By default the BS date wins on an NPR bill, and the AD date
+  wins otherwise. The other reading wins instead only when it is more than 31 days later and the same shift
+  forward again would pass the upload day + 1. A misread that moves a date that far later would then usually be
+  out of bounds and dropped, so the later reading is likelier the printed one. The guard means the later reading
+  must be past the midpoint of the default and the upload day. On a receipt uploaded long after the sale, a later
+  misread past that midpoint still wins: that is the trade for fixing prompt uploads, and it stays flagged.
+- **Only one calendar valid.** When the BS date isn't a valid day inside the bounds, the AD date wins, and the
+  reverse. Either way the date gets `date_conflict`.
 - **Also `date_conflict`:** a label that contradicts the year (`मिति 2024-…`), and a date outside a fiscal year
   printed on the receipt or in its bill number.
 - **Nothing inside the bounds:** a null date and `date_implausible`.
