@@ -72,8 +72,13 @@ decides.
   an invalid one.
 - **Both AD orders valid.** The model's reading is kept if it is one of them, else day first. The date gets
   `date_ambiguous`.
-- **AD and BS printed but disagreeing:** `date_conflict`. On an NPR bill the BS date wins. Otherwise the AD date
-  wins, and it also wins when the BS date isn't a valid day.
+- **AD and BS printed.** A day that an AD reading and any printed BS date share wins, with no flag.
+- **AD and BS printed but disagreeing:** `date_conflict`. When the readings are less than a month apart, a day
+  digit was misread and nothing says which: on an NPR bill the BS date wins, otherwise the AD date. When they are
+  more than a month apart, a month or year digit was misread, and the later reading wins. A misread that moves the
+  date later usually lands after the upload day and is dropped, so the readings that survive skew earlier.
+- **Only one calendar valid.** When the BS date isn't a valid day inside the bounds, the AD date wins, and the
+  reverse. Either way the date gets `date_conflict`.
 - **Also `date_conflict`:** a label that contradicts the year (`मिति 2024-…`), and a date outside a fiscal year
   printed on the receipt or in its bill number.
 - **Nothing inside the bounds:** a null date and `date_implausible`.

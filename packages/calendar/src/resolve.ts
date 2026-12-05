@@ -52,6 +52,8 @@ export type ResolvedDate = {
 const EARLIEST = "2000-01-01";
 /** A plausible date this much older than the upload is kept, but flagged. */
 const OLD_AFTER_YEARS = 3;
+/** Disagreeing readings further apart than this differ in a month or year digit, not just the day. */
+const MONTH_DAYS = 31;
 
 type Calendar = "ad" | "bs";
 type Reading = { iso: string; calendar: Calendar };
@@ -221,7 +223,9 @@ function parsePrinted(text: string, label: string | null | undefined, bounds: Bo
         ? "ad"
         : year !== null && year >= BS_FIRST_YEAR
           ? "bs"
-          : null;
+          : year !== null && year >= 2000
+            ? "ad"
+            : null;
   return {
     readings,
     claimed: readings[0]?.calendar ?? byText ?? marked,
@@ -271,9 +275,13 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
   if (parsed.some((p) => p.labelConflict)) reasons.add("date_conflict");
   const first = (calendar: Calendar) =>
     parsed.find((p) => p.readings.some((r) => r.calendar === calendar))?.readings ?? [];
+  const every = (calendar: Calendar) =>
+    parsed.flatMap((p) => p.readings).filter((r) => r.calendar === calendar);
   const ad = first("ad");
   const bs = first("bs");
-  const invalidBs = parsed.some((p) => p.readings.length === 0 && p.claimed === "bs");
+  const invalid = (calendar: Calendar) =>
+    parsed.some((p) => p.readings.length === 0 && p.claimed === calendar);
+  const invalidBs = invalid("bs");
 
   let chosen: string;
   if (ad.length === 0 && bs.length === 0) {
@@ -284,16 +292,24 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
     if (invalidBs) reasons.add("date_conflict");
   } else if (ad.length === 0) {
     chosen = bs[0]!.iso;
+    if (invalid("ad")) reasons.add("date_conflict");
   } else {
-    const agreed = ad.find((a) => bs.some((b) => b.iso === a.iso));
+    const bsDays = new Set(every("bs").map((b) => b.iso));
+    const agreed = every("ad").find((a) => bsDays.has(a.iso));
     if (agreed) {
       chosen = agreed.iso;
     } else {
       reasons.add("date_conflict");
-      chosen =
+      const preferred =
         evidence.currency?.trim().toUpperCase() === "NPR"
           ? bs[0]!.iso
           : pick(ad, evidence.modelReading).iso;
+      const latest = [...bs, ...ad].reduce((late, r) => (r.iso > late.iso ? r : late)).iso;
+      // A misread day digit moves a date less than a month, either way: nothing to prefer, so the calendar the
+      // bill is kept in wins. A misread month or year digit moves it a month or more, and a valid reading after the
+      // true date is mostly past the upload day and dropped, so of two far-apart readings the later is likelier.
+      chosen =
+        isoToDayNumber(latest)! - isoToDayNumber(preferred)! > MONTH_DAYS ? latest : preferred;
     }
   }
 
