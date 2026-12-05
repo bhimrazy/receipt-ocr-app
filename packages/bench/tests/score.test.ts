@@ -406,6 +406,12 @@ describe("agreement", () => {
     expect(agreement([a, b] as never).itemsF1?.share).toBe(1);
   });
 
+  it("treats a zero amount and an absent one as the same value", () => {
+    const a = { fixture: "a", ok: true, keyed: ["discount"], got: { discount: 0 } };
+    const b = { fixture: "a", ok: true, keyed: ["discount"], got: { discount: null } };
+    expect(agreement([a, b] as never).discount?.share).toBe(1);
+  });
+
   it("treats a failed call as disagreement and skips single-call fixtures", () => {
     const out = agreement([run("a", 100), run("a", 100, false), run("c", 100)]);
     expect(out.total).toEqual({ n: 1, share: 0 });
