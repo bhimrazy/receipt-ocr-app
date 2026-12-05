@@ -1,12 +1,13 @@
 import { bsToAd } from "@receipt-ocr/calendar";
-import { amountsIn, CURRENCY_CODES, isThreeDecimal } from "./amount";
+import { amountsIn, CURRENCY_CODES, fromMilli, isThreeDecimal, toMilli } from "@receipt-ocr/vision";
 import { datesIn } from "./date";
 
 /**
  * Field guesses for the signed-out receipt-to-CSV page, from OCR lines. Pure and client-safe: no
- * imports beyond the helpers beside it. Every guess is matched by a printed label (or, for the
- * merchant and a date, by position and shape), and a field is left empty when the lines can't
- * settle it: a wrong amount in a box is worse than an empty box. No line text goes into an error.
+ * imports beyond pure packages and the helpers beside it. Every guess is matched by a printed label
+ * (or, for the merchant and a date, by position and shape), and a field is left empty when the
+ * lines can't settle it: a wrong amount in a box is worse than an empty box. No line text goes into
+ * an error.
  */
 
 /** Structurally an `OcrLine` from `@receipt-ocr/ocr-local`, so this file doesn't depend on it. */
@@ -202,12 +203,6 @@ const FINAL_NOT =
 
 const ADJUSTMENT = /\b(?:services?|serv\.?|tip|gratuity|discount|disc|promo|round\w*|surcharge)\b/i;
 
-const milli = (value: string) => Math.round(Number(value) * 1000);
-const fromMilli = (n: number) => {
-  const text = (n / 1000).toFixed(3);
-  return text.endsWith("0") ? text.slice(0, -1) : text;
-};
-
 type Amount = {
   value: string;
   negative: boolean;
@@ -316,11 +311,11 @@ type Candidate = {
 
 /** Whether `total` is the subtotal plus tax and any service, tip, discount or rounding line, in either sign. */
 function adds(total: string, subtotal: string, taxes: number, adjustments: number[]): boolean {
-  let sums = [milli(subtotal) + taxes];
+  let sums = [toMilli(subtotal) + taxes];
   for (const adjustment of adjustments.slice(0, 6)) {
     sums = sums.flatMap((s) => [s, s + adjustment, s - adjustment]);
   }
-  return sums.some((s) => Math.abs(s - milli(total)) <= 11);
+  return sums.some((s) => Math.abs(s - toMilli(total)) <= 11);
 }
 
 const amountLine = (c: Candidate) =>
@@ -382,7 +377,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     const adjust = ADJUSTMENT.exec(text);
     if (adjust && !TAX_WORD.test(text)) {
       const amount = rowAmount(row, adjust.index + adjust[0].length, threeDecimal);
-      if (amount) adjustments.push(milli(amount.value));
+      if (amount) adjustments.push(toMilli(amount.value));
     }
 
     const label = TOTAL_LABELS.find(({ pattern }) => pattern.test(text));
@@ -391,12 +386,12 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     if (FINAL_AMOUNT.test(text) && !FINAL_NOT.test(text) && !taxed) {
       const match = FINAL_AMOUNT.exec(text)!;
       const amount = rowAmount(row, match.index + match[0].length, threeDecimal);
-      if (amount && !amount.negative) finals.push(milli(amount.value));
+      if (amount && !amount.negative) finals.push(toMilli(amount.value));
     }
     if (label && !TOTAL_NOT.test(text) && !taxed) {
       const match = label.pattern.exec(text)!;
       const amount = rowAmount(row, match.index + match[0].length, threeDecimal);
-      if (amount && !amount.negative && milli(amount.value) > 0 && !lostDecimal(amount)) {
+      if (amount && !amount.negative && toMilli(amount.value) > 0 && !lostDecimal(amount)) {
         totals.push({
           index: row.index,
           amountIndex: amount.lineIndex,
@@ -443,7 +438,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   );
   const totalTax = uniqueTaxes.find((t) => /total|suma|summe|gesamt|ukupno/i.test(t.label));
   const taxPool = totalTax ? [totalTax] : uniqueTaxes;
-  const taxSum = taxPool.reduce((s, t) => s + milli(t.value), 0);
+  const taxSum = taxPool.reduce((s, t) => s + toMilli(t.value), 0);
 
   // Total: the strongest label wins; equal-strength lines with different amounts are told apart by
   // the subtotal check, and left empty if that can't settle it. A weaker label (amount due, gross
@@ -453,7 +448,7 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
   const best = Math.min(...totals.map((c) => c.priority));
   const strongest = totals.filter((c) => c.priority === best);
   const taxHypotheses =
-    taxPool.length === 0 ? [0] : [...new Set([...taxPool.map((t) => milli(t.value)), taxSum])];
+    taxPool.length === 0 ? [0] : [...new Set([...taxPool.map((t) => toMilli(t.value)), taxSum])];
   if (strongest.length > 0) {
     const values = [...new Set(strongest.map((c) => c.value))];
     const verified = values.filter((v) => taxHypotheses.some((t) => checks(v, t)));
@@ -462,8 +457,8 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
     const outgrown =
       pick !== null &&
       !ok &&
-      (finals.some((f) => f > milli(pick)) ||
-        totals.some((c) => c.priority > best && milli(c.value) > milli(pick)));
+      (finals.some((f) => f > toMilli(pick)) ||
+        totals.some((c) => c.priority > best && toMilli(c.value) > toMilli(pick)));
     if (pick !== null && !outgrown) {
       const sources = strongest.filter((c) => c.value === pick);
       const source = sources[sources.length - 1]!;
@@ -489,12 +484,12 @@ export function guessFields(lines: readonly GuessLine[], options: Options = {}):
       taxPool.length === 1
         ? hypotheses
         : total && hasSubtotal
-          ? hypotheses.filter((h) => checks(total.value, milli(h.value)))
+          ? hypotheses.filter((h) => checks(total.value, toMilli(h.value)))
           : [];
     const values = [...new Set(usable.map((h) => h.value))];
     if (values.length === 1) {
       const chosen = usable[0]!;
-      const verified = !!total && hasSubtotal && checks(total.value, milli(chosen.value));
+      const verified = !!total && hasSubtotal && checks(total.value, toMilli(chosen.value));
       tax = {
         value: chosen.value,
         lineIndex: chosen.source.index,

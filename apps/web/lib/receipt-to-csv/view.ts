@@ -1,7 +1,7 @@
 import type { PageResult, Unsupported } from "@receipt-ocr/ocr-local";
 import type { ClientErrorKind } from "@/lib/ocr-local/client";
 import type { CsvFields } from "./csv";
-import { normaliseAmount } from "./amount";
+import { normaliseAmount } from "@receipt-ocr/vision";
 import { datesIn } from "./date";
 import type { DateGuess, FieldGuess, GuessLine, Guesses } from "./guess";
 

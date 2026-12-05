@@ -95,3 +95,12 @@ export function amountsIn(text: string, threeDecimal = false): AmountToken[] {
   }
   return out;
 }
+
+/** A plain decimal string in thousandths, so sums of amounts stay exact. */
+export const toMilli = (value: string) => Math.round(Number(value) * 1000);
+
+/** Thousandths as a plain decimal string: two decimals, or three when the third is not zero. */
+export const fromMilli = (n: number) => {
+  const text = (n / 1000).toFixed(3);
+  return text.endsWith("0") ? text.slice(0, -1) : text;
+};
