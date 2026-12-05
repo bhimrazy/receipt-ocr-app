@@ -42,6 +42,7 @@ export {
   count,
   desc,
   eq,
+  exists,
   gt,
   gte,
   ilike,
@@ -55,6 +56,7 @@ export {
   sql,
   type SQL,
 } from "drizzle-orm";
+export { alias } from "drizzle-orm/pg-core";
 
 export const receiptStatus = pgEnum("receipt_status", [
   "uploaded",

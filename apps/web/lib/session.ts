@@ -1,6 +1,11 @@
 import "server-only";
-import { ensurePersonalWorkspace } from "@receipt-ocr/core";
-import { asc, createDb, eq, member, organization, sql } from "@receipt-ocr/db";
+import {
+  ensurePersonalWorkspace,
+  listMemberships,
+  pickMembership,
+  type Membership,
+} from "@receipt-ocr/core";
+import { Effect } from "effect";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
@@ -72,42 +77,31 @@ export async function requireAdminRole(): Promise<Session> {
   return session;
 }
 
-/** A workspace the signed-in user belongs to. */
-export interface Membership {
-  id: string;
-  name: string;
-  /** The signed-in user's role in it. */
-  role: string;
-  /** Someone besides the user is a member (the security nudge targets those). */
-  shared: boolean;
-}
+export type { Membership };
 
 /**
- * Every workspace the signed-in user belongs to, oldest membership first, read once per
- * request: the active scope, the switcher and the shared-workspace checks all come from it.
- * A user with none gets a personal workspace (self-heals a sign-up whose bootstrap failed).
+ * Every workspace the session's user belongs to, oldest membership first. Cached per request by
+ * session object, so the active scope, the switcher and the shared-workspace checks share one
+ * `member` read. A user with none gets a personal workspace (self-heals a sign-up whose
+ * bootstrap failed); after that attempt the read is always fresh, since a concurrent request
+ * may have created it.
  */
-export const getMemberships = cache(async (): Promise<Membership[]> => {
-  const session = await getSession();
-  if (!session || !authEnv.databaseUrl) return [];
-  const db = createDb(authEnv.databaseUrl);
-  const read = () =>
-    db
-      .select({
-        id: organization.id,
-        name: organization.name,
-        role: member.role,
-        shared: sql<boolean>`exists (select 1 from member m2 where m2.organization_id = ${member.organizationId} and m2.user_id <> ${member.userId})`,
-      })
-      .from(member)
-      .innerJoin(organization, eq(organization.id, member.organizationId))
-      .where(eq(member.userId, session.user.id))
-      .orderBy(asc(member.createdAt));
-  const rows = await read();
-  if (rows.length > 0) return rows;
-  const created = await runtime.runPromise(ensurePersonalWorkspace(session.user));
-  return created ? read() : [];
+const membershipsFor = cache(async (session: Session): Promise<Membership[]> => {
+  if (!authEnv.databaseUrl) return [];
+  return runtime.runPromise(
+    Effect.gen(function* () {
+      const rows = yield* listMemberships(session.user.id);
+      if (rows.length > 0) return rows;
+      yield* ensurePersonalWorkspace(session.user);
+      return yield* listMemberships(session.user.id);
+    }),
+  );
 });
+
+export async function getMemberships(): Promise<Membership[]> {
+  const session = await getSession();
+  return session ? membershipsFor(session) : [];
+}
 
 /**
  * The workspace a request acts in, plus who is acting and their role.
@@ -125,13 +119,17 @@ export interface ActiveScope {
   impersonatedBy?: string;
 }
 
-export const getActiveScope = cache(async (): Promise<ActiveScope | null> => {
-  const session = await getSession();
+/**
+ * Route handlers have no React cache, so one that already holds the session passes it in
+ * rather than have it read again.
+ */
+export const getActiveScope = cache(async (known?: Session | null): Promise<ActiveScope | null> => {
+  const session = known ?? (await getSession());
   if (!session) return null;
-  // A stale preference falls back to the oldest remaining membership.
-  const memberships = await getMemberships();
-  const active =
-    memberships.find((m) => m.id === session.session.activeOrganizationId) ?? memberships[0];
+  const active = pickMembership(
+    await membershipsFor(session),
+    session.session.activeOrganizationId,
+  );
   if (!active) return null;
   const scope: ActiveScope = {
     organizationId: active.id,

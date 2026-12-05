@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { authEnv } from "./env";
 import { workspaceCapNote } from "./plan-copy";
 import { getAccountPlan, getPlanTable } from "./plan-limits";
@@ -35,10 +36,12 @@ export async function getWorkspaceAllowance(): Promise<WorkspaceAllowance> {
   return { owned, limit, canCreate: owned < limit, planNote, comparePlans };
 }
 
-export type WorkspaceOption = Membership;
+export type WorkspaceOption = Pick<Membership, "id" | "name" | "role">;
 
 /** Every workspace the signed-in user belongs to, for the switcher. Deduplicated per request. */
-export const listWorkspaces = getMemberships;
+export const listWorkspaces = cache(async (): Promise<WorkspaceOption[]> =>
+  (await getMemberships()).map(({ id, name, role }) => ({ id, name, role })),
+);
 
 /** Whether a workspace has anyone besides one member (the security nudge targets those). */
 export async function isSharedWorkspace(organizationId: string): Promise<boolean> {

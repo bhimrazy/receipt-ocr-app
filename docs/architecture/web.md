@@ -149,7 +149,7 @@ sequenceDiagram
   B->>R: POST /api/receipts
   R->>R: crossOriginResponse (Origin must be the app)
   R->>S: getSession(), getActiveScope()
-  S->>RT: resolveScope(userId, preferred workspace)
+  S->>RT: listMemberships(userId), pickMembership(preferred workspace)
   RT->>C: query member
   C-->>R: scope { organizationId, userId, role }
   R->>RT: runRoute(program)

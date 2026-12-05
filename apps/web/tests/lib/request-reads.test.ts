@@ -19,23 +19,6 @@ vi.mock("react", () => ({
 
 let memberRows: { id: string; name: string; role: string; shared: boolean }[] = [];
 const selects = vi.fn();
-const chain = {
-  from: () => chain,
-  innerJoin: () => chain,
-  where: () => chain,
-  orderBy: async () => {
-    selects();
-    return memberRows;
-  },
-};
-vi.mock("@receipt-ocr/db", () => ({
-  createDb: () => ({ select: () => chain }),
-  asc: () => null,
-  eq: () => null,
-  sql: () => null,
-  member: {},
-  organization: {},
-}));
 
 const session = {
   user: { id: "u_1", email: "a@example.test" },
@@ -54,15 +37,26 @@ vi.mock("@/lib/log", () => ({ errorFields: () => ({}), logger: { error: vi.fn() 
 
 const heal = vi.fn();
 const signals = vi.fn();
-vi.mock("@receipt-ocr/core", () => ({
-  ensurePersonalWorkspace: () => "heal",
-  loadSecuritySignals: () => "signals",
-  securityPromptDue: (s: { passkeys: number; scanned: number }) =>
-    s.passkeys === 0 && s.scanned >= 5,
-}));
-vi.mock("@/lib/runtime", () => ({
-  runtime: { runPromise: async (effect: string) => (effect === "heal" ? heal() : signals()) },
-}));
+vi.mock("@receipt-ocr/core", async () => {
+  const { Effect } = await import("effect");
+  return {
+    listMemberships: () =>
+      Effect.sync(() => {
+        selects();
+        return memberRows;
+      }),
+    ensurePersonalWorkspace: () => Effect.promise(async () => heal()),
+    pickMembership: (rows: { id: string }[], preferred?: string | null) =>
+      rows.find((m) => m.id === preferred) ?? rows[0] ?? null,
+    loadSecuritySignals: () => Effect.promise(async () => signals()),
+    securityPromptDue: (s: { passkeys: number; scanned: number }) =>
+      s.passkeys === 0 && s.scanned >= 5,
+  };
+});
+vi.mock("@/lib/runtime", async () => {
+  const { Effect } = await import("effect");
+  return { runtime: { runPromise: (effect: never) => Effect.runPromise(effect) } };
+});
 
 const { getActiveScope } = await import("@/lib/session");
 const { isSharedWorkspace, listWorkspaces } = await import("@/lib/workspaces");
@@ -74,6 +68,7 @@ beforeEach(() => {
   signals.mockReset();
   for (const calls of memo) calls.clear();
   session.session.activeOrganizationId = "org_2";
+  delete (session.session as { impersonatedBy?: string }).impersonatedBy;
   memberRows = [
     { id: "org_1", name: "Personal", role: "owner", shared: false },
     { id: "org_2", name: "Team", role: "admin", shared: true },
@@ -87,8 +82,23 @@ describe("a signed-in render reads memberships once", () => {
     const shared = await Promise.all([isSharedWorkspace("org_2"), isSharedWorkspace("org_1")]);
     expect(selects).toHaveBeenCalledTimes(1);
     expect(scope).toEqual({ organizationId: "org_2", userId: "u_1", role: "admin" });
-    expect(list.map((w) => w.id)).toEqual(["org_1", "org_2"]);
+    expect(list).toEqual([
+      { id: "org_1", name: "Personal", role: "owner" },
+      { id: "org_2", name: "Team", role: "admin" },
+    ]);
     expect(shared).toEqual([true, false]);
+  });
+
+  it("says a workspace the user isn't in is not shared", async () => {
+    expect(await isSharedWorkspace("org_elsewhere")).toBe(false);
+  });
+
+  it("carries the admin's id when an admin is signed in as the user", async () => {
+    (session.session as { impersonatedBy?: string }).impersonatedBy = "admin_1";
+    expect(await getActiveScope()).toMatchObject({
+      organizationId: "org_2",
+      impersonatedBy: "admin_1",
+    });
   });
 
   it("falls back to the oldest membership when the preferred workspace is gone", async () => {
@@ -104,15 +114,32 @@ describe("a signed-in render reads memberships once", () => {
       return "org_new";
     });
     expect(await getActiveScope()).toMatchObject({ organizationId: "org_new" });
-    expect(await listWorkspaces()).toEqual(created);
     expect(heal).toHaveBeenCalledTimes(1);
     expect(selects).toHaveBeenCalledTimes(2);
   });
 
-  it("has no scope when the workspace can't be created", async () => {
+  it("reads again when a concurrent request created the workspace first", async () => {
+    heal.mockImplementation(async () => {
+      memberRows = [{ id: "org_new", name: "Personal", role: "owner", shared: false }];
+      return null;
+    });
+    memberRows = [];
+    expect(await getActiveScope()).toMatchObject({ organizationId: "org_new" });
+  });
+
+  it("has no scope when no workspace exists after the attempt", async () => {
     memberRows = [];
     heal.mockResolvedValue(null);
     expect(await getActiveScope()).toBeNull();
+  });
+
+  it("uses a session it is given instead of reading its own", async () => {
+    expect(await getActiveScope(null)).toMatchObject({ organizationId: "org_2" });
+    const other = {
+      user: { id: "u_9", email: "b@example.test" },
+      session: { activeOrganizationId: null },
+    };
+    expect(await getActiveScope(other as never)).toMatchObject({ userId: "u_9" });
   });
 });
 
