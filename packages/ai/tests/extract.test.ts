@@ -146,6 +146,27 @@ describe("number-format guidance in the prompt", () => {
   });
 });
 
+describe("OCR text hint", () => {
+  const userTurn = async (ocrText: string | undefined, promptVersion: "v1" | "v3" = "v3") => {
+    const model = reply(JSON.stringify(FIXTURE_RECEIPTS[0]));
+    await extractWith(model, { file: file("x"), maxRetries: 0, promptVersion, ocrText });
+    const user = model.doGenerateCalls[0]!.prompt.find((m) => m.role === "user")!;
+    return user.content as { type: string; text?: string }[];
+  };
+
+  it("sends nothing extra without one", async () => {
+    expect((await userTurn(undefined)).map((p) => p.type)).toEqual(["file", "text"]);
+  });
+
+  it("goes right after the file, wrapped as untrusted text", async () => {
+    const parts = await userTurn("BILL NO 1O23");
+    expect(parts.map((p) => p.type)).toEqual(["file", "text", "text"]);
+    expect(parts[1]!.text).toContain("<ocr_text>\nBILL NO 1O23\n</ocr_text>");
+    expect(parts[1]!.text).toContain("the image is right");
+    expect((await userTurn("x", "v1")).map((p) => p.type)).toEqual(["text", "file", "text"]);
+  });
+});
+
 describe("FIXTURE_LATENCY_MS", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
