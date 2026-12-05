@@ -233,6 +233,12 @@ On or after 2026-12-06: drop all three `cross-spawn` ignores (`GHSA-ghv9-86vm-4v
 `GHSA-w3gc-668g-rf8f`) from the root `audit` script and add a `cross-spawn` `7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day
 cooldown then). Both advisories are Windows-only (command and argument injection), reached only through eslint.
 
+Honest OCR benchmark scoring (2026-12-05, [AI/OCR review](reviews/2026-12-03-ai-ocr.md) P1-2 scoring half and P2-6
+null keys): field accuracy is over all runs with a failed call wrong on every keyed field, per field n, 95% Wilson
+interval and made-up and dropped counts (#289), a null key is scored, and `--set tune|holdout` splits the real set
+(3 of 9 held out). Still to do: a paid run on the holdout, then the neutral-example prompt rewrite and a committed v3
+result file.
+
 Idempotent uploads (#316, 2026-12-04): the browser sends a per-file `x-upload-id` (v4 UUID) that becomes the receipt id; a
 retry returns the existing receipt without a second file, round or job ([flow](architecture/flows/upload-and-extraction.md#idempotent-uploads)).
 Each upload's object key now carries a nonce (`{id}-{nonce}.{ext}`), and the orphan sweep keeps a file only if the row

@@ -21,6 +21,19 @@ exits with a message. `--dry-run` needs no key and prints an estimate from the f
 `printEstimate`, deliberately generous), so spend can be approved before a run. Fixtures without a `.json` (the load
 test's receipt) are skipped.
 
+- **Tune and holdout.** `--set tune|holdout` (default `all`) keeps one side of the frozen split in
+  [`split.ts`](split.ts): `cord-000033`, `cord-000750` and `hk-seafood-bill-2026` are holdout, every other fixture is
+  tune, and a new fixture is tune until it is added to the list on purpose. The set name goes into the result file
+  names. **Never read holdout misses (the per-run `got`, the raw JSON, a failing field) while editing the prompt or
+  field definitions**; use holdout only to report a number after a change. The current prompt was written looking at
+  every fixture, so the holdout is clean only for changes made from now on. At 3 receipts a field's interval is wide;
+  the table says so.
+- **Reading the numbers.** Field columns are accuracy over **all** runs: a failed call counts as wrong on every
+  field the key scores. The detail table per model gives n, a 95% Wilson interval, the old "of successful" figure,
+  and **made up** (the key has no value, null or zero, and the model gave one) and **dropped** (the key has a value
+  and the model gave none) counts, over successful runs. A wrong value is neither. Items F1 is a mean of fractions, so
+  its interval treats the sum as successes and is approximate. A key of `null` is scored, so a merchant invented on a
+  receipt that prints none now fails.
 - Fixtures: `<dir>/<id>.{png,jpg,jpeg,webp,pdf}` plus `<id>.json` ground truth (same fields as the extraction; omit
   a field to skip it; `category` and `merchant` may list several acceptable values; `receiptDate` is the AD day the app
   should store, never a Bikram Sambat date; `receiptDateCalendar`, `invoiceNumber`, `merchantTaxId`, `discount`,

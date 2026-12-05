@@ -118,7 +118,7 @@ const sameIdentifier = (want: string | null, got: string | null | undefined) =>
 const sameSet = (want: readonly string[], got: readonly string[] | undefined) =>
   [...want].sort().join() === [...(got ?? [])].sort().join();
 
-/** Per-field pass/fail (1 or 0); fields absent from the ground truth are skipped. */
+/** Per-field pass/fail (1 or 0); fields absent from the ground truth are skipped, a key of null is scored. */
 export function scoreReceipt(truth: Receipt, predicted: Predicted) {
   const fields: Record<string, number> = {};
   for (const f of EXACT_FIELDS) {
@@ -146,7 +146,9 @@ export function scoreReceipt(truth: Receipt, predicted: Predicted) {
         : typeof got === "number" && Math.abs(got - want) <= AMOUNT_TOLERANCE;
     fields[f] = ok ? 1 : 0;
   }
-  if (truth.merchant != null) {
+  if (truth.merchant === null) {
+    fields.merchant = predicted.merchant ? 0 : 1;
+  } else if (truth.merchant !== undefined) {
     const accepted = Array.isArray(truth.merchant) ? truth.merchant : [truth.merchant];
     const best = Math.max(...accepted.map((name) => similarity(name, predicted.merchant ?? "")));
     fields.merchant = best >= MERCHANT_THRESHOLD ? 1 : 0;
@@ -178,4 +180,93 @@ export function percentile(values: number[], p: number) {
   if (values.length === 0) return NaN;
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)]!;
+}
+
+const SCALAR_FIELDS = [
+  ...EXACT_FIELDS,
+  ...IDENTIFIER_FIELDS,
+  ...AMOUNT_FIELDS,
+  "merchant",
+] as const;
+
+/** The fields the key scores, which a failed call is counted wrong on. */
+export function keyedFields(truth: Receipt) {
+  const keyed: string[] = SCALAR_FIELDS.filter((f) => truth[f] !== undefined);
+  if (truth.reviewReasons) keyed.push("reviewReasons");
+  if (truth.items) keyed.push("itemsF1");
+  return keyed;
+}
+
+export type ValueFlags = { madeUp: boolean; dropped: boolean };
+
+/**
+ * Made up: the key has no value (null, or zero for an amount) and the model gave one. Dropped: the key has a
+ * value and the model gave none. A wrong value on a keyed value is neither; it is only a miss.
+ */
+export function valueFlags(truth: Receipt, predicted: Predicted) {
+  const flags: Record<string, ValueFlags> = {};
+  for (const f of SCALAR_FIELDS) {
+    const want = truth[f];
+    if (want === undefined) continue;
+    const got = predicted[f];
+    const keyEmpty = want === null || want === 0 || (Array.isArray(want) && want.length === 0);
+    const gotEmpty = got === null || got === undefined || got === 0 || got === "";
+    flags[f] = { madeUp: keyEmpty && !gotEmpty, dropped: !keyEmpty && gotEmpty };
+  }
+  return flags;
+}
+
+/** One run as the summary reads it. `keyed` lists every field the key scores, also for a failed call. */
+export type ScoredRun = {
+  ok: boolean;
+  keyed: readonly string[];
+  scores: Record<string, number>;
+  flags?: Record<string, ValueFlags>;
+};
+
+export type FieldSummary = {
+  /** Runs keyed on this field, failed calls included. */
+  n: number;
+  /** Runs that returned a reply. */
+  nOk: number;
+  /** Mean over all runs: a failed call is 0 on every keyed field. */
+  all: number;
+  /** 95% Wilson interval of `all`. */
+  low: number;
+  high: number;
+  /** Mean over successful runs only (what the benchmark used to headline). */
+  ofOk: number;
+  madeUp: number;
+  dropped: number;
+};
+
+/** 95% Wilson score interval for `successes` of `n` (successes may be fractional for items F1). */
+export function wilson(successes: number, n: number, z = 1.96) {
+  if (n === 0) return { low: NaN, high: NaN };
+  const p = successes / n;
+  const z2 = z * z;
+  const centre = (p + z2 / (2 * n)) / (1 + z2 / n);
+  const half = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / (1 + z2 / n);
+  return { low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
+}
+
+export function summarizeFields(runs: readonly ScoredRun[]) {
+  const names = [...new Set(runs.flatMap((r) => r.keyed))];
+  const out: Record<string, FieldSummary> = {};
+  for (const f of names) {
+    const keyedRuns = runs.filter((r) => r.keyed.includes(f));
+    const okRuns = keyedRuns.filter((r) => r.ok);
+    const sum = (rs: readonly ScoredRun[]) => rs.reduce((t, r) => t + (r.scores[f] ?? 0), 0);
+    const hits = sum(okRuns);
+    out[f] = {
+      n: keyedRuns.length,
+      nOk: okRuns.length,
+      all: hits / keyedRuns.length,
+      ...wilson(hits, keyedRuns.length),
+      ofOk: okRuns.length ? hits / okRuns.length : NaN,
+      madeUp: okRuns.filter((r) => r.flags?.[f]?.madeUp).length,
+      dropped: okRuns.filter((r) => r.flags?.[f]?.dropped).length,
+    };
+  }
+  return out;
 }
