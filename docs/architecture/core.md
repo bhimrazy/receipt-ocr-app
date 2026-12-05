@@ -186,7 +186,8 @@ default, how it is counted and the check order are in the single
 
 - The active chain is the saved chain filtered to steps that are enabled and whose provider has a key.
 - All steps share a 50 s deadline (`OCR_DEADLINE_MS`), well under the receipt job's 90 s lease. Each step gets
-  `min(step.timeoutMs, time left)`, and no step starts with under 2 s left.
+  `min(step.timeoutMs, time left)`, and no step starts with under 2 s left. On the job attempt after a timeout
+  (`extendFirstStep`) the first step gets the whole deadline.
 - Inside one step the AI SDK retries once (`STEP_MAX_RETRIES = 1`).
 - `timeout`, `rate-limited`, `provider-error`, `not-configured`, `refused`, `unsupported-file` and `invalid-output`
   fall through to the next model (a weaker model's output can break the schema where the next one does not).

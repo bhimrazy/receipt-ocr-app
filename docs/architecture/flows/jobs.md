@@ -111,7 +111,8 @@ sequenceDiagram
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `timeout`, `rate-limited`, `provider-error`, storage (other than a missing file), DB (other than below)                                                                                                                                                                                   | Retry after backoff, up to 4 attempts                                                                           |
 | `invalid-output`, `bad-image`, `not-configured`, `refused`, `unsupported-file`, unreadable stored file, a stored file missing from the bucket (`stored-file-missing`: the SDK's typed `NoSuchKey`), bad payload, a DB data or constraint error (SQLSTATE class 22 or 23, `db-data-error`) | Dead now (`refused` and `unsupported-file` already tried every model; each has its own receipt message)         |
-| A chain where any step hit `timeout`, `rate-limited` or `provider-error`, whatever the last step's kind (e.g. a 429, then HEIC skipped)                                                                                                                                                   | Retry after backoff, as that transient kind                                                                     |
+| A chain where any step hit `timeout`, `rate-limited` or `provider-error`, whatever the last step's kind (e.g. a 429, then HEIC skipped)                                                                                                                                                   | Retry after backoff, as that transient kind (`timeout` first, when any step timed out)                          |
+| A `timeout` on the attempt right after a `timeout` (`last_error_kind = 'timeout'` at the claim)                                                                                                                                                                                           | Dead now (`timeout-repeated`), with the receipt message for a read that took too long                           |
 | Steps left out for a cooling provider and the rest failed for good (`refused`, `unsupported-file`, ...)                                                                                                                                                                                   | Retry, as `providers-cooling`, once the first left-out provider is back (spends an attempt, so the cap ends it) |
 | Every provider in the chain cooling down                                                                                                                                                                                                                                                  | Back to `queued` at the cooldown end, attempt not spent                                                         |
 
@@ -122,6 +123,11 @@ sequenceDiagram
   10 min). Every job reads cooldowns before calling the model and skips cooling providers, so one 429 slows every job
   for that provider, not only the one that hit it.
 - Each attempt's calls go to `ocr_calls` with its `job_attempt`, whether it succeeded or not.
+- A timeout is not retried at the same budget. The attempt after one gives the chain's first model the whole 50 s
+  deadline (`extendFirstStep`; the wide event has `ocr.extended_budget`). A long receipt that times out there too
+  would time out, and be billed, on every later attempt, so the round ends (`timeout-repeated`): at most two
+  attempts and three model calls instead of four attempts and eight. The user can still retry the receipt, which
+  starts a new round at the normal budget.
 
 ## Quota and cost
 

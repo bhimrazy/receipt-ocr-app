@@ -201,7 +201,7 @@ erDiagram
     int latency_ms
     int input_tokens
     int output_tokens "includes reasoning"
-    int cost_micro_usd "null = unknown"
+    int cost_micro_usd "null = unknown; estimated when output_tokens is null"
     text price_from
   }
 ```
