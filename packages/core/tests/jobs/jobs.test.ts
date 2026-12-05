@@ -15,6 +15,7 @@ import {
   classifyExtractionError,
   cooldownsFrom,
   EXTRACTION_REFUSED_MESSAGE,
+  EXTRACTION_TIMED_OUT_MESSAGE,
   finalFailureMessage,
 } from "../../src/jobs/kinds/receipt-extract";
 import { receiptExtractJob, receiptExtractPayload } from "../../src/jobs/receipt-extract-job";
@@ -135,6 +136,11 @@ describe("finalFailureMessage", () => {
     expect(finalFailureMessage("unsupported-file")).toMatch(/too large or in a format/);
   });
 
+  it("says a repeated timeout is about time, for the final and the exhausted case", () => {
+    expect(finalFailureMessage("timeout-repeated")).toBe(EXTRACTION_TIMED_OUT_MESSAGE);
+    expect(finalFailureMessage("timeout")).toBe(EXTRACTION_TIMED_OUT_MESSAGE);
+  });
+
   it("leaves other kinds to the generic message", () => {
     expect(finalFailureMessage("invalid-output")).toBeUndefined();
     expect(finalFailureMessage("constructor")).toBeUndefined();
@@ -160,6 +166,29 @@ describe("classifyExtractionError", () => {
       _tag: "RetryableJobError",
       kind: retryKind,
     });
+  });
+
+  it("retries as a timeout when any step timed out, so the next attempt gets the longer budget", () => {
+    expect(classifyExtractionError(chainOf("timeout", "rate-limited"))).toMatchObject({
+      _tag: "RetryableJobError",
+      kind: "timeout",
+      retryAfterMs: 5_000,
+    });
+  });
+
+  it("ends the round when the attempt after a timeout times out too", () => {
+    for (const error of [ocrError("timeout"), chainOf("timeout", "provider-error")]) {
+      expect(classifyExtractionError(error, Date.now(), { afterTimeout: true })).toMatchObject({
+        _tag: "NonRetryableJobError",
+        kind: "timeout-repeated",
+      });
+    }
+  });
+
+  it("still retries other transient failures after a timeout", () => {
+    expect(
+      classifyExtractionError(ocrError("rate-limited"), Date.now(), { afterTimeout: true }),
+    ).toMatchObject({ _tag: "RetryableJobError", kind: "rate-limited" });
   });
 
   it("keeps the provider's Retry-After when a later step was skipped", () => {

@@ -1020,7 +1020,7 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     const usage = () =>
       run(Effect.flatMap(ReceiptRepo, (r) => r.usage(c, usageWindow(new Date(), true))));
     const before = (await usage()).globalDay!;
-    script = [{ kind: "timeout" }, { kind: "timeout" }];
+    script = [{ kind: "provider-error" }, { kind: "provider-error" }];
     const { jobId } = await upload(c);
     expect((await runToEnd(jobId)).map((r) => r.outcome)).toEqual(["retry", "retry", "succeeded"]);
     // One round, three attempts that each called a model.
