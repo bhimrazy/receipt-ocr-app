@@ -12,7 +12,7 @@ Repo facts come from `main` at `14a0aca`.
   130 to 138 MB (63 MB for a third-party INT8 export). That is about 70 times the 1.9 MB our on-device OCR models
   weigh today. It is trained on papers, books, reports and similar pages, its 25 classes have nothing for receipt
   parts (items, totals), and it squashes every page to 800 x 800, so a long receipt is compressed 3 to 6 times in
-  height. The smaller PP-DocLayout-S (4.8 MB) and M (22.6 MB) are trained on the same kind of pages and have 23
+  height. The smaller PP-DocLayout-S (4.8 MB) and M (23.4 MB) are trained on the same kind of pages and have 23
   similar document classes.
 - **Build the model-free segmenter instead.** A 317-line TypeScript prototype over the OCR line boxes we already
   have splits every recorded fixture into header, items, totals and footer. On the 23 bench fixtures it labels 645
