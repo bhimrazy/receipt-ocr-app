@@ -50,6 +50,8 @@ export type ExtractReceiptInput = {
   effort?: string;
   /** Overrides the model's `schemaMode`; the benchmark sets it for a model not in the registry. */
   schemaMode?: OcrModel["schemaMode"];
+  /** Claude only: false drops the prompt-cache breakpoint, for the benchmark's A/B. Default true. */
+  promptCache?: boolean;
 };
 
 export type ExtractReceiptResult = {
@@ -319,6 +321,7 @@ export async function extractReceipt(input: ExtractReceiptInput): Promise<Extrac
     providerOptions: providerOptionsFor(input.model, input.effort),
     maxOutputTokens: maxOutputTokensFor(effortFor(input.model, input.effort)),
     schemaMode: input.schemaMode ?? ocrModel(input.model)?.schemaMode,
+    cacheSystem: input.model.startsWith("anthropic:") && input.promptCache !== false,
   });
   return { ...result, model: input.model };
 }
@@ -330,6 +333,8 @@ export async function extractWith(
     providerOptions?: ProviderOptions;
     maxOutputTokens?: number;
     schemaMode?: OcrModel["schemaMode"];
+    /** Marks the system prompt as a cache breakpoint (Anthropic only; the image and date come after it). */
+    cacheSystem?: boolean;
     /** For tests: the day v2's no-future-dates rule counts from. */
     now?: Date;
   },
@@ -348,7 +353,14 @@ export async function extractWith(
       maxRetries: input.maxRetries ?? DEFAULT_MAX_RETRIES,
       abortSignal: input.abortSignal,
       providerOptions: input.providerOptions,
-      instructions: prompt.system,
+      instructions:
+        prompt.system !== undefined && input.cacheSystem
+          ? {
+              role: "system",
+              content: prompt.system,
+              providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+            }
+          : prompt.system,
       messages: [{ role: "user", content: prompt.fileFirst ? [file, text] : [text, file] }],
     });
     // Before `output`: reading it throws on an empty or truncated reply, which was still billed.
