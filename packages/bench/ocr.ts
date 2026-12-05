@@ -2,9 +2,11 @@
 //   bun run bench:ocr [--models google:gemini-3.8-flash,anthropic:claude-haiku-5-5,...]
 //     [--fixtures fixtures] [--prep none,app,long:1568,short:1000] [--only id,id]
 //     [--concurrency 2] [--prompt v1|v2|v3] [--effort low,medium] [--set all|tune|holdout] [--dry-run]
-//     [--repeat 1] [--out results] [--tag name] [--timeout 45000]
+//     [--repeat 1] [--out results] [--tag name] [--timeout 45000] [--interval 0]
 // --repeat calls every fixture N times; with N > 1 the summary adds how often the calls agree, per field.
 // --timeout is the per-call budget in ms (the library default is 45000; the app gives a chain step 50000).
+// --interval is the minimum gap in ms between call starts across all workers, to stay under a free tier's
+// requests-per-minute limit (e.g. 7000 for 10 RPM with headroom).
 // --out writes the results elsewhere (a private folder); --tag goes into the file names so same-day runs don't overwrite.
 // --set tune|holdout picks the frozen split in split.ts (default all). Never read holdout misses while editing the prompt.
 // --effort runs every model once per level it supports (a model without that level is skipped);
@@ -113,6 +115,16 @@ const repeats = Math.max(1, Math.floor(Number(arg("repeat", "1"))) || 1);
 const outDir = path.resolve(arg("out", path.join(root, "results")));
 const tag = arg("tag", "");
 const timeoutMs = Number(arg("timeout", "0")) || undefined;
+const intervalMs = Math.max(0, Number(arg("interval", "0")) || 0);
+let nextStart = 0;
+// Reserves the next start slot before waiting, so concurrent workers never share one.
+async function pace() {
+  if (!intervalMs) return;
+  const now = Date.now();
+  const at = Math.max(now, nextStart);
+  nextStart = at + intervalMs;
+  if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+}
 const only = arg("only", "").split(",").filter(Boolean);
 const concurrency = Math.max(1, Number(arg("concurrency", "2")) || 2);
 const dryRun = process.argv.includes("--dry-run");
@@ -260,8 +272,10 @@ async function runModel(model: string, effort: string | undefined, prep: string)
   const runs: Run[] = [];
   const queue = Array.from({ length: repeats }, (_, r) => fixtures.map((f) => ({ f, r }))).flat();
   const worker = async () => {
-    for (let job = queue.shift(); job; job = queue.shift())
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      await pace();
       runs.push(await runOne(model, effort, prep, job.f, job.r));
+    }
   };
   await Promise.all(Array.from({ length: concurrency }, worker));
   return runs.sort((a, b) => a.fixture.localeCompare(b.fixture) || a.repeat - b.repeat);
