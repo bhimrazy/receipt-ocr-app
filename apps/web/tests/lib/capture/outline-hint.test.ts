@@ -12,8 +12,8 @@ describe("wantedHint", () => {
   it("waits for each state to last before it speaks", () => {
     expect(wantedHint("searching", 1000, 0)).toBeNull();
     expect(wantedHint("searching", 1600, 0)).toBe(HINTS.searching);
-    expect(wantedHint("tracking", 500, 0)).toBeNull();
-    expect(wantedHint("tracking", 1200, 0)).toBe(HINTS.tracking);
+    expect(wantedHint("tracking", 1200, 0)).toBeNull();
+    expect(wantedHint("tracking", 1600, 0)).toBe(HINTS.tracking);
   });
 
   it("suggests another surface only for an outline that is steady yet still not sure", () => {

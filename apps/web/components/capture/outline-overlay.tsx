@@ -22,14 +22,14 @@ export function OutlineOverlay({
   return (
     <svg
       aria-hidden="true"
-      className="pointer-events-none absolute ease-out"
+      className="pointer-events-none absolute transition-opacity ease-out motion-reduce:transition-none"
       height={box.height}
       ref={svgRef}
       style={{
         left: box.left,
         top: box.top,
         opacity: visible ? 1 : 0,
-        transition: fadeMs ? `opacity ${fadeMs}ms ease-out` : "none",
+        transitionDuration: `${fadeMs}ms`,
       }}
       viewBox={`0 0 ${box.width} ${box.height}`}
       width={box.width}
@@ -68,7 +68,7 @@ export function OutlineHint({ hint }: { hint: { text: string; visible: boolean }
     <p
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute top-3 left-1/2 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-full bg-background/80 px-3 py-1.5 text-center text-sm text-foreground backdrop-blur-sm transition-opacity duration-150 motion-reduce:transition-none",
+        "pointer-events-none absolute top-3 left-1/2 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-full bg-background/80 px-3 py-1.5 text-center text-sm text-foreground backdrop-blur-sm transition-opacity duration-150 motion-reduce:transition-none",
         hint.visible ? "opacity-100" : "opacity-0",
       )}
     >

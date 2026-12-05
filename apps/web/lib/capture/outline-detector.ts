@@ -61,6 +61,7 @@ export function createOutlineDetector({
 }: { createWorker?: () => WorkerLike | null } = {}): OutlineDetector {
   let worker = createWorker();
   let busy = false;
+  let closed = false;
   let canvas: HTMLCanvasElement | null = null;
   let waiting: ((reply: OutlineReply) => void) | null = null;
 
@@ -95,17 +96,17 @@ export function createOutlineDetector({
       resizeHeight: size.height,
       resizeQuality: "low",
     });
-    // An engine that ignores the resize options hands back the full frame.
-    if (Math.max(bitmap.width, bitmap.height) > DETECT_EDGE * 1.5) {
+    // Closed while the frame was being made, or an engine that ignores the resize options.
+    if (closed || !worker || Math.max(bitmap.width, bitmap.height) > DETECT_EDGE * 1.5) {
       bitmap.close();
-      throw new Error("resize not supported");
+      throw new Error("frame not usable");
     }
     return ask(bitmap);
   }
 
   return {
     async detect(video) {
-      if (busy || !video.videoWidth) return undefined;
+      if (busy || closed || !video.videoWidth) return undefined;
       busy = true;
       try {
         if (worker) {
@@ -115,6 +116,7 @@ export function createOutlineDetector({
             dropWorker();
           }
         }
+        if (closed) return undefined;
         canvas ??= document.createElement("canvas");
         return mainThreadDetect(video, canvas);
       } finally {
@@ -122,6 +124,7 @@ export function createOutlineDetector({
       }
     },
     close() {
+      closed = true;
       dropWorker();
       if (canvas) canvas.width = canvas.height = 0;
     },

@@ -8,7 +8,7 @@ export const SURE_ANNOUNCEMENT = "Receipt found";
 
 /** How long each state must last before its hint shows. */
 export const SEARCHING_HINT_AFTER_MS = 1500;
-export const TRACKING_HINT_AFTER_MS = 1000;
+export const TRACKING_HINT_AFTER_MS = 1500;
 export const UNSURE_HINT_AFTER_MS = 4000;
 /** An outline this steady that is still not sure points at the surface, not at the user's hands. */
 export const UNSURE_STEADY_MS = 2000;

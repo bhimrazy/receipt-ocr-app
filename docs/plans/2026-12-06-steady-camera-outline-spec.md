@@ -5,6 +5,18 @@ to "sure". Scope: `apps/web/components/capture/camera-sheet.tsx`, the hand-off t
 addition to `crop-editor.tsx`. Background: [edge detection plan](2026-11-12-edge-detection.md) ("the live outline
 flickers by construction").
 
+> **Changed after the measurement report** (`.research/receipts/benchmarks/crop/detector-improvements.md`, section 4), as built in
+> [#345](https://github.com/bhimrazy/receipt-ocr-app/pull/345):
+>
+> - Section 3: the values are the measured ones, as durations. Corners follow an EMA with a 489 ms time constant while the new outline
+>   has IoU above 0.85 with the shown one; a different outline replaces it after 500 ms (and 2 checks); the outline hides after 500 ms of
+>   misses; sure needs 750 ms of `apply` checks with the outline within 2% of where the run began, and drops after 500 ms without or when
+>   the outline moves more than 2%. The dead zone and the outlier rule are gone; a dead zone of 2% stays for reduced motion.
+> - Section 8: the shutter does not refine and compare. The photo is the same frame, so the live outline is used as it is. A sure outline
+>   starts the photo on `apply` only if it has held still for 300 ms and one detection on the saved photo finds the same paper (IoU above
+>   0.85); otherwise `suggest`. A dashed outline gives `suggest`. With no outline, the photo's own detection is used, capped at `suggest`.
+> - Section 6: the hint is dropped as soon as the outline is sure, and "Hold steady" waits 1.5 s.
+
 ## 1. Critique of the current outline
 
 What works: the outline uses the emerald accent and the dashed or solid difference for "suggest" or "apply", which
@@ -25,7 +37,7 @@ does not depend on colour alone. The camera is pinned dark like a native camera,
 | State     | Entered when                           | Outline                                     | Hint                                         |
 | --------- | -------------------------------------- | ------------------------------------------- | -------------------------------------------- |
 | Searching | Camera live, no outline shown          | none                                        | "Fit the whole receipt in view", after 1.5 s |
-| Tracking  | An outline is shown, not sure          | dashed                                      | "Hold steady", after 1 s                     |
+| Tracking  | An outline is shown, not sure          | dashed                                      | "Hold steady", after 1.5 s                   |
 | Sure      | See the thresholds                     | solid, with fill                            | none                                         |
 | Fading    | The outline has been lost (thresholds) | last style, fading out at the last position | none                                         |
 
@@ -84,8 +96,8 @@ The band is dashed with the line, so the gaps show the scene and the dashes keep
 
 **Light and dark scenes.** The app theme does not change the camera; the scene brightness does.
 
-- White receipt on a white or bright table: the band carries it (band against white about 19:1, emerald against the
-  band about 10:1).
+- White receipt on a white or bright table: the band carries it (band against white about 11:1, emerald against the
+  band about 5.9:1).
 - Receipt on a dark table, or in low light: emerald on a near-black scene is about 10:1; the band is invisible and
   harmless.
 - With the torch on, glare can wash the paper out; the band still separates the line from it.
@@ -98,15 +110,15 @@ to do.
 - **Where.** Centred at the top of the viewfinder, 12 px below the top bar, inside the video area, so it never covers
   the shutter, the tray or the Done button. `pointer-events-none`.
 - **Style.** A pill: `rounded-full bg-background/80 backdrop-blur-sm px-3 py-1.5 text-sm text-foreground`, one line,
-  `max-w-[calc(100%-2rem)]`, wrapping to two lines if a longer translation needs it. No icon.
+  `w-max max-w-[calc(100%-2rem)]`, wrapping to two lines if a longer translation needs it. No icon.
 - **Timing.** A hint shows only after its state has lasted the time in the table in section 2, stays at least 1.5 s
-  once shown, and fades in and out over 150 ms (instant with reduced motion). Changing from one hint to another
+  once shown (unless the outline becomes sure, which removes it), and fades in and out over 150 ms (instant with reduced motion). Changing from one hint to another
   replaces the text without a gap.
 
 | When                                            | Copy                                    |
 | ----------------------------------------------- | --------------------------------------- |
 | Searching for 1.5 s                             | Fit the whole receipt in view           |
-| Tracking for 1 s                                | Hold steady                             |
+| Tracking for 1.5 s                              | Hold steady                             |
 | Tracking for 4 s (still not sure though steady) | Try a darker surface behind the receipt |
 | Sure                                            | no hint (the solid outline says it)     |
 
@@ -154,8 +166,8 @@ No new copy in the review sheet. "Reset" and its label "Reset to detected" stay.
   region carrying the hint text, plus "Receipt found" when entering sure. Announce a state only after it has held for
   1 s, and the same message at most once every 5 s, so a wavering outline does not chatter. Do not announce "lost".
 - Sure is never colour-only: dashed versus solid line, fill, and the hint disappearing.
-- Contrast: line on band about 10:1, band on white paper about 19:1 (1.4.11 met). Hint text `#e4e4e7` on
-  `background/80` over a white scene is about 8.8:1 (1.4.3 met).
+- Contrast: line on band about 5.9:1, band on white paper about 11:1 (1.4.11 met). Hint text `#e4e4e7` on
+  `background/80` over a white scene is about 8.9:1 (1.4.3 met).
 - The hysteresis caps sure or not-sure changes well under three a second, so nothing flashes (2.3.1).
 - No new controls; focus order (shutter first), tap targets and the 390 px layout are unchanged. The pill must not
   overflow at 390 px.

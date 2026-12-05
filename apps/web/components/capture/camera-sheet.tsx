@@ -56,10 +56,11 @@ export default function CameraSheet({
   const [shots, setShots] = useState<Shot[]>([]);
   const [torch, setTorchState] = useState({ supported: false, on: false });
   const stageRef = useRef<HTMLDivElement>(null);
+  const full = shots.length >= room;
   const { svgRef, liveRef, view, hint, announcement } = useSteadyOutline(
     videoRef,
     stageRef,
-    status === "live",
+    status === "live" && !full,
   );
   const [capturing, setCapturing] = useState(false);
   const [flash, setFlash] = useState(false);
@@ -139,8 +140,6 @@ export default function CameraSheet({
     shotsRef.current = shots;
   }, [shots]);
   useEffect(() => () => shotsRef.current.forEach((s) => URL.revokeObjectURL(s.url)), []);
-
-  const full = shots.length >= room;
 
   async function capture() {
     const video = videoRef.current;
@@ -242,8 +241,8 @@ export default function CameraSheet({
         />
         {view ? <OutlineOverlay svgRef={svgRef} view={view} /> : null}
         <OutlineHint hint={hint} />
-        <span aria-live="polite" className="sr-only" key={announcement?.n} role="status">
-          {announcement?.text}
+        <span aria-live="polite" className="sr-only" role="status">
+          {announcement}
         </span>
         <div
           aria-hidden="true"

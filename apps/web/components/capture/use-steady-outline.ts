@@ -1,8 +1,8 @@
 "use client";
 
-import { createStabiliser, interpolate, type Quad } from "@receipt-ocr/vision";
+import { createStabiliser, interpolate, snapQuad, type Quad } from "@receipt-ocr/vision";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { LiveOutline } from "@/lib/capture/edit-state";
+import { liveFromSteady, type LiveOutline } from "@/lib/capture/edit-state";
 import {
   containBox,
   createAnnouncer,
@@ -50,7 +50,7 @@ export function useSteadyOutline(
   const [stage, setStage] = useState<{ w: number; h: number } | null>(null);
   const [video, setVideo] = useState<{ w: number; h: number } | null>(null);
   const [hint, setHint] = useState<{ text: string; visible: boolean } | null>(null);
-  const [announcement, setAnnouncement] = useState<{ text: string; n: number } | null>(null);
+  const [announcement, setAnnouncement] = useState<string | null>(null);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -81,7 +81,7 @@ export function useSteadyOutline(
     let state: OutlineState = "searching";
     let stateSince = performance.now();
     let shown: ShownHint | null = null;
-    let nAnnounced = 0;
+    let size = { w: 0, h: 0 };
     const timers = new Set<number>();
     const later = (fn: () => void, ms: number) => {
       const id = window.setTimeout(() => {
@@ -98,11 +98,15 @@ export function useSteadyOutline(
       const svg = svgRef.current;
       if (!target || stopped) return;
       if (svg && !frozen) {
-        drawn = reduced.matches ? target : interpolate(drawn, target, last ? now - last : 16);
+        const still = reduced.matches;
+        drawn = still
+          ? snapQuad(drawn, target, size.w, size.h)
+          : interpolate(drawn, target, last ? now - last : 16);
         const points = drawn
           .map((p) => `${p.x * svg.clientWidth},${p.y * svg.clientHeight}`)
           .join(" ");
         svg.querySelectorAll("polygon").forEach((poly) => poly.setAttribute("points", points));
+        if (still) return;
         last = now;
         const gap = Math.max(
           ...drawn.map((p, i) => Math.hypot(p.x - target![i]!.x, p.y - target![i]!.y)),
@@ -119,8 +123,12 @@ export function useSteadyOutline(
       if (!frame) frame = requestAnimationFrame(paint);
     };
 
-    const fadeTo = (visible: boolean, fadeMs: number) =>
-      setFade({ visible, fadeMs: reduced.matches ? 0 : fadeMs });
+    const fadeTo = (visible: boolean, fadeMs: number) => {
+      const ms = reduced.matches ? 0 : fadeMs;
+      setFade((prev) =>
+        prev.visible === visible && prev.fadeMs === ms ? prev : { visible, fadeMs: ms },
+      );
+    };
 
     const tick = async () => {
       const el = videoRef.current;
@@ -135,10 +143,11 @@ export function useSteadyOutline(
           width: el.videoWidth,
           height: el.videoHeight,
         });
-        setVideo({ w: el.videoWidth, h: el.videoHeight });
+        size = { w: el.videoWidth, h: el.videoHeight };
+        setVideo(size);
       }
       const steady = stabiliser.push(detection, now);
-      liveRef.current = steady.quad ? { quad: steady.quad, sure: steady.sure } : null;
+      liveRef.current = liveFromSteady(steady);
 
       // Outline: appear, follow, fade on loss, fade across a big move.
       if (steady.quad) {
@@ -195,7 +204,9 @@ export function useSteadyOutline(
         state = next;
         stateSince = now;
       }
-      shown = holdHint(shown, wantedHint(state, now - stateSince, steady.steadyMs), now);
+      const wanted = wantedHint(state, now - stateSince, steady.steadyMs);
+      // A hint has no place over a sure outline, but still fades out.
+      shown = state === "sure" ? null : holdHint(shown, wanted, now);
       setHint((prev) =>
         shown
           ? prev?.text === shown.text && prev.visible
@@ -205,8 +216,12 @@ export function useSteadyOutline(
             ? { text: prev.text, visible: false }
             : prev,
       );
-      const said = announcer(state === "sure" ? SURE_ANNOUNCEMENT : (shown?.text ?? null), now);
-      if (said) setAnnouncement({ text: said, n: ++nAnnounced });
+      const said = announcer(state === "sure" ? SURE_ANNOUNCEMENT : wanted, now);
+      if (said) {
+        // Empty first, so a message repeated later is read again.
+        setAnnouncement(null);
+        later(() => setAnnouncement(said), 50);
+      }
     };
 
     const timer = window.setInterval(() => void tick(), OUTLINE_INTERVAL_MS);

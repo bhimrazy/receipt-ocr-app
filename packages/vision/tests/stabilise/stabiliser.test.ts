@@ -5,6 +5,7 @@ import {
   HIDE_AFTER_MS,
   interpolate,
   quadDistance,
+  snapQuad,
   SURE_AFTER_MS,
   UNSURE_AFTER_MS,
   type Stabiliser,
@@ -130,6 +131,32 @@ describe("createStabiliser", () => {
     expect(moved.steadyMs).toBeLessThan(700);
   });
 
+  it("blends corners in the same order when the detector starts from another corner", () => {
+    const s = make();
+    run(s, apply(base), 0, 1500, 167);
+    const turned = [base[1], base[2], base[3], base[0]] as Quad;
+    const out = s.push(apply(turned), 1500 + 167).quad!;
+    out.forEach((p, i) => {
+      expect(Math.abs(p.x - base[i]!.x)).toBeLessThan(0.01);
+      expect(Math.abs(p.y - base[i]!.y)).toBeLessThan(0.01);
+    });
+  });
+
+  it("drops sure when a sure outline is panned, and gets it back once it holds still", () => {
+    const s = make();
+    const { t } = run(s, apply(base), 0, 2000, 167);
+    expect(s.push(apply(base), t + 167).sure).toBe(true);
+    let at = t + 167;
+    let sure = true;
+    for (let i = 1; i <= 12; i++) {
+      at += 167;
+      sure = s.push(apply(rect(0.2 + i * 0.01, 0.1, 0.8 + i * 0.01, 0.9)), at).sure;
+    }
+    expect(sure).toBe(false);
+    const still = rect(0.32, 0.1, 0.92, 0.9);
+    expect(run(s, apply(still), at + 167, 2500, 167).last.sure).toBe(true);
+  });
+
   it("starts over after reset", () => {
     const s = make();
     run(s, apply(base), 0, 1500, 167);
@@ -142,6 +169,16 @@ describe("quadDistance", () => {
   it("is the largest corner move as a share of the long side", () => {
     expect(quadDistance(base, rect(0.2, 0.1, 0.8, 0.9), 1000, 500)).toBe(0);
     expect(quadDistance(base, rect(0.3, 0.1, 0.8, 0.9), 1000, 500)).toBeCloseTo(0.1);
+  });
+});
+
+describe("snapQuad", () => {
+  it("draws the target at first and keeps the drawn quad until a corner is 2% away", () => {
+    expect(snapQuad(null, base, W, H)).toBe(base);
+    const nudge = rect(0.205, 0.1, 0.8, 0.9);
+    expect(snapQuad(base, nudge, W, H)).toBe(base);
+    const far = rect(0.23, 0.1, 0.8, 0.9);
+    expect(snapQuad(base, far, W, H)).toBe(far);
   });
 });
 

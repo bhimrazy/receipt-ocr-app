@@ -28,6 +28,11 @@ export const MIN_RUN_CHECKS = 2;
 /** The outline may not have moved more than this (share of the long side) to become sure. */
 export const STEADY_MOVE = 0.02;
 
+/** The shutter counts the outline as sure only if it has been this still. */
+export const SHUTTER_STEADY_MS = 300;
+/** With reduced motion the outline moves only when a corner is this far (share of the long side) from where it is drawn. */
+export const REDUCED_MOTION_DEAD_ZONE = 0.02;
+
 /** Time constant of the per-frame ease toward the steady quad. */
 export const EASE_TAU_MS = 80;
 
@@ -61,6 +66,26 @@ export function quadDistance(a: Quad, b: Quad, width: number, height: number) {
     far = Math.max(far, Math.hypot((a[i]!.x - b[i]!.x) * width, (a[i]!.y - b[i]!.y) * height));
   }
   return far / Math.max(width, height);
+}
+
+/** `q` with its corners turned (or reversed) to pair with `ref`'s: the detector may start at any corner. */
+function alignCorners(ref: Quad, q: Quad, width: number, height: number): Quad {
+  let best = q;
+  let bestCost = Infinity;
+  for (const order of [q, [...q].reverse() as Quad]) {
+    for (let k = 0; k < 4; k++) {
+      const turned = [0, 1, 2, 3].map((i) => order[(i + k) % 4]!) as Quad;
+      const cost = turned.reduce(
+        (sum, p, i) => sum + Math.hypot((p.x - ref[i]!.x) * width, (p.y - ref[i]!.y) * height),
+        0,
+      );
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = turned;
+      }
+    }
+  }
+  return best;
 }
 
 /** A run of consecutive checks of one kind: how many, and when the check before it was. */
@@ -117,9 +142,10 @@ export function createStabiliser({ width, height }: StabiliserOptions): Stabilis
           pending = null;
           const w = 1 - Math.exp(-dt / SMOOTHING_TAU_MS);
           const prev: Quad = shown;
+          const aligned = alignCorners(prev, found, width, height);
           shown = prev.map((p, i) => ({
-            x: p.x + (found[i]!.x - p.x) * w,
-            y: p.y + (found[i]!.y - p.y) * w,
+            x: p.x + (aligned[i]!.x - p.x) * w,
+            y: p.y + (aligned[i]!.y - p.y) * w,
           })) as Quad;
           if (anchor && quadDistance(shown, anchor, width, height) > STEADY_MOVE) {
             anchor = shown;
@@ -142,7 +168,11 @@ export function createStabiliser({ width, height }: StabiliserOptions): Stabilis
       const isSure = found !== null && detection?.level === "apply" && pending === null;
       if (shown && isSure) {
         unsureRun = null;
-        if (!sureRun || quadDistance(shown, sureRun.from, width, height) > STEADY_MOVE) {
+        const moved =
+          sureRun !== null && quadDistance(shown, sureRun.from, width, height) > STEADY_MOVE;
+        if (!sureRun || moved) {
+          // Moving: not sure until it holds still again, even if it was.
+          if (moved) sure = false;
           sureRun = { ...extend(null, t), from: shown };
         } else sureRun = { ...extend(sureRun, t), from: sureRun.from };
         if (held(sureRun, t, SURE_AFTER_MS)) sure = true;
@@ -174,4 +204,14 @@ export function interpolate(quad: Quad | null, target: Quad, dtMs: number): Quad
     x: p.x + (target[i]!.x - p.x) * k,
     y: p.y + (target[i]!.y - p.y) * k,
   })) as Quad;
+}
+
+/**
+ * Where to draw `target` under reduced motion: it stays where it was drawn until a corner is
+ * REDUCED_MOTION_DEAD_ZONE away, so a held phone does not make the outline step six times a second.
+ */
+export function snapQuad(drawn: Quad | null, target: Quad, width: number, height: number): Quad {
+  if (!drawn || quadDistance(drawn, target, width, height) >= REDUCED_MOTION_DEAD_ZONE)
+    return target;
+  return drawn;
 }
