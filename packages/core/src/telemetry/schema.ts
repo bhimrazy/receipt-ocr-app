@@ -196,6 +196,10 @@ export const EVENT_SCHEMA = {
       tokens_cached: "int",
       tokens_reasoning: "int",
       cost_micro_usd: "number",
+      /** Calls in `cost_micro_usd` that timed out without usage, so their cost is an upper-bound estimate. */
+      estimated_calls: "int",
+      /** The first model got the chain's whole deadline because the previous attempt timed out. */
+      extended_budget: "bool",
       confidence: "number",
       items_count: "int",
       failure_kind: "token",

@@ -229,6 +229,23 @@ describe("runChain", () => {
     ]);
   });
 
+  it("gives the first step the whole deadline when asked, and later steps what is left", async () => {
+    const { call, calls } = fakeCall({
+      [A]: { error: "provider-error", ms: 10_000 },
+      [B]: { error: "provider-error", ms: 25_000 },
+    });
+    await run(
+      runChain([step(A, 30_000), step(B, 30_000), step(F, 30_000)], call, OCR_DEADLINE_MS, {
+        extendFirstStep: true,
+      }),
+    );
+    expect(calls.map((c) => c.timeoutMs)).toEqual([
+      OCR_DEADLINE_MS,
+      30_000,
+      OCR_DEADLINE_MS - 35_000,
+    ]);
+  });
+
   it("does not start a model once the deadline is nearly spent", async () => {
     const { call, calls } = fakeCall({
       [A]: { error: "provider-error", ms: OCR_DEADLINE_MS - 500 },

@@ -108,12 +108,15 @@ export type ExtractCall = (input: {
 
 /**
  * Tries each step in order under one shared deadline. A step gets its own
- * timeout or what's left of the deadline, whichever is less.
+ * timeout or what's left of the deadline, whichever is less. With
+ * `extendFirstStep` the first step gets the whole deadline instead: the job
+ * asks for that after a timeout, since the same budget would time out again.
  */
 export const runChain = (
   chain: readonly OcrStep[],
   call: ExtractCall,
   deadlineMs = OCR_DEADLINE_MS,
+  options: { extendFirstStep?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     if (chain.length === 0) {
@@ -130,7 +133,10 @@ export const runChain = (
       const outcome = yield* Effect.either(
         call({
           model: step.model,
-          timeoutMs: Math.min(step.timeoutMs, remaining),
+          timeoutMs:
+            index === 0 && options.extendFirstStep
+              ? remaining
+              : Math.min(step.timeoutMs, remaining),
           maxRetries: STEP_MAX_RETRIES,
           ...(step.effort === undefined ? {} : { effort: step.effort }),
         }),
@@ -180,12 +186,46 @@ export const providerKeys: Effect.Effect<ProviderKeys> = Effect.forEach(
 /** Grace on top of the SDK's own timeout, in case a provider ignores the abort. */
 const ABORT_GRACE_MS = 1_000;
 
+/** The real model call for one file, failing with the classified error or a timeout. */
+export const extractCall =
+  (file: ExtractReceiptInput["file"], keys: ProviderKeys): ExtractCall =>
+  ({ model, timeoutMs, maxRetries, effort }) =>
+    Effect.tryPromise({
+      try: (abortSignal) =>
+        extractReceipt({ model, keys, file, timeoutMs, maxRetries, effort, abortSignal }),
+      catch: (cause): StepFailure =>
+        cause instanceof OcrCallError
+          ? // The error itself, not its cause: its message never holds receipt contents.
+            {
+              kind: cause.kind,
+              usage: cause.usage,
+              cause,
+              retryAfterMs: retryAfterMs(cause),
+              ...(cause.skipped ? { skipped: true as const } : {}),
+            }
+          : {
+              kind: classifyOcrError(cause),
+              usage: null,
+              cause,
+              retryAfterMs: retryAfterMs(cause),
+            },
+    }).pipe(
+      Effect.timeoutFail({
+        duration: timeoutMs + ABORT_GRACE_MS,
+        onTimeout: (): StepFailure => ({
+          kind: "timeout",
+          usage: null,
+          cause: "OCR step deadline",
+        }),
+      }),
+    );
+
 export class Ocr extends Context.Tag("@receipt-ocr/core/Ocr")<
   Ocr,
   {
     readonly extract: (
       file: ExtractReceiptInput["file"],
-      options?: { cooling?: ProviderCooldowns },
+      options?: { cooling?: ProviderCooldowns; extendFirstStep?: boolean },
     ) => Effect.Effect<OcrResult, OcrError | NotConfigured | ProvidersCooling>;
     /** Fails with NotConfigured when no model can run, so a route can refuse before storing. */
     readonly ready: Effect.Effect<void, NotConfigured>;
@@ -204,37 +244,7 @@ export class Ocr extends Context.Tag("@receipt-ocr/core/Ocr")<
         ),
         extract: (file, options) =>
           Effect.gen(function* () {
-            const keys = yield* providerKeys;
-            const call: ExtractCall = ({ model, timeoutMs, maxRetries, effort }) =>
-              Effect.tryPromise({
-                try: (abortSignal) =>
-                  extractReceipt({ model, keys, file, timeoutMs, maxRetries, effort, abortSignal }),
-                catch: (cause): StepFailure =>
-                  cause instanceof OcrCallError
-                    ? // The error itself, not its cause: its message never holds receipt contents.
-                      {
-                        kind: cause.kind,
-                        usage: cause.usage,
-                        cause,
-                        retryAfterMs: retryAfterMs(cause),
-                        ...(cause.skipped ? { skipped: true as const } : {}),
-                      }
-                    : {
-                        kind: classifyOcrError(cause),
-                        usage: null,
-                        cause,
-                        retryAfterMs: retryAfterMs(cause),
-                      },
-              }).pipe(
-                Effect.timeoutFail({
-                  duration: timeoutMs + ABORT_GRACE_MS,
-                  onTimeout: (): StepFailure => ({
-                    kind: "timeout",
-                    usage: null,
-                    cause: "OCR step deadline",
-                  }),
-                }),
-              );
+            const call = extractCall(file, yield* providerKeys);
             const full = yield* chainNow;
             const cooling = options?.cooling ?? new Map();
             const chain = yield* withoutCooling(full, cooling, yield* Clock.currentTimeMillis);
@@ -243,7 +253,9 @@ export class Ocr extends Context.Tag("@receipt-ocr/core/Ocr")<
               const until = cooling.get(providerOf(step.model));
               return until ? [until.getTime()] : [];
             });
-            return yield* runChain(chain, call).pipe(
+            return yield* runChain(chain, call, OCR_DEADLINE_MS, {
+              extendFirstStep: options?.extendFirstStep === true,
+            }).pipe(
               Effect.mapError((error) =>
                 error._tag === "OcrError" && ends.length > 0
                   ? new OcrError({
