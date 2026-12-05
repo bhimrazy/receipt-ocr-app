@@ -26,7 +26,9 @@ import {
   resetToDetected,
   rotateClockwise,
   fullImage,
+  reconcileDetection,
   type EditState,
+  type LiveOutline,
 } from "@/lib/capture/edit-state";
 import { FILTER_LABELS, FILTERS, type Filter } from "@/lib/capture/filters";
 import type { CropSource } from "@/lib/capture/crop-outcome";
@@ -80,6 +82,8 @@ export type ReviewImage = {
   blob: Blob;
   name: string;
   source?: CropSource;
+  /** The outline the camera showed when the photo was taken; null if it showed none. */
+  live?: LiveOutline | null;
   /** Replaces a photo the user retook after a warning. */
   retaken?: boolean;
 };
@@ -116,8 +120,10 @@ function rememberSize(size: SizeId) {
 
 const rememberedFilter = () => remembered(FILTER_KEY, FILTERS);
 
-function startingEdit(bitmap: ImageBitmap): EditState {
-  return editFromDetection(detectOnBitmap(bitmap), rememberedFilter());
+function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): EditState {
+  const refined = detectOnBitmap(bitmap);
+  const detection = reconcileDetection(refined, live, bitmap.width, bitmap.height);
+  return editFromDetection(detection, rememberedFilter());
 }
 
 /** Wait after the last edit before the full-size render, which blocks the main thread. */
@@ -278,7 +284,7 @@ export default function ReviewSheet({
         bmp = decoded;
         setLoaded({ id: current.id, bitmap: decoded });
         setEdits((all) =>
-          all[current.id] ? all : { ...all, [current.id]: startingEdit(decoded) },
+          all[current.id] ? all : { ...all, [current.id]: startingEdit(decoded, current.live) },
         );
       })
       .catch(() => {
@@ -436,7 +442,7 @@ export default function ReviewSheet({
       check: (image, small) => {
         const started = performance.now();
         // The crop the user already made, if any: the key then matches the real one.
-        const smallEdit = editsRef.current[image.id] ?? startingEdit(small);
+        const smallEdit = editsRef.current[image.id] ?? startingEdit(small, image.live);
         const check = checkOnBitmap(small, smallEdit);
         const info = photoCheckInfo(check, performance.now() - started, image.retaken);
         const key = shapeKeyOf(image.id, smallEdit);
@@ -528,7 +534,14 @@ export default function ReviewSheet({
           }
         }
         try {
-          files.push(await preparePhoto({ ...image, photoCheck }, saved, startingEdit, size));
+          files.push(
+            await preparePhoto(
+              { ...image, photoCheck },
+              saved,
+              (bitmap) => startingEdit(bitmap, image.live),
+              size,
+            ),
+          );
         } catch (error) {
           if (error instanceof TooLargeError) held[image.id] = "too-large";
           else if (error instanceof EditFailedError) held[image.id] = "edit";

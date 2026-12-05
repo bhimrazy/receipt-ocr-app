@@ -1,4 +1,4 @@
-import { isConvex, type Detection, type Point, type Quad } from "@receipt-ocr/vision";
+import { isConvex, quadDistance, type Detection, type Point, type Quad } from "@receipt-ocr/vision";
 import { edgeNormal, slideEdge } from "./edges";
 import { defaultFilter, type Filter } from "./filters";
 
@@ -37,6 +37,37 @@ export function initialEdit(
   level: Detection["level"] = "none",
 ): EditState {
   return { rotation: 0, quad: detected ?? FULL_QUAD, detected, level, filter };
+}
+
+/** The steady outline the viewfinder showed when the shutter was pressed. */
+export type LiveOutline = { quad: Quad; sure: boolean };
+
+/** The photo's own outline agrees with the live one when no corner is further than this (share of the long side). */
+export const LIVE_AGREE = 0.03;
+
+/**
+ * The detection a camera photo starts from (the design spec's shutter table). The detector runs
+ * once more on the full photo and its outline replaces the live one only when they agree. A crop
+ * starts applied only when the user saw the outline as sure; refinement never raises a level.
+ * `live` is null when the viewfinder showed nothing, undefined for photos not from the camera.
+ */
+export function reconcileDetection(
+  refined: Pick<Detection, "quad" | "level">,
+  live: LiveOutline | null | undefined,
+  width: number,
+  height: number,
+): Pick<Detection, "quad" | "level"> {
+  if (live === undefined) return refined;
+  if (live === null) {
+    return { quad: refined.quad, level: refined.level === "apply" ? "suggest" : refined.level };
+  }
+  const agrees =
+    refined.quad !== null && quadDistance(refined.quad, live.quad, width, height) <= LIVE_AGREE;
+  if (live.sure) {
+    if (agrees) return { quad: refined.quad, level: "apply" };
+    return { quad: live.quad, level: refined.quad ? "suggest" : "apply" };
+  }
+  return { quad: agrees ? refined.quad : live.quad, level: "suggest" };
 }
 
 /**
