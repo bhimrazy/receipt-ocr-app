@@ -248,6 +248,11 @@ Launch gate, still open: timing and memory on a budget Android and an iPhone 11 
 photo-check thresholds from labelled real photos ([plan](plans/2026-12-04-try-it-and-photo-check.md)). v1.1:
 offline chip, sticky action bar, all-lines CSV, Undo, paste, Save-Data confirm.
 
+Receipt segmenter (in review, #331): `segmentReceipt` in `packages/vision` splits OCR lines into header, items,
+totals and footer with no model, scored by `bun run bench:segment` against hand labels. The receipt-to-csv guess
+uses it only to empty a merchant read from among the items and to lower, never raise, the total's confidence
+([vision](architecture/vision.md#receipt-layout)). Line items are not shown or exported yet.
+
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
 

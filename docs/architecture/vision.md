@@ -90,22 +90,33 @@ and its first scores are in the [layout research note](../research/2026-12-05-re
 ```mermaid
 flowchart LR
   lines[OCR lines: text + box] --> level[Level by the median top-edge angle of wide lines]
-  level --> col[Price column: right edges of lines ending in an amount, line fit against y]
+  level --> cand[Candidates: lines that end in their amount, no bare whole number above the first decimal one]
+  cand --> col[Price column: right-most cluster of right edges, least-squares line against y, refitted twice]
   col --> rows[Rows: cluster by centre within 0.4 pitch, each price to its nearest row]
-  rows --> cuts[Cuts: first item price, first totals label or running sum, final total, first row after it with no amount]
+  rows --> cuts[Cuts: first item price, first totals label or labelled running sum, final total, first row after it with no amount]
   cuts --> blocks[header, items, totals, footer]
   cuts --> items[Item rows: discount folded, wrapped product joined, wrapped name continued]
 ```
 
+- Candidates are lines that end in their amount, after trailing marks and currency words (`4,50 €`, `TOTAL Rs`).
+  When any candidate prints decimals or grouped thousands, a bare whole number above the first such line (`Order 55`,
+  a postcode) is not one; one beside or below it stays, as a price whose decimal point the OCR lost. A unit after a
+  number (`Milk 1L`) is not an amount, and ids of seven or more bare digits are not either.
 - The price column is seeded from the right-most cluster of right edges holding at least 40% as many lines as the
-  biggest, so a quantity or unit-price column does not win; ids of seven or more bare digits are not amounts.
+  biggest, so a quantity or unit-price column does not win. A line through the seed against y is fitted by least
+  squares and refitted twice on every candidate within 1.5 line heights; with fewer than three lines it stays at the
+  seed's median right edge.
 - The items block starts at the first price row that is not a header field (a colon, No., Date, PAN, Table), moved
   up over quantity rows and a product whose total wrapped. The totals block starts at the first totals label, or at an
-  amount equal to the running sum of item prices (a subtotal whose label the OCR can't read). Discount words do not
-  open it.
+  amount equal to the running sum of item prices when that row has no name (a subtotal whose label the OCR can't
+  read) or a totals label follows it. A totals label holds a totals word and only label words (`Service Charge 10%`,
+  `ITEMS TOTAL`), so `Tip Top Bread`, `Round Steak` and `Service Kit` stay items. Discount words do not open it.
 - A row with no price is an item with no printed price (CORD's free items), except on a receipt that prints a
-  quantity column: there a row with no price and no quantity, aligned with the name above, continues that name.
-- Known limits: a wrapped name on a receipt with no quantity column becomes an item with no price; a wrapped name
+  quantity column: there a row with no price and no quantity, aligned with the name above, continues that name,
+  unless it holds its own amount, a bare price sits just below it, it looks like a section heading (short, all
+  capitals, below a lower-case name) or it starts with `Free`. Joined rows are marked `wrapped`.
+- Known limits: a wrapped name on a receipt with no quantity column becomes an item with no price; a short
+  lower-case product line under another can still be joined to it as a wrapped name; a wrapped name
   above the first price reads as header; payment words are English and Indonesian only; a curled page that
   leans differently across a row is not levelled per row. The rules were tuned on the 23 bench fixtures, with no
   holdout yet.
@@ -118,7 +129,7 @@ labels in `packages/bench/segment-labels.ts` and each fixture's item list, and o
 
 - No DOM, no Node, no dependencies. A new module that needs `document` or `Buffer` belongs in `apps/web`.
 - `segmentReceipt` puts every line in exactly one block and is deterministic. It never decides a field value; the
-  receipt-to-csv guess uses it only to keep the merchant in the header and to raise or lower the total's confidence.
+  receipt-to-csv guess uses it only to keep the merchant in the header and to lower the total's confidence.
 - Detection is deterministic: the same pixels give the same `Detection`.
 - `apply` is only returned when the evidence says the quad holds the whole paper; anything less is `suggest` or
   `none`. The rules and their reasons sit next to the constants in `detect-quad.ts`.

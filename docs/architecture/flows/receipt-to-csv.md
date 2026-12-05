@@ -50,11 +50,12 @@ flowchart TD
 - A total or tax printed in its own box beside the label names both lines ("From lines 18 and 19: TOTAL $100.42"),
   from `amountLineIndex` in `guess.ts`, and lights both boxes and both lines in the text list.
 - `guessFields` runs the model-free segmenter (`segmentReceipt` in [vision](../vision.md#receipt-layout)) on the
-  lines first. The merchant must come from the header block: when the first name-like line sits in the items (a photo
-  that starts below the header), the merchant is left empty. When two or more item rows add up to the total, alone or
-  as a subtotal with the tax, the total's confidence is raised; when every item prints an amount and their sum matches
-  nothing printed in the totals block, it is lowered unless a printed subtotal already backs the total. The segments
-  never change a value. The page shows no line items yet.
+  lines first. The merchant is left empty only when the first name-like line sits outside the header and below a
+  priced item row, on a receipt with two or more priced item rows, one of them printing decimals (a photo that starts
+  below the header). The items' sum only ever lowers the total's confidence, never raises it: when two or more items
+  each print an amount, none was joined from a wrapped row, the separators can't be read as decimal points, and their
+  sum (alone or with any tax) matches nothing printed in the totals block, it is lowered unless a printed subtotal
+  already backs the total. The segments never change a value. The page shows no line items yet.
 - The reader is started and dropped in `lib/receipt-to-csv/reader.ts`. A Cancel before the client module arrives
   starts no download, and a warm read may take 30 s before it times out.
 - Focus moves only to the result heading, a warning and an error title; the waiting states hold focus on the tool card
