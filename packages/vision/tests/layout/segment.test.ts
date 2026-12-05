@@ -77,8 +77,22 @@ describe("segmentReceipt", () => {
       footer: ["Thank you"],
     });
     expect(s.itemRows).toEqual([
-      { name: "Latte", nameLines: [3], priceLine: 4, amount: "4.50", detailLines: [] },
-      { name: "Bagel", nameLines: [5], priceLine: 6, amount: "3.00", detailLines: [] },
+      {
+        name: "Latte",
+        nameLines: [3],
+        priceLine: 4,
+        amount: "4.50",
+        detailLines: [],
+        wrapped: false,
+      },
+      {
+        name: "Bagel",
+        nameLines: [5],
+        priceLine: 6,
+        amount: "3.00",
+        detailLines: [],
+        wrapped: false,
+      },
     ]);
   });
 
@@ -194,9 +208,36 @@ describe("segmentReceipt", () => {
         ["BO SSAM", "32,000"],
         ["TOTAL", "117,000"],
       ]);
-      expect(items(segmentReceipt(lines))).toEqual([
+      const s = segmentReceipt(lines);
+      expect(items(s)).toEqual([
         ["HAEMUL DENJANG", "85000.00"],
         ["BO SSAM", "32000.00"],
+      ]);
+      expect(s.itemRows.map((r) => r.wrapped)).toEqual([true, false]);
+    });
+
+    it("keeps a heading, a free item or a row whose price wrapped below as its own row", () => {
+      const lines = [
+        ...counted([
+          ["Burger", "9.00"],
+          ["DRINKS", null],
+          ["Cola", "4.00"],
+          ["Free Sauce", null],
+          ["Tea", "3.00"],
+          ["Very long muffin name", null],
+        ]),
+        at("3.00", 360, 180),
+        at("TOTAL", 10, 210),
+        at("19.00", 350, 210),
+      ];
+      expect(items(segmentReceipt(lines))).toEqual([
+        ["Burger", "9.00"],
+        ["DRINKS", null],
+        ["Cola", "4.00"],
+        ["Free Sauce", null],
+        ["Tea", "3.00"],
+        ["Very long muffin name", null],
+        ["", "3.00"],
       ]);
     });
 
@@ -213,6 +254,56 @@ describe("segmentReceipt", () => {
         ["Hot Tea", "4000.00"],
       ]);
     });
+  });
+
+  it("keeps an item whose name starts with a totals word among the items", () => {
+    const names = ["Tip Top Bread", "Round Steak", "Balance Bar", "Cash Bag", "Grand Marnier"];
+    const lines = receipt([
+      "SHOP",
+      ["Milk", "2.00"],
+      ...names.map((n): Cell => [n, "1.00"]),
+      ["Service Kit", "3.00"],
+      ["Service Charge 10%", "1.00"],
+      ["TOTAL", "11.00"],
+    ]);
+    expect(items(segmentReceipt(lines)).map(([name]) => name)).toEqual([
+      "Milk",
+      ...names,
+      "Service Kit",
+    ]);
+  });
+
+  it("keeps an item that equals the running sum when no totals label follows", () => {
+    const lines = receipt([
+      ["Coffee", "2.00"],
+      ["Tea", "3.00"],
+      ["Cake", "5.00"],
+      ["Pie", "4.00"],
+      ["Total", "14.00"],
+    ]);
+    expect(items(segmentReceipt(lines)).map(([name]) => name)).toEqual([
+      "Coffee",
+      "Tea",
+      "Cake",
+      "Pie",
+    ]);
+  });
+
+  it("keeps whole numbers above the first price out of the price column", () => {
+    const lines = receipt([
+      ["", "Order 55"],
+      ["", "Springfield 62704"],
+      "ACME STORE",
+      ["Milk 1L", "2.00"],
+      ["Bread", "3.00"],
+      ["TOTAL", "5.00"],
+    ]);
+    const s = segmentReceipt(lines);
+    expect(s.header).toEqual([0, 1, 2]);
+    expect(items(s)).toEqual([
+      ["Milk 1L", "2.00"],
+      ["Bread", "3.00"],
+    ]);
   });
 
   it("returns empty blocks for no lines and for lines with no amount", () => {

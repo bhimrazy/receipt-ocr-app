@@ -1,5 +1,5 @@
 import type { Point } from "../geometry";
-import { amountsIn, toMilli } from "./amount";
+import { amountsIn, CURRENCY_CODES, toMilli } from "./amount";
 
 /** An OCR line: its text and its corner points, top-left first. Structurally an `OcrLine`. */
 export type LayoutLine = { text: string; box: readonly Point[] };
@@ -52,9 +52,34 @@ export function levelledRects(lines: readonly LayoutLine[], angle: number): Line
   });
 }
 
-/** Tax-class letters after a price (`1,99C`) and currency words don't stop a number being an amount. */
+/**
+ * Tax-class letters after a price with decimals (`1,99C`) and currency words don't stop a number
+ * being an amount. A letter after a whole number is a unit (`Milk 1L`), so it stays.
+ */
 const withoutMarks = (text: string) =>
-  text.replace(/(\d)[A-Z](?=\s|$)/g, "$1").replace(/\b(?:PLN|KD|EUR|USD)\b/g, " ");
+  text.replace(/(\d[.,]\d{2})[A-Z](?=\s|$)/g, "$1").replace(/\b(?:PLN|KD|EUR|USD)\b/g, " ");
+
+const CURRENCY_WORD = new RegExp(`^(?:${CURRENCY_CODES}|Rs|Rp|zł)$`, "u");
+
+/**
+ * Whether the line ends with the amount `raw`, after trailing punctuation, currency signs and
+ * currency words. Word by word, so a long run of spaces or marks stays linear.
+ */
+function endsWith(text: string, raw: string): boolean {
+  const words = withoutMarks(text).split(/\s+/).filter(Boolean);
+  for (;;) {
+    const last = words.at(-1);
+    if (last === undefined) return false;
+    const trimmed = last.replace(/[^\p{L}\p{N}]+$/u, "");
+    if (trimmed === "" || CURRENCY_WORD.test(trimmed)) words.pop();
+    else if (trimmed !== last) words[words.length - 1] = trimmed;
+    else break;
+  }
+  return words.join("").endsWith(raw.replace(/\s+/g, ""));
+}
+
+/** An amount with decimals (`4.5`, `4.50`, `0.750`), one grouped in thousands (`62,000`), or a zero. */
+const DECIMAL = /[.,]\d{1,3}$|^0$/;
 
 /** Seven or more bare digits are an id (a PAN, a card or transaction number), not a price. */
 const ID = /^\d{7,}$/;
@@ -72,11 +97,15 @@ export function lineAmount(text: string, threeDecimal: boolean): Price | null {
 type Candidate = { index: number; x: number; y: number; price: Price };
 
 /**
- * The lines in the price column, with their amounts. The column is the right edges of lines that
- * end in an amount, fitted against y by least squares (a photo's keystone makes it lean) and
- * refitted on the lines within 1.5 line heights of the fit. It is seeded from the right-most cluster
- * of right edges holding at least 40% as many lines as the biggest, so a quantity or unit-price
- * column left of the line totals does not win.
+ * The lines in the price column, with their amounts. Candidates are lines whose text ends in an
+ * amount. When any of them prints decimals or grouped thousands, a bare whole number above the
+ * first such line (`Order 55`, a postcode, a phone number in the header) is not one; a bare number
+ * beside or below it can still be a price whose decimal point the OCR lost. The seed is the
+ * right-most cluster of candidates' right edges holding at least 40% as many lines as the biggest, so a quantity or
+ * unit-price column left of the line totals does not win. A line through the seed's right edges
+ * against y (it leans on a keystoned photo) is fitted by least squares, then refitted twice on every
+ * candidate within 1.5 line heights of it; with fewer than three such lines it stays at the seed's
+ * median right edge. The column is the candidates within 1.5 line heights of the last fit.
  */
 export function priceColumn(
   lines: readonly LayoutLine[],
@@ -84,10 +113,16 @@ export function priceColumn(
   lineHeight: number,
   threeDecimal: boolean,
 ): Map<number, Price> {
-  const candidates: Candidate[] = rects.flatMap((r, index) => {
-    const price = lineAmount(lines[index]!.text, threeDecimal);
-    return price ? [{ index, x: r.right, y: r.cy, price }] : [];
+  const all: Candidate[] = rects.flatMap((r, index) => {
+    const text = lines[index]!.text;
+    const price = lineAmount(text, threeDecimal);
+    return price && endsWith(text, price.raw) ? [{ index, x: r.right, y: r.cy, price }] : [];
   });
+  const decimal = all.filter((c) => DECIMAL.test(c.price.raw));
+  const firstDecimal = decimal.length > 0 ? Math.min(...decimal.map((c) => c.y)) : -Infinity;
+  const candidates = all.filter(
+    (c) => DECIMAL.test(c.price.raw) || c.y >= firstDecimal - 0.5 * lineHeight,
+  );
   const tolerance = 1.5 * lineHeight;
   const byX = [...candidates].sort((a, b) => a.x - b.x);
   const clusters: Candidate[][] = [];

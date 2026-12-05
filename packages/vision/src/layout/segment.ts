@@ -1,4 +1,4 @@
-import { fromMilli } from "./amount";
+import { CURRENCY_CODES, fromMilli } from "./amount";
 import {
   groupRows,
   lineAmount,
@@ -24,6 +24,8 @@ export type ItemRow = {
   amount: string | null;
   /** Quantity, line-discount and restated-price lines that belong to the item. */
   detailLines: number[];
+  /** The name or the amount was joined from another row (a wrapped name or product). */
+  wrapped: boolean;
 };
 
 export type ReceiptSegments = Record<ReceiptBlock, number[]> & {
@@ -38,10 +40,20 @@ export type SegmentOptions = {
   threeDecimal?: boolean;
 };
 
-// Discount words are left out: a line discount sits among the items, and a bill discount comes
-// after a subtotal that has already opened the totals block.
-const TOTALS =
-  /\b(?:sub[\s-]*total|total|summe|suma|ukupno|jumlah|tax|vat|ptu|pdv|gst|ppn|service|tip|gratuity|round(?:ing|\s*off)?|grand|amount\s*due|balance|taxable|change|cash)\b|\d\s*x?\s*items?\b/i;
+// Discount words don't open the totals: a line discount sits among the items, and a bill discount
+// comes after a subtotal that has already opened the block.
+const TOTALS_WORD =
+  /\b(?:sub\s*total|total|summe|suma|ukupno|jumlah|tax|vat|ptu|pdv|gst|ppn|service|tip|gratuity|round(?:ing)?|grand|amount\s*due|balance|taxable|change|cash)\b/i;
+/** Every word a totals label may hold; any other word makes the row an item. */
+const LABEL_WORDS = new Set(
+  `sub subtotal total totals summe suma ukupno jumlah tax taxes vat ptu pdv gst ppn service charge
+  charges tip tips gratuity round rounding off grand amount due balance taxable change cash net payable
+  pay to incl excl inc included sales discount tendered paid card items item qty amt rs nrs rp kd rm tk zł
+  ${CURRENCY_CODES.replaceAll("|", " ")}`
+    .toLowerCase()
+    .split(/\s+/),
+);
+const ITEM_COUNT = /\d\s*x?\s*items?\b/i;
 const FINAL = /\b(?:grand(?:\s*total)?|total|suma\s+\w{3}|ukupno|amount\s*due|to\s*pay|balance)\b/i;
 const NOT_FINAL = /\bsub[\s-]*total|total\s*qty|items?\b|\bsuma\s*ptu\b/i;
 const HEADER =
@@ -51,16 +63,38 @@ const PAYMENT =
 /** `1X`, `@8000`: a quantity or unit-price row that belongs to the item next to it. */
 const QUANTITY_ROW = /^\s*\d+\s*[xX]\b|@\s*\d/;
 /** `2 x Rs 8,750.00 = Rs` with the line total wrapped onto the next row. */
-const OPEN_PRODUCT = /\d\s*[xX]\s*.*=\s*\D*$/;
+const OPEN_PRODUCT = (text: string) => {
+  const equals = text.search(/=[^\d=]*$/);
+  return equals > 0 && /\d\s*[xX]/.test(text.slice(0, equals));
+};
 const WORD = /\p{L}{2,}/u;
 const BARE_COUNT = /^\s*\d{1,3}\s*$/;
 
+const PRODUCT = /(?:^|\s)\d+\s*[xX×](?=\s|[\d.,]+$)/;
+/** A trailing number, or a price with a tax-class letter (`1,99C`); `2L` is part of the name. */
+const NUMBER_WORD = /^-?[\d.,]*\d$|^-?\d+[.,]\d{2}[A-Z]$/;
+
 /** A line's text without a `2 x 4.50` product, trailing numbers or a tax-class letter. */
-const nameText = (text: string) =>
-  text
-    .replace(/(?:^|\s+)\d+\s*[xX×](?:\s.*|\s*[\d.,]+)$/, "")
-    .replace(/(?:^|\s+)[-\d.,]+[A-Z]?(?:\s+[-\d.,]+[A-Z]?)*\s*$/, "")
-    .trim();
+function nameText(text: string): string {
+  const product = PRODUCT.exec(text);
+  const words = (product ? text.slice(0, product.index) : text).trim().split(/\s+/);
+  while (words.length > 0 && NUMBER_WORD.test(words.at(-1)!)) words.pop();
+  return words.join(" ");
+}
+
+/**
+ * A totals label holds a totals word and nothing but label words (`Service Charge 10%`, `TOTAL Rs`,
+ * `ITEMS TOTAL`), or counts items (`3.00xITEMs`). `Tip Top Bread` and `Cash Bag` are items.
+ */
+function isTotalsLabel(text: string): boolean {
+  if (ITEM_COUNT.test(text)) return true;
+  const words = text.split(/[^\p{L}]+/u).filter((w) => w.length >= 2);
+  return (
+    words.length > 0 &&
+    TOTALS_WORD.test(words.join(" ")) &&
+    words.every((w) => LABEL_WORDS.has(w.toLowerCase()))
+  );
+}
 
 /**
  * Splits a receipt's OCR lines into header, items, totals and footer, and reads the items block as
@@ -117,7 +151,7 @@ const isBare = (row: Row | undefined) => !!row && row.price !== null && !WORD.te
  */
 function findItemsStart(rows: readonly Row[]): number {
   let start = rows.findIndex(
-    (r) => r.price !== null && !HEADER.test(r.text) && !TOTALS.test(r.text),
+    (r) => r.price !== null && !HEADER.test(r.text) && !isTotalsLabel(r.text),
   );
   if (start < 0) return rows.length;
   for (;;) {
@@ -126,18 +160,18 @@ function findItemsStart(rows: readonly Row[]): number {
     if (
       above &&
       !HEADER.test(above.text) &&
-      (QUANTITY_ROW.test(above.text) || OPEN_PRODUCT.test(above.text))
+      (QUANTITY_ROW.test(above.text) || OPEN_PRODUCT(above.text))
     )
       start -= 1;
-    else if (twoUp && above && !HEADER.test(twoUp.text) && OPEN_PRODUCT.test(twoUp.text))
-      start -= 2;
+    else if (twoUp && above && !HEADER.test(twoUp.text) && OPEN_PRODUCT(twoUp.text)) start -= 2;
     else return start;
   }
 }
 
 /**
  * The first row after the items start with a totals label, or whose amount equals the running sum
- * of the item prices above it: an unlabelled subtotal, or one in a script the OCR can't read.
+ * of the item prices above it: a subtotal whose label the OCR can't read. A row with a name must
+ * also have a totals label below it, so an item that happens to equal the sum stays an item.
  */
 function findTotalsStart(rows: readonly Row[], start: number): number {
   let sum = 0;
@@ -145,9 +179,11 @@ function findTotalsStart(rows: readonly Row[], start: number): number {
   let afterDiscount = false;
   for (let k = start; k < rows.length; k++) {
     const row = rows[k]!;
-    if (k > start && TOTALS.test(row.text)) return k;
+    if (k > start && isTotalsLabel(row.text)) return k;
     const price = row.price?.milli ?? null;
-    if (k > start + 1 && price !== null && sum > 0 && price === sum) return k;
+    const labelBelow = !!rows[k + 1] && isTotalsLabel(rows[k + 1]!.text);
+    const unnamed = !WORD.test(row.text);
+    if (k > start + 1 && price === sum && sum > 0 && (unnamed || labelBelow)) return k;
     if (price === null) continue;
     // A bare amount right after a line discount restates the item's net price.
     if (afterDiscount && lastNet !== null && !WORD.test(row.text) && price === lastNet) {
@@ -189,7 +225,7 @@ function findFooterStart(rows: readonly Row[], start: number): number {
     const row = rows[k]!;
     // A label whose amount wrapped onto the next row.
     if (k === final + 1 && rows[final]!.price === null && isBare(row)) continue;
-    if (row.price === null && !PAYMENT.test(row.text) && !TOTALS.test(row.text)) return k;
+    if (row.price === null && !PAYMENT.test(row.text) && !isTotalsLabel(row.text)) return k;
   }
   return rows.length;
 }
@@ -200,13 +236,20 @@ type Draft = {
   priceLine: number | null;
   milli: number | null;
   detailLines: number[];
+  wrapped: boolean;
 };
+
+/** An all-caps line with no digits under a mixed-case name: likely a section heading (`DRINKS`). */
+const isHeading = (text: string, above: string) =>
+  /^[^\p{Ll}\d]+$/u.test(text) && /\p{Ll}/u.test(above) && text.length <= 24;
 
 /**
  * One item per price row. A negative amount (a line discount) folds into the item above, and a bare
  * amount equal to that net price restates it. A product whose total wrapped takes the next row's
  * amount. On a receipt with a quantity column, a row with no price and no quantity continues the
- * name above (a wrapped name); otherwise a row with no price is an item with no printed price.
+ * name above (a wrapped name), unless it looks like its own item: an amount on the row or a bare one
+ * below it, a section heading, or a `Free ...` item. Otherwise a row with no price is an item with
+ * no printed price.
  */
 function readItems(
   lines: readonly LayoutLine[],
@@ -254,7 +297,7 @@ function readItems(
       continue;
     }
     discounted = false;
-    if (price === null && OPEN_PRODUCT.test(row.text) && k + 1 < rows.length) {
+    if (price === null && OPEN_PRODUCT(row.text) && k + 1 < rows.length) {
       const next = rows[k + 1]!;
       const [first, second] = [nameParts(row), nameParts(next)];
       const amountLine =
@@ -268,6 +311,7 @@ function readItems(
         milli:
           amountLine === null ? null : lineAmount(lines[amountLine]!.text, threeDecimal)!.milli,
         detailLines: [...first.detailLines, ...second.detailLines],
+        wrapped: true,
       });
       k += 1;
       continue;
@@ -281,13 +325,18 @@ function readItems(
       prevLeft !== null &&
       !hasCount(row) &&
       parts.detailLines.length === 0 &&
-      Math.abs(row.left - prevLeft) <= lineHeight
+      Math.abs(row.left - prevLeft) <= lineHeight &&
+      !row.lines.some((i) => lineAmount(lines[i]!.text, threeDecimal)) &&
+      !isBare(rows[k + 1]) &&
+      !isHeading(parts.names.join(" "), prev!.names.join(" ")) &&
+      !/^free\b/i.test(parts.names.join(" "))
     ) {
       prev!.names.push(...parts.names);
       prev!.nameLines.push(...parts.nameLines);
+      prev!.wrapped = true;
       continue;
     }
-    items.push({ ...parts, priceLine: row.priceLine, milli: price });
+    items.push({ ...parts, priceLine: row.priceLine, milli: price, wrapped: false });
   }
   return items.map((d) => ({
     name: d.names.filter(Boolean).join(" "),
@@ -295,5 +344,6 @@ function readItems(
     priceLine: d.priceLine,
     amount: d.milli === null ? null : fromMilli(d.milli),
     detailLines: d.detailLines,
+    wrapped: d.wrapped,
   }));
 }

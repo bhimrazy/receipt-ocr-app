@@ -60,6 +60,11 @@ describe("lineAmount", () => {
     expect(lineAmount("6.450", false)?.milli).toBe(6_450_000);
   });
 
+  it("reads no amount in a unit after a whole number", () => {
+    expect(lineAmount("Milk 1L", false)).toBeNull();
+    expect(lineAmount("Eggs 12", false)?.milli).toBe(12_000);
+  });
+
   it("takes long bare digits for an id, and words for no amount", () => {
     expect(lineAmount("PAN 301234567", false)).toBeNull();
     expect(lineAmount("Thank you", false)).toBeNull();
@@ -74,6 +79,13 @@ describe("priceColumn", () => {
       line(`${k}.00`, 300, k * 30, 40),
     ]);
     expect([...column(lines).keys()]).toEqual([2, 5, 8]);
+  });
+
+  it("takes only lines that end in their amount", () => {
+    const lines = [1, 2, 3].map((k) => line(`${k}.00`, 300, k * 30, 40));
+    lines.push(line("4.50 kg", 300, 120, 40), line("4,50 €", 300, 150, 40));
+    lines.push(line("(5.00)", 300, 180, 40));
+    expect([...column(lines).keys()]).toEqual([0, 1, 2, 4, 5]);
   });
 
   it("follows a column that leans, as on a keystoned photo", () => {

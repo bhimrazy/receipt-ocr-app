@@ -11,6 +11,7 @@ const item = (name: string, amount: string | null): ItemRow => ({
   nameLines: [],
   priceLine: null,
   detailLines: [],
+  wrapped: false,
 });
 
 describe("blockAt", () => {
