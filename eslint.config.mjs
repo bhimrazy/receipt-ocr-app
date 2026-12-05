@@ -13,6 +13,7 @@ const config = [
       "apps/web/playwright-report/**",
       "apps/web/test-results/**",
       "apps/web/next-env.d.ts",
+      ".research/**",
     ],
   },
   ...nextCoreWebVitals,
