@@ -10,6 +10,7 @@ export {
 export * from "./models";
 export {
   extractReceipt,
+  extractWith,
   type ExtractReceiptInput,
   type ExtractReceiptResult,
   type ModelId,

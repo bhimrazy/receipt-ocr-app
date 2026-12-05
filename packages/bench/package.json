@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ai-sdk/openai": "4.0.106",
     "@receipt-ocr/ai": "workspace:*",
     "@receipt-ocr/core": "workspace:*",
     "@receipt-ocr/vision": "workspace:*",
