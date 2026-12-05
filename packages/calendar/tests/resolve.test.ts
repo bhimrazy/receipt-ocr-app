@@ -192,12 +192,61 @@ describe("resolveReceiptDate", () => {
     const npr = (...dates: ReturnType<typeof date>[]) => resolve({ dates, currency: "NPR" });
 
     it("keeps the AD date when the Miti's month or year is misread", () => {
-      expect(npr(date("11/10/2026", "Date"), date("24/05/2083", "Miti"))).toEqual(
-        result("2026-11-10", "bikram-sambat", ["date_conflict"]),
-      );
-      expect(npr(date("11/10/2026", "Date"), date("24/07/2080", "Miti"))).toEqual(
-        result("2026-11-10", "bikram-sambat", ["date_conflict"]),
-      );
+      for (const miti of ["24/05/2083", "24/07/2080"]) {
+        expect(
+          resolve({
+            dates: [date("11/10/2026", "Date"), date(miti, "Miti")],
+            currency: "NPR",
+            modelReading: "2026-11-10",
+          }),
+        ).toEqual(result("2026-11-10", "bikram-sambat", ["date_conflict"]));
+      }
+    });
+
+    it("never takes the AD order nobody chose", () => {
+      const upload = { uploadDay: "2026-12-05" };
+      expect(
+        resolve({
+          ...upload,
+          dates: [date("05/11/2026", "Date"), date("29/01/2083", "Miti")],
+          currency: "USD",
+          modelReading: "2026-05-11",
+        }),
+      ).toEqual(result("2026-05-11", "bikram-sambat", ["date_conflict"]));
+      expect(
+        resolve({ ...upload, dates: [date("11/05/2026", "Date"), date("29/01/2083", "Miti")] }),
+      ).toEqual(result("2026-05-11", "bikram-sambat", ["date_conflict"]));
+    });
+
+    it("keeps the old rule for a receipt uploaded long after the sale", () => {
+      const late = { uploadDay: "2026-12-05" };
+      // The AD month read later on an NPR bill: the Miti stands.
+      expect(
+        resolve({
+          ...late,
+          dates: [date("05/10/2026", "Date"), date("26/11/2082", "Miti")],
+          currency: "NPR",
+          modelReading: "2026-05-10",
+        }),
+      ).toEqual(result("2026-03-10", "bikram-sambat", ["date_conflict"]));
+      // The Miti month read later on a USD bill: the AD date stands.
+      expect(
+        resolve({
+          ...late,
+          dates: [date("03/10/2026", "Date"), date("26/01/2083", "Miti")],
+          currency: "USD",
+          modelReading: "2026-03-10",
+        }),
+      ).toEqual(result("2026-03-10", "bikram-sambat", ["date_conflict"]));
+    });
+
+    it("keeps the flag and the calendar of a Miti whose year reads as AD", () => {
+      expect(
+        resolve({
+          uploadDay: "2026-12-05",
+          dates: [date("11/20/2026", "Date"), date("24/07/2033", "Miti")],
+        }),
+      ).toEqual(result("2026-11-20", "bikram-sambat", ["date_conflict"]));
     });
 
     it("keeps the Miti when the AD year is misread", () => {

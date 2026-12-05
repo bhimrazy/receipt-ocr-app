@@ -52,8 +52,8 @@ export type ResolvedDate = {
 const EARLIEST = "2000-01-01";
 /** A plausible date this much older than the upload is kept, but flagged. */
 const OLD_AFTER_YEARS = 3;
-/** Disagreeing readings further apart than this differ in a month or year digit, not just the day. */
-const MONTH_DAYS = 31;
+/** Disagreeing readings at most this many days apart keep the bill's calendar. */
+const MAX_DAY_SHIFT = 31;
 
 type Calendar = "ad" | "bs";
 type Reading = { iso: string; calendar: Calendar };
@@ -223,12 +223,12 @@ function parsePrinted(text: string, label: string | null | undefined, bounds: Bo
         ? "ad"
         : year !== null && year >= BS_FIRST_YEAR
           ? "bs"
-          : year !== null && year >= 2000
-            ? "ad"
-            : null;
+          : null;
+  // A label outranks an AD-looking year: a Miti whose year was misread still claims BS.
+  const adYear: Calendar | null = year !== null && year >= 2000 ? "ad" : null;
   return {
     readings,
-    claimed: readings[0]?.calendar ?? byText ?? marked,
+    claimed: readings[0]?.calendar ?? byText ?? marked ?? adYear,
     labelConflict:
       marked !== null && readings.length > 0 && readings.every((r) => r.calendar !== marked),
   };
@@ -300,16 +300,25 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
       chosen = agreed.iso;
     } else {
       reasons.add("date_conflict");
-      const preferred =
-        evidence.currency?.trim().toUpperCase() === "NPR"
-          ? bs[0]!.iso
-          : pick(ad, evidence.modelReading).iso;
-      const latest = [...bs, ...ad].reduce((late, r) => (r.iso > late.iso ? r : late)).iso;
-      // A misread day digit moves a date less than a month, either way: nothing to prefer, so the calendar the
-      // bill is kept in wins. A misread month or year digit moves it a month or more, and a valid reading after the
-      // true date is mostly past the upload day and dropped, so of two far-apart readings the later is likelier.
-      chosen =
-        isoToDayNumber(latest)! - isoToDayNumber(preferred)! > MONTH_DAYS ? latest : preferred;
+      const bsDay = isoToDayNumber(bs[0]!.iso)!;
+      const distance = (r: Reading) => Math.abs(isoToDayNumber(r.iso)! - bsDay);
+      // The model's day/month order, else the order nearer the Miti; the other order is never a candidate.
+      const adDay = isoToDayNumber(
+        (
+          ad.find((r) => r.iso === evidence.modelReading?.trim()) ??
+          ad.reduce((near, r) => (distance(r) < distance(near) ? r : near))
+        ).iso,
+      )!;
+      const [preferred, other] =
+        evidence.currency?.trim().toUpperCase() === "NPR" ? [bsDay, adDay] : [adDay, bsDay];
+      const gap = other - preferred;
+      // BS on an NPR bill, else AD, unless the other reading is more than 31 days later and the same shift forward
+      // again would pass the upload day. Then a misread that moved the date later would usually be out of bounds
+      // and dropped, so the later reading is likelier the printed one. Long after the sale a later misread
+      // survives too, and the default stands.
+      chosen = dayNumberToIso(
+        gap > MAX_DAY_SHIFT && other + gap > latestDay + 1 ? other : preferred,
+      );
     }
   }
 
