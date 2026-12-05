@@ -253,16 +253,22 @@ test("Settings is a grouped list of rows that open their page or a sheet", async
   await expect(page).toHaveURL(/\/app\/settings\/security$/);
 });
 
-/** Records the animations of each view transition React starts, by pseudo-element and name. */
+/**
+ * Records the animations of each view transition started, by pseudo-element and name, and how long
+ * the page stayed frozen between the start and the animation.
+ */
 async function recordViewTransitions(page: Page) {
   await page.addInitScript(() => {
     const seen: string[] = [];
-    (window as unknown as { __vt: string[] }).__vt = seen;
+    const frozen: number[] = [];
+    Object.assign(window, { __vt: seen, __frozen: frozen });
     const start = document.startViewTransition?.bind(document);
     if (!start) return;
     document.startViewTransition = ((arg: Parameters<typeof start>[0]) => {
+      const startedAt = performance.now();
       const transition = start(arg);
       void transition.ready.then(() => {
+        frozen.push(performance.now() - startedAt);
         for (const animation of document.getAnimations()) {
           const effect = animation.effect as KeyframeEffect | null;
           if (!effect?.pseudoElement?.startsWith("::view-transition")) continue;
@@ -278,8 +284,7 @@ async function recordViewTransitions(page: Page) {
 const transitions = (page: Page) =>
   page.evaluate(() => (window as unknown as { __vt: string[] }).__vt);
 
-// TODO(2026-11-16): re-enable with PushedScreen's transition.
-test.skip("a receipt slides in from Receipts and back out, fast", async ({ page }) => {
+test("a receipt slides in from Receipts and back out, fast", async ({ page }) => {
   await recordViewTransitions(page);
   await page.goto("/app/receipts");
   await page.getByRole("link", { name: "Phone Market" }).click();
@@ -293,6 +298,9 @@ test.skip("a receipt slides in from Receipts and back out, fast", async ({ page 
   await expect
     .poll(() => transitions(page))
     .toContainEqual(expect.stringMatching(/old\(.+\) push-in 160$/));
+  // Back starts sliding as soon as the list commits, not when its 300 ms wait runs out.
+  const frozen = await page.evaluate(() => (window as unknown as { __frozen: number[] }).__frozen);
+  expect(frozen.at(-1)).toBeLessThan(200);
 });
 
 test("leaving a receipt for Home shows Home, not its loading skeletons", async ({ page }) => {
@@ -301,6 +309,117 @@ test("leaving a receipt for Home shows Home, not its loading skeletons", async (
   await page.getByRole("navigation").getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0, { timeout: 15_000 });
+});
+
+/** Back has landed, nothing is mid-transition or on a skeleton, and the list still opens a receipt. */
+async function expectSettledOnReceipts(page: Page) {
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+  await expect(page.getByRole("link", { name: "Phone Market" })).toBeVisible();
+  await expect(page.locator("[data-pushed-screen]")).toHaveCount(0);
+  await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter((a) =>
+              (a.effect as KeyframeEffect | null)?.pseudoElement?.startsWith("::view-transition"),
+            ).length,
+      ),
+    )
+    .toBe(0);
+  await page.getByRole("link", { name: "Phone Market" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toBeVisible();
+}
+
+async function openReceiptFromList(page: Page) {
+  await page.goto("/app/receipts");
+  await page.getByRole("link", { name: "Phone Market" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toBeVisible();
+}
+
+const withoutViewTransitions = (page: Page) =>
+  page.addInitScript(() => {
+    delete (Document.prototype as Partial<Document>).startViewTransition;
+  });
+
+/** Holds the page's own navigation responses for `pathname` (not prefetches) until released. */
+async function holdNavigation(page: Page, matches: (pathname: string) => boolean) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => matches(url.pathname),
+    async (route) => {
+      const headers = route.request().headers();
+      if (headers["rsc"] && !headers["next-router-prefetch"]) await held;
+      await route.continue();
+    },
+  );
+  return release;
+}
+
+test.describe("Back never gets stuck", () => {
+  for (const api of ["with", "without"]) {
+    test(`a double tap on Back steps back once, ${api} the View Transitions API`, async ({
+      page,
+    }) => {
+      if (api === "without") await withoutViewTransitions(page);
+      await openReceiptFromList(page);
+      await page.getByRole("link", { name: "Back to Receipts" }).dblclick();
+      await expectSettledOnReceipts(page);
+    });
+  }
+
+  test("Back while the receipt is still loading lands on Receipts", async ({ page }) => {
+    // Waits for the link's prefetch, so the tap commits the receipt's URL and app bar before its data.
+    const prefetched = page.waitForResponse(
+      (response) =>
+        response.url().includes(`/app/receipts/${receiptId}`) &&
+        Boolean(response.request().headers()["next-router-prefetch"]),
+    );
+    await page.goto("/app/receipts");
+    await prefetched;
+    const release = await holdNavigation(page, (path) => path.startsWith("/app/receipts/"));
+    await page.getByRole("link", { name: "Phone Market" }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/receipts/${receiptId}$`));
+    await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Back to Receipts" }).click();
+    release();
+    await expectSettledOnReceipts(page);
+  });
+
+  test("browser Back while Home is still loading returns to the receipt", async ({ page }) => {
+    await openReceiptFromList(page);
+    const release = await holdNavigation(page, (path) => path === "/app");
+    await tabBar(page).getByRole("link", { name: "Home" }).click();
+    await expect(page.locator('main [data-slot="skeleton"]').first()).toBeVisible();
+    await page.goBack();
+    release();
+    await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toBeVisible();
+    await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0);
+    await page.getByRole("link", { name: /^Back to / }).click();
+    await expectSettledOnReceipts(page);
+  });
+
+  test("after a reload, Back slides out by a link", async ({ page }) => {
+    await recordViewTransitions(page);
+    await openReceiptFromList(page);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Phone Market" })).toBeVisible();
+    await page.getByRole("link", { name: "Back to Receipts" }).click();
+    await expect
+      .poll(() => transitions(page))
+      .toContainEqual(expect.stringMatching(/old\(.+\) push-in 160$/));
+    await expectSettledOnReceipts(page);
+  });
+
+  test("without the View Transitions API, Back is a plain history step", async ({ page }) => {
+    await withoutViewTransitions(page);
+    await openReceiptFromList(page);
+    await page.getByRole("link", { name: "Back to Receipts" }).click();
+    await expectSettledOnReceipts(page);
+  });
 });
 
 test.describe("with reduced motion", () => {
