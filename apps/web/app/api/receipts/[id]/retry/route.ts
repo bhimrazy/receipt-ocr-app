@@ -34,7 +34,8 @@ async function retry(
   const startedAt = Date.now();
   const forbidden = crossOriginResponse(request);
   if (forbidden) return forbidden;
-  const [session, scope] = await Promise.all([getSession(), getActiveScope()]);
+  const session = await getSession();
+  const scope = await getActiveScope(session);
   if (!session || !scope) return jsonError(401, "Unauthorized");
   annotateCaller(event, { session, scope });
   const { id } = await params;

@@ -115,14 +115,14 @@ flowchart LR
   req[Request] --> proxy{"proxy.ts:<br/>session cookie?"}
   proxy -- "no, on /app or /admin" --> signin[Redirect to /sign-in]
   proxy -- yes --> session["getSession()<br/>reads the session row"]
-  session --> scope["resolveScope(user, preferred)<br/>query member"]
+  session --> scope["listMemberships(user)<br/>query member, once per request"]
   scope -- "membership found" --> ok[Scope: workspace, user, role]
   scope -- none --> heal["ensurePersonalWorkspace"]
   heal -- created --> ok
   heal -- "user is in no workspace" --> none[No-workspace screen]
 ```
 
-- `session.active_organization_id` is a preference. `resolveScope` picks that workspace if the user is still a member,
+- `session.active_organization_id` is a preference. `pickMembership` picks that workspace if the user is still a member,
   otherwise their oldest membership. Better Auth does not clear the preference on a removed member's other sessions,
   so trusting it would keep their access.
 - Banned users and revoked sessions fail `getSession` on the next request. The cookie cache is off in

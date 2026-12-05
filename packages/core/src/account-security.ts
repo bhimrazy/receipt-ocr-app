@@ -136,13 +136,16 @@ export const hasStrongFactor = (userId: string) =>
 /** Completed receipts this user scanned before the one-time "protect your receipts" prompt. */
 export const SECURITY_PROMPT_AFTER_RECEIPTS = 5;
 
-/**
- * True when the user has scanned at least SECURITY_PROMPT_AFTER_RECEIPTS receipts (any
- * workspace) and has no passkey. The caller checks two-step sign-in from the session.
- */
-export const securityPromptDue = (userId: string) =>
+/** What the security card and the nudge decide on, read in one statement. */
+export interface SecuritySignals {
+  passkeys: number;
+  /** Completed receipts in any workspace, counted up to SECURITY_PROMPT_AFTER_RECEIPTS. */
+  scanned: number;
+}
+
+export const loadSecuritySignals = (userId: string) =>
   Effect.flatMap(Db, ({ use }) =>
-    use(async (db) => {
+    use(async (db): Promise<SecuritySignals> => {
       const [row] = await db
         .select({
           passkeys: sql<number>`(select count(*)::int from ${passkey} p where p.user_id = ${userId})`,
@@ -151,9 +154,16 @@ export const securityPromptDue = (userId: string) =>
         .from(user)
         .where(eq(user.id, userId))
         .limit(1);
-      return Boolean(row && row.passkeys === 0 && row.scanned >= SECURITY_PROMPT_AFTER_RECEIPTS);
+      return row ?? { passkeys: 0, scanned: 0 };
     }),
   );
+
+/**
+ * True when the user has scanned at least SECURITY_PROMPT_AFTER_RECEIPTS receipts (any
+ * workspace) and has no passkey. The caller checks two-step sign-in from the session.
+ */
+export const securityPromptDue = (signals: SecuritySignals) =>
+  signals.passkeys === 0 && signals.scanned >= SECURITY_PROMPT_AFTER_RECEIPTS;
 
 const storesProviderToken = sql`(${account.accessToken} is not null or ${account.refreshToken} is not null
   or ${account.idToken} is not null or ${account.accessTokenExpiresAt} is not null

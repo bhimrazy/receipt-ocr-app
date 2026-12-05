@@ -183,7 +183,7 @@ several of them is in the [security audit](../reviews/2026-11-06-security-audit.
    Effect program from `packages/core` and map its typed error to a status code
    ([`runRoute`](../../apps/web/lib/http.ts)). Workflow logic lives in core so a future worker can reuse it.
 2. **Every receipt query is scoped to the caller's workspace.** The scope is resolved from `member` on every request,
-   not taken from the session ([`resolveScope`](../../packages/core/src/workspace.ts)).
+   not taken from the session ([`listMemberships`](../../packages/core/src/workspace.ts)).
 3. **Usage is an append-only ledger.** Quota, the global cap and cost read `ocr_rounds` and `ocr_calls`, so deleting
    a receipt or a workspace refunds nothing ([`usage.ts`](../../packages/core/src/usage.ts)).
 4. **Only the current attempt may write a result.** Completion and failure match on `status = 'processing'` and the

@@ -29,9 +29,8 @@ import { Toaster } from "@receipt-ocr/ui/components/toast";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getUsageSummary } from "@/lib/receipts";
-import { showSecurityPrompt } from "@/lib/security-prompt";
-import { runtime } from "@/lib/runtime";
-import { canManageAnyReceipt, hasStrongFactor } from "@receipt-ocr/core";
+import { getSecuritySignals, showSecurityPrompt } from "@/lib/security-prompt";
+import { canManageAnyReceipt } from "@receipt-ocr/core";
 import { Skeleton } from "@receipt-ocr/ui/components/skeleton";
 import { Suspense } from "react";
 
@@ -144,7 +143,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     mayNudge
       ? Promise.all([
           isSharedWorkspace(scope.organizationId),
-          runtime.runPromise(hasStrongFactor(session.user.id)),
+          // Two-step sign-in is off here (mayNudge), so a passkey is the only strong factor left.
+          getSecuritySignals(session.user.id).then((signals) => signals.passkeys > 0),
         ]).then(([shared, strong]) => shared && !strong)
       : false,
     showSecurityPrompt(session),
