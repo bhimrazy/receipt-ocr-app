@@ -1,0 +1,125 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+// A stand-in for React's per-request cache: one memo table per wrapped function, cleared to
+// start a new request.
+const memo: Map<string, unknown>[] = [];
+vi.mock("react", () => ({
+  cache: <A extends unknown[], R>(fn: (...args: A) => R) => {
+    const calls = new Map<string, unknown>();
+    memo.push(calls);
+    return (...args: A): R => {
+      const key = JSON.stringify(args);
+      if (!calls.has(key)) calls.set(key, fn(...args));
+      return calls.get(key) as R;
+    };
+  },
+}));
+
+let memberRows: { id: string; name: string; role: string; shared: boolean }[] = [];
+const selects = vi.fn();
+const chain = {
+  from: () => chain,
+  innerJoin: () => chain,
+  where: () => chain,
+  orderBy: async () => {
+    selects();
+    return memberRows;
+  },
+};
+vi.mock("@receipt-ocr/db", () => ({
+  createDb: () => ({ select: () => chain }),
+  asc: () => null,
+  eq: () => null,
+  sql: () => null,
+  member: {},
+  organization: {},
+}));
+
+const session = {
+  user: { id: "u_1", email: "a@example.test" },
+  session: { activeOrganizationId: "org_2" as string | null },
+};
+vi.mock("@/lib/auth", () => ({
+  authEnabled: true,
+  auth: { api: { getSession: async () => session } },
+}));
+vi.mock("@/lib/env", () => ({ authEnv: { databaseUrl: "postgres://test" } }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: vi.fn() }));
+vi.mock("next/navigation", () => ({ notFound: vi.fn(), redirect: vi.fn() }));
+vi.mock("@/lib/step-up-check", () => ({ loadAdminAccess: vi.fn() }));
+vi.mock("@/lib/plan-limits", () => ({ getAccountPlan: vi.fn(), getPlanTable: vi.fn() }));
+vi.mock("@/lib/log", () => ({ errorFields: () => ({}), logger: { error: vi.fn() } }));
+
+const heal = vi.fn();
+const signals = vi.fn();
+vi.mock("@receipt-ocr/core", () => ({
+  ensurePersonalWorkspace: () => "heal",
+  loadSecuritySignals: () => "signals",
+  securityPromptDue: (s: { passkeys: number; scanned: number }) =>
+    s.passkeys === 0 && s.scanned >= 5,
+}));
+vi.mock("@/lib/runtime", () => ({
+  runtime: { runPromise: async (effect: string) => (effect === "heal" ? heal() : signals()) },
+}));
+
+const { getActiveScope } = await import("@/lib/session");
+const { isSharedWorkspace, listWorkspaces } = await import("@/lib/workspaces");
+const { getSecuritySignals } = await import("@/lib/security-prompt");
+
+beforeEach(() => {
+  selects.mockClear();
+  heal.mockReset();
+  signals.mockReset();
+  for (const calls of memo) calls.clear();
+  session.session.activeOrganizationId = "org_2";
+  memberRows = [
+    { id: "org_1", name: "Personal", role: "owner", shared: false },
+    { id: "org_2", name: "Team", role: "admin", shared: true },
+  ];
+});
+
+describe("a signed-in render reads memberships once", () => {
+  it("serves the scope, the switcher list and the shared check from one query", async () => {
+    const scope = await getActiveScope();
+    const list = await listWorkspaces();
+    const shared = await Promise.all([isSharedWorkspace("org_2"), isSharedWorkspace("org_1")]);
+    expect(selects).toHaveBeenCalledTimes(1);
+    expect(scope).toEqual({ organizationId: "org_2", userId: "u_1", role: "admin" });
+    expect(list.map((w) => w.id)).toEqual(["org_1", "org_2"]);
+    expect(shared).toEqual([true, false]);
+  });
+
+  it("falls back to the oldest membership when the preferred workspace is gone", async () => {
+    session.session.activeOrganizationId = "org_gone";
+    expect(await getActiveScope()).toMatchObject({ organizationId: "org_1", role: "owner" });
+  });
+
+  it("creates the personal workspace for a user with none, then reads again", async () => {
+    const created = [{ id: "org_new", name: "Personal", role: "owner", shared: false }];
+    memberRows = [];
+    heal.mockImplementation(async () => {
+      memberRows = created;
+      return "org_new";
+    });
+    expect(await getActiveScope()).toMatchObject({ organizationId: "org_new" });
+    expect(await listWorkspaces()).toEqual(created);
+    expect(heal).toHaveBeenCalledTimes(1);
+    expect(selects).toHaveBeenCalledTimes(2);
+  });
+
+  it("has no scope when the workspace can't be created", async () => {
+    memberRows = [];
+    heal.mockResolvedValue(null);
+    expect(await getActiveScope()).toBeNull();
+  });
+});
+
+describe("passkeys are counted once per request", () => {
+  it("shares one read between the nudge and the card", async () => {
+    signals.mockResolvedValue({ passkeys: 0, scanned: 5 });
+    await Promise.all([getSecuritySignals("u_1"), getSecuritySignals("u_1")]);
+    expect(signals).toHaveBeenCalledTimes(1);
+  });
+});

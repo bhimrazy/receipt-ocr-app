@@ -448,7 +448,6 @@ From the [combined plan](plans/2026-11-06-combined-plan.md):
   - `db.pool_error` is only logged once core's Db layer is built; a process that has only built the auth pool logs
     nothing for an idle-client error.
   - A CI job against a real PgBouncer in transaction mode.
-  - Home still reads `member` three times and counts passkeys twice per render.
 - **From the [database review](reviews/2026-11-09-database-review.md)** (owner said go on D4 only so far): D1 backups
   (#131, then Supabase Pro at launch), D2 turn off the Supabase Data API and revoke `anon`/`authenticated` grants, D3
   retention and a purge job.

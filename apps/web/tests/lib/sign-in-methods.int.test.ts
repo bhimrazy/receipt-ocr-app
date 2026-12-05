@@ -238,7 +238,7 @@ describe.skipIf(!enabled)("sign-in methods", { timeout: 30_000 }, () => {
   });
 
   it("the one-time prompt is due after the fifth completed receipt, and not with a passkey", async () => {
-    const { securityPromptDue } = await import("@receipt-ocr/core");
+    const { loadSecuritySignals, securityPromptDue } = await import("@receipt-ocr/core");
     const { runtime } = await import("@/lib/runtime");
     const a = await newUser("prompt");
     const [membership] = await db
@@ -253,7 +253,7 @@ describe.skipIf(!enabled)("sign-in methods", { timeout: 30_000 }, () => {
           status,
         })),
       );
-    const due = () => runtime.runPromise(securityPromptDue(a.id));
+    const due = async () => securityPromptDue(await runtime.runPromise(loadSecuritySignals(a.id)));
     await scan("completed", 4);
     await scan("failed", 3);
     expect(await due()).toBe(false);

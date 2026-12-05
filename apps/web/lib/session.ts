@@ -1,10 +1,11 @@
 import "server-only";
-import { ensurePersonalWorkspace, resolveScope } from "@receipt-ocr/core";
-import { Effect } from "effect";
+import { ensurePersonalWorkspace } from "@receipt-ocr/core";
+import { asc, createDb, eq, member, organization, sql } from "@receipt-ocr/db";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { auth, authEnabled, type Session } from "./auth";
+import { authEnv } from "./env";
 import { REQUESTED_PATH_HEADER } from "./redirect";
 import { runtime } from "./runtime";
 import { loadAdminAccess } from "./step-up-check";
@@ -71,6 +72,43 @@ export async function requireAdminRole(): Promise<Session> {
   return session;
 }
 
+/** A workspace the signed-in user belongs to. */
+export interface Membership {
+  id: string;
+  name: string;
+  /** The signed-in user's role in it. */
+  role: string;
+  /** Someone besides the user is a member (the security nudge targets those). */
+  shared: boolean;
+}
+
+/**
+ * Every workspace the signed-in user belongs to, oldest membership first, read once per
+ * request: the active scope, the switcher and the shared-workspace checks all come from it.
+ * A user with none gets a personal workspace (self-heals a sign-up whose bootstrap failed).
+ */
+export const getMemberships = cache(async (): Promise<Membership[]> => {
+  const session = await getSession();
+  if (!session || !authEnv.databaseUrl) return [];
+  const db = createDb(authEnv.databaseUrl);
+  const read = () =>
+    db
+      .select({
+        id: organization.id,
+        name: organization.name,
+        role: member.role,
+        shared: sql<boolean>`exists (select 1 from member m2 where m2.organization_id = ${member.organizationId} and m2.user_id <> ${member.userId})`,
+      })
+      .from(member)
+      .innerJoin(organization, eq(organization.id, member.organizationId))
+      .where(eq(member.userId, session.user.id))
+      .orderBy(asc(member.createdAt));
+  const rows = await read();
+  if (rows.length > 0) return rows;
+  const created = await runtime.runPromise(ensurePersonalWorkspace(session.user));
+  return created ? read() : [];
+});
+
 /**
  * The workspace a request acts in, plus who is acting and their role.
  * Receipts are scoped to `organizationId`; `userId` is attribution only.
@@ -90,18 +128,18 @@ export interface ActiveScope {
 export const getActiveScope = cache(async (): Promise<ActiveScope | null> => {
   const session = await getSession();
   if (!session) return null;
-  const { user } = session;
-  const scope = await runtime.runPromise(
-    Effect.gen(function* () {
-      const scope = yield* resolveScope(user.id, session.session.activeOrganizationId);
-      if (scope) return scope;
-      // Self-heals a sign-up whose workspace bootstrap failed.
-      if (!(yield* ensurePersonalWorkspace(user))) return null;
-      return yield* resolveScope(user.id);
-    }),
-  );
+  // A stale preference falls back to the oldest remaining membership.
+  const memberships = await getMemberships();
+  const active =
+    memberships.find((m) => m.id === session.session.activeOrganizationId) ?? memberships[0];
+  if (!active) return null;
+  const scope: ActiveScope = {
+    organizationId: active.id,
+    userId: session.user.id,
+    role: active.role,
+  };
   const impersonatedBy = session.session.impersonatedBy;
-  return scope && impersonatedBy ? { ...scope, impersonatedBy } : scope;
+  return impersonatedBy ? { ...scope, impersonatedBy } : scope;
 });
 
 /**
