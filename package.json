@@ -37,6 +37,7 @@
     "bench:fixtures": "bun run --filter @receipt-ocr/bench fixtures",
     "bench:encode": "bun run --filter @receipt-ocr/bench encode",
     "bench:quality": "bun run --filter @receipt-ocr/bench quality",
+    "bench:segment": "bun run --filter @receipt-ocr/bench segment",
     "email:generate": "bun packages/email/scripts/generate.ts",
     "email:check": "bun packages/email/scripts/generate.ts --check",
     "email:preview": "bun scripts/email-preview.ts"

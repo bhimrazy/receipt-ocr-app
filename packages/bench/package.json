@@ -8,6 +8,7 @@
     "fixtures": "bun make-fixtures.mjs",
     "encode": "bun encode.mjs",
     "quality": "bun quality.ts",
+    "segment": "bun segment.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
