@@ -1,5 +1,6 @@
--- Hand-edited: the SET LOCAL lines and these comments. Numbered 0015 because #307 holds 0014; renumber at merge if
--- the order changes. A new, empty table: the locks are brief, and the FKs touch only "user".
+-- Hand-edited: the SET LOCAL lines and these comments. A new, empty table (its FKs touch only "user"), and the
+-- step_up_events -> session FK dropped: backups leave session data out, so a restore would fail on it. The column
+-- stays as a plain audit value. Both are catalog changes with brief locks.
 SET LOCAL lock_timeout = '3s';--> statement-breakpoint
 SET LOCAL statement_timeout = '30s';--> statement-breakpoint
 CREATE TABLE "backup_runs" (
@@ -35,6 +36,8 @@ CREATE TABLE "backup_runs" (
 );
 --> statement-breakpoint
 ALTER TABLE "backup_runs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "step_up_events" DROP CONSTRAINT "step_up_events_session_id_session_id_fk";
+--> statement-breakpoint
 ALTER TABLE "backup_runs" ADD CONSTRAINT "backup_runs_requested_by_user_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "backup_runs" ADD CONSTRAINT "backup_runs_deleted_by_user_id_fk" FOREIGN KEY ("deleted_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "backup_runs_requested_at_idx" ON "backup_runs" USING btree ("requested_at");--> statement-breakpoint

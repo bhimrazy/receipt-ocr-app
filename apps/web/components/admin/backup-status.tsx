@@ -2,7 +2,13 @@ import type { backupStatus } from "@receipt-ocr/core";
 import { Alert, AlertDescription, AlertTitle } from "@receipt-ocr/ui/components/alert";
 import type { Effect } from "effect";
 import Link from "next/link";
-import { BACKUP_RUNBOOK_URL, backupRunNote, formatAgo, formatSince } from "@/lib/backups";
+import {
+  BACKUP_RUNBOOK_URL,
+  backupRunNote,
+  formatAgo,
+  formatSince,
+  safeRunnerUrl,
+} from "@/lib/backups";
 import { formatDateTime } from "@/lib/format";
 
 export type BackupStatusSummary = Effect.Effect.Success<ReturnType<typeof backupStatus>>;
@@ -26,7 +32,8 @@ function lastRunSentence(status: BackupStatusSummary) {
 }
 
 function FailingBody({ status, now }: { status: BackupStatusSummary; now: Date }) {
-  const runnerUrl = status.lastFinished?.status === "failed" ? status.lastFinished.runnerUrl : null;
+  const runnerUrl =
+    status.lastFinished?.status === "failed" ? safeRunnerUrl(status.lastFinished.runnerUrl) : null;
   return (
     <>
       {lastRunSentence(status)}{" "}

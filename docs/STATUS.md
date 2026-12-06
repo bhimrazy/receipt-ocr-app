@@ -119,7 +119,7 @@ user onward we never squash again.** Details: [data layer](architecture/db.md#mi
 
 - Database backups and one restore check (CTO review 2026-12-05 P1-1). Built in #349
   ([plan](plans/2026-12-06-database-backups.md), [how it works](architecture/flows/backups.md)); done when the owner
-  has run migration `0015_backup_runs`, done the set-up ([section 11](production-environment.md#11-database-backups)),
+  has run migration `0014_backup_runs`, done the set-up ([section 11](production-environment.md#11-database-backups)),
   a Back up now passed, the owner-key check passed once and scheduled backups are on.
 
 ## Production to-dos (owner)
@@ -243,7 +243,7 @@ Daily database backups: #349 replaces the closed #131 (`ops/db-backups`); see La
 - #341 a correctly read AD date is kept over a Miti misread by a month or more.
 - #343 the Claude system prompt is cached; the benchmark has `--no-cache` for the A/B.
 
-Pending: #307 (migration `0014`, awaiting the owner's go).
+Pending: #349 (migration `0014`, awaiting the owner's go); #307 regenerates its migration after it.
 
 ## In flight
 
@@ -254,12 +254,12 @@ Open PRs (2026-12-06):
 - #345 steady live receipt outline in the camera. CI is green and a preview is up; waiting for the owner's phone test.
 - #342 benchmark image prep steps (crop, upright, enhance) and an on-device OCR hint; #340 prompt experiments v4-short
   and v4-nepal for the benchmark. Both are tooling for research that is paused (below).
-- #307 purge indexes (migration `0014`), per-table purge failures and the verification purge. Needs the owner's go to
+- #307 purge indexes (its migration is regenerated after #349's `0014`), per-table purge failures and the verification purge. Needs the owner's go to
   roll out. The purge handling could be split out and merged first.
 - #301 Dependabot bump of Postgres 18.7 to 19.0 (compose and CI images). Needs a decision on the major version.
 - #349 database backups with admin controls: a daily GitHub Actions run (pg_dump from an exported snapshot, age
   encryption to the owner's offline key, a separate R2 bucket with lock and lifecycle rules, a restore check every
-  run), `backup_runs` (migration `0015`, needs the owner's go; renumber if #307 merges first), Admin → Settings →
+  run), `backup_runs` and the `step_up_events.session_id` FK dropped (migration `0014`, needs the owner's go; #307 regenerates its migration after it), Admin → Settings →
   Database backups, an Operations banner and the `backup.overdue` alert. Off until set up. A size-drop warning is a
   later PR.
 

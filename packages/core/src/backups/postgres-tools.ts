@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { appendFile, writeFile } from "node:fs/promises";
 
 /**
- * `pg_dump`, `pg_restore` and a scratch Postgres for the restore drill, from the official image of
+ * `pg_dump`, `pg_restore` and a scratch Postgres for the restore check, from the official image of
  * the source's major version, run through Docker. A dump is only sure to load when `pg_dump` has the
  * server's major version, so the image is picked from the server's, never from what the host has.
  */
@@ -45,19 +45,64 @@ export interface PostgresTools {
   startScratch(): Promise<ScratchDatabase>;
 }
 
-type RunOptions = { env?: Record<string, string>; capture?: boolean };
+const MINUTE_MS = 60_000;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "host.docker.internal"]);
 
-/** Runs a command; stderr passes through (CI masks secrets in it), stdout is returned when captured. */
+/**
+ * The lines of a tool's stderr that are safe in a public CI log: the error lines themselves, cut
+ * short, without the DETAIL, CONTEXT, HINT, LINE or "Command was" lines, which can quote row values.
+ */
+export function publicErrorLines(stderr: string): string[] {
+  return stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /\b(error|fatal)\b/i.test(line))
+    .filter((line) => !/^(DETAIL|CONTEXT|HINT|LINE \d+|QUERY|Command was)\b/i.test(line))
+    .map((line) => (line.length > 200 ? `${line.slice(0, 200)}…` : line))
+    .slice(0, 5);
+}
+
+type RunOptions = {
+  env?: Record<string, string>;
+  capture?: boolean;
+  timeoutMs?: number;
+  /** A container to remove if the command times out: killing `docker run` leaves it running. */
+  container?: string;
+  /** Full stderr goes here (removed with the work directory); only `publicErrorLines` is printed. */
+  errorLog?: string;
+};
+
 function run(command: string, args: string[], code: string, options: RunOptions = {}) {
   return new Promise<string>((resolve, reject) => {
     const child = spawn(command, args, {
       env: { ...process.env, ...options.env },
-      stdio: ["ignore", options.capture ? "pipe" : "inherit", "inherit"],
+      stdio: ["ignore", options.capture ? "pipe" : "ignore", "pipe"],
     });
     let stdout = "";
+    let stderr = "";
+    let timedOut = false;
     child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
-    child.on("error", (cause) => reject(new BackupStepError(code, { cause })));
-    child.on("close", (exit) => (exit === 0 ? resolve(stdout) : reject(new BackupStepError(code))));
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        child.kill("SIGKILL");
+        if (options.container)
+          spawn("docker", ["rm", "-f", options.container], { stdio: "ignore" });
+      },
+      options.timeoutMs ?? 2 * MINUTE_MS,
+    );
+    child.on("error", (cause) => {
+      clearTimeout(timer);
+      reject(new BackupStepError(code, { cause }));
+    });
+    child.on("close", async (exit) => {
+      clearTimeout(timer);
+      if (exit === 0 && !timedOut) return resolve(stdout);
+      if (stderr && options.errorLog) await appendFile(options.errorLog, stderr).catch(() => {});
+      for (const line of publicErrorLines(stderr)) process.stderr.write(`backup: ${line}\n`);
+      reject(new BackupStepError(timedOut ? code.replace(/_failed$/, "_timeout") : code));
+    });
   });
 }
 
@@ -73,6 +118,18 @@ export function containerReachableUrl(url: string) {
   return parsed.toString();
 }
 
+/**
+ * The URL `pg_dump` connects with. A remote host is always verified (`verify-full`): against the
+ * given CA, or the system's. A local one (tests, compose) is left as it is.
+ */
+export function dumpUrl(sourceUrl: string, sslCaPath: string | null) {
+  const url = new URL(containerReachableUrl(sourceUrl));
+  if (LOCAL_HOSTS.has(url.hostname)) return url.toString();
+  url.searchParams.set("sslmode", "verify-full");
+  url.searchParams.set("sslrootcert", sslCaPath ?? "system");
+  return url.toString();
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function dockerPostgresTools(input: {
@@ -86,6 +143,7 @@ export function dockerPostgresTools(input: {
   // Files in the work directory are the caller's (mode 0600), so tools run as the caller.
   const user = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
   const mount = `${input.workDir}:/work`;
+  const errorLog = `${input.workDir}/tool-errors.log`;
 
   return {
     async dump({ sourceUrl, snapshot, file, schemas, excludeTableData }) {
@@ -93,23 +151,27 @@ export function dockerPostgresTools(input: {
         "--format=custom",
         "--compress=zstd",
         `--snapshot=${snapshot}`,
+        // Fail rather than wait behind a migration's lock for the whole job.
+        "--lock-wait-timeout=60s",
         `--file=/work/${file}`,
         ...schemas.map((schema) => `--schema=${schema}`),
         ...excludeTableData.map((table) => `--exclude-table-data=${table}`),
       ];
-      const url = new URL(containerReachableUrl(sourceUrl));
+      let caPath: string | null = null;
       if (input.sslCa) {
         const pem = input.sslCa.trim().replaceAll("\\n", "\n");
         await writeFile(`${input.workDir}/source-ca.pem`, pem, { mode: 0o600 });
-        url.searchParams.set("sslmode", "verify-full");
-        url.searchParams.set("sslrootcert", "/work/source-ca.pem");
+        caPath = "/work/source-ca.pem";
       }
+      const name = `backup-dump-${randomBytes(6).toString("hex")}`;
       // The URL goes in through the environment, never on a command line `ps` can show.
       await run(
         "docker",
         [
           "run",
           "--rm",
+          "--name",
+          name,
           "--user",
           user,
           "--add-host=host.docker.internal:host-gateway",
@@ -125,7 +187,12 @@ export function dockerPostgresTools(input: {
           ...args,
         ],
         "pg_dump_failed",
-        { env: { BACKUP_SOURCE_URL: url.toString() } },
+        {
+          env: { BACKUP_SOURCE_URL: dumpUrl(sourceUrl, caPath) },
+          timeoutMs: 20 * MINUTE_MS,
+          container: name,
+          errorLog,
+        },
       );
     },
 
@@ -147,12 +214,14 @@ export function dockerPostgresTools(input: {
           image,
         ],
         "scratch_start_failed",
-        { env: { POSTGRES_PASSWORD: password }, capture: true },
+        { env: { POSTGRES_PASSWORD: password }, capture: true, timeoutMs: 5 * MINUTE_MS, errorLog },
       );
-      const client = (args: string[], code: string, capture = false) =>
+      const client = (args: string[], code: string, capture = false, timeoutMs?: number) =>
         run("docker", ["exec", "--user", user, "-e", "PGPASSWORD", name, ...args], code, {
           env: { PGPASSWORD: password },
           capture,
+          timeoutMs,
+          errorLog,
         });
       const stop = () =>
         run("docker", ["rm", "-f", name], "scratch_stop_failed", { capture: true }).then(() => {});
@@ -201,6 +270,8 @@ export function dockerPostgresTools(input: {
               `/work/${dumpFile}`,
             ],
             "restore_failed",
+            false,
+            15 * MINUTE_MS,
           );
         },
         async queryValue(statement) {
@@ -219,6 +290,7 @@ export function dockerPostgresTools(input: {
             ],
             "drill_query_failed",
             true,
+            10 * MINUTE_MS,
           );
           return out.trim();
         },

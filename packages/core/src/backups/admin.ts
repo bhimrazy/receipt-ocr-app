@@ -6,7 +6,9 @@ import { annotateEvent } from "../telemetry/current";
 import { errorFields } from "../telemetry/redact";
 import { BackupBucket, missingBackupBucketEnv } from "./bucket";
 import { BackupDispatcher, backupDispatchConfigured } from "./dispatch";
+import { backupManifestKey } from "@receipt-ocr/storage";
 import {
+  BACKUP_REQUEST_COOLDOWN_MINUTES,
   backupDeleteRefusal,
   backupHealth,
   backupRunPhase,
@@ -18,9 +20,11 @@ import {
 } from "./policy";
 import {
   countKeptBackups,
+  failStaleRuns,
   findBackupRun,
   insertRequestedRun,
   isLiveRunConflict,
+  lastManualRequestAt,
   latestBackupRuns,
   listBackupRuns,
   markRunDeleted,
@@ -77,6 +81,7 @@ export const backupStatus = (now = new Date()) =>
       inFlight,
       health: backupHealth({
         scheduleEnabled: settings.scheduleEnabled,
+        enabledAt: settings.updatedAt,
         newestGood,
         lastFinished: latest.lastFinished,
         now,
@@ -128,6 +133,15 @@ export const requestBackupNow = (audit: AuditActor) =>
       });
     }
     const run = yield* transact(async (tx) => {
+      const now = new Date();
+      // A run a dead runner left in flight would hold the one-live-run index forever.
+      await failStaleRuns(tx, now);
+      const last = await lastManualRequestAt(tx);
+      if (last && now.getTime() - last.getTime() < BACKUP_REQUEST_COOLDOWN_MINUTES * 60_000) {
+        throw new Conflict({
+          message: `Back up now was pressed less than ${BACKUP_REQUEST_COOLDOWN_MINUTES} minutes ago. Try again shortly.`,
+        });
+      }
       const row = await insertRequestedRun(tx, audit.actor.id).catch((error: unknown) => {
         if (isLiveRunConflict(error)) {
           throw new Conflict({ message: "A backup is already running. Wait for it to finish." });
@@ -208,8 +222,9 @@ export const backupDownloadUrl = (runId: string, audit: AuditActor) =>
   });
 
 /**
- * Deletes a manual copy the retention rules allow, then marks the run deleted with its audit row.
- * The object goes first: if marking fails, deleting again is harmless (a missing key deletes fine).
+ * Deletes a manual copy the retention rules allow, with its manifest. The audit row is written
+ * first, so the delete can't land unrecorded; a `backups.delete_failed` row follows if it fails.
+ * A missing key deletes fine, so trying again after a partial failure is safe.
  */
 export const deleteBackup = (runId: string, audit: AuditActor) =>
   Effect.gen(function* () {
@@ -221,25 +236,31 @@ export const deleteBackup = (runId: string, audit: AuditActor) =>
     if (!run) return yield* new NotFound({ message: "That backup no longer exists." });
     const refusal = backupDeleteRefusal(run, { newestGoodRunId: newestGood?.id ?? null, now });
     if (refusal) return yield* new Conflict({ message: refusal });
-    const bucket = yield* BackupBucket;
-    yield* bucket
-      .remove(run.objectKey!)
-      .pipe(
-        Effect.catchIf(isLockedByBucket, () =>
-          Effect.fail(
-            new Conflict({ message: "The bucket's lock rule still protects this backup." }),
-          ),
-        ),
-      );
+    const entry = {
+      ...audit,
+      targetType: "backup" as const,
+      targetId: run.id,
+      targetLabel: run.objectKey,
+    };
+    yield* recordAudit({ ...entry, action: "backups.delete" });
     yield* annotateEvent({ backup: { run_id: run.id, tier: run.tier } });
-    yield* transact(async (tx) => {
-      await markRunDeleted(tx, run.id, { deletedBy: audit.actor.id, at: now });
-      await insertAudit(tx, {
-        ...audit,
-        action: "backups.delete",
-        targetType: "backup",
-        targetId: run.id,
-        targetLabel: run.objectKey,
-      });
-    });
+    const bucket = yield* BackupBucket;
+    yield* Effect.gen(function* () {
+      yield* bucket.remove(run.objectKey!);
+      yield* bucket.remove(backupManifestKey(run.objectKey!));
+      yield* use((db) => markRunDeleted(db, run.id, { deletedBy: audit.actor.id, at: now }));
+    }).pipe(
+      Effect.tapError((error) =>
+        recordAudit({
+          ...entry,
+          action: "backups.delete_failed",
+          metadata: { error: error._tag },
+        }).pipe(Effect.ignore),
+      ),
+      Effect.catchIf(isLockedByBucket, () =>
+        Effect.fail(
+          new Conflict({ message: "The bucket's lock rule still protects this backup." }),
+        ),
+      ),
+    );
   });

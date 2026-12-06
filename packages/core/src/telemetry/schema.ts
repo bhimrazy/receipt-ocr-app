@@ -295,7 +295,10 @@ export const EVENT_SCHEMA = {
       trigger: "token",
       /** `daily`, `weekly`, `monthly` or `manual`. */
       tier: "token",
-      /** `succeeded`, `failed`, or why a run didn't start (`schedule_off`, `not_configured`, `in_flight`). */
+      /**
+       * `backup.run`: `succeeded`, `failed`, or why it made no copy (`schedule_off`, `in_flight`).
+       * `backup.check` and `backup.overdue`: the health, `off`, `never`, `ok` or `overdue`.
+       */
       outcome: "token",
       /** The stage a run failed at (`dump`, `upload`, `drill`). */
       stage: "token",

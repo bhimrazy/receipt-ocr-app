@@ -5,6 +5,8 @@ import {
   backupRetentionDates,
   backupRunPhase,
   backupTierFor,
+  dueScheduledBackup,
+  lastScheduledBackup,
   nextScheduledBackup,
   type BackupRunState,
 } from "../../src/backups/policy";
@@ -31,8 +33,9 @@ describe("backupTierFor", () => {
     expect(backupTierFor("schedule", at("2026-11-01T21:15:00Z"))).toBe("monthly"); // a Sunday too
     expect(backupTierFor("schedule", at("2026-12-06T21:15:00Z"))).toBe("weekly");
     expect(backupTierFor("schedule", at("2026-12-07T21:15:00Z"))).toBe("daily");
-    // 23:30 on the 31st in Kathmandu is still the 31st in UTC.
-    expect(backupTierFor("schedule", at("2026-12-31T18:00:00Z"))).toBe("daily");
+    // A run GitHub starts after midnight counts for the day its slot was due.
+    expect(backupTierFor("schedule", at("2026-12-01T00:30:00Z"))).toBe("daily");
+    expect(backupTierFor("schedule", at("2026-12-01T21:20:00Z"))).toBe("monthly");
   });
 
   it("files every manual run as manual", () => {
@@ -62,8 +65,8 @@ describe("nextScheduledBackup", () => {
 describe("backupRunPhase", () => {
   const now = at("2026-12-03T12:00:00Z");
 
-  it("treats a run in flight for over 2 hours as failed", () => {
-    const requestedAt = new Date(now.getTime() - 3 * 3_600_000);
+  it("treats a run in flight for over an hour as failed", () => {
+    const requestedAt = new Date(now.getTime() - 61 * 60_000);
     expect(backupRunPhase(run({ status: "running", requestedAt }), now)).toBe("failed");
     expect(backupRunPhase(run({ status: "running", requestedAt: now }), now)).toBe("running");
   });
@@ -94,21 +97,43 @@ describe("backupDeleteRefusal", () => {
 });
 
 describe("backupHealth", () => {
-  const now = at("2026-12-06T12:00:00Z");
-  const hoursAgo = (h: number) => ({ finishedAt: new Date(now.getTime() - h * 3_600_000) });
+  const good = (iso: string) => ({ finishedAt: at(iso) });
+  const on = { scheduleEnabled: true, enabledAt: at("2026-11-01T00:00:00Z") };
 
-  it("is off, never, ok, failing or overdue", () => {
+  it("is off, never or ok while the newest slot isn't due yet", () => {
+    const now = at("2026-12-06T22:00:00Z"); // 45 min after today's 21:15: yesterday's slot is due
     expect(backupHealth({ scheduleEnabled: false, newestGood: null, now })).toBe("off");
-    expect(backupHealth({ scheduleEnabled: true, newestGood: null, now })).toBe("never");
-    expect(backupHealth({ scheduleEnabled: true, newestGood: hoursAgo(25), now })).toBe("ok");
+    expect(backupHealth({ scheduleEnabled: true, enabledAt: now, newestGood: null, now })).toBe(
+      "never",
+    );
+    expect(backupHealth({ ...on, newestGood: good("2026-12-05T21:20:00Z"), now })).toBe("ok");
+  });
+
+  it("counts a late run at the 23:45 check, and flags a copy older than the slot", () => {
+    const now = at("2026-12-06T23:45:00Z");
+    expect(backupHealth({ ...on, newestGood: good("2026-12-06T22:40:00Z"), now })).toBe("ok");
+    expect(backupHealth({ ...on, newestGood: good("2026-12-06T20:00:00Z"), now })).toBe("overdue");
+    expect(backupHealth({ ...on, newestGood: null, now })).toBe("overdue");
+  });
+
+  it("is failing when the newest run that ended failed but the slot is covered", () => {
+    const now = at("2026-12-06T23:45:00Z");
     expect(
       backupHealth({
-        scheduleEnabled: true,
-        newestGood: hoursAgo(2),
+        ...on,
+        newestGood: good("2026-12-06T21:20:00Z"),
         lastFinished: { status: "failed" },
         now,
       }),
     ).toBe("failing");
-    expect(backupHealth({ scheduleEnabled: true, newestGood: hoursAgo(27), now })).toBe("overdue");
+  });
+});
+
+describe("dueScheduledBackup and lastScheduledBackup", () => {
+  it("is the slot at least 2 hours old", () => {
+    expect(lastScheduledBackup(at("2026-12-06T21:15:00Z"))).toEqual(at("2026-12-06T21:15:00Z"));
+    expect(lastScheduledBackup(at("2026-12-06T21:14:00Z"))).toEqual(at("2026-12-05T21:15:00Z"));
+    expect(dueScheduledBackup(at("2026-12-06T23:15:00Z"))).toEqual(at("2026-12-06T21:15:00Z"));
+    expect(dueScheduledBackup(at("2026-12-06T23:14:00Z"))).toEqual(at("2026-12-05T21:15:00Z"));
   });
 });

@@ -7,6 +7,8 @@ import {
   formatAgo,
   formatBackupSize,
   formatSince,
+  safeRunnerUrl,
+  scheduleCopy,
 } from "@/lib/backups";
 
 const now = new Date("2026-12-06T12:00:00Z");
@@ -61,8 +63,10 @@ describe("backupRunNote", () => {
     expect(note({ failedStage: "verify", errorCode: "checksum_mismatch" })).toBe(
       "Checksum didn't match after upload",
     );
-    expect(note({ stale: true })).toBe("No result after 2 hours");
-    expect(note({ failedStage: "runner", errorCode: "timed_out" })).toBe("No result after 2 hours");
+    expect(note({ stale: true })).toBe("No result after 60 minutes");
+    expect(note({ failedStage: "runner", errorCode: "timed_out" })).toBe(
+      "No result after 60 minutes",
+    );
   });
 
   it("says who deleted a copy and when an expired one went", () => {
@@ -79,5 +83,19 @@ describe("backupDuration", () => {
   it("is the time from start to finish, or a dash until it ends", () => {
     expect(backupDuration({ startedAt: hoursAgo(1), finishedAt: hoursAgo(0.95) })).toBe("3 min");
     expect(backupDuration({ startedAt: hoursAgo(1), finishedAt: null })).toBe("–");
+  });
+});
+
+describe("safeRunnerUrl and scheduleCopy", () => {
+  it("links only GitHub run pages", () => {
+    expect(safeRunnerUrl("https://github.com/o/r/actions/runs/1")).toBe(
+      "https://github.com/o/r/actions/runs/1",
+    );
+    expect(safeRunnerUrl("javascript:alert(1)")).toBeNull();
+    expect(safeRunnerUrl("https://github.com.example.com/x")).toBeNull();
+  });
+
+  it("says the schedule in UTC and in Kathmandu", () => {
+    expect(scheduleCopy()).toEqual({ when: "Daily at 21:15 UTC", local: "03:00 in Kathmandu" });
   });
 });

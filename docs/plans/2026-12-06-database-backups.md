@@ -125,7 +125,7 @@ target type `backup`).
 - **Download**: a 5-minute signed URL for the encrypted file, as an attachment.
 - **Delete**: manual copies only, after their 1-day lock, and never the newest good backup. The row is kept, marked
   deleted, for the audit trail.
-- **Alerts**: a banner when backups are on and the last good one is older than 26 hours, or the last run failed; the
+- **Alerts**: a banner when backups are on and no good copy finished after the last due slot (21:15 UTC plus 2 hours of grace), or the last run failed; the
   newest drill result.
 
 ## Privacy and security
@@ -147,8 +147,8 @@ target type `backup`).
 - **`backup.run`**: one wide event per runner run (stage timings, sizes, tier, outcome, failed stage). The runner logs
   to the Actions log of a public repository, so it logs sizes and counts of tables, never row counts, hosts or keys.
 - **`backup.check`**: a daily job (23:45 UTC, after the 21:15 run) marks runs stuck in `requested` or `running` for
-  over 2 hours as failed (`timed_out`), and logs `backup.overdue` at error level when backups are on and the last good
-  one is older than 26 hours. An Axiom monitor on that event emails the owner. A red workflow run also emails.
+  over 60 minutes as failed (`timed_out`), and logs `backup.overdue` at error level when backups are on and no good
+  copy has finished since today's 21:15 UTC slot (a late run counts). An Axiom monitor on that event emails the owner. A red workflow run also emails.
 - **New telemetry fields** (field audit in the PR): a `backup` group of `run_id` (uuid), `trigger`, `tier`,
   `outcome`, `stage` (tokens), `dump_bytes`, `encrypted_bytes`, `tables` (ints) and `hours_since_success` (number).
   None can carry personal data.
@@ -159,7 +159,7 @@ target type `backup`).
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Table                                       | `backup_runs`                                                                                                                                                                                                                    |
 | Setting                                     | `app_settings` key `backups`, field `scheduleEnabled`                                                                                                                                                                            |
-| Database role (runner)                      | `backup_runner` (SELECT on the two schemas, INSERT/UPDATE on `backup_runs`, BYPASSRLS)                                                                                                                                           |
+| Database role (runner)                      | `backup_runner` (SELECT on the two schemas but MAINTAIN only on the five data-excluded tables, INSERT/UPDATE on `backup_runs`, BYPASSRLS)                                                                                        |
 | Runner env (GitHub environment `db-backup`) | `BACKUP_DATABASE_URL` (secret), `BACKUP_DATABASE_SSL_CA` and `BACKUP_ENCRYPTION_PUBLIC_KEYS` (variables), `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` |
 | App env (Vercel)                            | The same five `BACKUP_S3_*` (the app's own token), `BACKUP_GITHUB_TOKEN`, `BACKUP_GITHUB_REPOSITORY`                                                                                                                             |
 | Workflow                                    | `.github/workflows/db-backup.yml`, input `backup_run_id`                                                                                                                                                                         |
@@ -170,7 +170,7 @@ target type `backup`).
 
 ## Build order
 
-1. Migration: `backup_runs` (numbered `0015`; `0014` is held by #307, renumber at merge if needed).
+1. Migration `0014_backup_runs`: the `backup_runs` table, and the `step_up_events.session_id` foreign key dropped (session data is left out of backups, so a restore would fail on it; the column stays as an audit value). #307 regenerates its own migration after this one.
 2. Core: policy, settings, runs, bucket, dispatch, admin operations, runner, `backup.check` job; unit tests.
 3. Runner CLI and `.github/workflows/db-backup.yml`; `scripts/db-backup-role.sql`.
 4. Integration test against the compose (CI: service) Postgres and RustFS: run the real runner, list, download

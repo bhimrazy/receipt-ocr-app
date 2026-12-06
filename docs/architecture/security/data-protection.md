@@ -156,6 +156,11 @@ above, is encrypted with age to the owner's offline key (the app and the runner 
 own bucket, apart from the auth secret. Copies are kept 7 days, 4 weeks or 90 days by tier; deleted data leaves them
 as they expire and is not used meanwhile. Object storage has no second copy.
 
+The backup runner's role (`backup_runner`) can read the backed-up schemas but not those five tables: it has MAINTAIN
+on them instead of SELECT, which lets `pg_dump` lock them and dump their definitions while `select` is denied. The
+trade-off is that MAINTAIN also allows VACUUM, ANALYZE, REINDEX, CLUSTER and LOCK TABLE on them, so a leaked runner
+password could slow those tables, never read or change their rows ([`scripts/db-backup-role.sql`](../../../scripts/db-backup-role.sql)).
+
 ## Logs and telemetry
 
 - **Wide events** are built from a typed allowlist ([observability](../flows/observability.md)). A field is

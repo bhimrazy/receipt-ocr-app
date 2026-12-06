@@ -11,7 +11,7 @@ import {
   user,
   type DbClient,
 } from "@receipt-ocr/db";
-import { BACKUP_STALE_HOURS, type BackupTier, type BackupTrigger } from "./policy";
+import { BACKUP_STALE_MINUTES, type BackupTier, type BackupTrigger } from "./policy";
 
 /**
  * Reads and writes of `backup_runs`. Plain functions over a Drizzle client, so the app (through `Db`)
@@ -82,7 +82,7 @@ export async function latestBackupRuns(db: Client) {
     .select()
     .from(backupRuns)
     .where(inArray(backupRuns.status, ["succeeded", "failed"]))
-    .orderBy(desc(backupRuns.requestedAt))
+    .orderBy(desc(backupRuns.finishedAt))
     .limit(1);
   const [inFlight] = await db
     .select()
@@ -90,6 +90,22 @@ export async function latestBackupRuns(db: Client) {
     .where(inArray(backupRuns.status, ["requested", "running"]))
     .limit(1);
   return { lastFinished: lastFinished ?? null, inFlight: inFlight ?? null };
+}
+
+/** When Back up now last started a run, for its cooldown; a request GitHub refused doesn't count. */
+export async function lastManualRequestAt(db: Client) {
+  const [row] = await db
+    .select({ requestedAt: backupRuns.requestedAt })
+    .from(backupRuns)
+    .where(
+      and(
+        eq(backupRuns.trigger, "manual"),
+        sql`${backupRuns.failedStage} is distinct from 'dispatch'`,
+      ),
+    )
+    .orderBy(desc(backupRuns.requestedAt))
+    .limit(1);
+  return row?.requestedAt ?? null;
 }
 
 export async function findBackupRun(db: Client, id: string) {
@@ -198,7 +214,7 @@ export const recordRunFailure = (
 
 /** Closes runs a dead runner left in flight; returns how many. */
 export async function failStaleRuns(db: Client, now: Date) {
-  const cutoff = new Date(now.getTime() - BACKUP_STALE_HOURS * 60 * 60 * 1000);
+  const cutoff = new Date(now.getTime() - BACKUP_STALE_MINUTES * 60_000);
   const rows = await db
     .update(backupRuns)
     .set({ status: "failed", failedStage: "runner", errorCode: "timed_out", finishedAt: now })

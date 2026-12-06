@@ -1,7 +1,7 @@
 import { sql } from "@receipt-ocr/db";
 import { Effect } from "effect";
 import { z } from "zod";
-import { backupHealth, BACKUP_OVERDUE_HOURS } from "../../backups/policy";
+import { backupHealth } from "../../backups/policy";
 import { failStaleRuns, newestGoodBackup } from "../../backups/runs";
 import { readBackupSettings } from "../../backups/settings";
 import { Db } from "../../services";
@@ -56,8 +56,8 @@ export const scheduleBackupCheck = () =>
 
 /**
  * Closes runs a dead runner left in flight, then raises `backup.overdue` (error level, for the
- * alert) when scheduled backups are on and the newest good one is older than 26 hours, or none was
- * made in the 26 hours since they were turned on.
+ * alert) when scheduled backups are on and no good copy has finished since today's 21:15 UTC slot
+ * (a late run counts). It runs at 23:45 UTC, after the slot's grace.
  */
 export const backupCheck: JobDefinition<BackupCheckPayload, Db> = {
   kind: BACKUP_CHECK,
@@ -78,16 +78,19 @@ export const backupCheck: JobDefinition<BackupCheckPayload, Db> = {
             await newestGoodBackup(db),
           ] as const,
       );
-      const health = backupHealth({ scheduleEnabled: settings.scheduleEnabled, newestGood, now });
+      const health = backupHealth({
+        scheduleEnabled: settings.scheduleEnabled,
+        enabledAt: settings.updatedAt,
+        newestGood,
+        now,
+      });
       const sinceHours = (from: Date | null | undefined) =>
         from ? Math.round(((now.getTime() - from.getTime()) / 3_600_000) * 10) / 10 : undefined;
-      const overdue =
-        health === "overdue" ||
-        (health === "never" && (sinceHours(settings.updatedAt) ?? 0) > BACKUP_OVERDUE_HOURS);
+      const overdue = health === "overdue";
       yield* annotateEvent({
         count: timedOut,
         backup: {
-          outcome: overdue ? "overdue" : health,
+          outcome: health,
           ...(newestGood?.finishedAt
             ? { hours_since_success: sinceHours(newestGood.finishedAt) }
             : {}),

@@ -1,5 +1,5 @@
 {
-  "id": "9c432268-98fb-4e19-9dea-646b9dc0080d",
+  "id": "55c64171-ae09-48bc-9b6e-d9a170ed5f32",
   "prevId": "7a26ecf7-7dfe-4d05-ae72-74eaebdb3d1e",
   "version": "7",
   "dialect": "postgresql",
@@ -2791,19 +2791,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "step_up_events_session_id_session_id_fk": {
-          "name": "step_up_events_session_id_session_id_fk",
-          "tableFrom": "step_up_events",
-          "tableTo": "session",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

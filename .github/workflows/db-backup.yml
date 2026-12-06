@@ -51,7 +51,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
 
       # GitHub masks a secret only as stored; the pooler's user carries the project ref, so mask the URL's
-      # decoded user, password and host too before anything can print them.
+      # decoded user (and the ref after its dot), password and host too before anything can print them.
       - name: Mask the database URL's parts
         env:
           BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
@@ -61,12 +61,10 @@ jobs:
             if (!raw) process.exit(0);
             let url;
             try { url = new URL(raw); } catch { console.log("::error::BACKUP_DATABASE_URL is not a URL."); process.exit(1); }
-            for (const part of [url.username, url.password, url.hostname]) {
-              if (!part) continue;
-              let decoded = part;
-              try { decoded = decodeURIComponent(part); } catch {}
-              console.log(`::add-mask::${decoded}`);
-            }
+            const decode = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
+            const user = decode(url.username);
+            const parts = [user, user.split(".").slice(1).join("."), decode(url.password), url.hostname];
+            for (const part of parts) if (part) console.log(`::add-mask::${part}`);
           '
 
       - name: Back up, upload, restore check

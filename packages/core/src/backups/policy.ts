@@ -25,20 +25,46 @@ export const BACKUP_RETENTION: Record<BackupTier, { keepDays: number; lockDays: 
   manual: { keepDays: 7, lockDays: 1 },
 };
 
-/** With backups on, the newest good backup older than this raises `backup.overdue`. */
-export const BACKUP_OVERDUE_HOURS = 26;
+/**
+ * A scheduled slot is due this long after its start: room for GitHub's late start and the 30-minute
+ * job. Until then the previous slot is the one a good backup must follow.
+ */
+export const BACKUP_SLOT_GRACE_HOURS = 2;
 
-/** A run still `requested` or `running` after this is treated as dead (the CI job's limit is 30 min). */
-export const BACKUP_STALE_HOURS = 2;
+/** A run still `requested` or `running` after this is dead: the CI job stops at 30 minutes. */
+export const BACKUP_STALE_MINUTES = 60;
+
+/** Back up now waits this long after the previous request, so repeated clicks don't queue runs. */
+export const BACKUP_REQUEST_COOLDOWN_MINUTES = 5;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
-/** The tier a run is filed under, from its trigger and its start (UTC). */
+/** The newest scheduled start at or before `at`. */
+export function lastScheduledBackup(at: Date): Date {
+  const today = Date.UTC(
+    at.getUTCFullYear(),
+    at.getUTCMonth(),
+    at.getUTCDate(),
+    BACKUP_SCHEDULE.hourUtc,
+    BACKUP_SCHEDULE.minuteUtc,
+  );
+  return new Date(today <= at.getTime() ? today : today - DAY_MS);
+}
+
+/** The newest slot a good backup must have followed by `now`. */
+export const dueScheduledBackup = (now: Date) =>
+  lastScheduledBackup(new Date(now.getTime() - BACKUP_SLOT_GRACE_HOURS * HOUR_MS));
+
+/**
+ * The tier a run is filed under. A scheduled run goes by the day of its slot (UTC), so one that
+ * GitHub starts after midnight still counts for the day it was due.
+ */
 export function backupTierFor(trigger: BackupTrigger, startedAt: Date): BackupTier {
   if (trigger === "manual") return "manual";
-  if (startedAt.getUTCDate() === 1) return "monthly";
-  if (startedAt.getUTCDay() === 0) return "weekly";
+  const slot = lastScheduledBackup(startedAt);
+  if (slot.getUTCDate() === 1) return "monthly";
+  if (slot.getUTCDay() === 0) return "weekly";
   return "daily";
 }
 
@@ -81,14 +107,14 @@ export type BackupRunState = {
 
 /**
  * What a run is now: the stored status, with time applied and deletion. A run still in flight after
- * `BACKUP_STALE_HOURS` is failed (its runner died), as `backup.check` will record it.
+ * `BACKUP_STALE_MINUTES` is failed (its runner died), as `backup.check` will record it.
  */
 export type BackupRunPhase =
   "requested" | "running" | "succeeded" | "failed" | "expired" | "deleted";
 
 export const isStaleInFlight = (run: BackupRunState, now: Date) =>
   (run.status === "requested" || run.status === "running") &&
-  now.getTime() - run.requestedAt.getTime() > BACKUP_STALE_HOURS * HOUR_MS;
+  now.getTime() - run.requestedAt.getTime() > BACKUP_STALE_MINUTES * 60_000;
 
 export function backupRunPhase(run: BackupRunState, now: Date): BackupRunPhase {
   if (run.deletedAt) return "deleted";
@@ -126,19 +152,24 @@ export function backupDeleteRefusal(
 
 /**
  * Health of the backups as a whole, for the panel, the Operations alarm and `backup.check`.
- * `failing`: on, and the newest run that ended failed, though a good copy is under 26 hours old.
+ * `overdue`: on since before the due slot, and no good copy finished after it (a late run counts).
+ * `failing`: on, and the newest run that ended failed, though the due slot is covered.
  */
 export type BackupHealth = "off" | "never" | "ok" | "overdue" | "failing";
 
 export function backupHealth(input: {
   scheduleEnabled: boolean;
+  /** When the setting was last saved; a slot before it wasn't due. */
+  enabledAt?: Date | null;
   newestGood: { finishedAt: Date | null } | null;
   lastFinished?: { status: BackupStatus } | null;
   now: Date;
 }): BackupHealth {
   if (!input.scheduleEnabled) return "off";
-  if (!input.newestGood?.finishedAt) return "never";
-  const age = input.now.getTime() - input.newestGood.finishedAt.getTime();
-  if (age > BACKUP_OVERDUE_HOURS * HOUR_MS) return "overdue";
+  const due = dueScheduledBackup(input.now);
+  const dueSinceEnabled = !input.enabledAt || input.enabledAt < due;
+  const finishedAt = input.newestGood?.finishedAt;
+  if (!finishedAt) return dueSinceEnabled ? "overdue" : "never";
+  if (finishedAt < due && dueSinceEnabled) return "overdue";
   return input.lastFinished?.status === "failed" ? "failing" : "ok";
 }

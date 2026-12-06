@@ -830,7 +830,7 @@ Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids
 
 **Unlocks:** a daily encrypted copy of the database in its own bucket, checked by a restore every time, and the
 **Admin → Settings → Database backups** page. Off until every step below is done. How it works:
-[backups](architecture/flows/backups.md). Do it after the `0015_backup_runs` migration has run on the database.
+[backups](architecture/flows/backups.md). Do it after the `0014_backup_runs` migration has run on the database.
 
 <details>
 <summary><b>1. The bucket</b> (Cloudflare R2)</summary>
@@ -881,7 +881,11 @@ Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids
    Supabase CA certificate, the same PEM as the app's `DATABASE_SSL_CA`).
 4. **Personal access tokens → Fine-grained → Generate:** repository access **only this repository**, permission
    **Actions: Read and write**, nothing else. This is `BACKUP_GITHUB_TOKEN` below; set a calendar reminder for its
-   expiry.
+   expiry. Its reach if it leaks: Actions write on this repository lets it start any workflow that has
+   `workflow_dispatch` (backups, and deploys of `main`; environments still gate their secrets), re-run or cancel
+   runs, and delete run logs. It can't read code or secrets or push. A GitHub App installed on this repository
+   only, with Actions write, would limit it the same way and give short-lived tokens; worth it if more than the
+   owner gets admin access.
 
 </details>
 

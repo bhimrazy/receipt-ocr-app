@@ -19,6 +19,7 @@ import {
   inArray,
   session,
   sql,
+  stepUpEvents,
   user,
 } from "@receipt-ocr/db";
 import {
@@ -38,9 +39,13 @@ import {
 } from "../../src/backups/admin";
 import { setBackupSchedule } from "../../src/backups/settings";
 import { BackupBucket } from "../../src/backups/bucket";
-import { BackupDispatcher } from "../../src/backups/dispatch";
+import { BackupDispatchError, BackupDispatcher } from "../../src/backups/dispatch";
 import { dockerPostgresTools } from "../../src/backups/postgres-tools";
-import { runBackup, type BackupManifest } from "../../src/backups/runner";
+import {
+  BACKUP_EXCLUDED_TABLE_DATA,
+  runBackup,
+  type BackupManifest,
+} from "../../src/backups/runner";
 import { Db } from "../../src/services";
 
 const enabled = process.env.INTEGRATION === "1";
@@ -57,8 +62,12 @@ const bucket: S3StorageConfig = {
 };
 
 const dispatched: string[] = [];
+let dispatchFails = false;
 const FakeDispatcher = Layer.succeed(BackupDispatcher, {
-  dispatch: (id: string) => Effect.sync(() => (dispatched.push(id), { runnerUrl: null })),
+  dispatch: (id: string) =>
+    dispatchFails
+      ? Effect.fail(new BackupDispatchError({ kind: "http-403" }))
+      : Effect.sync(() => (dispatched.push(id), { runnerUrl: null })),
 });
 const runtime = ManagedRuntime.make(Layer.mergeAll(Db.Live, BackupBucket.Live, FakeDispatcher));
 const run = <A, E>(effect: Effect.Effect<A, E, Db | BackupBucket | BackupDispatcher>) =>
@@ -68,6 +77,12 @@ const appDb = () => createDb(databaseUrl);
 const adminId = `backup-admin-${process.pid}`;
 const audit = { actor: { id: adminId, email: `${adminId}@example.com` }, ip: null };
 const runnerPassword = `runner-${process.pid}`;
+const sessionId = `backup-session-${process.pid}`;
+/** Moves Back up now's earlier presses out of its cooldown. */
+const pastCooldown = () =>
+  appDb().execute(
+    sql`update backup_runs set requested_at = requested_at - interval '10 minutes' where trigger = 'manual'`,
+  );
 const runnerUrl = () => {
   const url = new URL(databaseUrl);
   url.username = "backup_runner";
@@ -145,10 +160,18 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
       .values({ id: adminId, name: "Backup admin", email: audit.actor.email, emailVerified: true });
     // Session data is left out of every backup: the restore check must still pass with rows in it.
     await db.insert(session).values({
-      id: `backup-session-${process.pid}`,
+      id: sessionId,
       token: `backup-token-${process.pid}`,
       userId: adminId,
       expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    // It points at that session, whose row the backup leaves out: the restore must still load it.
+    await db.insert(stepUpEvents).values({
+      userId: adminId,
+      sessionId,
+      action: "admin.backups.run",
+      method: "totp",
+      outcome: "verified",
     });
   }, 60_000);
 
@@ -157,6 +180,7 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
     await db.delete(backupRuns);
     await db.delete(appSettings).where(eq(appSettings.key, "backups"));
     await db.delete(adminAuditLog).where(eq(adminAuditLog.actorId, adminId));
+    await db.delete(stepUpEvents).where(eq(stepUpEvents.userId, adminId));
     await db.delete(session).where(eq(session.userId, adminId));
     await db.delete(user).where(eq(user.id, adminId));
     await runtime.dispose();
@@ -194,7 +218,9 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
   it("runs a requested backup, and the owner's key restores the download", async () => {
     const runId = await run(requestBackupNow(audit));
     expect(dispatched).toEqual([runId]);
-    // A second request while this one waits is refused.
+    // A second press right away is refused; so is one while this run still waits.
+    await expect(run(requestBackupNow(audit))).rejects.toThrow(/less than 5 minutes/);
+    await pastCooldown();
     await expect(run(requestBackupNow(audit))).rejects.toThrow(/already running/);
 
     const result = await runner({ trigger: "manual", requestedRunId: runId });
@@ -204,6 +230,7 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
     expect(manifest.tier).toBe("manual");
     expect(manifest.tables["public.user"]).toBeGreaterThan(0);
     expect(manifest.tables).not.toHaveProperty("public.session");
+    expect(manifest.tables["public.step_up_events"]).toBeGreaterThan(0);
 
     const stored = JSON.parse(
       new TextDecoder().decode(await getObject(bucket, backupManifestKey(manifest.object))),
@@ -268,6 +295,9 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
       .where(eq(backupRuns.id, manual.id));
     await run(deleteBackup(manual.id, audit));
     await expect(getObject(bucket, manual.objectKey!)).rejects.toBeInstanceOf(ObjectNotFound);
+    await expect(getObject(bucket, backupManifestKey(manual.objectKey!))).rejects.toBeInstanceOf(
+      ObjectNotFound,
+    );
     const [after] = await db.select().from(backupRuns).where(eq(backupRuns.id, manual.id));
     expect(after!.deletedBy).toBe(adminId);
 
@@ -286,13 +316,77 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
     try {
       const result = await runner({ trigger: "schedule" });
       expect(result._tag).toBe("Left");
-      // Every app table has RLS on and no policies: the run record itself is refused.
+      // Every app table has RLS on and no policies, so reads would come back empty, not fail.
       expect(result._tag === "Left" && result.left).toMatchObject({
         stage: "claim",
-        code: "db_42501",
+        code: "role_without_bypassrls",
       });
     } finally {
       await db.execute(sql`alter role backup_runner bypassrls`);
     }
   }, 120_000);
+
+  it("can't read the tables whose data backups leave out", async () => {
+    const runnerDb = createDb(runnerUrl(), { max: 2, queryTimeoutMs: 10 * 60_000 });
+    await expect(runnerDb.$client.query("select token from session limit 1")).rejects.toMatchObject(
+      {
+        code: "42501",
+      },
+    );
+    await expect(
+      runnerDb.$client.query("select count(*) from step_up_events"),
+    ).resolves.toBeTruthy();
+  });
+
+  it("has no foreign key from a backed-up table into a table whose data is left out", async () => {
+    const { rows } = await appDb().$client.query<{ conname: string }>(
+      `select c.conname from pg_constraint c
+       where c.contype = 'f' and c.confrelid = any($1::text[]::regclass[])
+         and not c.conrelid = any($1::text[]::regclass[])`,
+      [BACKUP_EXCLUDED_TABLE_DATA],
+    );
+    expect(rows.map((r) => r.conname)).toEqual([]);
+  });
+
+  it("closes a run a dead runner left, so Back up now works again", async () => {
+    const db = appDb();
+    await pastCooldown();
+    await db.insert(backupRuns).values({
+      trigger: "manual",
+      tier: "manual",
+      status: "running",
+      requestedAt: new Date(Date.now() - 3 * 3_600_000),
+    });
+    const runId = await run(requestBackupNow(audit));
+    const [requested] = await db.select().from(backupRuns).where(eq(backupRuns.id, runId));
+    expect(requested!.status).toBe("requested");
+    const timedOut = await db
+      .select()
+      .from(backupRuns)
+      .where(eq(backupRuns.errorCode, "timed_out"));
+    expect(timedOut).toHaveLength(1);
+    await db
+      .update(backupRuns)
+      .set({ status: "failed", failedStage: "claim", errorCode: "test" })
+      .where(eq(backupRuns.id, runId));
+  });
+
+  it("closes a request GitHub refused, and the next press works", async () => {
+    const db = appDb();
+    await pastCooldown();
+    dispatchFails = true;
+    try {
+      await expect(run(requestBackupNow(audit))).rejects.toThrow(/GitHub didn't start/);
+    } finally {
+      dispatchFails = false;
+    }
+    const [refused] = await db
+      .select()
+      .from(backupRuns)
+      .where(eq(backupRuns.failedStage, "dispatch"));
+    expect(refused).toMatchObject({ status: "failed", errorCode: "http-403" });
+    // A refused request doesn't start the cooldown.
+    const runId = await run(requestBackupNow(audit));
+    expect(dispatched.at(-1)).toBe(runId);
+  });
 });

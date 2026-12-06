@@ -57,8 +57,14 @@ already in flight blocks another (`backup_runs_one_live_idx`).
 - **Who can write and delete:** the runner and the app each have a token scoped to the backup bucket. R2 bucket lock
   rules block deletes and overwrites per prefix for the tier's whole retention (1 day for manual copies), whatever
   the token. Lifecycle rules delete expired copies; the app never prunes.
-- **The runner's database role** (`backup_runner`) can read the two schemas and write only `backup_runs`. It has
-  BYPASSRLS, because every table has row-level security with no policies; without it the run fails at once.
+- **The runner's database role** (`backup_runner`) can read the two schemas, except the five data-excluded tables
+  (MAINTAIN, not SELECT: `pg_dump` can lock them and dump their definitions), and write only `backup_runs`. It has
+  BYPASSRLS, because every table has row-level security with no policies; without it the run fails at once
+  (`role_without_bypassrls`). No foreign key may point from a backed-up table into a data-excluded one, or the
+  restore fails; a test checks it (`step_up_events.session_id` lost its FK for this).
+- **Connections:** a remote database is always verified (`verify-full`, against `BACKUP_DATABASE_SSL_CA` or the
+  public CAs). `pg_dump` waits at most 60 s for a lock and each Docker step has a time limit. Tool errors print only
+  their first lines to the public log; the full text stays in the run's work directory, which is removed.
 
 ## Retention
 
@@ -76,8 +82,8 @@ Delete in the panel is offered only for a manual copy past its lock that isn't t
 ```mermaid
 flowchart LR
   drain["/api/jobs/drain"] -- "queues tomorrow's" --> check["backup.check<br/>23:45 UTC"]
-  check -- "runs in flight over 2 h" --> failed["backup_runs: failed, timed_out"]
-  check -- "on, and no good copy in 26 h" --> overdue["backup.overdue (error)<br/>→ Axiom monitor email"]
+  check -- "runs in flight over 60 min" --> failed["backup_runs: failed, timed_out"]
+  check -- "on, and no good copy since today's 21:15 slot" --> overdue["backup.overdue (error)<br/>→ Axiom monitor email"]
   runs[(backup_runs)] --> page["Database backups page"]
   runs --> ops["Operations banner"]
   runs --> summary["Settings summary"]

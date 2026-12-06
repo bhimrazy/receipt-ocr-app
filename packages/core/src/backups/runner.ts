@@ -56,8 +56,7 @@ export const BACKUP_EXCLUDED_TABLE_DATA = [
 
 const MIGRATIONS_TABLE = "drizzle.__drizzle_migrations";
 
-export type BackupStage =
-  "claim" | "snapshot" | "dump" | "encrypt" | "upload" | "verify" | "drill" | "record";
+export type BackupStage = "claim" | "dump" | "encrypt" | "upload" | "verify" | "drill" | "record";
 
 export class BackupStageFailed extends Data.TaggedError("BackupStageFailed")<{
   readonly stage: BackupStage;
@@ -98,6 +97,10 @@ export type BackupRunnerInput = {
   /** PEM of the CA that signs the source's certificate, when no public CA does (Supabase). */
   sslCa?: string;
   tools?: (serverMajor: number, workDir: string) => PostgresTools;
+  /** The bucket calls; tests swap them to fail an upload or change what comes back. */
+  objects?: { put: typeof putObject; get: typeof getObject };
+  /** Called once a run row is held, so the caller can close it if the process is stopped. */
+  onClaimed?: (runId: string) => void;
   now?: () => Date;
 };
 
@@ -121,16 +124,22 @@ export function rowCountStatement(tables: readonly string[]) {
   return `select json_object_agg(name, n) from (${parts.join(" union all ")}) c`;
 }
 
-/** Tables whose restored row counts differ from the source's; data-excluded tables must be empty. */
+const isExcluded = (table: string) =>
+  (BACKUP_EXCLUDED_TABLE_DATA as readonly string[]).includes(table);
+
+/**
+ * Tables whose restored row counts differ from the source's. The data-excluded tables are not
+ * counted on the source (the runner's role can't read them) and must be empty after the restore.
+ */
 export function rowCountMismatches(
   source: Record<string, number>,
   restored: Record<string, number>,
 ): string[] {
   const names = new Set([...Object.keys(source), ...Object.keys(restored)]);
-  const excluded = new Set<string>(BACKUP_EXCLUDED_TABLE_DATA);
   return [...names].sort().filter((name) => {
+    if (isExcluded(name)) return restored[name] !== 0;
     if (!(name in source) || !(name in restored)) return true;
-    return excluded.has(name) ? restored[name] !== 0 : source[name] !== restored[name];
+    return source[name] !== restored[name];
   });
 }
 
@@ -182,7 +191,10 @@ async function decryptToFile(ciphertext: Uint8Array, identity: string, to: strin
 
 type Snapshot = {
   serverVersionNum: number;
+  /** Row counts of the tables whose data is backed up. */
   tables: Record<string, number>;
+  /** Every table in the dump, the data-excluded ones included. */
+  tableCount: number;
 };
 
 /**
@@ -212,7 +224,7 @@ async function dumpInSnapshot(
     if (tables.length === 0) throw new BackupStepError("no_tables");
     const counts = (
       await client.query<{ counts: Record<string, string> }>(
-        `select (${rowCountStatement(tables)}) as counts`,
+        `select (${rowCountStatement(tables.filter((table) => !isExcluded(table)))}) as counts`,
       )
     ).rows[0]!.counts;
     await makeTools(Math.floor(version / 10_000), workDir).dump({
@@ -225,13 +237,15 @@ async function dumpInSnapshot(
     await client.query("commit");
     return {
       serverVersionNum: version,
+      tableCount: tables.length,
       tables: Object.fromEntries(Object.entries(counts).map(([name, n]) => [name, Number(n)])),
     };
   } catch (error) {
     await client.query("rollback").catch(() => {});
     throw error;
   } finally {
-    client.release();
+    // Its session settings (no timeouts, row security off) must not go back to the pool.
+    client.release(true);
   }
 }
 
@@ -259,6 +273,7 @@ export const runBackup = (input: BackupRunnerInput) =>
     const makeTools =
       input.tools ??
       ((serverMajor, workDir) => dockerPostgresTools({ serverMajor, workDir, sslCa: input.sslCa }));
+    const objects = input.objects ?? { put: putObject, get: getObject };
     const startedAt = now();
     const timings: Record<string, number> = {};
     const stage = <A>(name: BackupStage, body: () => Promise<A>) =>
@@ -275,6 +290,12 @@ export const runBackup = (input: BackupRunnerInput) =>
       });
 
     const claimed = yield* stage("claim", async () => {
+      // Without it, row-level security hides every row instead of failing: the setting would read
+      // as off and the run would skip in silence.
+      const { rows } = await input.db.$client.query<{ bypass: boolean }>(
+        "select rolsuper or rolbypassrls as bypass from pg_roles where rolname = current_user",
+      );
+      if (!rows[0]?.bypass) throw new BackupStepError("role_without_bypassrls");
       if (input.requestedRunId) {
         const run = await claimRequestedRun(input.db, input.requestedRunId, {
           startedAt,
@@ -306,20 +327,25 @@ export const runBackup = (input: BackupRunnerInput) =>
       return { outcome: "skipped", reason: claimed } satisfies BackupRunnerResult;
     }
     const run = claimed;
+    input.onClaimed?.(run.id);
     const objectKey = backupObjectKey(run.tier, startedAt, run.id);
-    const workDir = yield* stage("claim", () => mkdtemp(join(tmpdir(), "receipt-ocr-backup-")));
+    let workDir: string | undefined;
     let uploaded = false;
     let serverVersionNum: number | undefined;
 
     const body = Effect.gen(function* () {
-      const snapshot = yield* stage("dump", () => dumpInSnapshot(input, workDir, makeTools));
+      const snapshot = yield* stage("dump", async () => {
+        workDir = await mkdtemp(join(tmpdir(), "receipt-ocr-backup-"));
+        return dumpInSnapshot(input, workDir, makeTools);
+      });
+      const dir = workDir!;
       serverVersionNum = snapshot.serverVersionNum;
       const migrations = snapshot.tables[MIGRATIONS_TABLE] ?? 0;
       if (migrations === 0) {
         return yield* new BackupStageFailed({ stage: "dump", code: "no_migrations" });
       }
-      const dumpFile = join(workDir, "backup.dump");
-      const encryptedFile = join(workDir, "backup.dump.age");
+      const dumpFile = join(dir, "backup.dump");
+      const encryptedFile = join(dir, "backup.dump.age");
 
       // A one-off key for this run's drill; its private half never leaves this process. Of the
       // owner's kind, since age won't mix post-quantum and classic recipients in one file.
@@ -340,7 +366,7 @@ export const runBackup = (input: BackupRunnerInput) =>
       });
 
       yield* stage("upload", async () => {
-        await putObject(input.bucket, {
+        await objects.put(input.bucket, {
           key: objectKey,
           body: await readFile(encryptedFile),
           contentType: "application/octet-stream",
@@ -349,29 +375,25 @@ export const runBackup = (input: BackupRunnerInput) =>
       });
 
       const downloaded = yield* stage("verify", async () => {
-        const bytes = await getObject(input.bucket, objectKey);
+        const bytes = await objects.get(input.bucket, objectKey);
         if (sha256(bytes) !== encrypted.encryptedSha256)
           throw new BackupStepError("checksum_mismatch");
         return bytes;
       });
 
       yield* stage("drill", async () => {
-        await decryptToFile(downloaded, drillIdentity, join(workDir, "drill.dump"));
-        if ((await sha256File(join(workDir, "drill.dump"))) !== encrypted.dumpSha256) {
+        await decryptToFile(downloaded, drillIdentity, join(dir, "drill.dump"));
+        if ((await sha256File(join(dir, "drill.dump"))) !== encrypted.dumpSha256) {
           throw new BackupStepError("decrypted_checksum_mismatch");
         }
         await restoreDrill(
-          makeTools(Math.floor(snapshot.serverVersionNum / 10_000), workDir),
+          makeTools(Math.floor(snapshot.serverVersionNum / 10_000), dir),
           snapshot,
         );
       });
 
       const finishedAt = now();
-      const tables = Object.fromEntries(
-        Object.entries(snapshot.tables).filter(
-          ([name]) => !(BACKUP_EXCLUDED_TABLE_DATA as readonly string[]).includes(name),
-        ),
-      );
+      const tables = snapshot.tables;
       const manifest: BackupManifest = {
         format: 1,
         runId: run.id,
@@ -398,7 +420,7 @@ export const runBackup = (input: BackupRunnerInput) =>
         drill: { restored: true, rowCountsMatch: true },
       };
       yield* stage("record", async () => {
-        await putObject(input.bucket, {
+        await objects.put(input.bucket, {
           key: backupManifestKey(objectKey),
           body: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`),
           contentType: "application/json",
@@ -410,7 +432,7 @@ export const runBackup = (input: BackupRunnerInput) =>
           encryptedBytes: encrypted.encryptedBytes,
           dumpSha256: encrypted.dumpSha256,
           encryptedSha256: encrypted.encryptedSha256,
-          tableCount: Object.keys(snapshot.tables).length,
+          tableCount: snapshot.tableCount,
           migrationCount: migrations,
           postgresVersion: snapshot.serverVersionNum,
           ...backupRetentionDates(run.tier, finishedAt),
@@ -428,7 +450,7 @@ export const runBackup = (input: BackupRunnerInput) =>
           outcome: "succeeded",
           dump_bytes: encrypted.dumpBytes,
           encrypted_bytes: encrypted.encryptedBytes,
-          tables: Object.keys(snapshot.tables).length,
+          tables: snapshot.tableCount,
         },
       });
       return { outcome: "succeeded", runId: run.id, manifest } satisfies BackupRunnerResult;
@@ -464,6 +486,10 @@ export const runBackup = (input: BackupRunnerInput) =>
           });
         }),
       ),
-      Effect.ensuring(Effect.promise(() => rm(workDir, { recursive: true, force: true }))),
+      Effect.ensuring(
+        Effect.promise(() =>
+          workDir ? rm(workDir, { recursive: true, force: true }) : Promise.resolve(),
+        ),
+      ),
     );
   });

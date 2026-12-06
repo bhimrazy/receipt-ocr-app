@@ -313,14 +313,21 @@ person, with the offline key.
 The page, the Operations banner, the `backup.overdue` alert or a red **Database Backup** run says so.
 
 1. Open the run's GitHub log from the page (**View run**). The last line names the stage and code, e.g.
-   `failed at upload (s3_access_denied)`.
-2. By stage: `claim` or `dump` with `db_28p01`, the role's password changed (rerun the role script, update
-   `BACKUP_DATABASE_URL`); `db_42501`, the role lost BYPASSRLS or a grant (rerun the role script); `upload` or
-   `verify` with `s3_*`, the bucket token or bucket (R2 dashboard); `drill`, the copy didn't restore: keep the
-   previous copies, and treat it as a bug. `timed_out`, the job died: look for a cancelled run.
+   `failed at upload (s3_access_denied)`. Tool errors print only their first lines; the full text (which can quote
+   row values) never reaches the public log. To see it, run the runner locally (below).
+2. By code: `db_28p01`, the role's password changed (rerun the role script, update `BACKUP_DATABASE_URL`);
+   `role_without_bypassrls` or `db_42501`, the role lost BYPASSRLS or a grant (rerun the role script);
+   `pg_dump_timeout`, the dump waited more than 60 s for a lock (a migration?) or ran 20 minutes; `s3_*` at `upload`
+   or `verify`, the bucket token or bucket (R2 dashboard); `drill`, the copy didn't restore: keep the previous
+   copies, and treat it as a bug. `timed_out` (no result after 60 minutes) or `interrupted`, the job was cancelled
+   or died; `backup.check` and the next Back up now close such a run, so nothing needs cleaning up. A scheduled run
+   that is red with "another backup is in flight" made no copy: back up now once the other run has ended.
 3. Overdue with no failed run: GitHub disables scheduled workflows in a public repository after 60 days without
    activity. **Actions → Database Backup → Enable workflow.**
 4. **Back up now** from the page once fixed, and check it passes.
+
+To run it by hand (a full error log, or GitHub is down): with Docker and Bun, export the `db-backup` environment's
+values and `BACKUP_TRIGGER=manual`, then `bun run --filter @receipt-ocr/core backup:run`.
 
 ### Restore
 
@@ -340,17 +347,22 @@ Use the newest copy taken before the damage. Copies are on the page (Kept copies
 5. Run the role settings for the new database ([Database role settings](production-environment.md#database-role-settings))
    and compare row counts with the manifest's `tables`.
 6. Delete again what step 2 found, then point `DATABASE_URL` and `DIRECT_URL` at the new database and redeploy.
-   Everyone signs in again: sessions are not in backups.
-7. Write down what happened in `docs/reviews/`.
+   Everyone signs in again: sessions are not in backups. The restored database also holds the run that made the copy,
+   still marked running; the page shows it as failed ("No result after 60 minutes"), which is expected.
+7. Rerun `scripts/db-backup-role.sql` on the new database, and update `BACKUP_DATABASE_URL` if its host changed.
+8. Write down what happened in `docs/reviews/`.
 
 ### Monthly owner-key check
 
 The automatic check uses a one-off key, so it can't prove the offline key still opens the copies. Once a month:
 
 1. Download the newest copy from the page and decrypt it with the offline key (Restore, step 3).
-2. Restore it into a scratch database (`docker run -d -e POSTGRES_PASSWORD=x -p 55432:5432 postgres:17-alpine`, then
-   Restore, step 4, against `postgres://postgres:x@localhost:55432/postgres`) and compare counts with the manifest.
-3. Delete the decrypted file and the scratch database.
+2. Start a scratch Postgres that listens only on this machine, with a throwaway password:
+   `pw=$(openssl rand -hex 16); docker run -d --name backup-check -e POSTGRES_PASSWORD="$pw" -p 127.0.0.1:55432:5432
+postgres:17-alpine`.
+3. Restore into it (Restore, step 4, against `postgres://postgres:$pw@127.0.0.1:55432/postgres`) and compare counts
+   with the manifest's `tables`; the left-out tables (`session` and the others) are empty.
+4. `docker rm -f backup-check`, and delete the decrypted file.
 
 ## Rollback
 

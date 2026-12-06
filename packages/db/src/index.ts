@@ -842,7 +842,11 @@ export const stepUpEvents = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    sessionId: text("session_id").references(() => session.id, { onDelete: "set null" }),
+    /**
+     * The session the check ran in, as a plain audit value: no foreign key, because backups leave
+     * session data out and a restore must not trip over these rows.
+     */
+    sessionId: text("session_id"),
     /** What asked for the check, e.g. `account.delete`, `admin.user.ban`. */
     action: text("action").notNull(),
     method: text("method").notNull(), // totp | backup_code | passkey | email

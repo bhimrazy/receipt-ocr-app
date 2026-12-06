@@ -84,7 +84,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "0011_app_rate_limits",
       "0012_receipt_duplicates",
       "0013_storage_cap",
-      "0015_backup_runs",
+      "0014_backup_runs",
     ]);
   });
 

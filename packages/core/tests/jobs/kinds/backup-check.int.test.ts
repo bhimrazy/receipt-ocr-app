@@ -50,7 +50,7 @@ describe.skipIf(!enabled)("backup.check (integration)", () => {
     expect(row).toMatchObject({ status: "failed", failedStage: "runner", errorCode: "timed_out" });
   });
 
-  it("reports overdue when on and the newest good backup is over 26 hours old", async () => {
+  it("reports overdue when on and no good copy finished after the due slot", async () => {
     await db((d) =>
       d.insert(appSettings).values({
         key: "backups",
@@ -73,7 +73,7 @@ describe.skipIf(!enabled)("backup.check (integration)", () => {
     expect(await check()).toMatchObject({ health: "overdue", overdue: true });
   });
 
-  it("reports overdue when on for over 26 hours with no backup at all", async () => {
+  it("reports overdue when on since before the due slot with no backup at all", async () => {
     await db((d) =>
       d.insert(appSettings).values({
         key: "backups",
@@ -81,6 +81,29 @@ describe.skipIf(!enabled)("backup.check (integration)", () => {
         updatedAt: hoursAgo(27),
       }),
     );
-    expect(await check()).toMatchObject({ health: "never", overdue: true });
+    expect(await check()).toMatchObject({ health: "overdue", overdue: true });
+  });
+
+  it("counts a late run: a good copy that finished after the slot is not overdue", async () => {
+    await db((d) =>
+      d.insert(appSettings).values({
+        key: "backups",
+        value: { scheduleEnabled: true },
+        updatedAt: hoursAgo(100),
+      }),
+    );
+    await db((d) =>
+      d.insert(backupRuns).values({
+        trigger: "schedule",
+        tier: "daily",
+        status: "succeeded",
+        drillResult: "passed",
+        objectKey: "daily/late.dump.age",
+        requestedAt: hoursAgo(1),
+        finishedAt: hoursAgo(0.5),
+        expiresAt: new Date(Date.now() + 86_400_000),
+      }),
+    );
+    expect(await check()).toMatchObject({ health: "ok", overdue: false });
   });
 });

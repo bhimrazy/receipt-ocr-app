@@ -11,6 +11,8 @@ import {
   backupKindLabel,
   backupRunNote,
   formatBackupSize,
+  safeRunnerUrl,
+  scheduleCopy,
 } from "@/lib/backups";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { logPageRender } from "@/lib/page-event";
@@ -48,7 +50,7 @@ function toRow(run: BackupRunView): BackupRow {
     sha256: fileExists ? run.encryptedSha256 : null,
     canDownload: run.canDownload,
     canDelete: run.canDelete,
-    runnerUrl: run.phase === "failed" ? run.runnerUrl : null,
+    runnerUrl: run.phase === "failed" ? safeRunnerUrl(run.runnerUrl) : null,
   };
 }
 
@@ -115,6 +117,7 @@ export default async function AdminBackupsPage({ searchParams }: { searchParams:
       ? "Back up now needs BACKUP_GITHUB_TOKEN and BACKUP_GITHUB_REPOSITORY in the server environment."
       : null;
   const last = overview.lastFinished;
+  const schedule = scheduleCopy();
 
   return (
     <>
@@ -164,9 +167,9 @@ export default async function AdminBackupsPage({ searchParams }: { searchParams:
               <dl className="grid gap-4 px-4 py-3 text-sm sm:grid-cols-3">
                 <div>
                   <dt className="text-xs text-muted-foreground">When</dt>
-                  <dd className="mt-0.5">Daily at 21:15 UTC</dd>
+                  <dd className="mt-0.5">{schedule.when}</dd>
                   <dd className="text-xs text-muted-foreground">
-                    03:00 in Kathmandu. GitHub can start it a few minutes late.
+                    {schedule.local}. GitHub can start it a few minutes late.
                   </dd>
                 </div>
                 <div>

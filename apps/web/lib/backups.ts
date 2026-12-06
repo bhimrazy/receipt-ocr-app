@@ -1,4 +1,9 @@
-import type { BackupRunPhase, BackupRunView } from "@receipt-ocr/core";
+import {
+  BACKUP_SCHEDULE,
+  BACKUP_STALE_MINUTES,
+  type BackupRunPhase,
+  type BackupRunView,
+} from "@receipt-ocr/core";
 import { formatAge } from "@/components/admin/ops/format";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { repoUrl } from "@/lib/site";
@@ -88,7 +93,10 @@ export function backupRunNote(run: NoteFields): string {
     case "expired":
       return `Removed by the retention rules on ${formatDate(run.expiresAt)}`;
     case "failed":
-      if (run.stale || run.errorCode === "timed_out") return "No result after 2 hours";
+      if (run.errorCode === "interrupted") return "Stopped before it finished";
+      if (run.stale || run.errorCode === "timed_out") {
+        return `No result after ${BACKUP_STALE_MINUTES} minutes`;
+      }
       if (run.failedStage === "dispatch") return "GitHub didn't start it";
       if (run.errorCode === "checksum_mismatch") return "Checksum didn't match after upload";
       if (run.errorCode === "row_counts_differ") {
@@ -103,4 +111,25 @@ export function backupRunNote(run: NoteFields): string {
 export function backupDuration(run: Pick<BackupRunView, "startedAt" | "finishedAt">): string {
   if (!run.startedAt || !run.finishedAt) return "–";
   return formatAge((run.finishedAt.getTime() - run.startedAt.getTime()) / 1000);
+}
+
+/** A run's CI page, only when it is one: the link opens in a new tab from an admin page. */
+export const safeRunnerUrl = (url: string | null) =>
+  url?.startsWith("https://github.com/") ? url : null;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** "Daily at 21:15 UTC" and "03:00 in Kathmandu", from the schedule the workflow runs on. */
+export function scheduleCopy() {
+  const slot = new Date(Date.UTC(2026, 0, 1, BACKUP_SCHEDULE.hourUtc, BACKUP_SCHEDULE.minuteUtc));
+  const kathmandu = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kathmandu",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(slot);
+  return {
+    when: `Daily at ${pad(BACKUP_SCHEDULE.hourUtc)}:${pad(BACKUP_SCHEDULE.minuteUtc)} UTC`,
+    local: `${kathmandu} in Kathmandu`,
+  };
 }

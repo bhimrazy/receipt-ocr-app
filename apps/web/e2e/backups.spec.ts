@@ -32,7 +32,7 @@ async function adminPage(browser: Browser) {
   return { email, page };
 }
 
-/** A good scheduled copy from yesterday, and an older manual one past its 1-day lock. */
+/** A good scheduled copy from an hour ago (after any due slot), and an older manual one past its 1-day lock. */
 async function seedRuns() {
   await sql(async (db) => {
     await db`delete from backup_runs`;
@@ -40,8 +40,8 @@ async function seedRuns() {
     await db`insert into backup_runs (trigger, tier, status, requested_at, started_at, finished_at,
         object_key, encrypted_bytes, encrypted_sha256, drill_result, expires_at, locked_until)
       values
-      ('schedule', 'daily', 'succeeded', now() - interval '20 hours', now() - interval '20 hours',
-        now() - interval '20 hours' + interval '3 minutes', 'daily/e2e/a.dump.age', 4210000,
+      ('schedule', 'daily', 'succeeded', now() - interval '70 minutes', now() - interval '70 minutes',
+        now() - interval '70 minutes' + interval '3 minutes', 'daily/e2e/a.dump.age', 4210000,
         repeat('a', 64), 'passed', now() + interval '6 days', now() + interval '6 days'),
       ('manual', 'manual', 'succeeded', now() - interval '3 days', now() - interval '3 days',
         now() - interval '3 days' + interval '3 minutes', 'manual/e2e/b.dump.age', 4190000,
@@ -79,7 +79,7 @@ test("admin turns scheduled backups on and off, confirmed each time, and it is a
   await on.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByText("Scheduled backups are on.")).toBeVisible();
   await expect(page.getByText(/^On\. Next run/)).toBeVisible();
-  await expect(page.getByText(/^Last good backup 19 hours ago$/)).toBeVisible();
+  await expect(page.getByText(/^Last good backup 1 hour ago$/)).toBeVisible();
 
   await expect(on).toBeHidden();
   await schedule.getByRole("button", { name: "Turn off" }).click();
