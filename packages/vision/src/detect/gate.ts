@@ -1,0 +1,66 @@
+import { isConvex, quadArea, type Quad } from "../geometry";
+import { quadIoU } from "../stabilise/quad-iou";
+import type { Detection } from "./detect-quad";
+import { orderCorners } from "./outline";
+
+/*
+ * Combines a learned corner model with `detectQuad`. The model finds the paper far more often
+ * (bad outlines 90 to 29 of 364 real photos), but its own score says only that a document is
+ * present, not that the corners are right. Agreement with `detectQuad` does: at IoU 0.9 between
+ * the two, 154 of those 364 photos pass, 142 of them precise (IoU 0.9 or more with the hand-drawn
+ * paper) and none under 0.7. See docs/plans/2026-12-06-learned-corner-model.md.
+ */
+
+/** IoU between the model's quad and `detectQuad`'s at or above which the outline may be applied. */
+export const AGREE_IOU = 0.9;
+/** Below this the model reports no document; the lowest score on a real receipt photo was 0.53. */
+export const MODEL_MIN_SCORE = 0.5;
+/** A model quad covering less of the frame than this is not trusted as a receipt. */
+export const MODEL_MIN_COVER = 0.05;
+
+/** A corner model's answer: the quad (normalised, top-left first, clockwise) and its document score. */
+export type ModelCorners = { quad: Quad; score: number };
+/** `model` when a corner model's answer went into the gate; `classical` when `detectQuad` alone decided. */
+export type Detector = "model" | "classical";
+export type GatedDetection = Detection & { detector: Detector };
+
+const NONE: Detection = { quad: null, confidence: 0, level: "none" };
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+
+/**
+ * Eight numbers (x0, y0 ... x3, y3, normalised, any start corner and winding) as a quad inside
+ * the frame, in this package's order: the corner nearest the top-left first, then clockwise.
+ */
+export function quadFromCorners(xy: ArrayLike<number>): Quad {
+  const points = [0, 1, 2, 3].map((i) => ({ x: clamp01(xy[2 * i]!), y: clamp01(xy[2 * i + 1]!) }));
+  return orderCorners(points);
+}
+
+/**
+ * The outline and level to use for one frame or photo. With no model answer (not loaded,
+ * failed, or switched off) `classical` is used as it is. Otherwise the model's quad is the
+ * outline, and it is `apply` only when `classical` found nearly the same quad; `classical` alone
+ * never applies. A model answer that is no use (low score, not convex, too small) falls back to
+ * `classical`, held to `suggest`.
+ */
+export function gateDetections(
+  classical: Detection | null,
+  model: ModelCorners | null,
+): GatedDetection {
+  const base = classical ?? NONE;
+  if (!model) return { ...base, detector: "classical" };
+  const usable =
+    model.score >= MODEL_MIN_SCORE &&
+    isConvex(model.quad) &&
+    quadArea(model.quad) >= MODEL_MIN_COVER;
+  if (!usable) {
+    return { ...base, level: base.level === "apply" ? "suggest" : base.level, detector: "model" };
+  }
+  const agreement = base.quad ? quadIoU(model.quad, base.quad) : 0;
+  return {
+    quad: model.quad,
+    confidence: agreement,
+    level: agreement >= AGREE_IOU ? "apply" : "suggest",
+    detector: "model",
+  };
+}
