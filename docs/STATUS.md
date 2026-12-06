@@ -292,6 +292,10 @@ estimated cost (8,000 input tokens per page, 200 output tokens a second), told a
 reading low. No migration. Still open from P1-1: measure output tokens a second and seconds per line per model, and
 bound the item cap to what a step can emit.
 
+`maintenance.purge` goes on past a failing table (stopping after two in a row or 30 s) and purges `verification`
+(2026-12-03 database review P3-6). The purge indexes (migration `0014`, PR #307, to be regenerated under the next free
+number) wait for the owner's go; until then the purge works without them, only slower.
+
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
 
