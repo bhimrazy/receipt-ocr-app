@@ -155,16 +155,16 @@ target type `backup`).
 
 ## Names
 
-| Thing                                       | Name                                                                                                                                                                                      |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Table                                       | `backup_runs`                                                                                                                                                                             |
-| Setting                                     | `app_settings` key `backups`, field `scheduleEnabled`                                                                                                                                     |
-| Database role (runner)                      | `backup_runner` (SELECT on the two schemas, INSERT/UPDATE on `backup_runs`, BYPASSRLS)                                                                                                    |
-| Runner env (GitHub environment `db-backup`) | `BACKUP_DATABASE_URL`, `BACKUP_ENCRYPTION_PUBLIC_KEYS` (variable), `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` |
-| App env (Vercel)                            | The same five `BACKUP_S3_*` (the app's own token), `BACKUP_GITHUB_TOKEN`, `BACKUP_GITHUB_REPOSITORY`                                                                                      |
-| Workflow                                    | `.github/workflows/db-backup.yml`, input `backup_run_id`                                                                                                                                  |
-| Job kind                                    | `backup.check`                                                                                                                                                                            |
-| Code                                        | `packages/core/src/backups/`: `policy.ts`, `settings.ts`, `runs.ts`, `bucket.ts`, `dispatch.ts`, `admin.ts`, `runner.ts`                                                                  |
+| Thing                                       | Name                                                                                                                                                                                                                             |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Table                                       | `backup_runs`                                                                                                                                                                                                                    |
+| Setting                                     | `app_settings` key `backups`, field `scheduleEnabled`                                                                                                                                                                            |
+| Database role (runner)                      | `backup_runner` (SELECT on the two schemas, INSERT/UPDATE on `backup_runs`, BYPASSRLS)                                                                                                                                           |
+| Runner env (GitHub environment `db-backup`) | `BACKUP_DATABASE_URL` (secret), `BACKUP_DATABASE_SSL_CA` and `BACKUP_ENCRYPTION_PUBLIC_KEYS` (variables), `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` |
+| App env (Vercel)                            | The same five `BACKUP_S3_*` (the app's own token), `BACKUP_GITHUB_TOKEN`, `BACKUP_GITHUB_REPOSITORY`                                                                                                                             |
+| Workflow                                    | `.github/workflows/db-backup.yml`, input `backup_run_id`                                                                                                                                                                         |
+| Job kind                                    | `backup.check`                                                                                                                                                                                                                   |
+| Code                                        | `packages/core/src/backups/`: `policy.ts`, `settings.ts`, `runs.ts`, `bucket.ts`, `dispatch.ts`, `admin.ts`, `runner.ts`                                                                                                         |
 
 `BACKUP_S3_*` mirrors the app's `S3_*` names, so the two buckets read alike.
 
