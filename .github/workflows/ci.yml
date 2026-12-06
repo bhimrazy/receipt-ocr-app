@@ -69,7 +69,6 @@ jobs:
       - run: bun run check:deps
       - run: bun run email:check
       - run: bun run knip
-      - run: bun run audit
       # A schema change without its migration fails here. drizzle-kit generate diffs the schema
       # against the committed snapshots and never connects to a database.
       - name: Migrations match the schema
@@ -81,6 +80,18 @@ jobs:
             echo "::error::packages/db schema changed without a migration: run bun run db:generate and commit apps/web/drizzle."
             exit 1
           fi
+
+  # Its own job so a new advisory is one red check, not a failed lint job.
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - run: bun run audit
 
   # Static audit of the workflows (injection, excessive permissions, unpinned actions). Medium and up fails.
   zizmor:
@@ -508,7 +519,7 @@ jobs:
   # A matrix job reports failure when any leg fails, so both Postgres majors must pass.
   ci-ok:
     name: CI OK
-    needs: [changes, static, zizmor, checks, integration, e2e, e2e-turnstile, docker]
+    needs: [changes, static, audit, zizmor, checks, integration, e2e, e2e-turnstile, docker]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 2
