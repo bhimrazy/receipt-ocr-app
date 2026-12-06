@@ -1,4 +1,12 @@
-import { isConvex, type Detection, type Point, type Quad } from "@receipt-ocr/vision";
+import {
+  isConvex,
+  MATCH_IOU,
+  quadIoU,
+  SHUTTER_STEADY_MS,
+  type Detection,
+  type Point,
+  type Quad,
+} from "@receipt-ocr/vision";
 import { edgeNormal, slideEdge } from "./edges";
 import { defaultFilter, type Filter } from "./filters";
 
@@ -37,6 +45,43 @@ export function initialEdit(
   level: Detection["level"] = "none",
 ): EditState {
   return { rotation: 0, quad: detected ?? FULL_QUAD, detected, level, filter };
+}
+
+/** The steady outline the viewfinder showed when the shutter was pressed. */
+export type LiveOutline = { quad: Quad; sure: boolean };
+
+/** What the shutter takes from the steady outline: sure only if it has also held still. */
+export function liveFromSteady(steady: {
+  quad: Quad | null;
+  sure: boolean;
+  steadyMs: number;
+}): LiveOutline | null {
+  if (!steady.quad) return null;
+  return { quad: steady.quad, sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS };
+}
+
+/**
+ * The detection a camera photo starts from. The photo is the same video frame the user saw, so
+ * the steady outline maps onto it as it is. Dashed gives `suggest` (the photo starts whole, with
+ * the outline offered). Sure gives `apply` only if one more detection on the photo itself finds
+ * the same paper (IoU above MATCH_IOU): a receipt moved or removed since the last check, or a
+ * tap that shook the phone, leaves the photo whole. With no outline showing (null) the photo's
+ * own detection is used, held to `suggest`. `live` is undefined for photos not from the camera,
+ * which keep the plain detection. A level is never raised.
+ */
+export function startingDetection(
+  live: LiveOutline | null | undefined,
+  detect: () => Pick<Detection, "quad" | "level">,
+): Pick<Detection, "quad" | "level"> {
+  if (live === undefined) return detect();
+  if (live === null) {
+    const found = detect();
+    return { quad: found.quad, level: found.level === "apply" ? "suggest" : found.level };
+  }
+  if (!live.sure) return { quad: live.quad, level: "suggest" };
+  const found = detect().quad;
+  const agrees = found !== null && quadIoU(found, live.quad) > MATCH_IOU;
+  return { quad: live.quad, level: agrees ? "apply" : "suggest" };
 }
 
 /**

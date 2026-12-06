@@ -45,6 +45,18 @@ export {
   type PhotoIssue,
   type PhotoThresholds,
 } from "./quality/check";
+export { quadIoU } from "./stabilise/quad-iou";
+export {
+  createStabiliser,
+  interpolate,
+  MATCH_IOU,
+  quadDistance,
+  SHUTTER_STEADY_MS,
+  snapQuad,
+  type Stabiliser,
+  type StabiliserOptions,
+  type Steady,
+} from "./stabilise/stabiliser";
 export { exposure, type Exposure } from "./quality/exposure";
 export { glare, type Glare } from "./quality/glare";
 export { QUALITY_EDGE, toLuma, toRgba } from "./quality/luma";

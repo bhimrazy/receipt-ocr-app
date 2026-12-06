@@ -28,6 +28,7 @@ import {
   type LoupePlacement,
 } from "@/lib/capture/loupe";
 import { releaseCanvas, rotatedCanvas } from "@/lib/capture/render";
+import { DetectedGhost } from "./detected-ghost";
 
 /** Preview resolution: sharp enough on a phone, cheap to redraw on rotate. */
 const PREVIEW_PIXELS = 2_000_000;
@@ -322,6 +323,7 @@ export function CropEditor({
                 d={`M0 0H${box.width}V${box.height}H0Z M${polygon.replaceAll(" ", " L")}Z`}
                 fillRule="evenodd"
               />
+              <DetectedGhost edit={edit} height={box.height} width={box.width} />
               {/* A dark band under the emerald line keeps it visible on white paper. */}
               <polygon
                 className="fill-none stroke-background/80"
