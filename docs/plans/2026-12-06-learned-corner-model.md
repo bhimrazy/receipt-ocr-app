@@ -19,6 +19,10 @@ The weights are MIT (decision 60).
 > - The shared worker, and with it the session, is freed 30 s after the camera and the review sheet let go.
 > - Owner decisions L1 to L3 below were taken with the recommended defaults (L4 deferred), pending the owner's phone
 >   test.
+> - **L2 amended (owner, 2026-12-06):** no extra load on desktop. Library photos use the model only on a
+>   touch-capable device, or where the service worker already holds it; elsewhere the classical detector decides alone.
+> - After review: a stalled worker is restarted once, a stalled still photo fails alone, and a loaded model that gives
+>   no answer holds the classical outline to `suggest`. Prefetch also needs the connection not to be cellular.
 > - Measured on a local production build: see [ocr-local](../architecture/ocr-local.md#loading-and-caching).
 
 ## Why
@@ -157,6 +161,10 @@ starting crop came through the gate and `classical` when v2 alone decided (model
 the client, checked against our own values like the other crop fields. No PII. With `crop.outcome` and
 `crop.level` it measures how often an `apply` from the gate is kept, adjusted or dropped, which decides
 auto-capture (D5 of the steady-outline spec). No per-frame or load-time events.
+
+Added after review: `crop.fallback`, present when v2 alone decided, says why: `not_loaded` (loading or timed out),
+`failed`, `unsupported`, `save_data` or `desktop`. A fixed list, checked on the server like the other crop fields; no
+PII.
 
 ## Tests
 

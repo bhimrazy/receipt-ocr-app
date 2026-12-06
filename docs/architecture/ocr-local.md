@@ -127,7 +127,7 @@ outline worker, not in the OCR worker. How its answer is combined with the class
 
 ```mermaid
 flowchart TD
-  upload[/app/upload on a touch device/] -->|idle, Wi-Fi or 4g, no Save-Data| pre[low-priority prefetch of model.onnx and the WASM]
+  upload[/app/upload on a touch device/] -->|idle, 4g, not cellular, no Save-Data| pre[low-priority prefetch of model.onnx and the WASM]
   cam[camera opens] --> v2[classical outline from the first frame]
   cam --> w[outline worker] -->|first frame with a 224 px square| load[import the runtime chunk, fetch model at low priority, ORT fetches the WASM]
   load --> ready[model ready: gated outline]
@@ -146,13 +146,24 @@ flowchart TD
   JSEP, WebGPU or threaded variant is requested (checked in the network log of a production build).
 - Cache once. Both files are versioned or content-hashed and served `immutable` for a year. The service worker also
   keeps them in `receiptocr-models-v1`, cache-first: a later visit or the installed app downloads 0 bytes for them
-  even after the HTTP cache is evicted. Storing a new runtime hash drops the old one; on activation, model files the
-  new worker no longer lists are deleted. A checksum retry (`cache: "reload"`) goes past both caches and replaces the
-  stored copy.
+  even after the HTTP cache is evicted. On a miss the network response goes to the page at once and a copy is stored
+  in the background (`event.waitUntil`), so download progress and the runtime's streaming compile are unaffected. A
+  runtime binary is stored only as `application/wasm`. Storing a new runtime hash drops the old one; on activation,
+  model files the new worker no longer lists are deleted. A checksum retry (`cache: "reload"`) goes past both caches
+  and replaces the stored copy.
 - Prefetch only when cheap: on a coarse-pointer device where the camera works, in `requestIdleCallback`, when
-  `navigator.connection` reports Wi-Fi, Ethernet or `4g` and Save-Data is off. Safari has no `navigator.connection`,
-  so it loads on camera open. Desktops never prefetch. An open camera cancels a pending prefetch.
-- Skipped altogether, with the classical outline as before, where `unsupportedReason()` is not null or Save-Data is on.
+  `navigator.connection` reports a type of Wi-Fi, Ethernet or unknown (or none; never `cellular`), an effective type
+  of `4g`, and Save-Data off. Safari has no `navigator.connection`, so it loads on camera open. Desktops never
+  prefetch. An open camera cancels a pending prefetch.
+- Skipped altogether, with the classical outline as before, where `unsupportedReason()` is not null or Save-Data is
+  on, and for library photos on a device without touch (`(any-pointer: coarse)` false) unless the service worker
+  already holds the model, so a desktop upload downloads nothing extra.
+- A stall does not end the model for the session. A camera check that gets no answer in 2 s drops the worker, and
+  the next check starts a new one, once; after that the checks run the classical detector on the page. A still photo
+  that gets no answer (2 s for a loading model plus 2 s) fails alone and keeps the worker; the first photo in the
+  review sheet therefore waits 4 s at most. While the model is loaded, a frame or photo it did not answer is held to
+  `suggest`: the classical detector never applies alone. The crop telemetry says why the model had no part
+  (`crop.fallback`: `not_loaded`, `failed`, `unsupported`, `save_data` or `desktop`).
 - Bytes, first visit with nothing cached: the WASM (3.45 MB with brotli on Vercel, measured on 2026-12-04) and the
   model (1.82 MB raw; Vercel compresses octet-stream, about 1.6 MB with brotli), plus the 21 KB runtime chunk: about
   5.1 MB once. A device that used the receipt-to-CSV page already has the WASM. Locally, `next start` sent the WASM
