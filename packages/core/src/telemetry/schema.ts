@@ -284,6 +284,30 @@ export const EVENT_SCHEMA = {
     },
   },
 
+  /**
+   * A database backup: the runner's `backup.run`, the `backup.check` job and the admin actions. Ids,
+   * our own codes, sizes and counts of tables only; never row counts, hosts, keys or object names.
+   */
+  backup: {
+    group: {
+      run_id: "uuid",
+      /** `schedule` or `manual`. */
+      trigger: "token",
+      /** `daily`, `weekly`, `monthly` or `manual`. */
+      tier: "token",
+      /** `succeeded`, `failed`, or why a run didn't start (`schedule_off`, `not_configured`, `in_flight`). */
+      outcome: "token",
+      /** The stage a run failed at (`dump`, `upload`, `drill`). */
+      stage: "token",
+      dump_bytes: "int",
+      encrypted_bytes: "int",
+      /** Tables in the dump. */
+      tables: "int",
+      /** `backup.check`: hours since the newest good backup finished. */
+      hours_since_success: "number",
+    },
+  },
+
   error: { group: ERROR_FIELDS },
   /** Names of problems logged while this unit ran (`receipt.calls_not_recorded`). */
   notices: "tokens",

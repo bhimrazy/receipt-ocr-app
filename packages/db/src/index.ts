@@ -1010,11 +1010,15 @@ export function tlsOptions(connectionString: string, ca = process.env.DATABASE_S
 /** A pg pool with this app's limits and timeouts; `createDb` is the one caller outside tests. */
 export function createPool(
   connectionString: string,
-  { max = MAX_CONNECTIONS, queryTimeoutMs = QUERY_TIMEOUT_MS } = {},
+  {
+    max = MAX_CONNECTIONS,
+    queryTimeoutMs = QUERY_TIMEOUT_MS,
+    sslCa,
+  }: { max?: number; queryTimeoutMs?: number; sslCa?: string } = {},
 ) {
   const pool = new pg.Pool({
     Client: TimeoutClosingClient,
-    ...tlsOptions(connectionString),
+    ...tlsOptions(connectionString, sslCa ?? process.env.DATABASE_SSL_CA),
     max,
     idleTimeoutMillis: 20_000,
     // Also bounds the wait for a free client when all `max` are busy.
@@ -1028,10 +1032,11 @@ export function createPool(
   return pool;
 }
 
-export function createDb(databaseUrl: string) {
+/** `options` apply when the pool is first made for this URL (a CLI's own limits); later calls share it. */
+export function createDb(databaseUrl: string, options?: Parameters<typeof createPool>[1]) {
   const cached = pools.get(databaseUrl);
   if (cached) return cached;
-  const db = drizzle(createPool(databaseUrl), { schema });
+  const db = drizzle(createPool(databaseUrl, options), { schema });
   pools.set(databaseUrl, db);
   return db;
 }
