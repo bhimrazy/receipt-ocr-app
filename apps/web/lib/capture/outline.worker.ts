@@ -43,6 +43,7 @@ async function readyModel(wait: boolean) {
   ]);
 }
 
+let queue: Promise<unknown> = Promise.resolve();
 let frameCanvas: OffscreenCanvas | null = null;
 let squareCanvas: OffscreenCanvas | null = null;
 
@@ -69,8 +70,11 @@ async function corners(square: ImageBitmap, wait: boolean): Promise<ModelCorners
   const { canvas, data } = pixels(square, MODEL_SIZE, MODEL_SIZE, squareCanvas);
   squareCanvas = canvas;
   if (!data) return null;
+  // A camera check and a still photo can arrive together; the session runs one call at a time.
+  const run = queue.then(() => ready.run(data.data, MODEL_SIZE, MODEL_SIZE));
+  queue = run.catch(() => undefined);
   try {
-    return await ready.run(data.data, MODEL_SIZE, MODEL_SIZE);
+    return await run;
   } catch {
     // A model that fails once is not trusted again in this worker: checks go on with v2 alone.
     failed = true;
