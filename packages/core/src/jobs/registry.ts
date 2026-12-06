@@ -1,4 +1,5 @@
 import type { JobRegistry } from "./definition";
+import { backupCheck } from "./kinds/backup-check";
 import { billingApply } from "./kinds/billing-apply";
 import { billingRefundCheck } from "./kinds/billing-refund-check";
 import { contactReply } from "./kinds/contact-reply";
@@ -31,6 +32,7 @@ export const JOB_REGISTRY: JobRegistry<
     | typeof storageOrphanSweep
     | typeof receiptRecheck
     | typeof receiptFileSizeBackfill
+    | typeof backupCheck
   >
 > = {
   [receiptExtract.kind]: receiptExtract,
@@ -44,4 +46,5 @@ export const JOB_REGISTRY: JobRegistry<
   [storageOrphanSweep.kind]: storageOrphanSweep,
   [receiptRecheck.kind]: receiptRecheck,
   [receiptFileSizeBackfill.kind]: receiptFileSizeBackfill,
+  [backupCheck.kind]: backupCheck,
 };

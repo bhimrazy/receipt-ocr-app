@@ -1,4 +1,6 @@
 import { Layer } from "effect";
+import { BackupBucket } from "./backups/bucket";
+import { BackupDispatcher } from "./backups/dispatch";
 import { Billing } from "./billing/service";
 import { ContactReplyMailer } from "./jobs/kinds/contact-reply";
 import { SupportNotifyMailer } from "./jobs/kinds/support-notify";
@@ -13,6 +15,7 @@ import { WideEventLoggerLive } from "./telemetry/logger";
 export { RECEIPT_CATEGORIES, type ReceiptCategory } from "@receipt-ocr/ai/categories";
 export * from "./account-security";
 export * from "./analytics/index";
+export * from "./backups/index";
 export * from "./billing/index";
 export * from "./config";
 export * from "./connections";
@@ -49,6 +52,8 @@ export const makeAppLayer = (
     Ocr.Live,
     JobQueue.Live,
     Billing.Live,
+    BackupBucket.Live,
+    BackupDispatcher.Live,
     WideEventLoggerLive,
     mailers,
   ).pipe(Layer.provideMerge(Settings.Live), Layer.provideMerge(Db.Live));

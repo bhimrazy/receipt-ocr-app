@@ -1,4 +1,5 @@
 import {
+  DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -234,4 +235,54 @@ export async function signedGetUrl(
       signingDate: new Date(Math.floor(now / windowMs) * windowMs),
     },
   );
+}
+
+/**
+ * A database backup's object key: filed under its retention tier, so the bucket's lifecycle and lock
+ * rules can match by prefix. `<tier>/<YYYY-MM-DD>/receipt-ocr-<YYYYMMDDTHHMMSSZ>-<run id prefix>.dump.age`,
+ * dated in UTC. The run id prefix keeps two runs in one second apart.
+ */
+export function backupObjectKey(tier: string, startedAt: Date, runId: string) {
+  const iso = startedAt.toISOString();
+  const stamp = `${iso.slice(0, 19).replaceAll("-", "").replaceAll(":", "")}Z`;
+  return `${tier}/${iso.slice(0, 10)}/receipt-ocr-${stamp}-${runId.slice(0, 8)}.dump.age`;
+}
+
+/** The manifest written beside a backup once its restore drill passed. */
+export function backupManifestKey(objectKey: string) {
+  return objectKey.replace(/\.dump\.age$/, ".manifest.json");
+}
+
+/**
+ * Short-lived URL that downloads the object as `filename`, whatever its stored metadata says.
+ * Unlike `signedGetUrl`, it is signed at the current time, never reused, and never cached.
+ */
+export async function signedDownloadUrl(
+  config: S3StorageConfig,
+  key: string,
+  filename: string,
+  expiresIn = 300,
+) {
+  return getSignedUrl(
+    s3Client(config),
+    new GetObjectCommand({
+      Bucket: config.bucket,
+      Key: key,
+      ResponseContentType: "application/octet-stream",
+      ResponseCacheControl: "no-store",
+      ResponseContentDisposition: `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
+    }),
+    { expiresIn },
+  );
+}
+
+/** Deletes one key; deleting a key that doesn't exist succeeds. */
+export async function deleteObject(
+  config: S3StorageConfig,
+  key: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await s3Client(config).send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }), {
+    abortSignal: signal,
+  });
 }

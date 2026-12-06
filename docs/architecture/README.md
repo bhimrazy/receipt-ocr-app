@@ -70,6 +70,7 @@ flowchart LR
 | Axiom (any OTLP host) | Optional copy of the wide-event logs, as OTLP log records           | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`                     |
 | Sentry                | Optional error reports (server and browser), errors only            | `SENTRY_DSN`                                                                    |
 | PostHog               | Optional server-side product events (no browser SDK)                | `POSTHOG_KEY`, `POSTHOG_HOST`                                                   |
+| Backup bucket, GitHub | Daily encrypted database backups, run by a GitHub Actions workflow  | `BACKUP_S3_*`, `BACKUP_GITHUB_*` (see [backups](flows/backups.md))              |
 
 Every service except Postgres and auth is optional at runtime: without a Gemini key the app still serves history and
 exports, and without Resend mail is logged instead of sent. The full variable list is in
@@ -166,6 +167,7 @@ flowchart TD
 - [Data protection](security/data-protection.md): data classes, hashing and encryption, keys, retention, access and backups
 - [Admin operations and jobs](flows/admin-operations.md): charts, their sources, and the job actions
 - [Settings cache](flows/settings-cache.md)
+- [Database backups](flows/backups.md): the daily encrypted copy, its restore check, and the admin page
 - [Receipt dates and Bikram Sambat](dates.md): the stored date, the month table and its yearly update, the resolver
 - [CI, deployment and migrations](flows/deployment.md)
 - [ai.md](ai.md) (model boundary, prices), [db.md](db.md), [storage.md](storage.md), [email.md](email.md),

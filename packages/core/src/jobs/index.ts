@@ -3,6 +3,7 @@ export * from "./backoff";
 export * from "./billing-apply-job";
 export * from "./definition";
 export * from "./drain";
+export { BACKUP_CHECK, scheduleBackupCheck } from "./kinds/backup-check";
 export * from "./kinds/contact-reply";
 export { MAINTENANCE_PURGE, scheduleMaintenance } from "./kinds/maintenance-purge";
 export * from "./kinds/receipt-extract";
