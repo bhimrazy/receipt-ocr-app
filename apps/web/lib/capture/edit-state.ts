@@ -25,6 +25,8 @@ const detectedBy = ({ detector, fallback }: DetectedBy): DetectedBy => ({
  * image as shown, that is after `rotation`, so dragging never has to undo the rotation.
  */
 export type Rotation = 0 | 90 | 180 | 270;
+/** The quad a photo started on: the receipt's outline, or the whole photo. */
+export type CropStart = "outline" | "full";
 export type EditState = {
   rotation: Rotation;
   quad: Quad;
@@ -32,6 +34,8 @@ export type EditState = {
   detected: Quad | null;
   /** How sure detection was when the photo opened; fixed for the life of the edit. */
   level: Detection["level"];
+  /** Where the crop started; fixed for the life of the edit. */
+  start: CropStart;
   filter: Filter;
 } & DetectedBy;
 
@@ -54,7 +58,14 @@ export function initialEdit(
   filter: Filter = "original",
   level: Detection["level"] = "none",
 ): EditState {
-  return { rotation: 0, quad: detected ?? FULL_QUAD, detected, level, filter };
+  return {
+    rotation: 0,
+    quad: detected ?? FULL_QUAD,
+    detected,
+    level,
+    start: detected ? "outline" : "full",
+    filter,
+  };
 }
 
 /** A detection as a photo starts from it: the outline, its level, and which detector decided. */
@@ -106,20 +117,25 @@ export async function startingDetection(
 }
 
 /**
- * The edit a photo starts on, which is also what a photo nobody opens is uploaded with. It is
- * cropped only when detection is sure enough to apply the outline unseen; otherwise it is the
- * full image, with the outline offered through "Reset to detected".
+ * The edit a photo starts on. The unseen edit, which a photo nobody opens is uploaded with, is
+ * cropped only when detection is sure enough to apply the outline unseen. The shown edit, for the
+ * photo on screen, also starts on the outline when the corner model found it but the gate was not
+ * sure: the user sees it and can fix it. Otherwise the photo starts whole, and "Auto crop" applies
+ * the outline.
  */
 export function editFromDetection(
   detection: StartingDetection,
   rememberedFilter: Filter | null,
+  { shown = false }: { shown?: boolean } = {},
 ): EditState {
-  const apply = detection.level === "apply";
+  const onOutline =
+    detection.level === "apply" ||
+    (shown && detection.level === "suggest" && detection.detector === "model");
   const edit: EditState = {
-    ...initialEdit(detection.quad, defaultFilter(rememberedFilter, apply), detection.level),
+    ...initialEdit(detection.quad, defaultFilter(rememberedFilter, onOutline), detection.level),
     ...detectedBy(detection),
   };
-  return apply ? edit : fullImage(edit);
+  return onOutline ? edit : { ...fullImage(edit), start: "full" };
 }
 
 /** (x, y) in the old frame lands at (1 - y, x) after a quarter turn clockwise. */

@@ -37,6 +37,8 @@ export default function CameraSheet({
   onDone,
   onClose,
   onFallback,
+  leaving = false,
+  onShown,
 }: {
   open: boolean;
   /** Shots still allowed in this batch. */
@@ -46,6 +48,10 @@ export default function CameraSheet({
   onClose: () => void;
   /** Opens the phone's own camera app (file input with `capture`). */
   onFallback: () => void;
+  /** Done was pressed and the review is opening over this sheet; it is inert until unmounted. */
+  leaving?: boolean;
+  /** The sheet has finished fading in (on Retake, over the review). */
+  onShown?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const shutterRef = useRef<HTMLButtonElement>(null);
@@ -65,6 +71,18 @@ export default function CameraSheet({
   const [capturing, setCapturing] = useState(false);
   const [flash, setFlash] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const finished = useRef(false);
+  // The review's code is fetched while the camera is open, so it is usually ready at Done; a
+  // miss shows a spinner on Done once the wait is long enough to notice.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (open) void import("./review-sheet");
+  }, [open]);
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => setSlow(true), 300);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
 
   /** Stops the camera; touches no React state, so effects and handlers can both call it. */
   const stop = useCallback(() => {
@@ -171,6 +189,8 @@ export default function CameraSheet({
   }
 
   function finish() {
+    if (finished.current) return;
+    finished.current = true;
     stop();
     onDone(shots.map(({ blob, live }) => ({ blob, live })));
   }
@@ -197,7 +217,9 @@ export default function CameraSheet({
       // Pinned dark in either theme: a photo context, like the native camera.
       className="dark bg-background text-foreground"
       initialFocus={shutterRef}
+      inert={leaving}
       onClose={requestClose}
+      onShown={onShown}
       open={open}
       title="Camera"
     >
@@ -336,8 +358,16 @@ export default function CameraSheet({
           <span className="size-14 rounded-full bg-foreground transition-transform active:scale-90 motion-reduce:transition-none" />
         </button>
         <div className="flex justify-end">
-          <Button disabled={shots.length === 0} onClick={finish}>
-            <Check aria-hidden="true" />
+          <Button
+            aria-busy={leaving && slow ? true : undefined}
+            disabled={shots.length === 0}
+            onClick={finish}
+          >
+            {leaving && slow ? (
+              <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Check aria-hidden="true" />
+            )}
             Done
             {shots.length > 0 ? (
               <span className="font-mono tabular-nums">({shots.length})</span>

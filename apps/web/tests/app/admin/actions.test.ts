@@ -76,6 +76,16 @@ const calls: [string, () => Promise<unknown>][] = [
   ["checkConnectionsAction", () => actions.checkConnectionsAction()],
   ["checkChainProvidersAction", () => actions.checkChainProvidersAction({})],
   ["sendTestEmailAction", () => actions.sendTestEmailAction()],
+  ["setBackupScheduleAction", () => actions.setBackupScheduleAction({ enabled: true })],
+  ["requestBackupNowAction", () => actions.requestBackupNowAction()],
+  [
+    "downloadBackupAction",
+    () => actions.downloadBackupAction({ id: "0f9e8d7c-1111-4222-8333-444455556666" }),
+  ],
+  [
+    "deleteBackupAction",
+    () => actions.deleteBackupAction({ id: "0f9e8d7c-1111-4222-8333-444455556666" }),
+  ],
 ];
 
 /** Read-only checks; everything else is a mutation and needs a fresh step-up. */

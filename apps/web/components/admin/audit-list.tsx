@@ -32,6 +32,10 @@ const LABELS: Record<string, string> = {
   "connections.check": "Checked connections",
   "connections.test_email": "Sent test email",
   "support.status": "Changed support message status",
+  "backups.schedule": "Changed scheduled backups",
+  "backups.run_requested": "Requested a backup",
+  "backups.download": "Downloaded a backup",
+  "backups.delete": "Deleted a backup",
 };
 
 /** `<action>_failed` rows record a Better Auth call that failed after its audit row was written. */
@@ -121,6 +125,8 @@ function details(entry: AdminAuditEntry): string | null {
       const count = Number(meta.receipts ?? 0);
       return `${count} ${count === 1 ? "receipt" : "receipts"} to delete`;
     }
+    case "backups.schedule":
+      return meta.to ? "Turned on" : "Turned off";
     case "settings.plans":
       return planChanges(meta.from as Record<string, Policy>, meta.to as Record<string, Policy>);
     case "settings.ocr":
@@ -142,6 +148,7 @@ function targetHref(entry: AdminAuditEntry): string | null {
   if (entry.targetType === "workspace") return `/admin/workspaces/${entry.targetId}`;
   if (entry.targetType === "settings") return "/admin/settings";
   if (entry.targetType === "support") return "/admin/support?status=all";
+  if (entry.targetType === "backup") return "/admin/settings/backups?show=all";
   if (entry.targetType === "job")
     return entry.action === "job.rerun" || entry.action === "job.cancel"
       ? `/admin/jobs/${entry.targetId}`

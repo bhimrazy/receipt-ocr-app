@@ -1,6 +1,6 @@
 /**
  * Retention in `maintenance.purge` against real Postgres: sessions, step-up codes and events, finished jobs,
- * invitations, the admin audit log and stray provider tokens.
+ * invitations, verification rows, the admin audit log and stray provider tokens.
  * Skipped unless INTEGRATION=1.
  */
 import { randomUUID } from "node:crypto";
@@ -17,6 +17,7 @@ import {
   stepUpCodes,
   stepUpEvents,
   user,
+  verification,
 } from "@receipt-ocr/db";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -40,6 +41,7 @@ import {
   purgeExpiredSessions,
   purgeInvitations,
   purgeStepUpEvents,
+  purgeVerifications,
 } from "../../src/retention";
 import { Db } from "../../src/services";
 import { purgeStepUpCodes } from "../../src/step-up/store";
@@ -316,6 +318,32 @@ describe.skipIf(!enabled)("maintenance.purge retention against Postgres", () => 
     );
     expect(left.map((r) => r.id).sort()).toEqual([...kept].sort());
     await db((d) => d.delete(organization).where(eq(organization.id, orgId)));
+  });
+
+  it("deletes verification rows a day past expiry and keeps live or just-expired ones", async () => {
+    const seed = (expiresHoursAgo: number) =>
+      db((d) =>
+        d
+          .insert(verification)
+          .values({
+            id: `${tag}-v-${expiresHoursAgo}`,
+            identifier: `${tag}-v-${expiresHoursAgo}`,
+            value: randomUUID(),
+            expiresAt: new Date(Date.now() - expiresHoursAgo * 3_600_000),
+          })
+          .returning({ id: verification.id }),
+      ).then((rows) => rows[0]!.id);
+    const old = [await seed(25), await seed(24 * 60)];
+    const kept = [await seed(23), await seed(-24 * 30)];
+    expect(await run(purgeVerifications(500))).toBeGreaterThanOrEqual(2);
+    const left = await db((d) =>
+      d
+        .select({ id: verification.id })
+        .from(verification)
+        .where(inArray(verification.id, [...old, ...kept])),
+    );
+    expect(left.map((r) => r.id).sort()).toEqual([...kept].sort());
+    await db((d) => d.delete(verification).where(inArray(verification.id, kept)));
   });
 
   it("deletes admin audit entries after two years", async () => {

@@ -6,6 +6,8 @@ import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   arrowDelta,
   dragCorner,
+  FULL_QUAD,
+  initialEdit,
   moveEdge,
   nudgeCorner,
   nudgeEdge,
@@ -27,8 +29,8 @@ import {
   loupePosition,
   type LoupePlacement,
 } from "@/lib/capture/loupe";
+import { ease, GLIDE_MS, lerpQuad } from "@/lib/capture/glide";
 import { releaseCanvas, rotatedCanvas } from "@/lib/capture/render";
-import { DetectedGhost } from "./detected-ghost";
 
 /** Preview resolution: sharp enough on a phone, cheap to redraw on rotate. */
 const PREVIEW_PIXELS = 2_000_000;
@@ -37,6 +39,9 @@ const LOUPE_ZOOM = 2.8;
 const PAD = 22;
 /** Two 22 px corner targets plus a margin: shorter edges hide their pill and pointer target. */
 const MIN_EDGE_HANDLE = 96;
+
+/** Stands in for the edit while the photo is shown before its edit is ready; never drawn. */
+const NO_EDIT = initialEdit();
 
 type Handle = { kind: "corner" | "edge"; index: number };
 type Drag = Handle & { pointerId: number; start: Point; quad: Quad; target: HTMLElement };
@@ -52,16 +57,22 @@ function resizeCursor(angle: number) {
  * The image as it will be turned, with four draggable corners and four draggable sides. Pointer
  * events cover touch, pen and mouse; each handle is a button that arrow keys move (Shift for
  * bigger steps), and Escape cancels a drag.
+ *
+ * With no edit yet the photo shows as it is: no dimming, frame or handles. When the edit arrives
+ * or changes from outside (Use outline, Full image) the frame glides to the new corners; the edit
+ * itself changes at once. A change the editor made itself, by drag or key, is never delayed.
  */
 export function CropEditor({
   bitmap,
-  edit,
+  edit: editProp,
   onChange,
 }: {
   bitmap: ImageBitmap;
-  edit: EditState;
+  edit: EditState | null;
   onChange: (edit: EditState) => void;
 }) {
+  const ready = editProp !== null;
+  const edit = editProp ?? NO_EDIT;
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -76,6 +87,56 @@ export function CropEditor({
   const [active, setActive] = useState<Active | null>(null);
   // The edge selected from the keyboard, lit like a dragged one.
   const [keyEdge, setKeyEdge] = useState<number | null>(null);
+  // The corners drawn mid-glide; null when the frame is where the edit says.
+  const [glide, setGlide] = useState<Quad | null>(null);
+  const glideRef = useRef<Quad | null>(null);
+  const glideFrame = useRef(0);
+  const own = useRef<Quad | null>(null);
+  const seen = useRef({ quad: FULL_QUAD, rotation: 0, ready: false });
+
+  function stopGlide() {
+    cancelAnimationFrame(glideFrame.current);
+    if (glideRef.current === null) return;
+    glideRef.current = null;
+    setGlide(null);
+  }
+
+  function change(next: EditState) {
+    own.current = next.quad;
+    onChange(next);
+  }
+
+  useLayoutEffect(() => {
+    const before = seen.current;
+    seen.current = { quad: edit.quad, rotation: edit.rotation, ready };
+    if (!ready) return;
+    const arrived = !before.ready;
+    const moved =
+      edit.quad !== before.quad && edit.quad !== own.current && edit.rotation === before.rotation;
+    const from = arrived ? FULL_QUAD : (glideRef.current ?? before.quad);
+    const same = from.every((p, i) => p.x === edit.quad[i]!.x && p.y === edit.quad[i]!.y);
+    if (
+      (!arrived && !moved) ||
+      same ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      stopGlide();
+      return;
+    }
+    cancelAnimationFrame(glideFrame.current);
+    const start = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / GLIDE_MS);
+      const frame = progress >= 1 ? null : lerpQuad(from, edit.quad, ease(progress));
+      glideRef.current = frame;
+      setGlide(frame);
+      if (frame) glideFrame.current = requestAnimationFrame(step);
+    };
+    glideRef.current = from;
+    setGlide(from);
+    glideFrame.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(glideFrame.current);
+  }, [ready, edit.quad, edit.rotation]);
 
   // Measured before the first paint, so the handles never show at the stage's centre first.
   useLayoutEffect(() => {
@@ -208,6 +269,7 @@ export function CropEditor({
     event.preventDefault();
     // One drag at a time: a second finger does not take over.
     if (drag.current) return;
+    stopGlide();
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
     target.focus();
@@ -232,7 +294,7 @@ export function CropEditor({
         : moveEdge(edit, d.index, d.quad, delta, aspect);
     const placement = placeLoupe(focusOf(d, next.quad, finger), active?.placement ?? null);
     setActive({ kind: d.kind, index: d.index, finger, placement });
-    if (next !== edit) onChange(next);
+    if (next !== edit) change(next);
   }
 
   function endDrag(event: React.PointerEvent) {
@@ -250,13 +312,13 @@ export function CropEditor({
       drag.current = null;
       if (d.target.hasPointerCapture(d.pointerId)) d.target.releasePointerCapture(d.pointerId);
       setActive(null);
-      onChange({ ...edit, quad: d.quad });
+      change({ ...edit, quad: d.quad });
       return;
     }
     const step = arrowDelta(event.key, event.shiftKey);
     if (!step) return;
     event.preventDefault();
-    onChange(
+    change(
       handle.kind === "corner"
         ? nudgeCorner(edit, handle.index, step.dx, step.dy)
         : nudgeEdge(edit, handle.index, step.dx, step.dy, aspect),
@@ -280,11 +342,11 @@ export function CropEditor({
     );
   }
 
+  const drawn = glide ?? edit.quad;
   const px = (p: Point) => ({ x: p.x * box.width, y: p.y * box.height });
-  const polygon = edit.quad.map((p) => `${p.x * box.width},${p.y * box.height}`).join(" ");
+  const polygon = drawn.map((p) => `${p.x * box.width},${p.y * box.height}`).join(" ");
   const litEdge = active?.kind === "edge" ? active.index : keyEdge;
-  const lit =
-    litEdge === null ? null : [px(edit.quad[litEdge]!), px(edit.quad[(litEdge + 1) % 4]!)];
+  const lit = litEdge === null ? null : [px(drawn[litEdge]!), px(drawn[(litEdge + 1) % 4]!)];
 
   // Pinned dark in either theme, so the handles and dimming match the canvas loupe literals.
   return (
@@ -311,8 +373,8 @@ export function CropEditor({
           ref={canvasRef}
           role="img"
         />
-        {measured ? (
-          <>
+        {measured && ready ? (
+          <div className="absolute inset-0 motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-0">
             <svg
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 size-full overflow-visible"
@@ -323,7 +385,6 @@ export function CropEditor({
                 d={`M0 0H${box.width}V${box.height}H0Z M${polygon.replaceAll(" ", " L")}Z`}
                 fillRule="evenodd"
               />
-              <DetectedGhost edit={edit} height={box.height} width={box.width} />
               {/* A dark band under the emerald line keeps it visible on white paper. */}
               <polygon
                 className="fill-none stroke-background/80"
@@ -362,19 +423,19 @@ export function CropEditor({
             </svg>
             {/* Perimeter order for Tab: each corner, then the side that follows it. Corners
                 stack above sides, so a corner always wins where their targets overlap. */}
-            {edit.quad.map((p, i) => {
-              const mid = edgeMidpoint(edit.quad, i);
-              const angle = edgeAngle(edit.quad, i, box.width, box.height);
+            {drawn.map((p, i) => {
+              const mid = edgeMidpoint(drawn, i);
+              const angle = edgeAngle(drawn, i, box.width, box.height);
               const dragged = active?.kind === "edge" && active.index === i;
               const reachable =
-                dragged || edgeLength(edit.quad, i, box.width, box.height) >= MIN_EDGE_HANDLE;
+                dragged || edgeLength(drawn, i, box.width, box.height) >= MIN_EDGE_HANDLE;
               const selected = dragged || keyEdge === i;
               const row = i % 2 === 0;
               return (
                 <Fragment key={CORNER_NAMES[i]}>
                   <button
                     aria-describedby={cornerHint}
-                    aria-label={`${CORNER_NAMES[i]} corner, ${Math.round(p.x * 100)}% across, ${Math.round(p.y * 100)}% down`}
+                    aria-label={`${CORNER_NAMES[i]} corner, ${Math.round(edit.quad[i]!.x * 100)}% across, ${Math.round(edit.quad[i]!.y * 100)}% down`}
                     className={cn(
                       "absolute z-10 flex size-11 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full outline-none",
                       "cursor-grab active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
@@ -391,8 +452,8 @@ export function CropEditor({
                     aria-describedby={row ? rowHint : columnHint}
                     aria-label={
                       row
-                        ? `${EDGE_NAMES[i]} edge, ${Math.round(mid.y * 100)}% down`
-                        : `${EDGE_NAMES[i]} edge, ${Math.round(mid.x * 100)}% across`
+                        ? `${EDGE_NAMES[i]} edge, ${Math.round(edgeMidpoint(edit.quad, i).y * 100)}% down`
+                        : `${EDGE_NAMES[i]} edge, ${Math.round(edgeMidpoint(edit.quad, i).x * 100)}% across`
                     }
                     className={cn(
                       "group absolute flex size-11 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full outline-none",
@@ -428,7 +489,7 @@ export function CropEditor({
                 </Fragment>
               );
             })}
-          </>
+          </div>
         ) : null}
       </div>
       {loupeStyle ? (

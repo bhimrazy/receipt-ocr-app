@@ -131,6 +131,8 @@ export const EVENT_SCHEMA = {
       seen: "bool",
       /** `camera` (in-app), `camera_app` (the phone's camera app) or `library` (picked or dropped file). */
       source: "token",
+      /** The quad the photo started on: `outline` (the receipt we found) or `full` (the whole photo). Fixed by the starting rule, whatever the user then did. */
+      start: "token",
       /** `model` when the corner model's agreement gate set `level`; `classical` when the classical detector alone did. */
       detector: "token",
       /** Why the model had no part: `not_loaded`, `failed`, `unsupported`, `save_data` or `desktop`. Absent when it did. */
@@ -288,6 +290,33 @@ export const EVENT_SCHEMA = {
     },
   },
 
+  /**
+   * A database backup: the runner's `backup.run`, the `backup.check` job and the admin actions. Ids,
+   * our own codes, sizes and counts of tables only; never row counts, hosts, keys or object names.
+   */
+  backup: {
+    group: {
+      run_id: "uuid",
+      /** `schedule` or `manual`. */
+      trigger: "token",
+      /** `daily`, `weekly`, `monthly` or `manual`. */
+      tier: "token",
+      /**
+       * `backup.run`: `succeeded`, `failed`, or why it made no copy (`schedule_off`, `in_flight`).
+       * `backup.check` and `backup.overdue`: the health, `off`, `never`, `ok` or `overdue`.
+       */
+      outcome: "token",
+      /** The stage a run failed at (`dump`, `upload`, `drill`). */
+      stage: "token",
+      dump_bytes: "int",
+      encrypted_bytes: "int",
+      /** Tables in the dump. */
+      tables: "int",
+      /** `backup.check`: hours since the newest good backup finished. */
+      hours_since_success: "number",
+    },
+  },
+
   error: { group: ERROR_FIELDS },
   /** Names of problems logged while this unit ran (`receipt.calls_not_recorded`). */
   notices: "tokens",
@@ -295,6 +324,8 @@ export const EVENT_SCHEMA = {
   // Event-specific
   checks: "token_map",
   counts: "number_map",
+  /** maintenance.purge: the tables whose purge failed this run (`sessions`, `verifications`). */
+  failed_tables: "tokens",
   topic: "token",
   message_length: "int",
   delivered: "bool",

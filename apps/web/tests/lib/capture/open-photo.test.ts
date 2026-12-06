@@ -4,6 +4,32 @@ import { openPhoto } from "@/lib/capture/open-photo";
 const bitmap = () => ({ close: vi.fn() });
 
 describe("openPhoto", () => {
+  it("hands over the decoded bitmap before the edit is worked out", async () => {
+    const b = bitmap();
+    const order: string[] = [];
+    await openPhoto(
+      async () => b,
+      async () => {
+        order.push("edit");
+        return "edit";
+      },
+      () => false,
+      () => order.push("decoded"),
+    );
+    expect(order).toEqual(["decoded", "edit"]);
+  });
+
+  it("does not hand over a bitmap for a photo cancelled while it decoded", async () => {
+    const decoded = vi.fn();
+    await openPhoto(
+      async () => bitmap(),
+      async () => "edit",
+      () => true,
+      decoded,
+    );
+    expect(decoded).not.toHaveBeenCalled();
+  });
+
   it("returns the bitmap and its starting edit", async () => {
     const b = bitmap();
     await expect(

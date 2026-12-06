@@ -51,7 +51,63 @@ describe("editFromDetection", () => {
     expect(s.filter).toBe("enhance");
   });
 
-  it("starts an unsure outline on the full image, offered through Reset to detected", () => {
+  describe("which quad a photo starts on", () => {
+    const rows = [
+      {
+        name: "apply from the model",
+        d: { quad: detected, level: "apply", detector: "model" },
+        shown: "outline",
+        unseen: "outline",
+      },
+      {
+        name: "apply from the classical detector",
+        d: { quad: detected, level: "apply", detector: "classical" },
+        shown: "outline",
+        unseen: "outline",
+      },
+      {
+        name: "suggest from the model",
+        d: { quad: detected, level: "suggest", detector: "model" },
+        shown: "outline",
+        unseen: "full",
+      },
+      {
+        name: "suggest from the classical detector alone",
+        d: { quad: detected, level: "suggest", detector: "classical" },
+        shown: "full",
+        unseen: "full",
+      },
+      { name: "none", d: { quad: null, level: "none" }, shown: "full", unseen: "full" },
+    ] as const;
+    for (const row of rows) {
+      it(`${row.name}: shown ${row.shown}, unseen ${row.unseen}`, () => {
+        const shown = editFromDetection(row.d, null, { shown: true });
+        const unseen = editFromDetection(row.d, null);
+        expect(shown.start).toBe(row.shown);
+        expect(unseen.start).toBe(row.unseen);
+        expect(isFullFrame(shown.quad)).toBe(row.shown === "full");
+        expect(isFullFrame(unseen.quad)).toBe(row.unseen === "full");
+        // The default filter follows the starting crop.
+        expect(shown.filter).toBe(row.shown === "outline" ? "enhance" : "original");
+      });
+    }
+
+    it("keeps the found outline for Auto crop when the photo starts whole", () => {
+      const s = editFromDetection(
+        { quad: detected, level: "suggest", detector: "classical" },
+        null,
+        {
+          shown: true,
+        },
+      );
+      expect(resetToDetected(fullImage(s)).quad).toEqual(detected);
+      expect(fullImage(editFromDetection({ quad: detected, level: "apply" }, null)).start).toBe(
+        "outline",
+      );
+    });
+  });
+
+  it("starts an unsure outline on the full image, offered through Auto crop", () => {
     const s = editFromDetection({ quad: detected, level: "suggest" }, null);
     expect(isFullFrame(s.quad)).toBe(true);
     expect(s.filter).toBe("original");

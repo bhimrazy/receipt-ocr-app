@@ -3,6 +3,7 @@ import { PHOTO_CHECK_VERSION, PHOTO_ISSUES } from "@receipt-ocr/vision";
 import {
   CROP_DETECTORS,
   CROP_FALLBACKS,
+  CROP_STARTS,
   CROP_OUTCOMES,
   CROP_SOURCES,
   DETECTION_LEVELS,
@@ -26,6 +27,7 @@ const FIELDS = {
   cropLevel: "crop_level",
   cropSeen: "crop_seen",
   cropSource: "crop_source",
+  cropStart: "crop_start",
   cropDetector: "crop_detector",
   cropFallback: "crop_fallback",
   pcVersion: "pc_version",
@@ -52,6 +54,7 @@ export function setUploadInfo(form: FormData, info: UploadInfo | undefined) {
     form.set(FIELDS.cropLevel, info.crop.level);
     form.set(FIELDS.cropSeen, info.crop.seen ? "1" : "0");
     if (info.crop.source) form.set(FIELDS.cropSource, info.crop.source);
+    form.set(FIELDS.cropStart, info.crop.start);
     if (info.crop.detector) form.set(FIELDS.cropDetector, info.crop.detector);
     if (info.crop.fallback) form.set(FIELDS.cropFallback, info.crop.fallback);
   }
@@ -124,6 +127,7 @@ export function readUploadInfo(form: FormData): {
     level: string;
     seen: boolean;
     source?: string;
+    start?: string;
     detector?: string;
     fallback?: string;
   };
@@ -145,6 +149,7 @@ export function readUploadInfo(form: FormData): {
   const level = oneOf(DETECTION_LEVELS, form.get(FIELDS.cropLevel));
   const seen = form.get(FIELDS.cropSeen);
   const source = oneOf(CROP_SOURCES, form.get(FIELDS.cropSource));
+  const start = oneOf(CROP_STARTS, form.get(FIELDS.cropStart));
   const detector = oneOf(CROP_DETECTORS, form.get(FIELDS.cropDetector));
   const fallback = oneOf(CROP_FALLBACKS, form.get(FIELDS.cropFallback));
   const photoCheck = readPhotoCheck(form);
@@ -158,6 +163,7 @@ export function readUploadInfo(form: FormData): {
             level,
             seen: seen === "1",
             ...(source ? { source } : {}),
+            ...(start ? { start } : {}),
             ...(detector ? { detector } : {}),
             ...(fallback ? { fallback } : {}),
           },

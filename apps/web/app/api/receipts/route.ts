@@ -56,8 +56,8 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
   // Session and workspace come before the body: an anonymous client must not
   // make the server buffer up to MAX_UPLOAD_BYTES (security audit L1).
   const session = await getSession();
-  const scope = await getActiveScope(session);
   if (!session) return discardBody(request, jsonError(401, "Unauthorized"));
+  const scope = await getActiveScope(session);
   annotateCaller(event, { session, scope });
   if (!scope) {
     return discardBody(

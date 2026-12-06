@@ -136,10 +136,10 @@ flowchart LR
   photo also carries `crop_outcome` (`kept`, `adjusted`, `full_image`, `manual` for a hand-drawn crop where detection
   found nothing, or `none`), `crop_level` (the detector's `apply`, `suggest` or `none`), `crop_seen` (the photo was open
   in the review sheet, so the outcome is a choice and not a default), `crop_source` (`camera`, `camera_app` for the
-  phone's camera app, or `library`), `crop_detector` (`model` when the corner model's gate set the level,
+  phone's camera app, or `library`), `crop_start` (`outline` or `full`: the quad the photo started on), `crop_detector` (`model` when the corner model's gate set the level,
   `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `not_loaded`, `failed`,
   `unsupported`, `save_data` or `desktop`). The server keeps the crop only if outcome, level and seen are all valid, and writes
-  them as `crop.outcome`, `crop.level`, `crop.seen`, `crop.source`, `crop.detector` and `crop.fallback`; a source, detector or fallback outside its list is dropped alone.
+  them as `crop.outcome`, `crop.level`, `crop.seen`, `crop.source`, `crop.start`, `crop.detector` and `crop.fallback`; a source, start, detector or fallback outside its list is dropped alone.
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,
   `pc_p95`, `pc_p5`, `pc_glare`, `pc_retaken` and `pc_ms`; the server keeps them as `photo_check` only when the
   version is the current `PHOTO_CHECK_VERSION` and sharpness, p95 and p5 are all valid, keeps issue tokens from the fixed list, and drops any number outside

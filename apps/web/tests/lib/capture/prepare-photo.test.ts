@@ -106,7 +106,7 @@ describe("preparePhoto", () => {
     expect(encodeUpload).toHaveBeenLastCalledWith(expect.anything(), "receipt.jpg", {
       size: "larger",
       filter: "original",
-      crop: { outcome: "none", level: "none", seen: true },
+      crop: { outcome: "none", level: "none", seen: true, start: "full" },
     });
     stubDecode(true);
     await preparePhoto(photo, undefined, noStartingEdit, "smaller");
@@ -210,7 +210,7 @@ describe("preparePhoto", () => {
     expect(encodeUpload).toHaveBeenLastCalledWith(expect.anything(), "receipt.jpg", {
       size: undefined,
       filter: "original",
-      crop: { outcome: "full_image", level: "suggest", seen: false },
+      crop: { outcome: "full_image", level: "suggest", seen: false, start: "full" },
     });
   });
 });
@@ -228,7 +228,7 @@ describe("encodeOptions", () => {
     expect(encodeOptions(applied, "larger", { seen: true, source: "camera" })).toEqual({
       size: "larger",
       filter: applied.filter,
-      crop: { outcome: "kept", level: "apply", seen: true, source: "camera" },
+      crop: { outcome: "kept", level: "apply", seen: true, start: "outline", source: "camera" },
     });
   });
 
