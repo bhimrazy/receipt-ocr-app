@@ -565,6 +565,37 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     await run(deleteReceipt({ receiptId: reading, scope: a }));
   });
 
+  it("status: the poll's columns, scoped to the workspace, stale like get", async () => {
+    const status = (id: string, scope: typeof a) =>
+      run(Effect.flatMap(ReceiptRepo, (r) => r.status(id, scope)));
+    const full = await run(Effect.flatMap(ReceiptRepo, (r) => r.get(receiptId, a)));
+    const polled = await status(receiptId, a);
+    expect(polled).toEqual({
+      id: full!.id,
+      status: full!.status,
+      merchant: full!.merchant,
+      total: full!.total,
+      errorMessage: full!.errorMessage,
+      updatedAt: full!.updatedAt,
+    });
+    expect(await status(receiptId, b)).toBeNull();
+    expect(await status("not-a-uuid", a)).toBeNull();
+
+    const stuck = (
+      await run(ingestUpload({ scope: a, fileName: "poll-stuck.jpg", body: JPEG, limits }))
+    ).receipt.id;
+    await db((d) =>
+      d
+        .update(receipts)
+        .set({ updatedAt: new Date(Date.now() - STALE_AFTER_MS - 1000) })
+        .where(eq(receipts.id, stuck)),
+    );
+    expect((await status(stuck, a))?.status).toBe("processing");
+    await dropJob(stuck);
+    expect(await status(stuck, a)).toMatchObject({ status: "failed" });
+    await run(deleteReceipt({ receiptId: stuck, scope: a }));
+  });
+
   it("L3: a non-UUID receipt id is simply not found", async () => {
     const repo = <A>(f: (r: typeof ReceiptRepo.Service) => Effect.Effect<A, unknown>) =>
       run(Effect.flatMap(ReceiptRepo, f) as Effect.Effect<A, never, AppServices>);

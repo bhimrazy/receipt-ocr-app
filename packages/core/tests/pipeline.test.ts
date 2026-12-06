@@ -171,6 +171,7 @@ function harness(
         };
       }),
     get: (id) => Effect.sync(() => rows.get(id) ?? null),
+    status: () => Effect.die("unused"),
     list: () => Effect.die("unused"),
     counts: () => Effect.die("unused"),
     matchingIds: () => Effect.die("unused"),

@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   scope: null as null | { organizationId: string; userId: string; role: string },
 }));
 const readFormData = vi.fn();
+const getActiveScope = vi.hoisted(() => vi.fn());
 
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -26,7 +27,7 @@ vi.mock("@/lib/quota", () => ({ enforceUploadQuota: vi.fn() }));
 vi.mock("@/lib/log", () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/session", () => ({
   getSession: async () => state.session,
-  getActiveScope: async () => state.scope,
+  getActiveScope,
 }));
 vi.mock("@/lib/http", async () => {
   const { NextResponse } = await import("next/server");
@@ -73,6 +74,8 @@ function upload() {
 
 beforeEach(() => {
   readFormData.mockReset();
+  getActiveScope.mockReset();
+  getActiveScope.mockImplementation(async () => state.scope);
   state.session = null;
   state.scope = null;
 });
@@ -82,6 +85,7 @@ describe("POST /api/receipts before the body is read (audit L1)", () => {
     const { request, body } = upload();
     const res = await POST(request);
     expect(res.status).toBe(401);
+    expect(getActiveScope).not.toHaveBeenCalled();
     expect(readFormData).not.toHaveBeenCalled();
     expect(body.cancelled).toBe(true);
   });
