@@ -40,7 +40,7 @@ async function poll(_request: Request, { params }: Params, event: WideEvent) {
   event.receipt_id = id;
   return runRoute(
     Effect.gen(function* () {
-      const receipt = yield* Effect.flatMap(ReceiptRepo, (repo) => repo.get(id, scope));
+      const receipt = yield* Effect.flatMap(ReceiptRepo, (repo) => repo.status(id, scope));
       const dueJob =
         receipt?.status === "processing"
           ? yield* Effect.flatMap(JobQueue, (queue) => queue.dueReceiptJob(receipt.id)).pipe(
