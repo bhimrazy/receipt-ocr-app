@@ -1,7 +1,7 @@
 # packages/ocr-local
 
 On-device OCR: a PP-OCR-family text detector and line recogniser, run in the browser with ONNX Runtime Web on one
-WebAssembly thread. It never calls our API or a server model. Today only the development harness at `/dev/ocr-local`
+WebAssembly thread. The camera's receipt-corner model runs on the same runtime ([corner model](#corner-model)). It never calls our API or a server model. Today only the development harness at `/dev/ocr-local`
 uses it: it runs in development and on Vercel preview builds with `OCR_LOCAL_HARNESS=1`, and is a 404 in production. The public `/receipt-to-csv` page is its first user, behind the
 `RECEIPT_TO_CSV_PAGE` flag ([flow](flows/receipt-to-csv.md), [plan](../plans/2026-12-04-try-it-and-photo-check.md)).
 
@@ -107,11 +107,71 @@ flowchart LR
   static[(same-origin static files)] -. "models: /ocr/sumoocr-tiny-1.0.0-09471fb/<br/>runtime: /_next/static/media/*.wasm" .-> worker
 ```
 
+## Corner model
+
+The package also holds the camera's learned receipt-corner model: DocCornerNet LEAN from scanic-ml 0.2.0 (MIT,
+456K parameters, 1,823,651 bytes of ONNX), which finds the four corners of the paper in a 224 x 224 stretched copy of
+the frame. It runs on the same pinned runtime with the same setup (one thread, no proxy worker) in the camera's
+outline worker, not in the OCR worker. How its answer is combined with the classical detector is in
+[vision](vision.md#the-corner-model-gate); the plan with the evidence is
+[2026-12-06-learned-corner-model.md](../plans/2026-12-06-learned-corner-model.md).
+
+| File                                                                    | Holds                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`corners/model.ts`](../../packages/ocr-local/src/corners/model.ts)     | `DOC_CORNER_LEAN` (path, size, SHA-256, licence), `cornerInput` (224 x 224 RGBA to NHWC float32, ImageNet normalisation by lookup table), `readCorners` (outputs to an ordered quad and a sigmoid score) |
+| [`corners/runtime.ts`](../../packages/ocr-local/src/corners/runtime.ts) | `loadCornerModel`: `fetchVerified` at low fetch priority, one session, one call per frame; the only ONNX Runtime import for this model                                                                   |
+| [`wasm-url.ts`](../../packages/ocr-local/src/wasm-url.ts)               | `ortWasmUrl()`: the one runtime binary URL the OCR worker, the corner model and the prefetch all use                                                                                                     |
+| [`bench/corners.ts`](../../packages/ocr-local/bench/corners.ts)         | `bun run bench:corners --set express\|roboflow\|smartdoc\|labels --dir <path>`: classical, model and gate against hand-drawn corners                                                                     |
+
+### Loading and caching
+
+```mermaid
+flowchart TD
+  upload[/app/upload on a touch device/] -->|idle, Wi-Fi or 4g, no Save-Data| pre[low-priority prefetch of model.onnx and the WASM]
+  cam[camera opens] --> v2[classical outline from the first frame]
+  cam --> w[outline worker] -->|first frame with a 224 px square| load[import the runtime chunk, fetch model at low priority, ORT fetches the WASM]
+  load --> ready[model ready: gated outline]
+  load -. fails or Save-Data or unsupported .-> v2only[classical outline only, as before]
+  pre --> sw[(service worker cache receiptocr-models-v1)]
+  load --> sw
+  sw --> http[(HTTP cache, immutable for a year)]
+```
+
+- Nothing loads until it is needed or cheap. The camera shows the classical outline from the first frame; the worker
+  imports the ONNX Runtime chunk (74 KB, 21 KB with brotli) only when the first frame asks for the model, and the
+  model takes over from the check after it is ready. On a fast desktop, from the video playing: classical outline
+  after about 190 ms, model outline after about 570 ms on a first visit and 350 to 380 ms from cache.
+- One runtime binary. The corner runtime sets `wasmPaths` to `ortWasmUrl()`, the URL the OCR runtime fetches, so a
+  device downloads `ort-wasm-simd-threaded.*.wasm` once for both. The bundled entry embeds its JS glue: no `.mjs`, no
+  JSEP, WebGPU or threaded variant is requested (checked in the network log of a production build).
+- Cache once. Both files are versioned or content-hashed and served `immutable` for a year. The service worker also
+  keeps them in `receiptocr-models-v1`, cache-first: a later visit or the installed app downloads 0 bytes for them
+  even after the HTTP cache is evicted. Storing a new runtime hash drops the old one; on activation, model files the
+  new worker no longer lists are deleted. A checksum retry (`cache: "reload"`) goes past both caches and replaces the
+  stored copy.
+- Prefetch only when cheap: on a coarse-pointer device where the camera works, in `requestIdleCallback`, when
+  `navigator.connection` reports Wi-Fi, Ethernet or `4g` and Save-Data is off. Safari has no `navigator.connection`,
+  so it loads on camera open. Desktops never prefetch. An open camera cancels a pending prefetch.
+- Skipped altogether, with the classical outline as before, where `unsupportedReason()` is not null or Save-Data is on.
+- Bytes, first visit with nothing cached: the WASM (3.45 MB with brotli on Vercel, measured on 2026-12-04) and the
+  model (1.82 MB raw; Vercel compresses octet-stream, about 1.6 MB with brotli), plus the 21 KB runtime chunk: about
+  5.1 MB once. A device that used the receipt-to-CSV page already has the WASM. Locally, `next start` sent the WASM
+  gzip-compressed (3.84 MB) and the model uncompressed.
+- CPU and memory. Checks run 6 a second, one at a time, and stop while the page is hidden, the camera is closed or
+  the batch is full. The camera and the review sheet share one worker; it is terminated, freeing the session, 30 s
+  after the last of them lets go, which covers the step from the shutter to the review sheet.
+- Not used: the `.ort` form of the model (1,925,824 bytes, 1.63 MB with brotli, no smaller than the `.onnx`), and a
+  reduced-operator runtime build (scanic-ml ships one at 1.5 MB, 527 KB gzip). The latter would be a second runtime
+  binary, built by a third party or by us from source in CI, and the OCR models would need their operators too; worth
+  it only if the 3.45 MB matters on the phone test.
+
 ## Hosting and security
 
 - The model files are committed under
-  [`apps/web/public/ocr/sumoocr-tiny-1.0.0-09471fb/`](../../apps/web/public/ocr/sumoocr-tiny-1.0.0-09471fb) with the
-  upstream `LICENSE` and `NOTICE`, unmodified, and served with `Cache-Control: public, max-age=31536000, immutable`.
+  [`apps/web/public/ocr/sumoocr-tiny-1.0.0-09471fb/`](../../apps/web/public/ocr/sumoocr-tiny-1.0.0-09471fb) and
+  [`apps/web/public/ocr/doccornernet-lean-0.2.0-1c936ca/`](../../apps/web/public/ocr/doccornernet-lean-0.2.0-1c936ca)
+  with the upstream `LICENSE` (Apache-2.0 and MIT) and a `NOTICE` (for the corner model: source repository, commit
+  and SHA-256, and the MIT notice of the DocCornerNet code it came from), unmodified, and served with `Cache-Control: public, max-age=31536000, immutable`.
   A new model or release gets a new path. `.prettierignore` and `.gitattributes` keep the formatter and git from
   rewriting them.
 - The ORT WASM binary is emitted by the bundler under `/_next/static/media/` with a content hash, so it is cached as
