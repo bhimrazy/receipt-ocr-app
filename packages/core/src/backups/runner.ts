@@ -136,19 +136,23 @@ export function rowCountMismatches(
 
 /** A short code for a failure, from our own vocabulary or the driver's; never a message. */
 export function failureCode(cause: unknown): string {
-  if (cause instanceof BackupStepError) return cause.code;
-  const error = cause as { code?: unknown; name?: unknown; message?: unknown } | null;
-  if (typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)) {
-    return `db_${error.code.toLowerCase()}`;
-  }
-  if (error?.message === "Query read timeout") return "db_query_timeout";
-  // S3 errors carry the service's code as their name (`NoSuchBucket`, `AccessDenied`).
-  if (
-    typeof error?.name === "string" &&
-    /^[A-Za-z]{3,40}$/.test(error.name) &&
-    error.name !== "Error"
-  ) {
-    return `s3_${error.name.replace(/[A-Z]/g, (c, i: number) => (i ? "_" : "") + c.toLowerCase())}`;
+  type Failure = { code?: unknown; name?: unknown; message?: unknown; cause?: unknown };
+  // Drizzle wraps the driver's error as its `cause`.
+  for (let error = cause as Failure | null, depth = 0; error && depth < 3; depth++) {
+    if (error instanceof BackupStepError) return error.code;
+    if (typeof error.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)) {
+      return `db_${error.code.toLowerCase()}`;
+    }
+    if (error.message === "Query read timeout") return "db_query_timeout";
+    // S3 errors carry the service's code as their name (`NoSuchBucket`, `AccessDenied`).
+    if (
+      "$metadata" in error &&
+      typeof error.name === "string" &&
+      /^[A-Za-z]{3,40}$/.test(error.name)
+    ) {
+      return `s3_${error.name.replace(/[A-Z]/g, (c, i: number) => (i ? "_" : "") + c.toLowerCase())}`;
+    }
+    error = error.cause as Failure | null;
   }
   return "unexpected";
 }
