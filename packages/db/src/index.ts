@@ -523,6 +523,10 @@ export const receiptGroups = pgTable(
   },
   (table) => [
     uniqueIndex("receipt_groups_org_name_idx").on(table.organizationId, sql`lower(${table.name})`),
+    // The set-null when the creator's account is deleted.
+    index("receipt_groups_created_by_idx")
+      .on(table.createdBy)
+      .where(sql`created_by is not null`),
   ],
 ).enableRLS();
 
@@ -547,6 +551,10 @@ export const receiptGroupMembers = pgTable(
     primaryKey({ columns: [table.groupId, table.receiptId] }),
     // Groups of a receipt, the History filter, and the cascade on receipt delete.
     index("receipt_group_members_receipt_id_idx").on(table.receiptId),
+    // The set-null when the account that grouped the receipt is deleted.
+    index("receipt_group_members_added_by_idx")
+      .on(table.addedBy)
+      .where(sql`added_by is not null`),
   ],
 ).enableRLS();
 
@@ -611,6 +619,10 @@ export const billingSubscriptions = pgTable(
       table.providerSubscriptionId,
     ),
     index("billing_subscriptions_org_idx").on(table.organizationId),
+    // The set-null when the buyer's account is deleted.
+    index("billing_subscriptions_user_id_idx")
+      .on(table.userId)
+      .where(sql`user_id is not null`),
     check(
       "billing_subscriptions_status_check",
       sql.raw(`status in (${BILLING_STATUSES.map((s) => `'${s}'`).join(", ")})`),
@@ -787,6 +799,12 @@ export const stepUpEvents = pgTable(
   },
   (table) => [
     index("step_up_events_user_created_idx").on(table.userId, table.createdAt),
+    // The set-null on every session delete (sign-out, revoke, the purge's batches).
+    index("step_up_events_session_id_idx")
+      .on(table.sessionId)
+      .where(sql`session_id is not null`),
+    // The 90-day purge; the index above leads with user_id, so it can't serve this range.
+    index("step_up_events_created_at_idx").on(table.createdAt),
     check(
       "step_up_events_method_check",
       sql`method in ('totp', 'backup_code', 'passkey', 'email')`,
