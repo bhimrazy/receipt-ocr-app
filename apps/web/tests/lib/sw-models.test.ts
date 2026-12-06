@@ -12,7 +12,11 @@ const WASM = "/_next/static/media/ort-wasm-simd-threaded.0a1b2c3d.wasm";
 
 type Handler = (event: Record<string, unknown>) => void;
 
-function loadWorker(network: (url: string) => Response) {
+/** `storing` holds every cache.put until it resolves, so a test can look before the store ends. */
+function loadWorker(
+  network: (url: string) => Response,
+  storing: Promise<void> = Promise.resolve(),
+) {
   const stores = new Map<string, Map<string, Response>>();
   const store = (name: string) => {
     const found = stores.get(name) ?? new Map<string, Response>();
@@ -27,7 +31,10 @@ function loadWorker(network: (url: string) => Response) {
     open: async (name: string) => {
       const entries = store(name);
       return {
-        put: async (url: string, response: Response) => void entries.set(url, response),
+        put: async (url: string, response: Response) => {
+          await storing;
+          entries.set(url, response);
+        },
         keys: async () => [...entries.keys()].map((url) => new Request(url)),
         match: async (url: string) => entries.get(url)?.clone(),
         delete: async (key: Request) => entries.delete(key.url),
@@ -53,21 +60,36 @@ function loadWorker(network: (url: string) => Response) {
     Number,
     Promise,
   });
-  const get = async (pathname: string, cache: RequestCache = "default") => {
+  const background: Promise<unknown>[] = [];
+  /** The response the page gets, without waiting for the copy to be stored. */
+  const raw = async (pathname: string, cache: RequestCache = "default") => {
     let response: Promise<Response> | undefined;
     const request = new Request(`${ORIGIN}${pathname}`, { cache });
-    handlers.fetch!({ request, respondWith: (r: Promise<Response>) => (response = r) });
+    handlers.fetch!({
+      request,
+      respondWith: (r: Promise<Response>) => (response = r),
+      waitUntil: (p: Promise<unknown>) => background.push(p),
+    });
     return response ? await response : undefined;
+  };
+  const get = async (pathname: string, cache: RequestCache = "default") => {
+    const answer = await raw(pathname, cache);
+    await Promise.all(background.splice(0));
+    return answer;
   };
   const activate = async () => {
     let done: Promise<unknown> | undefined;
     handlers.activate!({ waitUntil: (p: Promise<unknown>) => (done = p) });
     await done;
   };
-  return { stores, fetch, get, activate };
+  return { stores, fetch, get, raw, activate, background };
 }
 
-const serve = (url: string) => new Response(`bytes of ${new URL(url).pathname}`, { status: 200 });
+const serve = (url: string) =>
+  new Response(`bytes of ${new URL(url).pathname}`, {
+    status: 200,
+    headers: url.endsWith(".wasm") ? { "content-type": "application/wasm" } : {},
+  });
 const modelCache = (worker: ReturnType<typeof loadWorker>) =>
   [...worker.stores.entries()].find(([name]) => name.startsWith("receiptocr-models-"))?.[1];
 
@@ -87,6 +109,18 @@ describe("public/sw.js model cache", () => {
     expect(worker.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("answers from the network before the copy is stored", async () => {
+    let open!: () => void;
+    const storing = new Promise<void>((resolve) => (open = resolve));
+    const worker = loadWorker(serve, storing);
+    const response = await worker.raw(MODEL);
+    expect(await response!.text()).toBe(`bytes of ${MODEL}`);
+    expect(modelCache(worker)?.size ?? 0).toBe(0);
+    open();
+    await Promise.all(worker.background);
+    expect(modelCache(worker)?.size).toBe(1);
+  });
+
   it("goes to the network for a reload, and keeps what it gets", async () => {
     let version = 1;
     const worker = loadWorker((url) => new Response(`${url} v${version}`, { status: 200 }));
@@ -103,6 +137,14 @@ describe("public/sw.js model cache", () => {
     expect([...modelCache(worker)!.keys()]).toEqual([
       `${ORIGIN}${WASM.replace("0a1b2c3d", "9f8e7d6c")}`,
     ]);
+  });
+
+  it("keeps a runtime binary only when it is served as application/wasm", async () => {
+    const worker = loadWorker(
+      () => new Response("not wasm", { status: 200, headers: { "content-type": "text/html" } }),
+    );
+    expect((await worker.get(WASM))!.status).toBe(200);
+    expect(modelCache(worker)?.size ?? 0).toBe(0);
   });
 
   it("drops model files this version no longer lists when it activates", async () => {

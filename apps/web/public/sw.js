@@ -89,7 +89,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (isModelFile(url.pathname)) {
-    event.respondWith(modelFile(request));
+    event.respondWith(modelFile(event));
   }
   // Everything else (API calls, RSC payloads, receipt images, scripts) goes to the network
   // untouched and is never stored here.
@@ -111,31 +111,42 @@ function isModelFile(pathname) {
 
 /**
  * Cache-first. A request that bypasses the HTTP cache (the model loader's retry after a checksum
- * mismatch) bypasses this one too, and its answer replaces the stored copy. Storing a runtime
- * binary drops any other one, which an older build referred to.
+ * mismatch) bypasses this one too, and its answer replaces the stored copy. The network answer is
+ * returned at once and a copy stored in the background, so the page's progress and the runtime's
+ * streaming compile see the download as it arrives. Storing a runtime binary drops any other one,
+ * which an older build referred to.
  */
-async function modelFile(request) {
-  const cache = await caches.open(MODEL_CACHE);
+async function modelFile(event) {
+  const { request } = event;
   if (request.cache !== "reload" && request.cache !== "no-store") {
-    const hit = await cache.match(request.url);
+    const hit = await (await caches.open(MODEL_CACHE)).match(request.url);
     if (hit) return hit;
   }
   const response = await fetch(request);
-  if (response.status !== 200) return response;
-  const pathname = new URL(request.url).pathname;
-  if (ORT_WASM.test(pathname)) {
-    for (const key of await cache.keys()) {
-      if (key.url !== request.url && ORT_WASM.test(new URL(key.url).pathname)) {
-        await cache.delete(key);
-      }
-    }
-  }
-  try {
-    await cache.put(request.url, response.clone());
-  } catch {
-    // Out of quota: the file still loads, it just isn't kept.
+  if (response.status === 200 && storable(request.url, response)) {
+    event.waitUntil(storeModelFile(request.url, response.clone()));
   }
   return response;
+}
+
+/** A runtime binary is kept only as `application/wasm`, which streaming compilation needs. */
+function storable(url, response) {
+  if (!ORT_WASM.test(new URL(url).pathname)) return true;
+  return (response.headers.get("content-type") ?? "").startsWith("application/wasm");
+}
+
+async function storeModelFile(url, response) {
+  try {
+    const cache = await caches.open(MODEL_CACHE);
+    if (ORT_WASM.test(new URL(url).pathname)) {
+      for (const key of await cache.keys()) {
+        if (key.url !== url && ORT_WASM.test(new URL(key.url).pathname)) await cache.delete(key);
+      }
+    }
+    await cache.put(url, response);
+  } catch {
+    // Out of quota, or the download was cut short: the file loaded, it just isn't kept.
+  }
 }
 
 /** Drops model files this version no longer uses. */
