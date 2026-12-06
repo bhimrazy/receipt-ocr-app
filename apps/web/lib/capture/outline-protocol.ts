@@ -1,4 +1,4 @@
-import type { Detection, ModelCorners } from "@receipt-ocr/vision";
+import type { Detection, GatedDetection, ModelCorners } from "@receipt-ocr/vision";
 
 /**
  * One check: `frame` (already shrunk to `detectQuad`'s size) for the classical detector, and
@@ -12,13 +12,35 @@ export type OutlineRequest = {
   wait: boolean;
 };
 
+/** The worker's model after a check: not asked for, still loading, ready, or failed for good. */
+export type WorkerModelState = "off" | "loading" | "ready" | "failed";
+
 export type OutlineReply = {
   id: number;
   /** Null when no frame was sent or the classical check failed. */
   classical: Detection | null;
-  /** Null when no square was sent, or the model is loading, failed or could not run. */
+  /** Null when no square was sent, or the model is loading, failed or could not read the square. */
   model: ModelCorners | null;
+  modelState: WorkerModelState;
 };
+
+/**
+ * Why the classical detector decided alone: the model was still loading or timed out
+ * (`not_loaded`), failed in this session (`failed`), cannot run in this browser
+ * (`unsupported`), was skipped for Save-Data (`save_data`), or for a library photo on a device
+ * without touch where the model was not already cached (`desktop`). Sent with the crop telemetry.
+ */
+export const MODEL_FALLBACKS = [
+  "not_loaded",
+  "failed",
+  "unsupported",
+  "save_data",
+  "desktop",
+] as const;
+export type ModelFallback = (typeof MODEL_FALLBACKS)[number];
+
+/** A gated detection, with the reason when the model had no part in it. */
+export type OutlineDetection = GatedDetection & { fallback?: ModelFallback };
 
 /** The corner model's input: the whole frame stretched to a square, no letterbox. */
 export const MODEL_SIZE = 224;

@@ -85,6 +85,16 @@ describe("gateDetections", () => {
     }
     expect(gateDetections(null, model(bowtie)).level).toBe("none");
   });
+
+  it("never applies the classical outline alone while a model is loaded but gave no answer", () => {
+    const found = classical(paper, "apply");
+    expect(gateDetections(found, null, { loaded: true })).toEqual({
+      ...found,
+      level: "suggest",
+      detector: "model",
+    });
+    expect(gateDetections(found, null, { loaded: false }).level).toBe("apply");
+  });
 });
 
 describe("quadFromCorners", () => {
