@@ -291,6 +291,8 @@ export const EVENT_SCHEMA = {
   // Event-specific
   checks: "token_map",
   counts: "number_map",
+  /** maintenance.purge: the tables whose purge failed this run (`sessions`, `verifications`). */
+  failed_tables: "tokens",
   topic: "token",
   message_length: "int",
   delivered: "bool",
