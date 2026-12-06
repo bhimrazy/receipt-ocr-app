@@ -2,10 +2,14 @@ import { DOC_CORNER_LEAN, ortWasmUrl, unsupportedReason } from "@receipt-ocr/ocr
 
 type Connection = { saveData?: boolean; effectiveType?: string; type?: string };
 
+/** Connection types a prefetch may use; a browser that does not say counts as unknown. */
+const UNMETERED_TYPES = new Set([undefined, "wifi", "ethernet", "unknown"]);
+
 /**
- * Whether to fetch the corner model ahead of the camera. Only on a touch device (the camera is
- * offered there; desktops never get it), only where the browser reports a fast, unmetered-looking
- * connection, and never with Save-Data on. Safari reports no connection, so it loads on camera open.
+ * Whether to fetch the corner model ahead of the camera: only on a touch device (the camera is
+ * offered there; desktops never get it), only when the browser reports the connection, its type
+ * is Wi-Fi, Ethernet or unknown (never cellular), its effective type is `4g`, and Save-Data is
+ * off. Safari reports no connection, so it loads the model when the camera opens.
  */
 export function shouldPrefetch(env: {
   coarsePointer: boolean;
@@ -14,11 +18,7 @@ export function shouldPrefetch(env: {
 }): boolean {
   const { coarsePointer, modelRuns, connection } = env;
   if (!coarsePointer || !modelRuns || !connection || connection.saveData === true) return false;
-  return (
-    connection.type === "wifi" ||
-    connection.type === "ethernet" ||
-    connection.effectiveType === "4g"
-  );
+  return UNMETERED_TYPES.has(connection.type) && connection.effectiveType === "4g";
 }
 
 /**
