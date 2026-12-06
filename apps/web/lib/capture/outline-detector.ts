@@ -1,21 +1,48 @@
-import { detectQuad, DETECT_EDGE, type Detection } from "@receipt-ocr/vision";
-import type { OutlineReply, OutlineRequest } from "./outline.worker";
+import { DOC_CORNER_LEAN, unsupportedReason } from "@receipt-ocr/ocr-local";
+import { DETECT_EDGE, detectQuad, gateDetections, type Detection } from "@receipt-ocr/vision";
+import { cornerModelRequested } from "./corner-prefetch";
+import {
+  MODEL_SIZE,
+  MODEL_WAIT_MS,
+  type ModelFallback,
+  type OutlineDetection,
+  type OutlineReply,
+  type OutlineRequest,
+  type WorkerModelState,
+} from "./outline-protocol";
+import { detectOnBitmap } from "./render";
 
 /** Viewfinder outline checks a second; each runs off the main thread where the browser allows. */
 export const OUTLINE_CHECKS_PER_SECOND = 6;
 export const OUTLINE_INTERVAL_MS = 1000 / OUTLINE_CHECKS_PER_SECOND;
-/** A worker that has not answered after this long is given up on and the checks move to the page. */
+/** A worker that has not answered a camera check after this long is dropped. */
 const WORKER_TIMEOUT_MS = 2000;
+/** A dropped worker is started again this many times, so one stall does not end the model for the session. */
+const WORKER_RESTARTS = 1;
+/** How long the shared detector outlives its last user, so the review sheet finds the model warm. */
+export const SHARED_IDLE_MS = 30_000;
+/** Must match MODEL_CACHE in public/sw.js. */
+export const MODEL_CACHE = "receiptocr-models-v1";
 
 export type WorkerLike = Pick<Worker, "postMessage" | "terminate" | "addEventListener">;
 
 export type OutlineDetector = {
   /**
    * Looks for the receipt in the current video frame. `undefined` means the check was skipped
-   * because the previous one is still running; `null` means nothing was found.
+   * because the previous one is still running; `null` means the check itself failed.
    */
-  detect(video: HTMLVideoElement): Promise<Detection | null | undefined>;
+  detect(video: HTMLVideoElement): Promise<OutlineDetection | null | undefined>;
+  /** The gated detection of a still photo; the classical one alone when the model can't answer. */
+  detectStill(bitmap: ImageBitmap): Promise<OutlineDetection>;
   close(): void;
+};
+
+type Options = {
+  createWorker?: () => WorkerLike | null;
+  /** Why the model is off for this detector; null runs it. */
+  modelOff?: ModelFallback | null;
+  /** The classical detection of a still photo, run on the page. */
+  classicalStill?: (bitmap: ImageBitmap) => Detection;
 };
 
 const defaultWorker = (): WorkerLike | null => {
@@ -32,6 +59,19 @@ const defaultWorker = (): WorkerLike | null => {
     return null;
   }
 };
+
+type Connection = { saveData?: boolean };
+
+/** Why the model can't run here (no runtime support, or the browser asks to save data), or null. */
+export function modelOffReason(
+  env: { unsupported: string | null; connection?: Connection } = {
+    unsupported: unsupportedReason(),
+    connection: (navigator as Navigator & { connection?: Connection }).connection,
+  },
+): ModelFallback | null {
+  if (env.unsupported !== null) return "unsupported";
+  return env.connection?.saveData === true ? "save_data" : null;
+}
 
 function mainThreadDetect(video: HTMLVideoElement, canvas: HTMLCanvasElement): Detection | null {
   const { width, height } = detectSize(video);
@@ -51,77 +91,164 @@ function detectSize(video: HTMLVideoElement) {
   };
 }
 
+/** The frame squashed to the model's square, or null where the engine ignores the resize. */
+async function square(source: ImageBitmapSource): Promise<ImageBitmap | null> {
+  const bitmap = await createImageBitmap(source, {
+    resizeWidth: MODEL_SIZE,
+    resizeHeight: MODEL_SIZE,
+    resizeQuality: "medium",
+  });
+  if (bitmap.width === MODEL_SIZE && bitmap.height === MODEL_SIZE) return bitmap;
+  bitmap.close();
+  return null;
+}
+
 /**
- * One check at a time, never queued: while one runs, `detect` answers `undefined`. The frame
- * is shrunk by `createImageBitmap` and handed to a worker; if the browser cannot do that, or
- * the worker fails or stalls, every later check runs on the page as before.
+ * Live checks run one at a time, never queued: while one runs, `detect` answers `undefined`.
+ * Each check sends the worker a frame shrunk for the classical detector and, with the model on,
+ * a 224 px square for it; the page then gates the two (`gateDetections`). The model loads in the
+ * worker on first use, in the background. A camera check that stalls or a worker that errors
+ * drops the worker; the next check starts a new one, up to WORKER_RESTARTS times, and after
+ * that checks run the classical detector on the page, as before the model. A still photo that
+ * times out fails alone.
  */
 export function createOutlineDetector({
   createWorker = defaultWorker,
-}: { createWorker?: () => WorkerLike | null } = {}): OutlineDetector {
-  let worker = createWorker();
-  let busy = false;
+  modelOff = null,
+  classicalStill = detectOnBitmap,
+}: Options = {}): OutlineDetector {
+  let worker: WorkerLike | null = null;
+  let started = false;
+  let restarts = 0;
+  let liveBusy = false;
   let closed = false;
   let canvas: HTMLCanvasElement | null = null;
-  let waiting: ((reply: OutlineReply) => void) | null = null;
+  let nextId = 1;
+  /** The model as the worker last reported it; "failed" too once no worker is left. */
+  let modelState: WorkerModelState = "off";
+  const waiting = new Map<number, (reply: OutlineReply | null) => void>();
 
   const dropWorker = () => {
     worker?.terminate();
     worker = null;
-    waiting?.(null);
+    modelState = "off";
+    for (const answer of [...waiting.values()]) answer(null);
   };
 
-  worker?.addEventListener("message", (event) => {
-    waiting?.((event as MessageEvent<OutlineReply>).data);
-  });
-  worker?.addEventListener("error", dropWorker);
+  const attach = (w: WorkerLike) => {
+    w.addEventListener("message", (event) => {
+      const reply = (event as MessageEvent<OutlineReply>).data;
+      waiting.get(reply.id)?.(reply);
+    });
+    w.addEventListener("error", () => {
+      if (worker === w) dropWorker();
+    });
+  };
 
-  const ask = (bitmap: ImageBitmap) =>
-    new Promise<OutlineReply>((resolve) => {
-      const timer = setTimeout(() => {
-        dropWorker();
-      }, WORKER_TIMEOUT_MS);
-      waiting = (reply) => {
+  /** The worker, started on first use and again after a drop while restarts are left. */
+  const ensureWorker = () => {
+    if (worker || closed) return worker;
+    if (started && restarts >= WORKER_RESTARTS) return null;
+    if (started) restarts++;
+    started = true;
+    worker = createWorker();
+    if (worker) attach(worker);
+    return worker;
+  };
+  ensureWorker();
+
+  /** No worker can be had any more: its model is as good as failed. */
+  const workerGone = () => started && !worker && restarts >= WORKER_RESTARTS;
+
+  const ask = (request: Omit<OutlineRequest, "id">, timeoutMs: number, dropOnTimeout: boolean) =>
+    new Promise<OutlineReply | null>((resolve) => {
+      const id = nextId++;
+      const finish = (reply: OutlineReply | null) => {
         clearTimeout(timer);
-        waiting = null;
+        waiting.delete(id);
         resolve(reply);
       };
-      worker!.postMessage({ bitmap } satisfies OutlineRequest, [bitmap]);
+      const timer = setTimeout(() => (dropOnTimeout ? dropWorker() : finish(null)), timeoutMs);
+      waiting.set(id, (reply) => {
+        if (reply) modelState = reply.modelState;
+        finish(reply);
+      });
+      const transfer = [request.frame, request.square].filter((b): b is ImageBitmap => !!b);
+      try {
+        worker!.postMessage({ ...request, id } satisfies OutlineRequest, transfer);
+      } catch {
+        for (const b of transfer) b.close();
+        finish(null);
+      }
     });
 
-  async function viaWorker(video: HTMLVideoElement) {
+  /** The gate over a classical detection and whatever the model said (or why it said nothing). */
+  const gated = (classical: Detection | null, reply: OutlineReply | null): OutlineDetection => {
+    if (reply?.model) return gateDetections(classical, reply.model);
+    if (modelOff) return { ...gateDetections(classical, null), fallback: modelOff };
+    if (modelState === "ready") return gateDetections(classical, null, { loaded: true });
+    const fallback = modelState === "failed" || workerGone() ? "failed" : "not_loaded";
+    return { ...gateDetections(classical, null), fallback };
+  };
+
+  async function viaWorker(video: HTMLVideoElement, w: WorkerLike) {
     const size = detectSize(video);
-    const bitmap = await createImageBitmap(video, {
-      resizeWidth: size.width,
-      resizeHeight: size.height,
-      resizeQuality: "low",
-    });
+    const [frame, small] = await Promise.all([
+      createImageBitmap(video, {
+        resizeWidth: size.width,
+        resizeHeight: size.height,
+        resizeQuality: "low",
+      }),
+      modelOff ? null : square(video).catch(() => null),
+    ]);
     // Closed while the frame was being made, or an engine that ignores the resize options.
-    if (closed || !worker || Math.max(bitmap.width, bitmap.height) > DETECT_EDGE * 1.5) {
-      bitmap.close();
+    if (closed || worker !== w || Math.max(frame.width, frame.height) > DETECT_EDGE * 1.5) {
+      frame.close();
+      small?.close();
       throw new Error("frame not usable");
     }
-    return ask(bitmap);
+    return ask({ frame, square: small, wait: false }, WORKER_TIMEOUT_MS, true);
   }
 
   return {
     async detect(video) {
-      if (busy || closed || !video.videoWidth) return undefined;
-      busy = true;
+      if (liveBusy || closed || !video.videoWidth) return undefined;
+      liveBusy = true;
       try {
-        if (worker) {
+        const w = ensureWorker();
+        if (w) {
           try {
-            return await viaWorker(video);
+            const reply = await viaWorker(video, w);
+            // Null: the worker was dropped during this check; the next one starts another.
+            return reply ? gated(reply.classical, reply) : null;
           } catch {
-            dropWorker();
+            if (worker === w) dropWorker();
+            return null;
           }
         }
         if (closed) return undefined;
         canvas ??= document.createElement("canvas");
-        return mainThreadDetect(video, canvas);
+        return gated(mainThreadDetect(video, canvas), null);
       } finally {
-        busy = false;
+        liveBusy = false;
       }
+    },
+    async detectStill(bitmap) {
+      const classical = classicalStill(bitmap);
+      const w = modelOff || closed ? null : ensureWorker();
+      if (!w) return gated(classical, null);
+      const small = await square(bitmap).catch(() => null);
+      if (!small) return gated(classical, null);
+      if (worker !== w) {
+        small.close();
+        return gated(classical, null);
+      }
+      const reply = await ask(
+        { frame: null, square: small, wait: true },
+        WORKER_TIMEOUT_MS + MODEL_WAIT_MS,
+        false,
+      ).catch(() => null);
+      return gated(classical, reply);
     },
     close() {
       closed = true;
@@ -129,4 +256,69 @@ export function createOutlineDetector({
       if (canvas) canvas.width = canvas.height = 0;
     },
   };
+}
+
+type Shared = { detector: OutlineDetector; users: number; idle?: ReturnType<typeof setTimeout> };
+let shared: Shared | null = null;
+
+/**
+ * One detector, and so one worker and one loaded model, for the camera and the review sheet.
+ * It is closed (the worker ends and the model's memory is freed) once nobody has held it for
+ * SHARED_IDLE_MS, which covers the step from the camera to the review sheet.
+ */
+export function acquireOutlineDetector(
+  create: () => OutlineDetector = () => createOutlineDetector({ modelOff: modelOffReason() }),
+): { detector: OutlineDetector; release: () => void } {
+  if (!shared) {
+    cornerModelRequested();
+    shared = { detector: create(), users: 0 };
+  }
+  const held = shared;
+  clearTimeout(held.idle);
+  held.users++;
+  let released = false;
+  return {
+    detector: held.detector,
+    release() {
+      if (released) return;
+      released = true;
+      held.users--;
+      if (held.users > 0) return;
+      held.idle = setTimeout(() => {
+        held.detector.close();
+        if (shared === held) shared = null;
+      }, SHARED_IDLE_MS);
+    },
+  };
+}
+
+/** A device with a touch screen, where the camera and its model are offered. */
+const touchCapable = () => window.matchMedia?.("(any-pointer: coarse)").matches === true;
+
+/** The service worker already holds the model, so using it costs no download. */
+async function modelCached(): Promise<boolean> {
+  try {
+    if (typeof caches === "undefined" || !(await caches.has(MODEL_CACHE))) return false;
+    const url = new URL(DOC_CORNER_LEAN.file.name, new URL(DOC_CORNER_LEAN.baseUrl, location.href));
+    return (await (await caches.open(MODEL_CACHE)).match(url.href)) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The gated detection of one still photo through the shared detector. On a device without touch,
+ * where the camera is never offered, a library photo uses the classical detector alone unless
+ * the model is already cached, so a desktop upload downloads nothing extra.
+ */
+export async function detectStillPhoto(bitmap: ImageBitmap): Promise<OutlineDetection> {
+  if (!touchCapable() && !(await modelCached())) {
+    return { ...gateDetections(detectOnBitmap(bitmap), null), fallback: "desktop" };
+  }
+  const { detector, release } = acquireOutlineDetector();
+  try {
+    return await detector.detectStill(bitmap);
+  } finally {
+    release();
+  }
 }

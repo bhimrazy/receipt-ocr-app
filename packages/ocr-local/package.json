@@ -6,7 +6,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./runtime": "./src/runtime.ts"
+    "./runtime": "./src/runtime.ts",
+    "./corners-runtime": "./src/corners/runtime.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",

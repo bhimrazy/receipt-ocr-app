@@ -12,7 +12,7 @@
       "entry": ["*.{ts,mjs}", "load/*.mjs"]
     },
     "packages/ocr-local": {
-      "entry": ["bench/run.ts"]
+      "entry": ["bench/run.ts", "bench/corners.ts"]
     },
     "packages/email": {
       "entry": ["scripts/*.ts"]
