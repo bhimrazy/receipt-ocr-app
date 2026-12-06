@@ -12,6 +12,7 @@ import {
   type OutlineReply,
   type OutlineRequest,
 } from "./outline-protocol";
+import { cornerModelRequested } from "./corner-prefetch";
 import { detectOnBitmap } from "./render";
 
 /** Viewfinder outline checks a second; each runs off the main thread where the browser allows. */
@@ -218,7 +219,10 @@ let shared: {
  * SHARED_IDLE_MS, which covers the step from the camera to the review sheet.
  */
 export function acquireOutlineDetector(): { detector: OutlineDetector; release: () => void } {
-  if (!shared) shared = { detector: createOutlineDetector({ useModel: modelAllowed() }), users: 0 };
+  if (!shared) {
+    cornerModelRequested();
+    shared = { detector: createOutlineDetector({ useModel: modelAllowed() }), users: 0 };
+  }
   const held = shared;
   clearTimeout(held.idle);
   held.users++;

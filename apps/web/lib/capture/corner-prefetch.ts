@@ -21,8 +21,16 @@ export function shouldPrefetch(env: {
   );
 }
 
-/** Once a page load: later mounts of the upload panel find the files in the cache anyway. */
+/**
+ * Once a page load, and not at all once the camera's worker has asked for the model itself: later
+ * mounts of the upload panel would only read the files back out of the cache.
+ */
 let prefetched = false;
+
+/** Called when the outline worker starts, which loads the model on its own. */
+export function cornerModelRequested() {
+  prefetched = true;
+}
 
 /** The files the camera's worker would fetch: the model and the runtime binary. */
 export const prefetchUrls = () => [
@@ -32,7 +40,8 @@ export const prefetchUrls = () => [
 
 /**
  * Fetches the corner model's files at low priority once the page is idle, so the HTTP cache (and
- * the service worker's model cache) hold them before the camera opens. Returns a cancel.
+ * the service worker's model cache) hold them before the camera opens. Returns a cancel for a
+ * prefetch that has not started; one under way finishes, since its bytes fill the same caches.
  */
 export function prefetchCornerModel(): () => void {
   if (prefetched) return () => {};
@@ -42,11 +51,11 @@ export function prefetchCornerModel(): () => void {
     connection: (navigator as Navigator & { connection?: Connection }).connection,
   };
   if (!shouldPrefetch(env)) return () => {};
-  const controller = new AbortController();
   const run = () => {
+    if (prefetched) return;
     prefetched = true;
     for (const url of prefetchUrls()) {
-      fetch(url, { priority: "low", signal: controller.signal })
+      fetch(url, { priority: "low" })
         .then((res) => res.arrayBuffer())
         .catch(() => {
           // A prefetch that fails costs nothing: the camera fetches the file when it needs it.
@@ -58,6 +67,5 @@ export function prefetchCornerModel(): () => void {
   return () => {
     if (idle !== undefined) window.cancelIdleCallback(idle);
     window.clearTimeout(timer);
-    controller.abort();
   };
 }

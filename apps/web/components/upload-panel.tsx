@@ -495,8 +495,12 @@ export function UploadPanel({
     () => "unsupported",
   );
 
-  // Where the camera works, its corner model is fetched in idle time on a fast connection.
-  useEffect(() => (support === "ok" ? prefetchCornerModel() : undefined), [support]);
+  // Where the camera works, its corner model is fetched in idle time on a fast connection. An
+  // open camera loads it itself, so a pending prefetch is cancelled rather than run alongside.
+  useEffect(
+    () => (support === "ok" && !cameraOpen ? prefetchCornerModel() : undefined),
+    [support, cameraOpen],
+  );
 
   // `?capture=1` (the Scan tab and the home-screen shortcut) opens the camera on every visit.
   // The parameter is dropped once used, so the next tap on Scan is a change again, and Back
