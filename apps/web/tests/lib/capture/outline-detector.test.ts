@@ -132,7 +132,7 @@ describe("createOutlineDetector, live checks", () => {
     });
   });
 
-  it("never lets the classical detection apply alone once the model is ready", async () => {
+  it("shows no outline, not the classical one, when the ready model gave no answer", async () => {
     const worker = new FakeWorker();
     const detector = createOutlineDetector({ createWorker: () => worker });
     const pending = detector.detect(video);
@@ -143,7 +143,7 @@ describe("createOutlineDetector, live checks", () => {
       classical: classical(paper, "apply"),
       modelState: "ready",
     });
-    await expect(pending).resolves.toMatchObject({ level: "suggest", detector: "model" });
+    await expect(pending).resolves.toMatchObject({ quad: null, level: "none", detector: "model" });
   });
 
   it("skips a check while the previous one is still running", async () => {
@@ -281,7 +281,7 @@ describe("createOutlineDetector, still photos", () => {
     expect(pool.made).toHaveLength(1);
   });
 
-  it("caps a timed-out still at suggest when the model was ready", async () => {
+  it("gives a timed-out still no outline when the model was ready", async () => {
     vi.useFakeTimers();
     const worker = new FakeWorker();
     const detector = createOutlineDetector({
@@ -294,7 +294,7 @@ describe("createOutlineDetector, still photos", () => {
     await first;
     const second = detector.detectStill(photo);
     await vi.advanceTimersByTimeAsync(4500);
-    await expect(second).resolves.toMatchObject({ level: "suggest", detector: "model" });
+    await expect(second).resolves.toMatchObject({ quad: null, level: "none", detector: "model" });
   });
 
   it("falls back to the classical detection when the photo cannot be posted", async () => {

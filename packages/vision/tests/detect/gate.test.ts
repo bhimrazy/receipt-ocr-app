@@ -9,6 +9,7 @@ import {
 } from "../../src/detect/gate";
 import type { Quad } from "../../src/geometry";
 import { quadIoU } from "../../src/stabilise/quad-iou";
+import { createStabiliser, HIDE_AFTER_MS } from "../../src/stabilise/stabiliser";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Quad => [
   { x: x0, y: y0 },
@@ -69,31 +70,33 @@ describe("gateDetections", () => {
     expect(gateDetections(classical(wide), model(under)).level).toBe("suggest");
   });
 
-  it("falls back to the classical outline, never applied, when the model's answer is no use", () => {
-    const found = classical(paper, "apply");
+  it("shows no outline, never the classical one, when the model's answer is no use", () => {
+    // The hand-held case: the classical outline takes in the hand and the background.
+    const huge = classical(rect(0, 0, 1, 1), "apply");
     const bowtie: Quad = [paper[0], paper[2], paper[1], paper[3]];
+    const nothing = { quad: null, confidence: 0, level: "none", detector: "model" };
     for (const answer of [
       model(paper, MODEL_MIN_SCORE - 0.01),
       model(bowtie),
       model(rect(0.4, 0.4, 0.5, 0.5)),
     ]) {
-      expect(gateDetections(found, answer)).toEqual({
-        ...found,
-        level: "suggest",
-        detector: "model",
-      });
+      expect(gateDetections(huge, answer)).toEqual(nothing);
     }
-    expect(gateDetections(null, model(bowtie)).level).toBe("none");
+    expect(gateDetections(null, model(bowtie))).toEqual(nothing);
   });
 
-  it("never applies the classical outline alone while a model is loaded but gave no answer", () => {
+  it("shows no outline when a loaded model gave no answer, and the classical one before it loads", () => {
     const found = classical(paper, "apply");
     expect(gateDetections(found, null, { loaded: true })).toEqual({
-      ...found,
-      level: "suggest",
+      quad: null,
+      confidence: 0,
+      level: "none",
       detector: "model",
     });
-    expect(gateDetections(found, null, { loaded: false }).level).toBe("apply");
+    expect(gateDetections(found, null, { loaded: false })).toEqual({
+      ...found,
+      detector: "classical",
+    });
   });
 });
 
@@ -112,5 +115,26 @@ describe("quadFromCorners", () => {
 
   it("clamps corners to the frame", () => {
     expect(quadFromCorners([-0.05, -0.02, 1.03, 0, 1, 1.2, 0, 1])).toEqual(rect(0, 0, 1, 1));
+  });
+});
+
+describe("gateDetections with the stabiliser", () => {
+  it("holds the last model outline through the miss grace, then hides it, never showing the classical one", () => {
+    const s = createStabiliser({ width: 1000, height: 1000 });
+    const huge = classical(rect(0, 0, 1, 1), "apply");
+    const step = 1000 / 6;
+    let t = 0;
+    for (let i = 0; i < 6; i++, t += step) s.push(gateDetections(huge, model(paper)), t);
+    const lastGood = t - step;
+    // Motion blur: the model is unsure, the classical detector finds the hand and the background.
+    const unsureFrom = t;
+    let shown = s.push(gateDetections(huge, model(paper, 0.2)), t);
+    while (shown.quad && t - unsureFrom < HIDE_AFTER_MS + 2 * step) {
+      expect(quadIoU(shown.quad, paper)).toBeGreaterThan(0.95);
+      t += step;
+      shown = s.push(gateDetections(huge, model(paper, 0.2)), t);
+    }
+    expect(shown.quad).toBeNull();
+    expect(t - lastGood).toBeGreaterThanOrEqual(HIDE_AFTER_MS);
   });
 });

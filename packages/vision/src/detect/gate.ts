@@ -38,10 +38,12 @@ export function quadFromCorners(xy: ArrayLike<number>): Quad {
 
 /**
  * The outline and level to use for one frame or photo. With no model (not loaded, failed, or
- * switched off) `classical` is used as it is. Otherwise the model's quad is the outline, and it
- * is `apply` only when `classical` found nearly the same quad; `classical` alone never applies
- * while a model is loaded. A model answer that is no use (low score, not convex, too small), or
- * none from a loaded model (`loaded`), falls back to `classical`, held to `suggest`.
+ * switched off) `classical` is used as it is. Once a model is loaded, the outline only ever comes
+ * from it: its quad is `apply` only when `classical` found nearly the same quad, else `suggest`.
+ * A model answer that is no use (low score, not convex, too small), or none from a loaded model
+ * (`loaded`), gives no outline, never `classical`'s: on a blurred hand-held frame that is the
+ * huge quad over the hand and the background. A steadied outline then holds through its miss
+ * grace and fades.
  */
 export function gateDetections(
   classical: Detection | null,
@@ -49,17 +51,13 @@ export function gateDetections(
   { loaded = false }: { loaded?: boolean } = {},
 ): GatedDetection {
   const base = classical ?? NONE;
-  const capped = (): GatedDetection => ({
-    ...base,
-    level: base.level === "apply" ? "suggest" : base.level,
-    detector: "model",
-  });
-  if (!model) return loaded ? capped() : { ...base, detector: "classical" };
+  const unsure: GatedDetection = { ...NONE, detector: "model" };
+  if (!model) return loaded ? unsure : { ...base, detector: "classical" };
   const usable =
     model.score >= MODEL_MIN_SCORE &&
     isConvex(model.quad) &&
     quadArea(model.quad) >= MODEL_MIN_COVER;
-  if (!usable) return capped();
+  if (!usable) return unsure;
   const agreement = base.quad ? quadIoU(model.quad, base.quad) : 0;
   return {
     quad: model.quad,
