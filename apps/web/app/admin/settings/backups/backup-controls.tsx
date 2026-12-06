@@ -97,6 +97,8 @@ export function ScheduleControl({
   nextRun: string;
 }) {
   const [open, setOpen] = useState(false);
+  // What the dialog was opened to do, so its text doesn't flip while it closes after the change.
+  const [turningOff, setTurningOff] = useState(enabled);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0">
@@ -105,26 +107,33 @@ export function ScheduleControl({
           {enabled ? `On. Next run ${nextRun}.` : "Off. Nothing runs on a schedule."}
         </p>
       </div>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+      <Button
+        onClick={() => {
+          setTurningOff(enabled);
+          setOpen(true);
+        }}
+        size="sm"
+        variant="outline"
+      >
         {enabled ? "Turn off" : "Turn on"}
       </Button>
       <ConfirmDialog
-        confirmLabel={enabled ? "Turn off" : "Turn on"}
+        confirmLabel={turningOff ? "Turn off" : "Turn on"}
         description={
-          enabled
+          turningOff
             ? "No copies are made until you turn them back on. Copies already made are kept until their dates."
             : `The first one runs ${nextRun}.`
         }
-        destructive={enabled}
+        destructive={turningOff}
         onConfirm={() =>
           runAdminAction(
-            () => setBackupScheduleAction({ enabled: !enabled }),
-            enabled ? "Scheduled backups are off." : "Scheduled backups are on.",
+            () => setBackupScheduleAction({ enabled: !turningOff }),
+            turningOff ? "Scheduled backups are off." : "Scheduled backups are on.",
           )
         }
         onOpenChange={setOpen}
         open={open}
-        title={enabled ? "Turn off scheduled backups?" : "Turn on scheduled backups?"}
+        title={turningOff ? "Turn off scheduled backups?" : "Turn on scheduled backups?"}
       />
     </div>
   );
