@@ -9,20 +9,18 @@ import {
   Camera,
   ChevronDown,
   CircleAlert,
+  Crop,
   Loader2,
   Maximize,
   RotateCw,
-  ScanLine,
   ScanText,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   editFromDetection,
   editKey,
-  isDetected,
-  isFullFrame,
   resetToDetected,
   rotateClockwise,
   fullImage,
@@ -70,6 +68,13 @@ import {
   type SizeId,
   type UploadPlan,
 } from "@/lib/upload-prep";
+import {
+  adjustState,
+  adjustTools,
+  AUTO_CROP_ANNOUNCEMENT,
+  foundAnnouncement,
+  FULL_IMAGE_ANNOUNCEMENT,
+} from "@/lib/capture/adjust-state";
 import { CropEditor } from "./crop-editor";
 import { FullScreen } from "./full-screen";
 import { FullSizeView } from "./full-size-view";
@@ -122,9 +127,13 @@ function rememberSize(size: SizeId) {
 const rememberedFilter = () => remembered(FILTER_KEY, FILTERS);
 
 /** Gated by the corner model when it can answer (see `detectStillPhoto`), else the classical detector. */
-async function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): Promise<EditState> {
+async function startingEdit(
+  bitmap: ImageBitmap,
+  live?: LiveOutline | null,
+  options?: { shown: boolean },
+): Promise<EditState> {
   const detection = await startingDetection(live, () => detectStillPhoto(bitmap));
-  return editFromDetection(detection, rememberedFilter());
+  return editFromDetection(detection, rememberedFilter(), options);
 }
 
 /** How long detection runs before the "Finding the receipt…" pill appears. */
@@ -168,6 +177,44 @@ function useObjectUrl(blob: Blob | null) {
 }
 
 type Loaded = { id: string; bitmap: ImageBitmap };
+
+const tapName = (
+  <>
+    <span className="font-medium text-foreground">Auto crop</span>
+  </>
+);
+
+/** The hint under the tools for each state of Adjust corners. */
+function adjustHint(state: Exclude<ReturnType<typeof adjustState>, "finding">) {
+  const choose = (
+    <>
+      <span className="pointer-fine:hidden">Tap</span>
+      <span className="hidden pointer-fine:inline">Choose</span>
+    </>
+  );
+  switch (state) {
+    case "on-outline":
+      return "Cropped to the receipt we found. Check the edges, or drag a corner or side to fix them.";
+    case "full-kept":
+      return (
+        <>
+          Using the full image. {choose} {tapName} to crop to the receipt again, or drag the
+          corners.
+        </>
+      );
+    case "unsure-full":
+      return (
+        <>
+          We weren&apos;t sure of the receipt&apos;s edges, so this starts with the full image. Try{" "}
+          {tapName}, or drag a corner or side to them.
+        </>
+      );
+    case "adjusted":
+      return "Drag a corner or side to the edge of the receipt, or select one and use the arrow keys.";
+    case "none-found":
+      return "We couldn't find the receipt's edges. Drag a corner or side to them, or select one and use the arrow keys.";
+  }
+}
 type HeldBack = "edit" | "too-large";
 
 /**
@@ -220,6 +267,10 @@ export default function ReviewSheet({
   const [working, setWorking] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, Checked>>({});
   const [announcement, setAnnouncement] = useState("");
+  // What detection found and what the tools did; apart from the photo warning above.
+  const [status, setStatus] = useState("");
+  // Photos where the user has pressed Auto crop or Full image.
+  const [chose, setChose] = useState<Record<string, true>>({});
   const announced = useRef<Record<string, string>>({});
   const shownId = useRef<string | undefined>(undefined);
   const checksRef = useRef(checks);
@@ -242,6 +293,7 @@ export default function ReviewSheet({
     /* eslint-disable react-hooks/set-state-in-effect */
     setImages((all) => all.map((o) => changed.find((c) => c.id === o.id) ?? o));
     setEdits(drop);
+    setChose(drop);
     setChecks(drop);
     for (const id of ids) delete announced.current[id];
     setAnnouncement("");
@@ -293,6 +345,13 @@ export default function ReviewSheet({
     inspectRef.current?.focus();
   }, [fullSize]);
 
+  // Cleared after a second, so the same message can be said again.
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(""), 1000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
   // Decode the current image (one at a time: ten 12 MP bitmaps would not fit on a phone).
   useEffect(() => {
     if (!current) return;
@@ -300,7 +359,8 @@ export default function ReviewSheet({
     let bmp: ImageBitmap | null = null;
     openPhoto(
       () => loadImage(current.blob),
-      (decoded) => editsRef.current[current.id] ?? startingEdit(decoded, current.live),
+      (decoded) =>
+        editsRef.current[current.id] ?? startingEdit(decoded, current.live, { shown: true }),
       () => cancelled,
       // The photo shows as soon as it is decoded, while detection may still wait for the model.
       (decoded) => {
@@ -310,7 +370,9 @@ export default function ReviewSheet({
     )
       .then((opened) => {
         if (!opened) return;
+        if (editsRef.current[current.id]) return;
         setEdits((all) => (all[current.id] ? all : { ...all, [current.id]: opened.edit }));
+        setStatus(foundAnnouncement(opened.edit));
       })
       .catch(() => {
         if (!cancelled) setFailed((all) => ({ ...all, [current.id]: true }));
@@ -674,6 +736,25 @@ export default function ReviewSheet({
     : [];
 
   const tool = "min-h-11 flex-1 px-1 text-xs md:justify-start md:px-3 md:text-sm";
+  const tools = adjustTools(edit ?? null);
+  const state = adjustState(edit ?? null, current ? chose[current.id] === true : false);
+  const noOutlineId = useId();
+  // An unavailable tool is aria-disabled, not disabled, so focus stays on it after use.
+  const unavailable = "aria-disabled:pointer-events-none aria-disabled:opacity-50";
+
+  function autoCrop() {
+    if (!edit || !current || !tools.autoCrop) return;
+    update(resetToDetected(edit));
+    setChose((all) => ({ ...all, [current.id]: true }));
+    setStatus(AUTO_CROP_ANNOUNCEMENT);
+  }
+
+  function useFullImage() {
+    if (!edit || !current || !tools.fullImage) return;
+    update(fullImage(edit));
+    setChose((all) => ({ ...all, [current.id]: true }));
+    setStatus(FULL_IMAGE_ANNOUNCEMENT);
+  }
 
   const sizeText = shownSize ? (
     <span data-testid="resolution">
@@ -700,6 +781,9 @@ export default function ReviewSheet({
       </p>
       <p aria-live="polite" className="sr-only">
         {announcement}
+      </p>
+      <p aria-live="polite" className="sr-only" data-testid="status">
+        {status}
       </p>
       <div
         className={cn(
@@ -837,20 +921,20 @@ export default function ReviewSheet({
                   Rotate
                 </Button>
                 <Button
-                  aria-label="Reset to detected"
-                  className={tool}
-                  disabled={!edit?.detected || isDetected(edit)}
-                  onClick={() => edit && update(resetToDetected(edit))}
+                  aria-describedby={state === "none-found" ? noOutlineId : undefined}
+                  aria-disabled={!tools.autoCrop}
+                  className={cn(tool, unavailable)}
+                  onClick={autoCrop}
                   variant="ghost"
                 >
-                  <ScanLine aria-hidden="true" />
-                  Reset
+                  <Crop aria-hidden="true" />
+                  Auto crop
                 </Button>
                 <Button
+                  aria-disabled={!tools.fullImage}
                   aria-label="Use full image"
-                  className={tool}
-                  disabled={!edit || isFullFrame(edit.quad)}
-                  onClick={() => edit && update(fullImage(edit))}
+                  className={cn(tool, unavailable)}
+                  onClick={useFullImage}
                   variant="ghost"
                 >
                   <Maximize aria-hidden="true" />
@@ -900,9 +984,9 @@ export default function ReviewSheet({
           >
             {adjusting ? (
               <div className="flex flex-col gap-2 pt-1">
-                <p>
-                  Drag a corner or side to the edge of the receipt, or select one and use the arrow
-                  keys.
+                {state === "finding" ? null : <p>{adjustHint(state)}</p>}
+                <p className="sr-only" id={noOutlineId}>
+                  No outline was found.
                 </p>
                 {warningRow}
               </div>

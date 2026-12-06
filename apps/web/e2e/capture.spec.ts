@@ -651,6 +651,40 @@ async function pickTwo(page: Page) {
   return review;
 }
 
+test("Adjust corners draws no dashed line, and Full image then Auto crop keep focus on the tool", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("auto-crop"));
+  const review = await pickTwo(page);
+  const dashed = review.getByTestId("stage").locator("polygon[stroke-dasharray]");
+  const topLeft = review.getByRole("button", { name: /^Top-left corner/ });
+  const fullImage = review.getByRole("button", { name: "Use full image" });
+  const autoCrop = review.getByRole("button", { name: "Auto crop" });
+  await expect(dashed).toHaveCount(0);
+
+  // Full image is available only when the photo starts cropped; then it stays focused, unavailable.
+  if (await fullImage.isEnabled()) {
+    await fullImage.focus();
+    await page.keyboard.press("Enter");
+    await expect(topLeft).toHaveAttribute("aria-label", /0% across, 0% down/);
+    await expect(fullImage).toBeFocused();
+    await expect(fullImage).toHaveAttribute("aria-disabled", "true");
+    await expect(review.getByTestId("status")).toHaveText("Using the full image.");
+  }
+  await expect(dashed).toHaveCount(0);
+
+  // Auto crop is available whenever an outline was found and the crop is not on it.
+  if (await autoCrop.isEnabled()) {
+    await autoCrop.focus();
+    await page.keyboard.press("Enter");
+    await expect(topLeft).not.toHaveAttribute("aria-label", /0% across, 0% down/);
+    await expect(autoCrop).toBeFocused();
+    await expect(autoCrop).toHaveAttribute("aria-disabled", "true");
+    await expect(review.getByTestId("status")).toHaveText("Cropped to the receipt.");
+  }
+  await expect(dashed).toHaveCount(0);
+});
+
 test("the preview shows the chosen filter on the cropped image, swapped without unmounting", async ({
   page,
 }) => {
@@ -741,7 +775,7 @@ for (const viewport of [
     };
 
     const base = await rects(controls);
-    for (const name of ["Rotate", "Rotate", "Use full image", "Reset to detected"]) {
+    for (const name of ["Rotate", "Rotate", "Use full image", "Auto crop"]) {
       const button = review.getByRole("button", { name });
       if (await button.isEnabled()) await button.click();
       await settle();

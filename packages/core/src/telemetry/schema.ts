@@ -131,6 +131,8 @@ export const EVENT_SCHEMA = {
       seen: "bool",
       /** `camera` (in-app), `camera_app` (the phone's camera app) or `library` (picked or dropped file). */
       source: "token",
+      /** The quad the photo started on: `outline` (the receipt we found) or `full` (the whole photo). Fixed by the starting rule, whatever the user then did. */
+      start: "token",
       /** `model` when the corner model's agreement gate set `level`; `classical` when the classical detector alone did. */
       detector: "token",
       /** Why the model had no part: `not_loaded`, `failed`, `unsupported`, `save_data` or `desktop`. Absent when it did. */
