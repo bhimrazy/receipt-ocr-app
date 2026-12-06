@@ -190,10 +190,15 @@ touched; if production failed, staging already has the migration.
      the current `main`, check staging, then run `production-db` again.
    - **Check the secret is set** failed: the environment or its `DIRECT_URL` secret is missing or malformed
      (Settings → Environments; see deployment.md, Migrations). The message never includes the URL.
-   - **Apply migrations** failed: read the Postgres error. If the log shows only the `drizzle-kit` spinner and
-     `exit code 1` with no error, it couldn't connect: check the database is up and not paused, the session pooler
-     (port 5432) is reachable, and the password in `DIRECT_URL` is current.
-2. Check what was applied. `drizzle-kit migrate` applies all pending files in **one transaction**, so a failed run
+   - **Apply migrations** failed: the last lines say which files were pending and the Postgres error
+     (`db:migrate: failed, nothing applied. code=... statement=... message=...`), without the URL or row values.
+     - `55P03` (lock timeout): a table the migration alters was locked by app traffic for longer than the file's
+       `lock_timeout`. Nothing was applied; run it again, at a quiet time if it repeats.
+     - `28P01`, `ECONNREFUSED`, `ENOTFOUND` or a TLS code: it couldn't connect. Check the database is up and not
+       paused, the session pooler (port 5432) is reachable, and the password in `DIRECT_URL` is current.
+     - `42704` or `42P07` (missing or existing object): the database differs from what the migration expects; compare
+       it with a fresh one before editing anything.
+2. Check what was applied. `db:migrate` applies all pending files in **one transaction**, so a failed run
    rolls back the whole run: that database is exactly as it was before. In the Supabase SQL editor:
 
    ```sql

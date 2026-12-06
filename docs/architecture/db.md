@@ -61,7 +61,11 @@ follows the schema's order.
 **From the first real user onward migrations are never squashed again:** each change is a new `NNNN_<name>.sql` file
 from `bun run db:generate`.
 
-`drizzle-kit migrate` records applied files in `drizzle.__drizzle_migrations`, so rerunning it only applies new ones.
+`bun run db:migrate` ([`packages/db/src/migrate.ts`](../../packages/db/src/migrate.ts), drizzle-orm's migrator) records
+applied files in `drizzle.__drizzle_migrations`, so rerunning it only applies new ones. A file runs when its journal
+`when` is newer than the newest recorded one; the stored hash is never compared, so an unapplied file can still be
+edited, but one already applied anywhere must not be. On failure it prints the Postgres code, the failing statement's
+first line and the object names, never the URL or row values (the workflow's log is public).
 It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
 
 ## Design principles and invariants

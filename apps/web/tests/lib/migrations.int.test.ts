@@ -215,3 +215,44 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     expect(def("member_organization_id_idx")).toBe("");
   });
 });
+
+describe.skipIf(!enabled)("0014 drops the step_up_events -> session foreign key", () => {
+  const url = new URL(process.env.DATABASE_URL ?? "postgres://localhost/x");
+  const admin = postgres(url.toString(), { max: 1, onnotice: () => {} });
+  const probe = `migrations_fk_probe_${process.pid}`;
+  const probeUrl = new URL(url);
+  probeUrl.pathname = `/${probe}`;
+  const db = postgres(probeUrl.toString(), { max: 1, onnotice: () => {} });
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  const sessionForeignKeys = () =>
+    db`select conname from pg_constraint where contype = 'f'
+      and conrelid = 'public.step_up_events'::regclass and confrelid = 'public.session'::regclass`;
+
+  beforeAll(async () => {
+    await admin.unsafe(`drop database if exists ${probe} with (force)`);
+    await admin.unsafe(`create database ${probe}`);
+    for (const file of files.filter((f) => f < "0014")) {
+      await db.unsafe(readFileSync(path.join(dir, file), "utf8"));
+    }
+  });
+
+  afterAll(async () => {
+    await db.end();
+    await admin.unsafe(`drop database if exists ${probe} with (force)`);
+    await admin.end();
+  });
+
+  it("finds it by lookup, so a database where it has another name loses it too", async () => {
+    // Staging predates the baseline squash; its name may differ from drizzle's.
+    await db`alter table step_up_events rename constraint step_up_events_session_id_session_id_fk
+      to step_up_events_session_id_fkey`;
+    expect(await sessionForeignKeys()).toHaveLength(1);
+    await db.unsafe(readFileSync(path.join(dir, "0014_backup_runs.sql"), "utf8"));
+    expect(await sessionForeignKeys()).toHaveLength(0);
+    const [userFk] = await db`select count(*)::int as n from pg_constraint where contype = 'f'
+      and conrelid = 'public.step_up_events'::regclass and confrelid = 'public.user'::regclass`;
+    expect(userFk?.n).toBe(1);
+  });
+});
