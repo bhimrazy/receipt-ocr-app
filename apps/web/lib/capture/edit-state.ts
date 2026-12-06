@@ -4,6 +4,7 @@ import {
   quadIoU,
   SHUTTER_STEADY_MS,
   type Detection,
+  type Detector,
   type Point,
   type Quad,
 } from "@receipt-ocr/vision";
@@ -22,6 +23,8 @@ export type EditState = {
   detected: Quad | null;
   /** How sure detection was when the photo opened; fixed for the life of the edit. */
   level: Detection["level"];
+  /** Which detector set `level` (the crop telemetry reports it); absent on edits made without one. */
+  detector?: Detector;
   filter: Filter;
 };
 
@@ -47,41 +50,52 @@ export function initialEdit(
   return { rotation: 0, quad: detected ?? FULL_QUAD, detected, level, filter };
 }
 
+/** A detection as a photo starts from it: the outline, its level, and which detector decided. */
+export type StartingDetection = Pick<Detection, "quad" | "level"> & { detector?: Detector };
+
 /** The steady outline the viewfinder showed when the shutter was pressed. */
-export type LiveOutline = { quad: Quad; sure: boolean };
+export type LiveOutline = { quad: Quad; sure: boolean; detector?: Detector };
 
 /** What the shutter takes from the steady outline: sure only if it has also held still. */
-export function liveFromSteady(steady: {
-  quad: Quad | null;
-  sure: boolean;
-  steadyMs: number;
-}): LiveOutline | null {
+export function liveFromSteady(
+  steady: { quad: Quad | null; sure: boolean; steadyMs: number },
+  detector?: Detector,
+): LiveOutline | null {
   if (!steady.quad) return null;
-  return { quad: steady.quad, sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS };
+  return {
+    quad: steady.quad,
+    sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS,
+    ...(detector ? { detector } : {}),
+  };
 }
 
 /**
  * The detection a camera photo starts from. The photo is the same video frame the user saw, so
  * the steady outline maps onto it as it is. Dashed gives `suggest` (the photo starts whole, with
  * the outline offered). Sure gives `apply` only if one more detection on the photo itself finds
- * the same paper (IoU above MATCH_IOU): a receipt moved or removed since the last check, or a
- * tap that shook the phone, leaves the photo whole. With no outline showing (null) the photo's
- * own detection is used, held to `suggest`. `live` is undefined for photos not from the camera,
- * which keep the plain detection. A level is never raised.
+ * the same paper (IoU above MATCH_IOU) and, when the corner model took part, passes its gate
+ * too (`apply`): a receipt moved or removed since the last check, or a tap that shook the phone,
+ * leaves the photo whole. With no outline showing (null) the photo's own detection is used, held
+ * to `suggest`. `live` is undefined for photos not from the camera, which keep the plain
+ * detection. A level is never raised.
  */
-export function startingDetection(
+export async function startingDetection(
   live: LiveOutline | null | undefined,
-  detect: () => Pick<Detection, "quad" | "level">,
-): Pick<Detection, "quad" | "level"> {
+  detect: () => Promise<StartingDetection>,
+): Promise<StartingDetection> {
   if (live === undefined) return detect();
   if (live === null) {
-    const found = detect();
-    return { quad: found.quad, level: found.level === "apply" ? "suggest" : found.level };
+    const found = await detect();
+    return { ...found, level: found.level === "apply" ? "suggest" : found.level };
   }
-  if (!live.sure) return { quad: live.quad, level: "suggest" };
-  const found = detect().quad;
-  const agrees = found !== null && quadIoU(found, live.quad) > MATCH_IOU;
-  return { quad: live.quad, level: agrees ? "apply" : "suggest" };
+  const shown = { quad: live.quad, ...(live.detector ? { detector: live.detector } : {}) };
+  if (!live.sure) return { ...shown, level: "suggest" };
+  const found = await detect();
+  const agrees =
+    found.quad !== null &&
+    quadIoU(found.quad, live.quad) > MATCH_IOU &&
+    (found.detector !== "model" || found.level === "apply");
+  return { ...shown, level: agrees ? "apply" : "suggest" };
 }
 
 /**
@@ -90,11 +104,14 @@ export function startingDetection(
  * full image, with the outline offered through "Reset to detected".
  */
 export function editFromDetection(
-  detection: Pick<Detection, "quad" | "level">,
+  detection: StartingDetection,
   rememberedFilter: Filter | null,
 ): EditState {
   const apply = detection.level === "apply";
-  const edit = initialEdit(detection.quad, defaultFilter(rememberedFilter, apply), detection.level);
+  const edit: EditState = {
+    ...initialEdit(detection.quad, defaultFilter(rememberedFilter, apply), detection.level),
+    ...(detection.detector ? { detector: detection.detector } : {}),
+  };
   return apply ? edit : fullImage(edit);
 }
 

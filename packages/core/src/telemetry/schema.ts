@@ -131,6 +131,8 @@ export const EVENT_SCHEMA = {
       seen: "bool",
       /** `camera` (in-app), `camera_app` (the phone's camera app) or `library` (picked or dropped file). */
       source: "token",
+      /** `model` when the corner model's agreement gate set `level`; `classical` when the classical detector alone did. */
+      detector: "token",
     },
   },
   /** On-device photo check from the review sheet; client-reported, checked against our own values. */

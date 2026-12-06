@@ -1,0 +1,63 @@
+import { DOC_CORNER_LEAN, ortWasmUrl, unsupportedReason } from "@receipt-ocr/ocr-local";
+
+type Connection = { saveData?: boolean; effectiveType?: string; type?: string };
+
+/**
+ * Whether to fetch the corner model ahead of the camera. Only on a touch device (the camera is
+ * offered there; desktops never get it), only where the browser reports a fast, unmetered-looking
+ * connection, and never with Save-Data on. Safari reports no connection, so it loads on camera open.
+ */
+export function shouldPrefetch(env: {
+  coarsePointer: boolean;
+  modelRuns: boolean;
+  connection: Connection | undefined;
+}): boolean {
+  const { coarsePointer, modelRuns, connection } = env;
+  if (!coarsePointer || !modelRuns || !connection || connection.saveData === true) return false;
+  return (
+    connection.type === "wifi" ||
+    connection.type === "ethernet" ||
+    connection.effectiveType === "4g"
+  );
+}
+
+/** Once a page load: later mounts of the upload panel find the files in the cache anyway. */
+let prefetched = false;
+
+/** The files the camera's worker would fetch: the model and the runtime binary. */
+export const prefetchUrls = () => [
+  new URL(DOC_CORNER_LEAN.file.name, new URL(DOC_CORNER_LEAN.baseUrl, location.href)).href,
+  ortWasmUrl().href,
+];
+
+/**
+ * Fetches the corner model's files at low priority once the page is idle, so the HTTP cache (and
+ * the service worker's model cache) hold them before the camera opens. Returns a cancel.
+ */
+export function prefetchCornerModel(): () => void {
+  if (prefetched) return () => {};
+  const env = {
+    coarsePointer: window.matchMedia?.("(pointer: coarse)").matches === true,
+    modelRuns: unsupportedReason() === null,
+    connection: (navigator as Navigator & { connection?: Connection }).connection,
+  };
+  if (!shouldPrefetch(env)) return () => {};
+  const controller = new AbortController();
+  const run = () => {
+    prefetched = true;
+    for (const url of prefetchUrls()) {
+      fetch(url, { priority: "low", signal: controller.signal })
+        .then((res) => res.arrayBuffer())
+        .catch(() => {
+          // A prefetch that fails costs nothing: the camera fetches the file when it needs it.
+        });
+    }
+  };
+  const idle = window.requestIdleCallback?.(run, { timeout: 10_000 });
+  const timer = idle === undefined ? window.setTimeout(run, 3000) : undefined;
+  return () => {
+    if (idle !== undefined) window.cancelIdleCallback(idle);
+    window.clearTimeout(timer);
+    controller.abort();
+  };
+}

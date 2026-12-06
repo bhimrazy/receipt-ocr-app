@@ -44,10 +44,10 @@ import {
   warnedIssues,
   type Checked,
 } from "@/lib/capture/photo-check";
+import { detectStillPhoto } from "@/lib/capture/outline-detector";
 import { EditFailedError, encodeOptions, preparePhoto } from "@/lib/capture/prepare-photo";
 import {
   checkOnBitmap,
-  detectOnBitmap,
   dropRenderCache,
   FULL_RENDER,
   loadForCheck,
@@ -120,8 +120,9 @@ function rememberSize(size: SizeId) {
 
 const rememberedFilter = () => remembered(FILTER_KEY, FILTERS);
 
-function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): EditState {
-  const detection = startingDetection(live, () => detectOnBitmap(bitmap));
+/** Gated by the corner model when it can answer (see `detectStillPhoto`), else the classical detector. */
+async function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): Promise<EditState> {
+  const detection = await startingDetection(live, () => detectStillPhoto(bitmap));
   return editFromDetection(detection, rememberedFilter());
 }
 
@@ -278,13 +279,13 @@ export default function ReviewSheet({
     let cancelled = false;
     let bmp: ImageBitmap | null = null;
     loadImage(current.blob)
-      .then((decoded) => {
+      .then(async (decoded) => {
         if (cancelled) return decoded.close();
         bmp = decoded;
+        const start = editsRef.current[current.id] ?? (await startingEdit(decoded, current.live));
+        if (cancelled) return;
         setLoaded({ id: current.id, bitmap: decoded });
-        setEdits((all) =>
-          all[current.id] ? all : { ...all, [current.id]: startingEdit(decoded, current.live) },
-        );
+        setEdits((all) => (all[current.id] ? all : { ...all, [current.id]: start }));
       })
       .catch(() => {
         if (!cancelled) setFailed((all) => ({ ...all, [current.id]: true }));
@@ -438,10 +439,10 @@ export default function ReviewSheet({
       hasCheck: (id) => id in checksRef.current,
       whenIdle,
       load: (image) => loadForCheck(image.blob),
-      check: (image, small) => {
-        const started = performance.now();
+      check: async (image, small) => {
         // The crop the user already made, if any: the key then matches the real one.
-        const smallEdit = editsRef.current[image.id] ?? startingEdit(small, image.live);
+        const smallEdit = editsRef.current[image.id] ?? (await startingEdit(small, image.live));
+        const started = performance.now();
         const check = checkOnBitmap(small, smallEdit);
         const info = photoCheckInfo(check, performance.now() - started, image.retaken);
         const key = shapeKeyOf(image.id, smallEdit);

@@ -39,6 +39,16 @@ describe("cropInfo", () => {
     expect(cropInfo(rotateClockwise(edit), seen).outcome).toBe("kept");
   });
 
+  it("names the detector that set the level, when one did", () => {
+    const edit = editFromDetection({ quad, level: "apply", detector: "model" }, null);
+    expect(cropInfo(edit, seen)).toEqual({
+      outcome: "kept",
+      level: "apply",
+      seen: true,
+      detector: "model",
+    });
+  });
+
   it("is kept when a suggestion was accepted with Reset to detected", () => {
     const suggested = editFromDetection({ quad, level: "suggest" }, null);
     expect(cropInfo(resetToDetected(suggested), seen)).toEqual({

@@ -226,6 +226,15 @@ export const storageEntries: StorageEntry[] = [
     duration: "Replaced with each new version of the app",
   },
   {
+    name: "receiptocr-models-v*",
+    kind: "cache",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "The on-device models that find the receipt in the camera and read text in the browser, so they download once. Never your receipts or account data.",
+    duration: "Until the app moves to a newer model",
+  },
+  {
     name: "receiptocr-shared",
     kind: "cache",
     setBy: "ReceiptOCR",

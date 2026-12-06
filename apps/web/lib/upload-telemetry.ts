@@ -1,6 +1,11 @@
 import { imageSize } from "@receipt-ocr/ai/image-size";
 import { PHOTO_CHECK_VERSION, PHOTO_ISSUES } from "@receipt-ocr/vision";
-import { CROP_OUTCOMES, CROP_SOURCES, DETECTION_LEVELS } from "./capture/crop-outcome";
+import {
+  CROP_DETECTORS,
+  CROP_OUTCOMES,
+  CROP_SOURCES,
+  DETECTION_LEVELS,
+} from "./capture/crop-outcome";
 import { FILTERS } from "./capture/filters";
 import { ENCODING } from "./upload-encoding";
 import { SIZE_IDS, type SizeId, type UploadInfo } from "./upload-prep";
@@ -20,6 +25,7 @@ const FIELDS = {
   cropLevel: "crop_level",
   cropSeen: "crop_seen",
   cropSource: "crop_source",
+  cropDetector: "crop_detector",
   pcVersion: "pc_version",
   pcIssues: "pc_issues",
   pcSharpness: "pc_sharpness",
@@ -44,6 +50,7 @@ export function setUploadInfo(form: FormData, info: UploadInfo | undefined) {
     form.set(FIELDS.cropLevel, info.crop.level);
     form.set(FIELDS.cropSeen, info.crop.seen ? "1" : "0");
     if (info.crop.source) form.set(FIELDS.cropSource, info.crop.source);
+    if (info.crop.detector) form.set(FIELDS.cropDetector, info.crop.detector);
   }
   const check = info.photoCheck;
   if (check) {
@@ -109,7 +116,7 @@ function readPhotoCheck(form: FormData) {
 export function readUploadInfo(form: FormData): {
   size_choice?: SizeId;
   encode?: { quality?: number; attempts?: number; filter?: string; rescued?: boolean };
-  crop?: { outcome: string; level: string; seen: boolean; source?: string };
+  crop?: { outcome: string; level: string; seen: boolean; source?: string; detector?: string };
   photo_check?: NonNullable<ReturnType<typeof readPhotoCheck>>;
 } {
   const quality = Number(form.get(FIELDS.quality));
@@ -128,12 +135,21 @@ export function readUploadInfo(form: FormData): {
   const level = oneOf(DETECTION_LEVELS, form.get(FIELDS.cropLevel));
   const seen = form.get(FIELDS.cropSeen);
   const source = oneOf(CROP_SOURCES, form.get(FIELDS.cropSource));
+  const detector = oneOf(CROP_DETECTORS, form.get(FIELDS.cropDetector));
   const photoCheck = readPhotoCheck(form);
   return {
     ...(size ? { size_choice: size } : {}),
     ...(Object.keys(encode).length > 0 ? { encode } : {}),
     ...(outcome && level && (seen === "1" || seen === "0")
-      ? { crop: { outcome, level, seen: seen === "1", ...(source ? { source } : {}) } }
+      ? {
+          crop: {
+            outcome,
+            level,
+            seen: seen === "1",
+            ...(source ? { source } : {}),
+            ...(detector ? { detector } : {}),
+          },
+        }
       : {}),
     ...(photoCheck ? { photo_check: photoCheck } : {}),
   };

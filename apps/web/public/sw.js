@@ -1,12 +1,26 @@
-// ReceiptOCR service worker: offline fallback for page loads and the Web Share Target handoff.
-// Receipts are financial data, so nothing user-specific is stored: no API responses, no signed-in
-// HTML, no receipt images. Only the files below are cached, plus shared files for at most 10 minutes
-// (see lib/share-target.ts). Bump VERSION whenever this file or a precached file changes.
+// ReceiptOCR service worker: offline fallback for page loads, the Web Share Target handoff, and a
+// cache of the on-device model files. Receipts are financial data, so nothing user-specific is
+// stored: no API responses, no signed-in HTML, no receipt images. Only the files below are cached,
+// plus shared files for at most 10 minutes (see lib/share-target.ts). Bump VERSION whenever this
+// file or a precached file changes.
 // To switch the worker off in production, see "Disable the service worker" in docs/runbook.md.
-const VERSION = "6";
+const VERSION = "7";
 const STATIC_CACHE = `receiptocr-static-v${VERSION}`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/offline.js", "/icon.svg", "/icons/icon-192.png"];
+
+// On-device models (packages/ocr-local) and the ONNX Runtime binary that runs them. Each URL is
+// versioned or content-hashed, so a stored copy never goes stale: cache-first, kept until the
+// app moves to another file. Fetched on first use only, never precached. A test keeps this list
+// in step with the model descriptors.
+const MODEL_CACHE = "receiptocr-models-v1";
+const MODEL_FILES = [
+  "/ocr/doccornernet-lean-0.2.0-1c936ca/model.onnx",
+  "/ocr/sumoocr-tiny-1.0.0-09471fb/det.onnx",
+  "/ocr/sumoocr-tiny-1.0.0-09471fb/rec.onnx",
+  "/ocr/sumoocr-tiny-1.0.0-09471fb/rec.classes.json",
+];
+const ORT_WASM = /^\/_next\/static\/media\/ort-wasm-simd-threaded\.[^/]+\.wasm$/;
 
 // Must match lib/share-target.ts.
 const SHARE_TARGET_PATH = "/share-target";
@@ -39,9 +53,14 @@ self.addEventListener("activate", (event) => {
       const names = await caches.keys();
       await Promise.all(
         names
-          .filter((name) => name.startsWith("receiptocr-static-") && name !== STATIC_CACHE)
+          .filter(
+            (name) =>
+              (name.startsWith("receiptocr-static-") && name !== STATIC_CACHE) ||
+              (name.startsWith("receiptocr-models-") && name !== MODEL_CACHE),
+          )
           .map((name) => caches.delete(name)),
       );
+      await pruneModels();
       await pruneExpiredShares();
       // Starts the page request while the worker boots, so network-first costs no extra latency.
       await self.registration.navigationPreload?.enable();
@@ -67,6 +86,10 @@ self.addEventListener("fetch", (event) => {
   }
   if (PRECACHE.includes(url.pathname)) {
     event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
+    return;
+  }
+  if (isModelFile(url.pathname)) {
+    event.respondWith(modelFile(request));
   }
   // Everything else (API calls, RSC payloads, receipt images, scripts) goes to the network
   // untouched and is never stored here.
@@ -79,6 +102,49 @@ async function navigate(event) {
     return preloaded ?? (await fetch(event.request));
   } catch {
     return (await caches.match(OFFLINE_URL)) ?? Response.error();
+  }
+}
+
+function isModelFile(pathname) {
+  return MODEL_FILES.includes(pathname) || ORT_WASM.test(pathname);
+}
+
+/**
+ * Cache-first. A request that bypasses the HTTP cache (the model loader's retry after a checksum
+ * mismatch) bypasses this one too, and its answer replaces the stored copy. Storing a runtime
+ * binary drops any other one, which an older build referred to.
+ */
+async function modelFile(request) {
+  const cache = await caches.open(MODEL_CACHE);
+  if (request.cache !== "reload" && request.cache !== "no-store") {
+    const hit = await cache.match(request.url);
+    if (hit) return hit;
+  }
+  const response = await fetch(request);
+  if (response.status !== 200) return response;
+  const pathname = new URL(request.url).pathname;
+  if (ORT_WASM.test(pathname)) {
+    for (const key of await cache.keys()) {
+      if (key.url !== request.url && ORT_WASM.test(new URL(key.url).pathname)) {
+        await cache.delete(key);
+      }
+    }
+  }
+  try {
+    await cache.put(request.url, response.clone());
+  } catch {
+    // Out of quota: the file still loads, it just isn't kept.
+  }
+  return response;
+}
+
+/** Drops model files this version no longer uses. */
+async function pruneModels() {
+  if (!(await caches.has(MODEL_CACHE))) return;
+  const cache = await caches.open(MODEL_CACHE);
+  for (const key of await cache.keys()) {
+    const { pathname } = new URL(key.url);
+    if (pathname.startsWith("/ocr/") && !MODEL_FILES.includes(pathname)) await cache.delete(key);
   }
 }
 

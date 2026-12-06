@@ -41,6 +41,7 @@ import { storageIsFull, storageStripNote } from "@/lib/storage-usage";
 import { fitBatch } from "@/lib/capture/batch-limit";
 import { createBatchQueue, type QueueItem } from "@/lib/capture/batch-queue";
 import { browserCameraSupport, wantsCamera, type CameraSupport } from "@/lib/capture/camera";
+import { prefetchCornerModel } from "@/lib/capture/corner-prefetch";
 import { postReceipt } from "@/lib/capture/upload-request";
 import { useHydrated } from "@/lib/use-hydrated";
 import { useOnline } from "@/lib/use-online";
@@ -493,6 +494,9 @@ export function UploadPanel({
     browserCameraSupport,
     () => "unsupported",
   );
+
+  // Where the camera works, its corner model is fetched in idle time on a fast connection.
+  useEffect(() => (support === "ok" ? prefetchCornerModel() : undefined), [support]);
 
   // `?capture=1` (the Scan tab and the home-screen shortcut) opens the camera on every visit.
   // The parameter is dropped once used, so the next tap on Scan is a change again, and Back
