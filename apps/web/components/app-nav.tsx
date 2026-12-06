@@ -271,6 +271,8 @@ export function backFor(pathname: string): Back | null {
   if (pathname.startsWith("/app/settings/")) return { href: "/app/settings", label: "Settings" };
   if (/^\/admin\/users\/[^/]+/.test(pathname)) return { href: "/admin/users", label: "Users" };
   if (pathname === "/admin/jobs") return { href: "/admin/operations", label: "Operations" };
+  if (pathname.startsWith("/admin/settings/"))
+    return { href: "/admin/settings", label: "Settings" };
   if (/^\/admin\/jobs\/[^/]+/.test(pathname)) return { href: "/admin/jobs", label: "Jobs" };
   if (/^\/admin\/workspaces\/[^/]+/.test(pathname)) {
     return { href: "/admin/workspaces", label: "Workspaces" };
@@ -288,6 +290,7 @@ function labelFor(pathname: string): string | null {
     "/app/settings": "Settings",
     "/admin/jobs": "Jobs",
     "/admin/operations": "Operations",
+    "/admin/settings": "Settings",
     "/admin/users": "Users",
     "/admin/workspaces": "Workspaces",
   };
