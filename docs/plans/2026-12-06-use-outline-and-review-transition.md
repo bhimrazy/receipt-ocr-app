@@ -1,5 +1,196 @@
 # Spec: "Use outline" in Adjust corners, and no flash from camera to review
 
+## Amendment (2026-12-06): the frame starts on the outline; no dashed line in Adjust corners
+
+This replaces Part 1 (sections 1.2 to 1.8) and decisions U2, U3 and U6. Part 2 (no flash) is unchanged and is being
+built as written; its "Edit ready" glide and announcements are adjusted below.
+
+**Owner feedback on the Part 1 mock:** "Here it doesn't make sense to show dotted lines. During camera open it was
+fine; now we can show the crop line directly in place of the dotted line." The crop frame starts on the outline we
+found. Adjust corners never draws the dashed ghost.
+
+### A.1 Why the old rule existed, and what changes
+
+D4 (steady outline spec) and the edge-detection plan keep a `suggest` photo whole because "the auto-crop is silent
+for unopened photos". The code confirms that unopened photos exist:
+
+- Every photo goes through the review sheet (camera, camera app and library; `UploadPanel.addFiles`). Nothing
+  uploads without the sheet, and a single photo is always seen twice: on Adjust corners and on Preview.
+- In a batch, the sheet opens on photo 1. Next goes to Preview, and "Upload N receipts" sends **every** photo.
+  Photos 2 to N upload with `startingEdit` (`ReviewSheet.upload`, `preparePhoto`) unless the user taps their number
+  in the strip. The strip shows numbers, not thumbnails, so an unopened photo's crop is never visible.
+  `crop.seen: false` records these.
+
+So two different risks apply:
+
+| Photo                       | Risk of a wrong starting crop                                                                                                                                                                                                 |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opened (on screen)          | Visible and editable. The frame glides onto the receipt when the edit arrives (Part 2), the area outside is dimmed but still shows any cut text, Full image is one tap, and Preview shows the flattened result before Upload. |
+| Never opened (batch 2 to N) | Unseen. A crop that cuts text lowers OCR accuracy with no chance to catch it. The whole image loses nothing; it costs more tokens and puts the receipt in fewer pixels of the capped upload, but no print is lost.            |
+
+How good the outline is on a `suggest` photo matters more than the overall mean. Derived from the gate table in the
+[learned corner model plan](2026-12-06-learned-corner-model.md) (364 real photos: model right on 248, under IoU 0.7 on
+29; the 154 that pass the gate have 142 right and none under 0.7): on the 210 photos that stay `suggest`, the model's
+outline is right (IoU 0.9 or more) on about 50% and under 0.7 on about 14%. On the owner's own photos the model is
+far better (mean 0.94, 0.98 on hand-held, cluttered and shadow photos), but white-on-white is weak (0.69 to 0.80 on 2
+of 3). v2 alone is worse: mean 0.82, 0.38 on hand-held.
+
+That supports the owner's change for photos on screen, and does not support it for photos nobody opens.
+
+### A.2 Rules
+
+Two edits come from the same detection (no second detection, no extra wait):
+
+- **The shown edit**: what a photo starts on when it becomes the photo on screen.
+- **The unseen edit**: `startingEdit` as today, used by the background checks and by Upload for photos never opened.
+
+| Detection (`level`, `detector`)                                                                                     | Shown edit         | Unseen edit                |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------------- |
+| `apply` (the model and v2 agree, or a sure camera outline that passed the veto; or v2's rare `apply` with no model) | On the outline     | On the outline (unchanged) |
+| `suggest` from the model (`detector: "model"`: its quad, v2 disagreed or found nothing)                             | **On the outline** | Full image (unchanged)     |
+| `suggest` from v2 alone (`detector: "classical"`: model not loaded, failed, unsupported, Save-Data or desktop)      | Full image         | Full image                 |
+| `none`                                                                                                              | Full image         | Full image                 |
+
+- **"Trustworthy" means the quad is the model's.** Once the model is loaded, the gate never returns v2's quad: a
+  model answer that is no use (score under 0.5, not convex, under 5% of the frame) gives `none`. So a
+  `detector: "model"` `suggest` is always a usable model quad, and a low-score model answer is already "nothing
+  found". The model's score is not a further signal (above 0.999 on 356 of 364 photos, wrong ones included).
+- **Camera photos** follow the same table through `startingDetection`: a dashed live outline gives `suggest` with the
+  live outline's detector, so a dashed model outline starts on the outline when shown, and a dashed v2 outline (model
+  still loading) starts whole.
+- **A photo becomes "shown" the first time it is the current photo**, whether the edit is ready yet or not. Its
+  shown edit is stored then (`edits[id]`) and is what uploads, with `seen: true`. Opening it during Finding, then
+  leaving before the edit arrives, does not count: the edit is only stored for the photo on screen.
+- **Default filter** follows the starting crop: Enhance when the shown edit starts on the outline (unless a filter is
+  remembered), Original when it starts full. Same rule as today, applied to the shown edit.
+- **No dashed line in Adjust corners, ever.** `DetectedGhost` goes. The camera keeps its dashed and solid outline
+  (it is live and about "hold steady"); Adjust corners shows one solid frame, the crop. The camera's distinction
+  carries over only as wording: when the frame starts on the outline the hint asks the user to check the edges
+  (A.4), for `apply` and model `suggest` alike. No badge or "Auto-detected" label on the stage: the hint and the
+  glide say it, and a label on the photo covers print at 390 px.
+- **Unopened photos keep today's rule** (decision A1). The batch strip is unchanged.
+
+### A.3 Controls
+
+The row stays three tools: **Rotate, Auto crop, Full image** (`grid-cols-3`, one column at `md`). "Reset" goes
+(as U2 recommended).
+
+| Tool       | Icon (lucide) | Does                                                                               | Unavailable when                               |
+| ---------- | ------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Rotate     | `RotateCw`    | Turns photo, crop and found outline a quarter clockwise (as today)                 | Finding                                        |
+| Auto crop  | `Crop`        | Sets the crop to the found outline (`resetToDetected`), after a drag or Full image | Finding; on the outline already; nothing found |
+| Full image | `Maximize`    | Sets the crop to the whole photo (`fullImage`)                                     | Finding; already full                          |
+
+- **Auto crop is the way back** after Full image or a drag. It is the same action as Reset; the name says what it
+  does, without pointing at a line the user can no longer see. "Use outline" is dropped: with no dashed line, the
+  outline has no on-screen referent.
+- On a v2-only photo (starts full), Auto crop is available and applies v2's quad. The user sees the result glide in
+  and can undo it with Full image. It is not tinted: no tool is emphasised in any state, because the frame already
+  starts where the user most likely wants it.
+- "Unavailable" is `aria-disabled="true"` with the 50% look and a no-op click, not `disabled`, so focus stays on the
+  button after use (1.3, kept).
+- Auto crop and Full image undo each other; no undo history (U1, kept).
+
+### A.4 States and copy
+
+| State              | When                                                                   | Stage                       | Auto crop   | Full image             | Hint (visible, `text-xs text-muted-foreground`)                                                                                  |
+| ------------------ | ---------------------------------------------------------------------- | --------------------------- | ----------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Finding            | Decoding or detecting (Part 2)                                         | Photo, pill, no frame       | unavailable | unavailable            | empty (height kept)                                                                                                              |
+| On the outline     | Shown edit started on the outline, or after Auto crop                  | Frame on the outline        | unavailable | available              | Cropped to the receipt we found. Check the edges, or drag a corner or side to fix them.                                          |
+| Full, outline kept | After Full image on a photo with an outline                            | Frame on the whole photo    | available   | unavailable            | Using the full image. Tap **Auto crop** to crop to the receipt again, or drag the corners.                                       |
+| Unsure, full       | Started full because only v2 found an outline (`suggest`, `classical`) | Frame on the whole photo    | available   | unavailable            | We weren't sure of the receipt's edges, so this starts with the full image. Try **Auto crop**, or drag a corner or side to them. |
+| Adjusted           | Any drag or arrow-key move, with an outline found                      | Frame where the user put it | available   | available              | Drag a corner or side to the edge of the receipt, or select one and use the arrow keys. (today's text)                           |
+| Nothing found      | `edit.detected === null`                                               | Frame on the whole photo    | unavailable | unavailable while full | We couldn't find the receipt's edges. Drag a corner or side to them, or select one and use the arrow keys.                       |
+
+- `pointer-fine:` variant of "Tap": "Choose". The bold name is `text-foreground font-medium`, as in the mocks.
+- The photo-check warning row keeps its place under the hint in every state.
+- "Full, outline kept" and "Unsure, full" look the same; only the hint differs, because "Unsure" is the state the
+  user did not choose.
+- Auto crop's accessible name is its visible text (no `aria-label`, WCAG 2.5.3). Full image keeps
+  `aria-label="Use full image"`. With nothing found, Auto crop has `aria-describedby` to a hidden "No outline was
+  found."
+- Words: "receipt" and "crop" in copy; never "outline", "detected", "suggestion" or "ghost". (The camera has no copy
+  that says "outline" either.)
+- "Auto crop" fits one line in the 3-column row at 390 px (mock); a longer translation may wrap inside the 44 px
+  button; check at 320 px.
+
+Announcements (the polite region of 1.6, cleared after 1 s):
+
+| Moment                                                                         | Announcement                                         |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| Edit ready, starts on the outline (replaces 2.7's `apply` and `suggest` lines) | Receipt found and cropped. Check the edges.          |
+| Edit ready, Unsure, full                                                       | Receipt edges unclear. Starting with the full image. |
+| Edit ready, nothing found                                                      | Couldn't find the receipt's edges. (unchanged)       |
+| After Auto crop                                                                | Cropped to the receipt.                              |
+| After Full image                                                               | Using the full image.                                |
+
+Canvas label: "Receipt photo" in every state (the "dashed outline" sentence of 1.4 goes).
+
+### A.5 Motion
+
+- **Edit ready, starts on the outline:** the frame, dimming and handles glide from the photo's border to the outline
+  over 200 ms, `cubic-bezier(0.2, 0.8, 0.2, 1)`, for model `suggest` as for `apply` (2.3 said `apply` only). This
+  is the moment a wrong crop is most likely to be noticed: the eye follows the frame in, and the dimmed area shows
+  what it left out.
+- Auto crop and Full image: the same 200 ms glide between quads (1.5, kept). The edit state changes at once; only the
+  drawing follows. A drag during a glide starts from the new quad.
+- No ghost fades (there is no ghost). No hover or focus preview on Auto crop: there is no line to preview, and the
+  glide on use shows the result.
+- Reduced motion: every glide is a cut.
+
+### A.6 Accessibility
+
+- Keyboard order unchanged: corners and sides, then Rotate, Auto crop, Full image. Enter or Space keeps focus on the
+  pressed tool, now unavailable (mock A1b), and the announcement says what happened.
+- The starting crop is announced (A.4), so a screen-reader user knows the photo was cropped, not only that a receipt
+  was found.
+- Contrast: hint text is `text-muted-foreground` as today; the bold tool name in the hint is `text-foreground`. The
+  frame is the existing solid emerald line on its `stroke-background/80` band (3:1 graphics met on white paper).
+- Tap targets: tools stay `min-h-11`. No horizontal overflow at 390 px (mocks).
+
+### A.7 Telemetry
+
+`crop_outcome` already gives `outcome`, `level`, `seen`, `detector` and `fallback`. For shown photos, `level:
+suggest, detector: model, seen: true` now means "started on the model's outline", so its `kept`, `adjusted` and
+`full_image` split is exactly the rate of starting crops the user accepted, fixed or threw away.
+
+One field is still worth adding: **`crop.start`**, `outline` or `full`, the quad the photo started on. Without it,
+"started where" has to be re-derived from `level`, `detector` and `seen` under whichever rule was live at the time,
+and the rule is about to change (and may change again under A1). Source: the client, from the starting edit; a fixed
+pair checked on the server like the other crop fields; no PII. It goes in `packages/core/src/telemetry/schema.ts`
+and the PR's field audit. `adjusted` stays one bucket: how far a crop moved is not needed to decide A1.
+
+### A.8 Build notes
+
+- `edit-state.ts`: `editFromDetection(detection, filter, { shown })`. With `shown`, a `suggest` whose
+  `detector === "model"` starts on `detection.quad`; everything else is unchanged. Rename "Reset to detected" in
+  comments.
+- `review-sheet.tsx`: the decode effect uses the shown edit (`editsRef.current[id] ?? startingEdit(decoded, live,
+{ shown: true })`); `upload()` and the background checks keep the unseen edit. Tool row as A.3, hint as A.4.
+- Delete `detected-ghost.tsx` and its use in `crop-editor.tsx`, and its tests.
+- `crop-outcome.ts`: add `start`.
+- Tests: unit for each row of the A.2 table, shown and unseen; a model `suggest` shown photo reports `kept` with
+  `start: outline` when untouched; an unopened model `suggest` photo in a batch uploads full with `seen: false`.
+  E2E: "Reset to detected" becomes "Auto crop"; a shown suggest photo (model stubbed) opens with the corners on the
+  outline and no dashed polygon in the stage; Full image then Auto crop returns to it with focus kept.
+
+### A.9 Owner decisions
+
+| #   | Decision                                          | Options                                                                                   | Recommendation                                                                                                                                                                                                                                                                                                        |
+| --- | ------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | Photos nobody opens (batch photos 2 to N)         | Keep today's rule (cropped only on `apply`); also start them on a model `suggest` outline | Keep today's rule. About 1 in 7 `suggest` outlines on the mixed set is under IoU 0.7, and nobody sees it. Revisit with a bar set now: at least 200 shown model-`suggest` photos with `crop.start: outline`, of which `full_image` is 3% or less and `kept` is 80% or more. Then start unseen ones on the outline too. |
+| A2  | A shown photo where only v2 found an outline      | Start full, Auto crop available; start on v2's outline; start full and hide Auto crop     | Start full, Auto crop available. v2 is wrong too often to start on (0.38 on hand-held), but on a scan or a dark table its outline is often fine, and one tap shows it.                                                                                                                                                |
+| A3  | Name of the action that returns to the found crop | Auto crop; Use outline; Crop to receipt                                                   | Auto crop. Says what it does without a visible line to refer to, and fits the 390 px row. "Crop to receipt" is clearer but wraps.                                                                                                                                                                                     |
+| A4  | Show that the starting crop was automatic         | Hint text only; a badge on the stage; different look for `apply` and model `suggest`      | Hint text only, one wording for both. It asks the user to check the edges, which is right for both, and nothing covers the photo.                                                                                                                                                                                     |
+| A5  | Add `crop.start` to the crop telemetry            | Add; derive from `level`, `detector` and `seen`                                           | Add. One fixed two-value field, and it keeps the A1 measurement valid across rule changes.                                                                                                                                                                                                                            |
+
+Superseded: U2 (decided: Reset goes), U3 (no tint; nothing needs pushing), U6 (replaced by A1). U1, U4 and U5 stand.
+
+Mocks (static, 390 px, dark and light, not committed): A1 starts on the outline, A1b Auto crop used with focus kept,
+A2 after Full image, A3 outline unsure and starting full, A4 nothing found.
+
+---
+
 2026-12-06. Design spec for the next build PR. Two owner reports on the capture flow:
 
 1. Adjust corners is confusing: "there is a dotted line and then you have those crop handles, how is that working?"
