@@ -299,6 +299,59 @@ release only, then remove it.
 
 To turn the worker back on, restore `public/sw.js` from git, bump `VERSION` in it and deploy.
 
+## Backups
+
+A daily encrypted copy of the database goes to its own bucket and is restored into a scratch Postgres every time (the
+restore check, or drill). Set-up: [production environment, section 11](production-environment.md#11-database-backups).
+How it works: [backups](architecture/flows/backups.md). Admin → Settings → Database backups shows every run.
+
+There is no restore button. A restore replaces everything written since the copy, so it is always this runbook, by a
+person, with the offline key.
+
+### Backup failed or overdue
+
+The page, the Operations banner, the `backup.overdue` alert or a red **Database Backup** run says so.
+
+1. Open the run's GitHub log from the page (**View run**). The last line names the stage and code, e.g.
+   `failed at upload (s3_access_denied)`.
+2. By stage: `claim` or `dump` with `db_28p01`, the role's password changed (rerun the role script, update
+   `BACKUP_DATABASE_URL`); `db_42501`, the role lost BYPASSRLS or a grant (rerun the role script); `upload` or
+   `verify` with `s3_*`, the bucket token or bucket (R2 dashboard); `drill`, the copy didn't restore: keep the
+   previous copies, and treat it as a bug. `timed_out`, the job died: look for a cancelled run.
+3. Overdue with no failed run: GitHub disables scheduled workflows in a public repository after 60 days without
+   activity. **Actions → Database Backup → Enable workflow.**
+4. **Back up now** from the page once fixed, and check it passes.
+
+### Restore
+
+Use the newest copy taken before the damage. Copies are on the page (Kept copies), and in the bucket under
+`<tier>/<day>/`; each has a `.manifest.json` with its row counts, even if the database is gone.
+
+1. Put the app in maintenance or stop writes (pause the queue on **Jobs**; on Docker, stop the container).
+2. Before restoring, if the damaged database is still readable, save the ids of what was deleted since the copy:
+   compare `select id from "user"` and `select id from receipts` with the manifest's time, or search the logs for
+   `user.delete`, `workspace.delete` and receipt deletions after it. These must be deleted again afterwards.
+3. Download the copy (the page's **Download**, or the bucket), check `shasum -a 256` against the page's SHA-256, then
+   decrypt: `age -d -i receipt-ocr-backup.key -o restore.dump <file>.dump.age`.
+4. Create a new database (Supabase: a new project or a branch; never restore over the live one) and restore with the
+   same major's tools: `pg_restore --dbname=<new url> --no-owner --no-privileges --single-transaction
+--exit-on-error restore.dump` (if it stops at `schema "public" already exists`, restore with a list that leaves
+   that line out: `pg_restore -l restore.dump | grep -v 'SCHEMA - public' > list` and add `--use-list=list`).
+5. Run the role settings for the new database ([Database role settings](production-environment.md#database-role-settings))
+   and compare row counts with the manifest's `tables`.
+6. Delete again what step 2 found, then point `DATABASE_URL` and `DIRECT_URL` at the new database and redeploy.
+   Everyone signs in again: sessions are not in backups.
+7. Write down what happened in `docs/reviews/`.
+
+### Monthly owner-key check
+
+The automatic check uses a one-off key, so it can't prove the offline key still opens the copies. Once a month:
+
+1. Download the newest copy from the page and decrypt it with the offline key (Restore, step 3).
+2. Restore it into a scratch database (`docker run -d -e POSTGRES_PASSWORD=x -p 55432:5432 postgres:17-alpine`, then
+   Restore, step 4, against `postgres://postgres:x@localhost:55432/postgres`) and compare counts with the manifest.
+3. Delete the decrypted file and the scratch database.
+
 ## Rollback
 
 - **Code on Vercel:** Deployments, pick the last good production deployment, **Promote to Production**. Then revert
@@ -310,7 +363,7 @@ To turn the worker back on, restore `public/sw.js` from git, bump `VERSION` in i
 - **Code on Docker:** run the previous image tag.
 - **Database:** migrations only go forward, and old code runs against the newer schema, so a code rollback normally
   needs nothing else. If a migration damaged data, restore the backup taken before the release (deployment.md,
-  Every release, step 3) into a new database, check it, then point `DATABASE_URL` at it.
+  Every release, step 3), or the newest daily copy before it, as in [Restore](#restore).
 - **Rolling back past the `$scrypt$` password hashes** (`apps/web/lib/password.ts`) locks out password sign-in for
   every user who has signed in with a password since that release (500 instead of 401; social sign-in still works, and a password
   reset fixes one user). Prefer a fix forward; if you must roll back, expect those users to need a reset.
@@ -326,6 +379,9 @@ them once a year, and at once when someone with access leaves.
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS`                                                                              | Vercel / container                                                                                | Versioned: see [Rotating the auth secret](deployment.md#rotating-the-auth-secret)                                                                                | Nothing if versioned; changing the current version signs everyone out                          |
 | `DATABASE_URL`, `DIRECT_URL`                                                                                             | Vercel / container; `DIRECT_URL` also in the `staging-db` and `production-db` GitHub environments | Supabase, Database settings, reset the database password; update both URLs, in Vercel and the GitHub environment                                                 | Every instance until redeployed with the new URL                                               |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                                                                               | Vercel / container                                                                                | Cloudflare R2, Manage API tokens: create a new token for the bucket, deploy it, then delete the old one                                                          | Uploads and images until redeployed; signed image URLs already issued expire within 10 minutes |
+| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`                                                                 | Vercel (`backup-app` token); `db-backup` GitHub environment (`backup-runner` token)               | Cloudflare R2, Manage API tokens: a new token for the backup bucket, update where it lives, then delete the old one                                              | Download and delete on the page, or the next backup run, until updated                         |
+| `BACKUP_DATABASE_URL`                                                                                                    | `db-backup` GitHub environment                                                                    | Rerun `scripts/db-backup-role.sql` with a new password and update the URL                                                                                        | The next backup run until updated                                                              |
+| `BACKUP_GITHUB_TOKEN`                                                                                                    | Vercel                                                                                            | GitHub, Fine-grained tokens: regenerate (Actions: read and write, this repository only), deploy                                                                  | Back up now until redeployed; scheduled runs keep working                                      |
 | `GOOGLE_GENERATIVE_AI_API_KEY`                                                                                           | Vercel / container                                                                                | Google AI Studio or Cloud Console, API keys: create a key in the paid project, deploy, delete the old key                                                        | OCR until redeployed                                                                           |
 | `ANTHROPIC_API_KEY`                                                                                                      | Vercel / container                                                                                | Anthropic Console, API keys: create a key in the same workspace (keep its spend limit), deploy, delete the old key                                               | Claude steps in the OCR chain until redeployed                                                 |
 | `RESEND_API_KEY`                                                                                                         | Vercel / container                                                                                | Resend, API Keys: create a sending key, deploy, revoke the old one                                                                                               | Account emails until redeployed                                                                |

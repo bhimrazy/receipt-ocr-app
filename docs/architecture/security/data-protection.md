@@ -150,8 +150,11 @@ batches of 500. New retention rules are added to it; nothing is deleted by a dat
 
 ## Backups
 
-The database has no automated backup on the current plan. A backup, when there is one, contains every class above,
-is encrypted, and is stored apart from the auth secret. Object storage has no second copy.
+A daily backup, once the owner sets it up ([backups](../flows/backups.md)), copies schemas `public` and `drizzle`
+without the data of sessions, verification tokens, step-up codes and rate-limit counters. It holds every other class
+above, is encrypted with age to the owner's offline key (the app and the runner can't decrypt it), and is stored in its
+own bucket, apart from the auth secret. Copies are kept 7 days, 4 weeks or 90 days by tier; deleted data leaves them
+as they expire and is not used meanwhile. Object storage has no second copy.
 
 ## Logs and telemetry
 
@@ -169,7 +172,7 @@ is encrypted, and is stored apart from the auth secret. Object storage has no se
 In build order. Reasons and sources are in the
 [principal review](../../reviews/2026-11-14-data-at-rest-principal.md).
 
-1. TODO (2026-11-14): database backups with a restore test (STATUS D1).
+1. Database backups with a restore test (STATUS D1): built (#349), off until the owner sets them up.
 2. TODO (2026-11-14, after launch): a least-privilege database role for the app (DML only, `BYPASSRLS`), with migrations
    staying on the owner role.
 3. TODO (2026-11-14, with bring-your-own-key): envelope encryption for provider keys (per-value data key, key-encryption key

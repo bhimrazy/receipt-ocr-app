@@ -36,6 +36,7 @@ function FailingBody({ status, now }: { status: BackupStatusSummary; now: Date }
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
       ) : null}
+      {runnerUrl ? "." : null}
       {status.inFlight ? " A new backup is running now." : null}
       {status.newestGood?.finishedAt && status.health === "failing"
         ? ` The last good one is from ${formatAgo(status.newestGood.finishedAt, now)}.`

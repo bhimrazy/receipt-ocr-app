@@ -178,6 +178,13 @@ target type `backup`).
 5. Admin UI after the design critique; e2e for its states.
 6. Docs: architecture flow page, runbook, production environment, STATUS.
 
+## Later
+
+- TODO (2026-12-06, design critique decision 3): flag a run whose size or total row count falls by more than half
+  against the last good copy, as a warning on the row and in the page's status. The restore check compares a copy
+  with its own source, so a copy of a database emptied by mistake still passes it today.
+- Supabase Pro daily backups or PITR as a second layer, when the plan changes.
+
 ## Owner set-up (after the migration go)
 
 1. Create the bucket, its lifecycle and lock rules, and two scoped tokens.
