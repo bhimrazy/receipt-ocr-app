@@ -258,11 +258,6 @@ Open PRs (2026-12-06):
 Model research is paused (2026-12-06). The work on custom and open models is kept as a private reference archive in the
 gitignored `.research/` folder; app work comes first. The benchmark tooling that merged stays.
 
-On or after 2026-12-06 (now due): drop all three `cross-spawn` ignores (`GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`,
-`GHSA-w3gc-668g-rf8f`) from the root `audit` script and add a `cross-spawn` `7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day
-cooldown). Both advisories are Windows-only (command and argument injection), reached only through eslint. Read the
-7.1.x diff for new dependencies or install scripts first.
-
 Honest OCR benchmark scoring (merged, #333, 2026-12-05, [AI/OCR review](reviews/2026-12-03-ai-ocr.md) P1-2 scoring half
 and P2-6 null keys): field accuracy is over all runs with a failed call wrong on every keyed field, per field n, 95%
 Wilson interval and made-up and dropped counts, a null key is scored, and `--set tune|holdout` splits the real set

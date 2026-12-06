@@ -17,7 +17,7 @@
     "check:deps": "bun scripts/check-deps.ts",
     "knip": "knip",
     "brand:assets": "bun scripts/brand-assets.ts",
-    "audit": "bun audit --audit-level=high --ignore=GHSA-ghv9-86vm-4v8m --ignore=GHSA-m6qr-m48x-3xhh --ignore=GHSA-w3gc-668g-rf8f",
+    "audit": "bun audit --audit-level=high",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",
     "docker:reset": "docker compose down -v",
@@ -57,6 +57,7 @@
   },
   "overrides": {
     "source-map-js": "1.2.2",
+    "cross-spawn": "7.1.2",
     "engine.io": "6.6.13",
     "ws": "8.23.0"
   }
