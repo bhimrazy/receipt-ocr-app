@@ -7,18 +7,19 @@ unlocks part of the app, and you can stop after step 3 with a working app.
 
 ## Checklist
 
-| Step                                                         | Unlocks                              | Needed?  | Time   |
-| ------------------------------------------------------------ | ------------------------------------ | -------- | ------ |
-| [1. Storage (Cloudflare R2)](#1-storage-cloudflare-r2)       | Uploading receipts                   | Yes      | 10 min |
-| [2. AI keys (Gemini, Claude)](#2-ai-keys)                    | Reading receipts                     | Yes      | 10 min |
-| [3. Email (Resend)](#3-email-resend)                         | Sign-up verification, password reset | Yes      | 15 min |
-| [4. Sign in with Google](#4-sign-in-with-google)             | The Google button                    | Optional | 15 min |
-| [5. Sign in with GitHub](#5-sign-in-with-github)             | The GitHub button                    | Optional | 5 min  |
-| [6. Bot protection (Turnstile)](#6-bot-protection-turnstile) | Spam protection on sign-up and forms | Optional | 5 min  |
-| [7. Deploy and check](#7-deploy-and-check)                   | Everything above goes live           | Yes      | 5 min  |
-| [8. Queue drain (cron)](#8-queue-drain-cron)                 | Failed or cut-off reads retry alone  | Yes      | 10 min |
-| [9. Optional extras](#9-optional-extras)                     | Analytics, logs, error tracking      | Optional | varies |
-| [10. Payments (Paddle)](#10-payments-paddle)                 | Pro subscriptions                    | Optional | 30 min |
+| Step                                                         | Unlocks                                 | Needed?  | Time   |
+| ------------------------------------------------------------ | --------------------------------------- | -------- | ------ |
+| [1. Storage (Cloudflare R2)](#1-storage-cloudflare-r2)       | Uploading receipts                      | Yes      | 10 min |
+| [2. AI keys (Gemini, Claude)](#2-ai-keys)                    | Reading receipts                        | Yes      | 10 min |
+| [3. Email (Resend)](#3-email-resend)                         | Sign-up verification, password reset    | Yes      | 15 min |
+| [4. Sign in with Google](#4-sign-in-with-google)             | The Google button                       | Optional | 15 min |
+| [5. Sign in with GitHub](#5-sign-in-with-github)             | The GitHub button                       | Optional | 5 min  |
+| [6. Bot protection (Turnstile)](#6-bot-protection-turnstile) | Spam protection on sign-up and forms    | Optional | 5 min  |
+| [7. Deploy and check](#7-deploy-and-check)                   | Everything above goes live              | Yes      | 5 min  |
+| [8. Queue drain (cron)](#8-queue-drain-cron)                 | Failed or cut-off reads retry alone     | Yes      | 10 min |
+| [9. Optional extras](#9-optional-extras)                     | Analytics, logs, error tracking         | Optional | varies |
+| [10. Payments (Paddle)](#10-payments-paddle)                 | Pro subscriptions                       | Optional | 30 min |
+| [11. Database backups](#11-database-backups)                 | Daily encrypted, restore-checked copies | Yes      | 30 min |
 
 The database, auth secret and site URL are already set; see [Already set](#already-set).
 
@@ -822,6 +823,96 @@ Run the [Paddle sandbox tests](runbooks/paddle-sandbox-tests.md) first.
    subscription and archive the discount. Or make one real purchase and refund it in Paddle.
 
 Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids in production.
+
+---
+
+## 11. Database backups
+
+**Unlocks:** a daily encrypted copy of the database in its own bucket, checked by a restore every time, and the
+**Admin → Settings → Database backups** page. Off until every step below is done. How it works:
+[backups](architecture/flows/backups.md). Do it after the `0014_backup_runs` migration has run on the database.
+
+<details>
+<summary><b>1. The bucket</b> (Cloudflare R2)</summary>
+
+1. **R2 → Create bucket**: `receipt-ocr-backups` (Production only; previews don't back up), location as the receipts
+   bucket, public access **off**.
+2. **Settings → Object lifecycle rules → Add rule**, one per prefix, **Delete objects** after: `daily/` 7 days,
+   `weekly/` 28 days, `monthly/` 90 days, `manual/` 7 days.
+3. **Settings → Bucket lock rules → Add rule**, one per prefix, **Retain for**: `daily/` 7 days, `weekly/` 28 days,
+   `monthly/` 90 days, `manual/` 1 day. These stop any token from deleting or overwriting a copy early.
+4. **Manage API tokens → Create API token** twice, each **Object Read & Write** on **this bucket only**: one named
+   `backup-runner` (GitHub), one named `backup-app` (Vercel). Copy each Access Key ID and Secret Access Key.
+
+</details>
+
+<details>
+<summary><b>2. The encryption key</b> (on your own machine, never in the repo or a server)</summary>
+
+1. Install [age](https://age-encryption.org) and run `age-keygen -o receipt-ocr-backup.key`. It prints the public key
+   (`age1...`).
+2. Keep `receipt-ocr-backup.key` in your password manager and a second copy offline (printed, or on a drive in a
+   drawer). Losing it makes every backup unreadable; nobody else holds it.
+3. The public key is not secret; it goes into GitHub below.
+
+</details>
+
+<details>
+<summary><b>3. The database role</b> (Supabase SQL editor, as `postgres`)</summary>
+
+1. Make a password: `openssl rand -hex 32`.
+2. Paste [`scripts/db-backup-role.sql`](../scripts/db-backup-role.sql) with `REPLACE_WITH_PASSWORD` replaced, and run
+   it. It can be run again to change the password.
+3. Its URL is the session pooler's (port 5432; GitHub's runners have no IPv6 for the direct host), with user
+   `backup_runner.<project-ref>`:
+   `postgres://backup_runner.<project-ref>:<password>@<pooler-host>:5432/postgres`.
+
+</details>
+
+<details>
+<summary><b>4. GitHub</b> (Settings → Environments → New environment `db-backup`)</summary>
+
+1. **Deployment branches and tags:** selected branches, `main` only.
+2. **Environment secrets:** `BACKUP_DATABASE_URL` (step 3), `BACKUP_S3_ENDPOINT`
+   (`https://<account-id>.r2.cloudflarestorage.com`), `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`
+   (the `backup-runner` token).
+3. **Environment variables:** `BACKUP_ENCRYPTION_PUBLIC_KEYS` (the `age1...` key; more than one, one per line),
+   `BACKUP_S3_BUCKET` (`receipt-ocr-backups`), `BACKUP_S3_REGION` (`auto`), and `BACKUP_DATABASE_SSL_CA` (the
+   Supabase CA certificate, the same PEM as the app's `DATABASE_SSL_CA`).
+4. **Personal access tokens → Fine-grained → Generate:** repository access **only this repository**, permission
+   **Actions: Read and write**, nothing else. This is `BACKUP_GITHUB_TOKEN` below; set a calendar reminder for its
+   expiry. Its reach if it leaks: Actions write on this repository lets it start any workflow that has
+   `workflow_dispatch` (backups, and deploys of `main`; environments still gate their secrets), re-run or cancel
+   runs, and delete run logs. It can't read code or secrets or push. A GitHub App installed on this repository
+   only, with Actions write, would limit it the same way and give short-lived tokens; worth it if more than the
+   owner gets admin access.
+
+</details>
+
+<details>
+<summary><b>5. Vercel</b> (Production only)</summary>
+
+| Variable                      | Value                                           | Type      |
+| ----------------------------- | ----------------------------------------------- | --------- |
+| `BACKUP_S3_ENDPOINT`          | `https://<account-id>.r2.cloudflarestorage.com` | Sensitive |
+| `BACKUP_S3_REGION`            | `auto`                                          | Config    |
+| `BACKUP_S3_BUCKET`            | `receipt-ocr-backups`                           | Config    |
+| `BACKUP_S3_ACCESS_KEY_ID`     | the `backup-app` token's key id                 | Sensitive |
+| `BACKUP_S3_SECRET_ACCESS_KEY` | the `backup-app` token's secret                 | Sensitive |
+| `BACKUP_GITHUB_TOKEN`         | the fine-grained token from step 4              | Sensitive |
+| `BACKUP_GITHUB_REPOSITORY`    | `owner/name` of this repository                 | Config    |
+
+Redeploy. The privacy page gains its backups line in the same build.
+
+</details>
+
+**Turn it on**
+
+1. **Admin → Settings → Database backups → Back up now.** After about 3 minutes the run shows Succeeded, "Restore
+   check passed".
+2. Download that copy and do the [monthly owner-key check](runbook.md#monthly-owner-key-check) once now.
+3. **Turn on** scheduled backups.
+4. **Axiom → Monitors → New → Threshold:** `event == "backup.overdue"`, ≥ 1 in 24 h, every hour, email.
 
 ---
 

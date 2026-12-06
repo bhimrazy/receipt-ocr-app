@@ -111,7 +111,7 @@ outside Safari, shared files and direct API uploads are stored, and sent to the 
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Account, workspaces, receipts, files              | Until the user deletes them                                                                   | Delete flows ([data model](../data-model.md#what-happens-on-delete)); files by `storage.delete` jobs queued with the row delete |
 | Support messages                                  | 12 months after closing, or after the last change if never closed                             | `maintenance.purge`, daily                                                                                                      |
-| Verification rows                                 | Until expiry                                                                                  | Better Auth deletes expired rows on each lookup                                                                                 |
+| Verification rows                                 | 1 day after expiry                                                                            | Better Auth deletes an expired row it reads; `maintenance.purge`, daily, deletes the rest                                       |
 | Better Auth's rate-limit counters                 | About an hour                                                                                 | Better Auth prunes rows older than its longest window                                                                           |
 | The app's rate-limit counters (`app_rate_limits`) | 2 days after a window starts; the longest window is a day                                     | `maintenance.purge`, daily                                                                                                      |
 | Usage ledger                                      | Indefinitely; unlinked from the user and workspace when they are deleted                      | `SET NULL` foreign keys                                                                                                         |
@@ -150,8 +150,16 @@ batches of 500. New retention rules are added to it; nothing is deleted by a dat
 
 ## Backups
 
-The database has no automated backup on the current plan. A backup, when there is one, contains every class above,
-is encrypted, and is stored apart from the auth secret. Object storage has no second copy.
+A daily backup, once the owner sets it up ([backups](../flows/backups.md)), copies schemas `public` and `drizzle`
+without the data of sessions, verification tokens, step-up codes and rate-limit counters. It holds every other class
+above, is encrypted with age to the owner's offline key (the app and the runner can't decrypt it), and is stored in its
+own bucket, apart from the auth secret. Copies are kept 7 days, 4 weeks or 90 days by tier; deleted data leaves them
+as they expire and is not used meanwhile. Object storage has no second copy.
+
+The backup runner's role (`backup_runner`) can read the backed-up schemas but not those five tables: it has MAINTAIN
+on them instead of SELECT, which lets `pg_dump` lock them and dump their definitions while `select` is denied. The
+trade-off is that MAINTAIN also allows VACUUM, ANALYZE, REINDEX, CLUSTER and LOCK TABLE on them, so a leaked runner
+password could slow those tables, never read or change their rows ([`scripts/db-backup-role.sql`](../../../scripts/db-backup-role.sql)).
 
 ## Logs and telemetry
 
@@ -169,7 +177,7 @@ is encrypted, and is stored apart from the auth secret. Object storage has no se
 In build order. Reasons and sources are in the
 [principal review](../../reviews/2026-11-14-data-at-rest-principal.md).
 
-1. TODO (2026-11-14): database backups with a restore test (STATUS D1).
+1. Database backups with a restore test (STATUS D1): built (#349), off until the owner sets them up.
 2. TODO (2026-11-14, after launch): a least-privilege database role for the app (DML only, `BYPASSRLS`), with migrations
    staying on the owner role.
 3. TODO (2026-11-14, with bring-your-own-key): envelope encryption for provider keys (per-value data key, key-encryption key
