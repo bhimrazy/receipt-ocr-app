@@ -779,11 +779,11 @@ export default function ReviewSheet({
       <p aria-live="polite" className="sr-only">
         {adjusting ? "Crop" : "Preview"}
       </p>
-      <p aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
       <p aria-live="polite" className="sr-only" data-testid="status">
         {status}
+      </p>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
       </p>
       <div
         className={cn(
