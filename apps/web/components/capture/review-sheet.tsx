@@ -127,6 +127,9 @@ async function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): Pro
   return editFromDetection(detection, rememberedFilter());
 }
 
+/** How long detection runs before the "Finding the receipt…" pill appears. */
+const FINDING_PILL_MS = 400;
+
 /** Wait after the last edit before the full-size render, which blocks the main thread. */
 const ENCODE_DELAY_MS = 400;
 /** Wait after a crop or turn settles before the photo check reads it. */
@@ -180,6 +183,7 @@ export default function ReviewSheet({
   onUpload,
   onRetake,
   hidden = false,
+  onShown,
   alsoReading = [],
   preparing = false,
 }: {
@@ -190,6 +194,8 @@ export default function ReviewSheet({
   onRetake?: (id: string) => void;
   /** The camera is open over the sheet: the sheet closes but keeps every photo's edits. */
   hidden?: boolean;
+  /** The sheet has finished fading in; the camera under it can go. */
+  onShown?: () => void;
   /** Names of PDFs picked with these photos; they upload in the same batch. */
   alsoReading?: string[];
   /** A PDF is still being prepared, so the batch isn't complete yet. */
@@ -260,6 +266,19 @@ export default function ReviewSheet({
   const current = images[Math.min(index, images.length - 1)];
   const edit = current ? edits[current.id] : undefined;
   const bitmap = loaded && current && loaded.id === current.id ? loaded.bitmap : null;
+  const finding = !(bitmap && edit);
+  const findingId = finding ? current?.id : undefined;
+  const [findingFor, setFindingFor] = useState<string | null>(null);
+  // The "Finding the receipt…" pill waits 400 ms, so a quick detection never flashes it.
+  const pill = findingId !== undefined && findingFor === findingId;
+  useEffect(() => {
+    if (!findingId) return;
+    const timer = window.setTimeout(() => setFindingFor(findingId), FINDING_PILL_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setFindingFor(null);
+    };
+  }, [findingId]);
   // The upload sizes, from the shape of the crop alone: known at once, before any encode.
   const plan = useMemo(
     () => (bitmap && edit ? uploadPlan(renderedSize(bitmap, edit, FULL_RENDER)) : null),
@@ -283,11 +302,14 @@ export default function ReviewSheet({
       () => loadImage(current.blob),
       (decoded) => editsRef.current[current.id] ?? startingEdit(decoded, current.live),
       () => cancelled,
+      // The photo shows as soon as it is decoded, while detection may still wait for the model.
+      (decoded) => {
+        bmp = decoded;
+        setLoaded({ id: current.id, bitmap: decoded });
+      },
     )
       .then((opened) => {
         if (!opened) return;
-        bmp = opened.bitmap;
-        setLoaded({ id: current.id, bitmap: opened.bitmap });
         setEdits((all) => (all[current.id] ? all : { ...all, [current.id]: opened.edit }));
       })
       .catch(() => {
@@ -669,6 +691,7 @@ export default function ReviewSheet({
       className="bg-background"
       initialFocus={primaryRef}
       onClose={back}
+      onShown={onShown}
       open={!hidden}
       title="Review photos"
     >
@@ -715,6 +738,7 @@ export default function ReviewSheet({
             // On a phone the full-size view takes the whole screen; on desktop the stage.
             fullSize ? "max-md:flex-1" : "h-[clamp(12rem,40svh,34rem)]",
           )}
+          aria-busy={finding && !(current && failed[current.id])}
           data-testid="stage"
         >
           <div className="absolute inset-0 flex flex-col">
@@ -722,10 +746,10 @@ export default function ReviewSheet({
               <p className="m-auto max-w-xs px-6 text-center text-sm text-muted-foreground">
                 This photo can&apos;t be shown in this browser. It uploads as it is.
               </p>
-            ) : bitmap && edit ? (
+            ) : bitmap && (edit || adjusting) ? (
               adjusting ? (
-                <CropEditor bitmap={bitmap} edit={edit} onChange={update} />
-              ) : (
+                <CropEditor bitmap={bitmap} edit={edit ?? null} onChange={update} />
+              ) : edit ? (
                 <>
                   <div className="size-full" inert={fullSize}>
                     <ResultPreview
@@ -745,18 +769,26 @@ export default function ReviewSheet({
                     />
                   ) : null}
                 </>
-              )
-            ) : (
+              ) : null
+            ) : adjusting ? null : (
               <p className="m-auto flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2
                   aria-hidden="true"
                   className="size-4 animate-spin motion-reduce:animate-none"
                 />
-                {/* One line per step, so switching photos doesn't show two in a row. */}
-                {adjusting ? "Finding the receipt…" : "Preparing the preview…"}
+                Preparing the preview…
               </p>
             )}
           </div>
+          {adjusting && pill && !(current && failed[current.id]) ? (
+            <p className="pointer-events-none absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-background/80 px-3 py-1.5 text-sm text-foreground backdrop-blur-sm dark motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-0">
+              <Loader2
+                aria-hidden="true"
+                className="size-4 animate-spin motion-reduce:animate-none"
+              />
+              Finding the receipt…
+            </p>
+          ) : null}
         </div>
 
         <div

@@ -112,6 +112,59 @@ test("take two photos, edit one, and upload both", async ({ page }) => {
   }
 });
 
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`the upload page never shows between Done and Adjust corners (${reducedMotion} motion)`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await signUp(page, uniqueEmail("handover"));
+    await page.goto("/app/upload?capture=1");
+    const camera = page.getByRole("dialog", { name: "Camera" });
+    const shutter = camera.getByRole("button", { name: "Take photo" });
+    await expect(shutter).toBeEnabled({ timeout: 15_000 });
+    await shutter.click();
+    await expect(camera.getByRole("list", { name: "Photos taken" }).getByRole("img")).toHaveCount(
+      1,
+    );
+
+    // Every frame, some full-screen sheet must be fully opaque: otherwise the page shows through.
+    await page.evaluate(() => {
+      const w = window as unknown as { uncovered: number; frames: number; stop: boolean };
+      w.uncovered = 0;
+      w.frames = 0;
+      w.stop = false;
+      const covered = () =>
+        [...document.querySelectorAll('[role="dialog"]')].some((d) => {
+          const rect = d.getBoundingClientRect();
+          return (
+            Number.parseFloat(getComputedStyle(d).opacity) >= 0.99 &&
+            rect.width >= window.innerWidth &&
+            rect.height >= window.innerHeight
+          );
+        });
+      const tick = () => {
+        w.frames++;
+        if (!covered()) w.uncovered++;
+        if (!w.stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await camera.getByRole("button", { name: /Done/ }).click();
+    const review = page.getByRole("dialog", { name: "Review photos" });
+    await expect(review.getByRole("heading", { name: "Adjust corners" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(camera).toHaveCount(0);
+    const seen = await page.evaluate(() => {
+      const w = window as unknown as { uncovered: number; frames: number; stop: boolean };
+      w.stop = true;
+      return { uncovered: w.uncovered, frames: w.frames };
+    });
+    expect(seen.frames).toBeGreaterThan(0);
+    expect(seen.uncovered).toBe(0);
+  });
+}
+
 test("a picked photo is reviewed, then read and opened", async ({ page }) => {
   await signUp(page, uniqueEmail("pick-review"));
   await page.goto("/app");

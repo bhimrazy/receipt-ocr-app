@@ -6,6 +6,7 @@ import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   arrowDelta,
   dragCorner,
+  initialEdit,
   moveEdge,
   nudgeCorner,
   nudgeEdge,
@@ -38,6 +39,9 @@ const PAD = 22;
 /** Two 22 px corner targets plus a margin: shorter edges hide their pill and pointer target. */
 const MIN_EDGE_HANDLE = 96;
 
+/** Stands in for the edit while the photo is shown before its edit is ready; never drawn. */
+const NO_EDIT = initialEdit();
+
 type Handle = { kind: "corner" | "edge"; index: number };
 type Drag = Handle & { pointerId: number; start: Point; quad: Quad; target: HTMLElement };
 type Active = Handle & { finger: Point; placement: LoupePlacement };
@@ -51,17 +55,20 @@ function resizeCursor(angle: number) {
 /**
  * The image as it will be turned, with four draggable corners and four draggable sides. Pointer
  * events cover touch, pen and mouse; each handle is a button that arrow keys move (Shift for
- * bigger steps), and Escape cancels a drag.
+ * bigger steps), and Escape cancels a drag. With no edit yet the photo shows as it is: no
+ * dimming, frame or handles.
  */
 export function CropEditor({
   bitmap,
-  edit,
+  edit: editProp,
   onChange,
 }: {
   bitmap: ImageBitmap;
-  edit: EditState;
+  edit: EditState | null;
   onChange: (edit: EditState) => void;
 }) {
+  const ready = editProp !== null;
+  const edit = editProp ?? NO_EDIT;
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -311,8 +318,8 @@ export function CropEditor({
           ref={canvasRef}
           role="img"
         />
-        {measured ? (
-          <>
+        {measured && ready ? (
+          <div className="absolute inset-0 motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-0">
             <svg
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 size-full overflow-visible"
@@ -428,7 +435,7 @@ export function CropEditor({
                 </Fragment>
               );
             })}
-          </>
+          </div>
         ) : null}
       </div>
       {loupeStyle ? (
