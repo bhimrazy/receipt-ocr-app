@@ -47,6 +47,11 @@ describe("cropInfo", () => {
       seen: true,
       detector: "model",
     });
+    const alone = editFromDetection(
+      { quad, level: "suggest", detector: "classical", fallback: "not_loaded" },
+      null,
+    );
+    expect(cropInfo(alone, seen)).toMatchObject({ detector: "classical", fallback: "not_loaded" });
   });
 
   it("is kept when a suggestion was accepted with Reset to detected", () => {

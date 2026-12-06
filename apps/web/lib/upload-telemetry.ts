@@ -2,6 +2,7 @@ import { imageSize } from "@receipt-ocr/ai/image-size";
 import { PHOTO_CHECK_VERSION, PHOTO_ISSUES } from "@receipt-ocr/vision";
 import {
   CROP_DETECTORS,
+  CROP_FALLBACKS,
   CROP_OUTCOMES,
   CROP_SOURCES,
   DETECTION_LEVELS,
@@ -26,6 +27,7 @@ const FIELDS = {
   cropSeen: "crop_seen",
   cropSource: "crop_source",
   cropDetector: "crop_detector",
+  cropFallback: "crop_fallback",
   pcVersion: "pc_version",
   pcIssues: "pc_issues",
   pcSharpness: "pc_sharpness",
@@ -51,6 +53,7 @@ export function setUploadInfo(form: FormData, info: UploadInfo | undefined) {
     form.set(FIELDS.cropSeen, info.crop.seen ? "1" : "0");
     if (info.crop.source) form.set(FIELDS.cropSource, info.crop.source);
     if (info.crop.detector) form.set(FIELDS.cropDetector, info.crop.detector);
+    if (info.crop.fallback) form.set(FIELDS.cropFallback, info.crop.fallback);
   }
   const check = info.photoCheck;
   if (check) {
@@ -116,7 +119,14 @@ function readPhotoCheck(form: FormData) {
 export function readUploadInfo(form: FormData): {
   size_choice?: SizeId;
   encode?: { quality?: number; attempts?: number; filter?: string; rescued?: boolean };
-  crop?: { outcome: string; level: string; seen: boolean; source?: string; detector?: string };
+  crop?: {
+    outcome: string;
+    level: string;
+    seen: boolean;
+    source?: string;
+    detector?: string;
+    fallback?: string;
+  };
   photo_check?: NonNullable<ReturnType<typeof readPhotoCheck>>;
 } {
   const quality = Number(form.get(FIELDS.quality));
@@ -136,6 +146,7 @@ export function readUploadInfo(form: FormData): {
   const seen = form.get(FIELDS.cropSeen);
   const source = oneOf(CROP_SOURCES, form.get(FIELDS.cropSource));
   const detector = oneOf(CROP_DETECTORS, form.get(FIELDS.cropDetector));
+  const fallback = oneOf(CROP_FALLBACKS, form.get(FIELDS.cropFallback));
   const photoCheck = readPhotoCheck(form);
   return {
     ...(size ? { size_choice: size } : {}),
@@ -148,6 +159,7 @@ export function readUploadInfo(form: FormData): {
             seen: seen === "1",
             ...(source ? { source } : {}),
             ...(detector ? { detector } : {}),
+            ...(fallback ? { fallback } : {}),
           },
         }
       : {}),

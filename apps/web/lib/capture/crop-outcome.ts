@@ -1,5 +1,6 @@
 import type { Detection, Detector } from "@receipt-ocr/vision";
 import { isDetected, isFullFrame, type EditState } from "./edit-state";
+import { MODEL_FALLBACKS, type ModelFallback } from "./outline-protocol";
 
 export const CROP_OUTCOMES = ["kept", "adjusted", "full_image", "manual", "none"] as const;
 export type CropOutcome = (typeof CROP_OUTCOMES)[number];
@@ -12,6 +13,7 @@ export const DETECTION_LEVELS = [
 export const CROP_SOURCES = ["camera", "camera_app", "library"] as const;
 /** Whether the corner model's gate set the level, or the classical detector alone. */
 export const CROP_DETECTORS = ["model", "classical"] as const satisfies readonly Detector[];
+export const CROP_FALLBACKS = MODEL_FALLBACKS;
 export type CropSource = (typeof CROP_SOURCES)[number];
 
 export type CropInfo = {
@@ -21,6 +23,7 @@ export type CropInfo = {
   seen: boolean;
   source?: CropSource;
   detector?: Detector;
+  fallback?: ModelFallback;
 };
 
 /**
@@ -39,6 +42,7 @@ export function cropInfo(
     seen,
     ...(source ? { source } : {}),
     ...(edit.detector ? { detector: edit.detector } : {}),
+    ...(edit.fallback ? { fallback: edit.fallback } : {}),
   };
   if (!edit.detected) return { outcome: isFullFrame(edit.quad) ? "none" : "manual", ...base };
   if (isDetected(edit)) return { outcome: "kept", ...base };

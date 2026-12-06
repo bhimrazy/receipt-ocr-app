@@ -353,6 +353,17 @@ describe("startingDetection", () => {
     ).resolves.toMatchObject({ level: "apply" });
   });
 
+  it("labels a sure photo with the detector that settled its veto, a dashed one with the live outline's", async () => {
+    const shot = { quad: live, sure: true, detector: "model" as const };
+    await expect(
+      startingDetection(shot, found(same, "suggest", "classical")),
+    ).resolves.toMatchObject({ detector: "classical" });
+    const dashed = { quad: live, sure: false, detector: "model" as const };
+    await expect(startingDetection(dashed, found(same))).resolves.toMatchObject({
+      detector: "model",
+    });
+  });
+
   it("carries the photo's detector through when it decides", async () => {
     await expect(startingDetection(null, found(same, "apply", "model"))).resolves.toEqual({
       quad: same,

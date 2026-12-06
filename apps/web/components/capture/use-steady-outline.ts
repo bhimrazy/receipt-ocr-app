@@ -158,7 +158,7 @@ export function useSteadyOutline(
         setVideo(size);
       }
       const steady = stabiliser.push(detection, now);
-      liveRef.current = liveFromSteady(steady, detection?.detector);
+      liveRef.current = liveFromSteady(steady, detection ?? undefined);
 
       // Outline: appear, follow, fade on loss, fade across a big move.
       if (steady.quad) {

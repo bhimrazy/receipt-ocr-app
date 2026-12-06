@@ -133,6 +133,8 @@ export const EVENT_SCHEMA = {
       source: "token",
       /** `model` when the corner model's agreement gate set `level`; `classical` when the classical detector alone did. */
       detector: "token",
+      /** Why the model had no part: `not_loaded`, `failed`, `unsupported`, `save_data` or `desktop`. Absent when it did. */
+      fallback: "token",
     },
   },
   /** On-device photo check from the review sheet; client-reported, checked against our own values. */

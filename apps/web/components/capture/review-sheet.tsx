@@ -44,6 +44,7 @@ import {
   warnedIssues,
   type Checked,
 } from "@/lib/capture/photo-check";
+import { openPhoto } from "@/lib/capture/open-photo";
 import { detectStillPhoto } from "@/lib/capture/outline-detector";
 import { EditFailedError, encodeOptions, preparePhoto } from "@/lib/capture/prepare-photo";
 import {
@@ -278,14 +279,16 @@ export default function ReviewSheet({
     if (!current) return;
     let cancelled = false;
     let bmp: ImageBitmap | null = null;
-    loadImage(current.blob)
-      .then(async (decoded) => {
-        if (cancelled) return decoded.close();
-        bmp = decoded;
-        const start = editsRef.current[current.id] ?? (await startingEdit(decoded, current.live));
-        if (cancelled) return;
-        setLoaded({ id: current.id, bitmap: decoded });
-        setEdits((all) => (all[current.id] ? all : { ...all, [current.id]: start }));
+    openPhoto(
+      () => loadImage(current.blob),
+      (decoded) => editsRef.current[current.id] ?? startingEdit(decoded, current.live),
+      () => cancelled,
+    )
+      .then((opened) => {
+        if (!opened) return;
+        bmp = opened.bitmap;
+        setLoaded({ id: current.id, bitmap: opened.bitmap });
+        setEdits((all) => (all[current.id] ? all : { ...all, [current.id]: opened.edit }));
       })
       .catch(() => {
         if (!cancelled) setFailed((all) => ({ ...all, [current.id]: true }));

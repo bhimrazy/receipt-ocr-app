@@ -10,6 +10,15 @@ import {
 } from "@receipt-ocr/vision";
 import { edgeNormal, slideEdge } from "./edges";
 import { defaultFilter, type Filter } from "./filters";
+import type { ModelFallback } from "./outline-protocol";
+
+/** Which detector set a level, and why the model had no part in it (the crop telemetry reports both). */
+export type DetectedBy = { detector?: Detector; fallback?: ModelFallback };
+
+const detectedBy = ({ detector, fallback }: DetectedBy): DetectedBy => ({
+  ...(detector ? { detector } : {}),
+  ...(fallback ? { fallback } : {}),
+});
 
 /**
  * What the reviewer changed on one image. Corners are normalised (0..1) in the frame of the
@@ -23,10 +32,8 @@ export type EditState = {
   detected: Quad | null;
   /** How sure detection was when the photo opened; fixed for the life of the edit. */
   level: Detection["level"];
-  /** Which detector set `level` (the crop telemetry reports it); absent on edits made without one. */
-  detector?: Detector;
   filter: Filter;
-};
+} & DetectedBy;
 
 export const FULL_QUAD: Quad = [
   { x: 0, y: 0 },
@@ -51,21 +58,21 @@ export function initialEdit(
 }
 
 /** A detection as a photo starts from it: the outline, its level, and which detector decided. */
-export type StartingDetection = Pick<Detection, "quad" | "level"> & { detector?: Detector };
+export type StartingDetection = Pick<Detection, "quad" | "level"> & DetectedBy;
 
 /** The steady outline the viewfinder showed when the shutter was pressed. */
-export type LiveOutline = { quad: Quad; sure: boolean; detector?: Detector };
+export type LiveOutline = { quad: Quad; sure: boolean } & DetectedBy;
 
 /** What the shutter takes from the steady outline: sure only if it has also held still. */
 export function liveFromSteady(
   steady: { quad: Quad | null; sure: boolean; steadyMs: number },
-  detector?: Detector,
+  by: DetectedBy = {},
 ): LiveOutline | null {
   if (!steady.quad) return null;
   return {
     quad: steady.quad,
     sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS,
-    ...(detector ? { detector } : {}),
+    ...detectedBy(by),
   };
 }
 
@@ -77,7 +84,8 @@ export function liveFromSteady(
  * too (`apply`): a receipt moved or removed since the last check, or a tap that shook the phone,
  * leaves the photo whole. With no outline showing (null) the photo's own detection is used, held
  * to `suggest`. `live` is undefined for photos not from the camera, which keep the plain
- * detection. A level is never raised.
+ * detection. A level is never raised. The detector reported is the one that settled the level:
+ * the photo's own detection when one ran, else the live outline's.
  */
 export async function startingDetection(
   live: LiveOutline | null | undefined,
@@ -88,14 +96,13 @@ export async function startingDetection(
     const found = await detect();
     return { ...found, level: found.level === "apply" ? "suggest" : found.level };
   }
-  const shown = { quad: live.quad, ...(live.detector ? { detector: live.detector } : {}) };
-  if (!live.sure) return { ...shown, level: "suggest" };
+  if (!live.sure) return { quad: live.quad, level: "suggest", ...detectedBy(live) };
   const found = await detect();
   const agrees =
     found.quad !== null &&
     quadIoU(found.quad, live.quad) > MATCH_IOU &&
     (found.detector !== "model" || found.level === "apply");
-  return { ...shown, level: agrees ? "apply" : "suggest" };
+  return { quad: live.quad, level: agrees ? "apply" : "suggest", ...detectedBy(found) };
 }
 
 /**
@@ -110,7 +117,7 @@ export function editFromDetection(
   const apply = detection.level === "apply";
   const edit: EditState = {
     ...initialEdit(detection.quad, defaultFilter(rememberedFilter, apply), detection.level),
-    ...(detection.detector ? { detector: detection.detector } : {}),
+    ...detectedBy(detection),
   };
   return apply ? edit : fullImage(edit);
 }
