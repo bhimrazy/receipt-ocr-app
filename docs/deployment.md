@@ -206,7 +206,8 @@ How the migration job behaves:
 - Migrations run as `postgres`, whose role has a 10 s `statement_timeout`. A statement that may take longer (an index
   build or a backfill on a big table) must start with `SET LOCAL statement_timeout = '…'` next to the existing
   `SET LOCAL lock_timeout` ([db.md](architecture/db.md#design-principles-and-invariants)).
-- `drizzle-kit migrate` applies all pending files in **one transaction**, so a failed run leaves that database exactly
+- `bun run db:migrate` (drizzle-orm's migrator, through `packages/db/src/migrate.ts`, which prints the Postgres
+  error that `drizzle-kit migrate` hid) applies all pending files in **one transaction**, so a failed run leaves that database exactly
   as it was.
 - A `preflight` job runs before the environment's approval. It requires a successful CI run for a push of this
   commit (wait for CI after merging), and it fails, rather than skips, when started from any ref but `main`. For

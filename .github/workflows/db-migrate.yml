@@ -86,7 +86,7 @@ jobs:
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
-    # One migration per database at a time, never cancelled mid-run: drizzle-kit applies all pending
+    # One migration per database at a time, never cancelled mid-run: db:migrate applies all pending
     # files in one transaction, but a killed runner should not be the reason to find out. GitHub
     # keeps one pending run per group, so a newer one cancels the waiting one.
     concurrency:
@@ -151,9 +151,10 @@ jobs:
             }
           '
 
-      # drizzle.config.ts reads DIRECT_URL (session pooler, port 5432) and verifies TLS against
-      # DATABASE_SSL_CA (a public certificate, so a variable). No --verbose: the URL and the SQL stay
-      # out of the log.
+      # packages/db/src/migrate.ts reads DIRECT_URL (session pooler, port 5432) and verifies TLS
+      # against DATABASE_SSL_CA (a public certificate, so a variable). On failure it prints the
+      # Postgres code, the failing statement's first line and object names; the URL and row values
+      # stay out of the log.
       - name: Apply migrations
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}

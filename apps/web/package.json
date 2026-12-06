@@ -7,7 +7,7 @@
     "dev": "next dev --port 3000",
     "build": "next build",
     "typecheck": "tsc --noEmit",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "bun ../../packages/db/src/migrate.ts ./drizzle",
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
     "test:e2e": "playwright test",
