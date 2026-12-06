@@ -21,8 +21,13 @@ The weights are MIT (decision 60).
 >   test.
 > - **L2 amended (owner, 2026-12-06):** no extra load on desktop. Library photos use the model only on a
 >   touch-capable device, or where the service worker already holds it; elsewhere the classical detector decides alone.
-> - After review: a stalled worker is restarted once, a stalled still photo fails alone, and a loaded model that gives
->   no answer holds the classical outline to `suggest`. Prefetch also needs the connection not to be cellular.
+> - After review: a stalled worker is restarted once, a stalled still photo fails alone, and prefetch also needs the
+>   connection not to be cellular.
+> - After the owner's phone test (a motion-blurred hand-held frame drew v2's huge outline over the hand): once the
+>   model is loaded, the outline only ever comes from it. An unsure answer (score under 0.5, a bad quad, or none)
+>   gives no outline, so the stabiliser holds the last model outline through its 500 ms miss grace and fades it.
+>   v2 still feeds the agreement. Before the model is ready, or when it failed or is off, v2 drives the outline as
+>   before.
 > - Measured on a local production build: see [ocr-local](../architecture/ocr-local.md#loading-and-caching).
 
 ## Why
@@ -43,12 +48,12 @@ The model's own score cannot gate a crop: it is above 0.999 on 356 of 364 real p
 
 Both detectors look at the same frame. The model gives the outline; v2 says whether to trust it.
 
-| Model output                                                                                  | Outline shown  | Level                             |
-| --------------------------------------------------------------------------------------------- | -------------- | --------------------------------- |
-| Not loaded, loading, failed, or switched off                                                  | v2's, as today | v2's, as today (`apply` possible) |
-| Score under 0.5 ("no document"), or a quad that is not convex or covers under 5% of the frame | v2's           | v2's, capped at `suggest`         |
-| Valid quad, and IoU with v2's quad is 0.9 or more                                             | the model's    | `apply`                           |
-| Valid quad, v2 found nothing or disagrees                                                     | the model's    | `suggest`                         |
+| Model output                                                                                                            | Outline shown                       | Level                             |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | --------------------------------- |
+| Not loaded, loading, failed, or switched off                                                                            | v2's, as today                      | v2's, as today (`apply` possible) |
+| Score under 0.5 ("no document"), or a quad that is not convex or covers under 5% of the frame, or no answer once loaded | none (changed after the phone test) | `none`                            |
+| Valid quad, and IoU with v2's quad is 0.9 or more                                                                       | the model's                         | `apply`                           |
+| Valid quad, v2 found nothing or disagrees                                                                               | the model's                         | `suggest`                         |
 
 - The stabiliser is unchanged. It smooths whichever quad the gate passes, and "sure" still needs 750 ms of `apply`
   checks with the outline within 2%. So in the camera, solid means the two detectors agreed for 750 ms in a row.

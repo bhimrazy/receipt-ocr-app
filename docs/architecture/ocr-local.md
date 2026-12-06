@@ -161,8 +161,8 @@ flowchart TD
 - A stall does not end the model for the session. A camera check that gets no answer in 2 s drops the worker, and
   the next check starts a new one, once; after that the checks run the classical detector on the page. A still photo
   that gets no answer (2 s for a loading model plus 2 s) fails alone and keeps the worker; the first photo in the
-  review sheet therefore waits 4 s at most. While the model is loaded, a frame or photo it did not answer is held to
-  `suggest`: the classical detector never applies alone. The crop telemetry says why the model had no part
+  review sheet therefore waits 4 s at most. While the model is loaded, a frame or photo it did not answer, or answered
+  with no confidence, gets no outline: the classical detector's outline is never shown or applied alone. The crop telemetry says why the model had no part
   (`crop.fallback`: `not_loaded`, `failed`, `unsupported`, `save_data` or `desktop`).
 - Bytes, first visit with nothing cached: the WASM (3.45 MB with brotli on Vercel, measured on 2026-12-04) and the
   model (1.82 MB raw; Vercel compresses octet-stream, about 1.6 MB with brotli), plus the 21 KB runtime chunk: about

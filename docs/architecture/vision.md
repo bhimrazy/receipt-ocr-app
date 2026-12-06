@@ -80,7 +80,7 @@ flowchart LR
   frame --> sq[224 x 224 stretched copy] --> m[DocCornerNet LEAN, worker]
   m --> ok{model loaded, score 0.5 or more, convex, 5% of frame or more?}
   ok -- no model --> c[detectQuad's outline and level, as before]
-  ok -- unusable --> cs[detectQuad's outline, held to suggest]
+  ok -- "unusable, or no answer once loaded" --> none[no outline: the steady outline holds for its miss grace, then fades]
   ok -- yes --> agree{IoU with detectQuad's quad at least 0.9?}
   v2 --> agree
   agree -- yes --> apply[model's quad, apply]
@@ -90,7 +90,9 @@ flowchart LR
 The model finds the paper far more often than `detectQuad` (on 364 real photos, bad outlines under IoU 0.7 fell from
 90 to 29), but its own score only says a document is present (above 0.999 on 356 of 364 photos, wrong ones
 included). Agreement does say the corners are right: at 0.9, 42% of those photos pass, 92% of them within IoU 0.9 of
-the hand-drawn paper and none under 0.7. With the model on, `detectQuad` alone never applies. The threshold and its
+the hand-drawn paper and none under 0.7. Once the model is loaded, the outline only ever comes from it: when it is
+unsure (score under 0.5, a bad quad, or no answer) there is no outline, never `detectQuad`'s, which on a blurred
+hand-held frame is a huge quad over the hand and the background. `detectQuad` still feeds the agreement. The threshold and its
 evidence are in the [plan](../plans/2026-12-06-learned-corner-model.md); `bun run bench:corners` re-scores it.
 
 ### Photo check
