@@ -1,7 +1,7 @@
 # Status and handoff
 
 Where the project stands, what is in flight, and what needs a decision. Read this first when picking the work up on a
-new machine; keep it current when something merges or a decision is made. Last updated 2026-12-04.
+new machine; keep it current when something merges or a decision is made. Last updated 2026-12-06.
 
 How the system is built (every app and package, the main flows and the data model) is in
 [architecture](architecture/README.md).
@@ -223,21 +223,51 @@ Nightly database backups (#131) were closed for now; the `ops/db-backups` branch
 - #325 the signed-out `/receipt-to-csv` page behind `RECEIPT_TO_CSV_PAGE` (off in production until the launch gate).
   The photo check is now `q2`: "overexposed" also needs almost no dark print.
 
+## Shipped 2026-12-05 to 2026-12-06
+
+- #326, #332 STATUS update and the CTO review for 2026-12-05.
+- #327 a third Windows-only `cross-spawn` advisory ignored until its fix clears the cooldown.
+- #328 memberships and passkeys read once per render.
+- #329 research on receipt layout analysis (PP-DocLayoutV4 and a model-free segmenter).
+- #330 pushed-screen slide transitions restored, with a Back that never sticks.
+- #331 model-free receipt segmenter in `packages/vision`, used in the receipt-to-csv guess.
+- #333 benchmark scores all runs and counts made-up and dropped values; tune and holdout split.
+- #334 an OCR timeout is retried once with the whole deadline, and timed-out calls are priced (AI/OCR review P1-1).
+- #335 the local `.research` folder is ignored.
+- #336, #337, #338, #344 benchmark tooling: `--repeat` with per-field agreement, `--interval`, `--unlisted` and
+  `--schema-mode`, and `local:` models through an OpenAI-compatible server.
+- #339 edge detection finds the receipt on coloured tables (paper channel, second Otsu split, edge ranking).
+- #341 a correctly read AD date is kept over a Miti misread by a month or more.
+- #343 the Claude system prompt is cached; the benchmark has `--no-cache` for the A/B.
+
 Pending: #307 (migration `0014`, awaiting the owner's go).
 
 ## In flight
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).
 
-On or after 2026-12-06: drop all three `cross-spawn` ignores (`GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`,
-`GHSA-w3gc-668g-rf8f`) from the root `audit` script and add a `cross-spawn` `7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day
-cooldown then). Both advisories are Windows-only (command and argument injection), reached only through eslint.
+Open PRs (2026-12-06):
 
-Honest OCR benchmark scoring (2026-12-05, [AI/OCR review](reviews/2026-12-03-ai-ocr.md) P1-2 scoring half and P2-6
-null keys): field accuracy is over all runs with a failed call wrong on every keyed field, per field n, 95% Wilson
-interval and made-up and dropped counts (#289), a null key is scored, and `--set tune|holdout` splits the real set
+- #345 steady live receipt outline in the camera. CI is green and a preview is up; waiting for the owner's phone test.
+- #342 benchmark image prep steps (crop, upright, enhance) and an on-device OCR hint; #340 prompt experiments v4-short
+  and v4-nepal for the benchmark. Both are tooling for research that is paused (below).
+- #307 purge indexes (migration `0014`), per-table purge failures and the verification purge. Needs the owner's go to
+  roll out. The purge handling could be split out and merged first.
+- #301 Dependabot bump of Postgres 18.7 to 19.0 (compose and CI images). Needs a decision on the major version.
+
+Model research is paused (2026-12-06). The work on custom and open models is kept as a private reference archive in the
+gitignored `.research/` folder; app work comes first. The benchmark tooling that merged stays.
+
+On or after 2026-12-06 (now due): drop all three `cross-spawn` ignores (`GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`,
+`GHSA-w3gc-668g-rf8f`) from the root `audit` script and add a `cross-spawn` `7.1.2` override instead (7.1.2 was released 2026-11-29, so it clears the 7-day
+cooldown). Both advisories are Windows-only (command and argument injection), reached only through eslint. Read the
+7.1.x diff for new dependencies or install scripts first.
+
+Honest OCR benchmark scoring (merged, #333, 2026-12-05, [AI/OCR review](reviews/2026-12-03-ai-ocr.md) P1-2 scoring half
+and P2-6 null keys): field accuracy is over all runs with a failed call wrong on every keyed field, per field n, 95%
+Wilson interval and made-up and dropped counts, a null key is scored, and `--set tune|holdout` splits the real set
 (3 of 9 held out). Still to do: a paid run on the holdout, then the neutral-example prompt rewrite and a committed v3
-result file.
+result file. Both are research and wait with it.
 
 Idempotent uploads (#316, 2026-12-04): the browser sends a per-file `x-upload-id` (v4 UUID) that becomes the receipt id; a
 retry returns the existing receipt without a second file, round or job ([flow](architecture/flows/upload-and-extraction.md#idempotent-uploads)).
@@ -254,18 +284,18 @@ Launch gate, still open: timing and memory on a budget Android and an iPhone 11 
 photo-check thresholds from labelled real photos ([plan](plans/2026-12-04-try-it-and-photo-check.md)). v1.1:
 offline chip, sticky action bar, all-lines CSV, Undo, paste, Save-Data confirm.
 
-Receipt segmenter (in review, #331): `segmentReceipt` in `packages/vision` splits OCR lines into header, items,
+Receipt segmenter (merged, #331): `segmentReceipt` in `packages/vision` splits OCR lines into header, items,
 totals and footer with no model, scored by `bun run bench:segment` against hand labels. The receipt-to-csv guess
 uses it only to empty a merchant read from among the items and to lower, never raise, the total's confidence
-([vision](architecture/vision.md#receipt-layout)). Line items are not shown or exported yet.
+([vision](architecture/vision.md#receipt-layout)). Line items are not shown or exported yet; the CTO review of
+2026-12-05 says not to extend it until the launch gate passes.
 
-OCR timeout retries and cost (in review, `fix/ocr-timeout-retry-cost`; AI/OCR review P1-1, CTO review 2026-12-05
-P1-2a): the job attempt after a timeout gives the first model the whole 50 s deadline, and a second timeout ends
-the round (`timeout-repeated`, its own receipt message) instead of four attempts at the same budget. A timed-out call
-with no usage gets an upper-bound estimated cost (8,000 input tokens per page, 200 output tokens a second), told apart
-by null tokens, so spend stops reading low. No migration. Still open from P1-1: measure output tokens a second and
-seconds per line per model, and bound the item cap to what a step can emit. AI/OCR P1-2 (benchmark) is not in this
-track.
+OCR timeout retries and cost (merged, #334; AI/OCR review P1-1, CTO review 2026-12-05 P1-2a): the job attempt after a
+timeout gives the first model the whole 50 s deadline, and a second timeout ends the round (`timeout-repeated`, its
+own receipt message) instead of four attempts at the same budget. A timed-out call with no usage gets an upper-bound
+estimated cost (8,000 input tokens per page, 200 output tokens a second), told apart by null tokens, so spend stops
+reading low. No migration. Still open from P1-1: measure output tokens a second and seconds per line per model, and
+bound the item cap to what a step can emit.
 
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
