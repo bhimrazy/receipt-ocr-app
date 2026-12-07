@@ -11,15 +11,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "resend": "6.35.0"
+    "resend": "6.41.0"
   },
   "devDependencies": {
-    "@react-email/render": "2.2.0",
-    "@types/react": "19.3.0",
+    "@react-email/render": "2.3.1",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-email": "6.11.6",
-    "typescript": "6.0.3"
+    "react-email": "6.11.17",
+    "typescript": "7.0.2"
   }
 }
