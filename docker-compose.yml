@@ -36,7 +36,7 @@ services:
   # stands in locally with no code changes — only env. Pinned by digest
   # (multi-arch index of rustfs/rustfs:1.0.6, pushed 2026-11-15).
   rustfs:
-    image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     environment:
       RUSTFS_ACCESS_KEY: rustfsadmin
       RUSTFS_SECRET_KEY: rustfsadmin
@@ -55,7 +55,7 @@ services:
   # One-shot: creates the bucket the app expects, then exits. The image has no
   # S3 CLI, so this is a SigV4-signed PUT; it also succeeds on re-runs.
   rustfs-init:
-    image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     depends_on:
       rustfs:
         condition: service_healthy
