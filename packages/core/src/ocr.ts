@@ -79,6 +79,7 @@ export type StepFailure = {
   cause: unknown;
   retryAfterMs?: number;
   skipped?: true;
+  stopReason?: string;
 };
 
 /** Providers cooling down after a 429, and until when; their models are skipped. */
@@ -161,6 +162,7 @@ export const runChain = (
         usage: last.usage,
         ...(last.retryAfterMs === undefined ? {} : { retryAfterMs: last.retryAfterMs }),
         ...(last.skipped ? { skipped: true as const } : {}),
+        ...(last.stopReason === undefined ? {} : { stopReason: last.stopReason }),
       });
       if (!FALLBACK_KINDS.has(last.kind)) break;
     }
@@ -202,6 +204,7 @@ export const extractCall =
               cause,
               retryAfterMs: retryAfterMs(cause),
               ...(cause.skipped ? { skipped: true as const } : {}),
+              ...(cause.stopReason === undefined ? {} : { stopReason: cause.stopReason }),
             }
           : {
               kind: classifyOcrError(cause),

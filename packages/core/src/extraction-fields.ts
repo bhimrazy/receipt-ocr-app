@@ -8,7 +8,13 @@ import { normalizeCategory, type ReceiptCategory } from "@receipt-ocr/ai/categor
 import type { ReceiptExtraction } from "@receipt-ocr/ai";
 import { asciiDigits, resolveReceiptDate, type ReceiptCalendar } from "@receipt-ocr/calendar";
 import { parseCurrency, storableAmount, storableQuantity } from "./receipt-fields";
-import { reviewReasons, type ReviewReason } from "./review-reasons";
+import {
+  REPEATED_ITEMS,
+  REPEATED_ITEMS_LIMIT,
+  repeatedItemRun,
+  reviewReasons,
+  type ReviewReason,
+} from "./review-reasons";
 
 export type StoredItem = {
   /** Printed order, from the reply's array order. */
@@ -97,6 +103,8 @@ export function storedExtraction(
     totalPrice: storableAmount(item.totalPrice),
     confidence: String(item.confidence),
   }));
+  const repeated: ReviewReason[] =
+    repeatedItemRun(items) >= REPEATED_ITEMS_LIMIT ? [REPEATED_ITEMS] : [];
   return {
     ...fields,
     receiptDateCalendar: resolved.calendar,
@@ -104,7 +112,7 @@ export function storedExtraction(
     merchantTaxId,
     category: normalizeCategory(extraction.category),
     confidence: String(extraction.confidence),
-    reviewReasons: reviewReasons({ ...fields, items }, resolved.reasons),
+    reviewReasons: reviewReasons({ ...fields, items }, [...resolved.reasons, ...repeated]),
     items,
   };
 }

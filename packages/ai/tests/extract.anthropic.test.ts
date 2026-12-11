@@ -284,7 +284,7 @@ describe("the Anthropic response", () => {
       kind: "refused",
       usage: { inputTokens: 1500, outputTokens: 420 },
     });
-    expect((error as Error).message).toBe("OCR call failed: refused");
+    expect((error as Error).message).toBe("OCR call failed: refused (stopped: content-filter)");
   });
 
   it("treats a refusal as a failed, billed call, even when its text parses", async () => {
@@ -302,8 +302,22 @@ describe("the Anthropic response", () => {
       kind: "refused",
       usage: { inputTokens: 1500, outputTokens: 420 },
     });
-    expect((error as Error).message).toBe("OCR call failed: refused");
+    expect((error as Error).message).toBe("OCR call failed: refused (stopped: content-filter)");
   });
+
+  it.each(["max_tokens", "model_context_window_exceeded"])(
+    "fails a reply that stopped at %s, even when its text parses",
+    async (stopReason) => {
+      mockFetch(json(message({ stop_reason: stopReason })));
+      const error = await run("anthropic:claude-haiku-5-5").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(OcrCallError);
+      expect(error).toMatchObject({
+        kind: "invalid-output",
+        stopReason: "length",
+        usage: { inputTokens: 1500, outputTokens: 420 },
+      });
+    },
+  );
 });
 
 describe("Anthropic errors", () => {

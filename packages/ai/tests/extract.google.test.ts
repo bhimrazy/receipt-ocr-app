@@ -176,3 +176,34 @@ describe("a 2xx reply the SDK cannot parse", () => {
     expect(error).toMatchObject({ kind: "invalid-output" });
   });
 });
+
+describe("Gemini finish reasons", () => {
+  const finished = (finishReason: string, text: string) =>
+    Response.json({
+      candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+    });
+  const read = () =>
+    extractReceipt({
+      model: "google:gemini-3.5-flash-lite",
+      file: { data: png, mediaType: "image/png" },
+      keys,
+      maxRetries: 0,
+    }).catch((e: unknown) => e);
+
+  it.each([
+    // A finished answer padded with whitespace up to the cap still parses.
+    ["MAX_TOKENS", `${JSON.stringify(receipt(2))}${"\n".repeat(50)}`, "invalid-output", "length"],
+    ["MAX_TOKENS", JSON.stringify(receipt(40)).slice(0, 500), "invalid-output", "length"],
+    ["OTHER", JSON.stringify(receipt(2)), "invalid-output", "other"],
+    ["SAFETY", JSON.stringify(receipt(2)), "refused", "content-filter"],
+    ["RECITATION", "", "refused", "content-filter"],
+  ])("fails a %s stop as %s", async (finishReason, text, kind, stopReason) => {
+    mockFetch(() => finished(finishReason, text));
+    expect(await read()).toMatchObject({
+      kind,
+      stopReason,
+      usage: { inputTokens: 10, outputTokens: 5 },
+    });
+  });
+});

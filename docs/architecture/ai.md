@@ -84,16 +84,16 @@ flowchart LR
 
 Failure kinds and how they are decided ([`errors.ts`](../../packages/ai/src/errors.ts)):
 
-| Kind               | From                                                                                                                                                                | Core falls back?    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `timeout`          | HTTP 408, `TimeoutError` or `AbortError`                                                                                                                            | Yes                 |
-| `rate-limited`     | HTTP 429                                                                                                                                                            | Yes                 |
-| `provider-error`   | HTTP 5xx (Anthropic 529 overloaded included), network errors, the fixture's simulated failure, anything unrecognised                                                | Yes                 |
-| `not-configured`   | HTTP 401, 402 (Anthropic billing), 403, 404, missing key, unknown model or provider                                                                                 | Yes                 |
-| `refused`          | A `content-filter` finish (Claude's refusal, Gemini's safety stop), whether its text parses, is prose or is empty                                                   | Yes (job: dead now) |
-| `unsupported-file` | HTTP 413, or before any request: a type or size this model can't take (HEIC, a PDF on Groq, an image over 10 MB base64 on Claude, or over 30,000 patches on OpenAI) | Yes (job: dead now) |
-| `invalid-output`   | No object, no content, schema or JSON parse failure (Groq `json_validate_failed`; an OpenAI 2xx the SDK cannot parse, such as a refusal)                            | Yes                 |
-| `bad-image`        | Any other 4xx (400, 422): the provider refused the input                                                                                                            | No                  |
+| Kind               | From                                                                                                                                                                                                                  | Core falls back?    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `timeout`          | HTTP 408, `TimeoutError` or `AbortError`                                                                                                                                                                              | Yes                 |
+| `rate-limited`     | HTTP 429                                                                                                                                                                                                              | Yes                 |
+| `provider-error`   | HTTP 5xx (Anthropic 529 overloaded included), network errors, an `error` finish, the fixture's simulated failure, anything unrecognised                                                                               | Yes                 |
+| `not-configured`   | HTTP 401, 402 (Anthropic billing), 403, 404, missing key, unknown model or provider                                                                                                                                   | Yes                 |
+| `refused`          | A `content-filter` finish (Claude's refusal, Gemini's safety stop), whether its text parses, is prose or is empty                                                                                                     | Yes (job: dead now) |
+| `unsupported-file` | HTTP 413, or before any request: a type or size this model can't take (HEIC, a PDF on Groq, an image over 10 MB base64 on Claude, or over 30,000 patches on OpenAI)                                                   | Yes (job: dead now) |
+| `invalid-output`   | No object, no content, schema or JSON parse failure (Groq `json_validate_failed`; an OpenAI 2xx the SDK cannot parse, such as a refusal); a `length`, `other` or `interrupted` finish, whether its text parses or not | Yes                 |
+| `bad-image`        | Any other 4xx (400, 422): the provider refused the input                                                                                                                                                              | No                  |
 
 ## The prompt
 
@@ -170,9 +170,13 @@ only if the new one is better or equal on totals.
   SDK's own messages can embed model output. The original error is kept as a non-enumerable `cause`.
 - **Output is bounded.** `maxOutputTokens` is 16,384 (more at high effort, see Reasoning effort), the schema caps string lengths and allows at most 300 items, so
   a crafted image can't produce unbounded cost or rows.
-- **A refusal is a failure.** A `content-filter` finish (Claude's `stop_reason: "refusal"`, Gemini's safety stop) is
-  `refused` with its usage, never an extraction. Text that parses is caught after the call; prose or empty text fails
-  parsing first, so `classifyOcrError` reads the finish reason off `NoObjectGeneratedError`.
+- **Only a finished answer is an extraction.** `stopReasonKind` maps every finish reason but `stop` to a failure, with
+  its usage: `content-filter` (Claude's `stop_reason: "refusal"`, Gemini's safety stop) is `refused`, `error` is
+  `provider-error`, and `length` (cut off at the output cap), `other` and `interrupted` are `invalid-output`. A reply
+  cut off at the cap can still parse (a finished answer padded with whitespace up to the cap), so text that parses is
+  checked after the call; prose, empty or cut-off JSON fails parsing first, so `classifyOcrError` reads the finish
+  reason off `NoObjectGeneratedError`. `OcrCallError.stopReason` keeps the finish reason, and core logs it as
+  `ocr.stop_reason`.
 - **The model list is an allowlist.** Admin settings validate model ids against `OCR_MODELS`; a typo can't reach a
   provider.
 

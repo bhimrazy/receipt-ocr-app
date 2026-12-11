@@ -9,6 +9,7 @@ import {
   NoSuchProviderError,
   RetryError,
   TypeValidationError,
+  type FinishReason,
 } from "ai";
 import type { ExtractionUsage } from "./models";
 
@@ -152,6 +153,44 @@ function classifyAnthropic400(error: APICallError): OcrFailureKind | null {
   }
 }
 
+/**
+ * The kind for a reply that ended with `reason` (the AI SDK's unified finish reason); null for a
+ * finished answer. Anything else is not a whole extraction, even when its text parses: a reply cut
+ * off at the output cap (`length`) can still be valid JSON, for example when a model pads a finished
+ * answer with whitespace up to the cap.
+ */
+export function stopReasonKind(reason: FinishReason): OcrFailureKind | null {
+  switch (reason) {
+    case "stop":
+      return null;
+    // Claude's `refusal` and Gemini's safety stops. Another model may not refuse.
+    case "content-filter":
+      return "refused";
+    case "error":
+      return "provider-error";
+    // `length`, `other`, `interrupted`, `tool-calls`: the next model may finish.
+    default:
+      return "invalid-output";
+  }
+}
+
+/** The model stopped before finishing its answer; `reason` is the AI SDK's finish reason. */
+export class StopReasonError extends Error {
+  override name = "StopReasonError";
+  constructor(readonly reason: FinishReason) {
+    super(`model stopped: ${reason}`);
+  }
+}
+
+/** The finish reason that failed a call, from our own check or from the SDK's failed parse. */
+function stopReasonOf(cause: unknown): FinishReason | undefined {
+  if (cause instanceof StopReasonError) return cause.reason;
+  if (NoObjectGeneratedError.isInstance(cause) && cause.finishReason !== undefined) {
+    return stopReasonKind(cause.finishReason) === null ? undefined : cause.finishReason;
+  }
+  return undefined;
+}
+
 /** The cause of a step skipped before any request: this model can't take the file's type or size. */
 export class UnsupportedFileError extends Error {
   override name = "UnsupportedFileError";
@@ -173,14 +212,22 @@ export class OcrCallError extends Error {
   ) {
     const status = statusOf(cause);
     const why = isRequestRejection(cause) ? ", invalid request" : "";
-    super(`OCR call failed: ${kind}${status === undefined ? "" : ` (HTTP ${status}${why})`}`, {
-      cause,
-    });
+    const stopReason = stopReasonOf(cause);
+    const detail =
+      status !== undefined
+        ? ` (HTTP ${status}${why})`
+        : stopReason !== undefined
+          ? ` (stopped: ${stopReason})`
+          : "";
+    super(`OCR call failed: ${kind}${detail}`, { cause });
     this.skipped = cause instanceof UnsupportedFileError;
+    this.stopReason = stopReason;
   }
 
   /** No request was sent: nothing billed, no provider latency. */
   readonly skipped: boolean;
+  /** The reply ended unfinished (cut off, refused, errored); undefined for every other failure. */
+  readonly stopReason: FinishReason | undefined;
 }
 
 function statusOf(error: unknown): number | undefined {
@@ -245,9 +292,11 @@ export function classifyOcrError(error: unknown): OcrFailureKind {
     }
     return error.statusCode === undefined ? "provider-error" : fromStatus(error.statusCode);
   }
-  // A refusal with prose (or no) text fails parsing before the caller sees the finish reason.
-  if (NoObjectGeneratedError.isInstance(error) && error.finishReason === "content-filter") {
-    return "refused";
+  // A refusal with prose, or a reply cut off mid-JSON, fails parsing before the caller sees the
+  // finish reason.
+  if (NoObjectGeneratedError.isInstance(error) && error.finishReason !== undefined) {
+    const kind = stopReasonKind(error.finishReason);
+    if (kind) return kind;
   }
   if (
     NoObjectGeneratedError.isInstance(error) ||

@@ -202,7 +202,17 @@ export const EVENT_SCHEMA = {
       extended_budget: "bool",
       confidence: "number",
       items_count: "int",
+      /**
+       * Lines in the longest run of repeated item lines (`repeatedItemRun`), when two or more;
+       * `repeated_items` is flagged from `REPEATED_ITEMS_LIMIT`. A count, no item text.
+       */
+      repeated_items: "int",
       failure_kind: "token",
+      /**
+       * The AI SDK finish reason of the last call that ended unfinished (`length`, `content-filter`,
+       * `error`, `other`, `interrupted`); unset when every call finished. A closed set, no PII.
+       */
+      stop_reason: "token",
     },
   },
   /** Per-step durations: `storage.put`, `db.insert`, `storage.get`, `ai.extract`, `db.complete`. */
