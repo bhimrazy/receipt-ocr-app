@@ -4,6 +4,7 @@ import {
   isDateReason,
   lineNeedsCheck,
   recheckedReasons,
+  repeatedItemRun,
   reviewReasons,
   withLineChecks,
   totalsMismatch,
@@ -281,5 +282,42 @@ describe("recheckedReasons", () => {
         true,
       ),
     ).toEqual(once);
+  });
+
+  it("keeps repeated_items, which only a new read can change", () => {
+    expect(recheckedReasons(["repeated_items"], clean, [], false)).toEqual(["repeated_items"]);
+    expect(recheckedReasons([], clean, [], false)).toEqual([]);
+  });
+});
+
+describe("repeatedItemRun", () => {
+  const line = (name: string, totalPrice: string | null = "1.50") => ({ name, totalPrice });
+  const many = (count: number, make: (i: number) => { name: string; totalPrice: string | null }) =>
+    Array.from({ length: count }, (_, i) => make(i));
+
+  it("is 0 for a list where nothing repeats back to back", () => {
+    expect(repeatedItemRun([])).toBe(0);
+    expect(repeatedItemRun([line("Tea"), line("Coffee"), line("Tea")])).toBe(0);
+  });
+
+  it("counts a line that repeats, ignoring case, spacing and punctuation", () => {
+    const run = [line("Tea"), line("TEA "), line("tea."), line("T e a")];
+    expect(repeatedItemRun([line("Bread", "2.00"), ...run, line("Milk")])).toBe(4);
+  });
+
+  it("does not count the same name at another price, as weighed goods are", () => {
+    expect(repeatedItemRun(many(20, (i) => line("Bananas", `${i + 1}.00`)))).toBe(0);
+  });
+
+  it("counts a block of up to four lines that loops", () => {
+    const block = ["Momo", "Tea", "Coke"];
+    expect(repeatedItemRun(many(30, (i) => line(block[i % 3]!)))).toBe(30);
+    expect(repeatedItemRun([line("Momo"), line("Tea"), line("Momo")])).toBe(0);
+    const five = ["A", "B", "C", "D", "E"];
+    expect(repeatedItemRun(many(25, (i) => line(five[i % 5]!)))).toBe(0);
+  });
+
+  it("counts empty names at one price as a run", () => {
+    expect(repeatedItemRun(many(15, () => line("", null)))).toBe(15);
   });
 });

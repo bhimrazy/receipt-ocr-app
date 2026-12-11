@@ -11,6 +11,9 @@ export const REVIEW_REASONS = [
   "no_total",
   "no_currency",
   "totals_mismatch",
+  // The item list repeats the same lines many times in a row, as a model stuck in a loop writes it
+  // (`repeatedItemRun`). Set from the reply when the receipt is read; edits and the recheck job keep it.
+  "repeated_items",
   "date_ambiguous",
   "date_conflict",
   "date_implausible",
@@ -23,6 +26,41 @@ export const REVIEW_REASONS = [
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
 export const POSSIBLE_DUPLICATE = "possible_duplicate" satisfies ReviewReason;
+
+export const REPEATED_ITEMS = "repeated_items" satisfies ReviewReason;
+
+/**
+ * From this many lines in one repeating run, `repeated_items` is set. A shop that prints one line per
+ * item scanned can list a few identical lines; a model in a loop writes dozens or hundreds.
+ */
+export const REPEATED_ITEMS_LIMIT = 12;
+
+/** Loops of up to this many distinct lines (A B C A B C ...) count as one run. */
+const MAX_REPEAT_PERIOD = 4;
+
+/** Lines that differ only in case, spacing or punctuation are the same line. */
+const lineKey = (item: { name: string; totalPrice: Amount }) =>
+  `${item.name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "")}|${cents(item.totalPrice) ?? ""}`;
+
+/**
+ * The number of lines in the longest run where a block of 1 to `MAX_REPEAT_PERIOD` lines appears at
+ * least twice back to back, compared by name and line total; 0 when there is none.
+ */
+export function repeatedItemRun(items: readonly { name: string; totalPrice: Amount }[]): number {
+  const keys = items.map(lineKey);
+  let longest = 0;
+  for (let period = 1; period <= MAX_REPEAT_PERIOD; period++) {
+    let matched = 0;
+    for (let i = period; i < keys.length; i++) {
+      matched = keys[i] === keys[i - period] ? matched + 1 : 0;
+      if (matched >= period) longest = Math.max(longest, matched + period);
+    }
+  }
+  return longest;
+}
 
 const DATE_REASONS: readonly string[] = ["date_ambiguous", "date_conflict", "date_implausible"];
 
@@ -151,14 +189,15 @@ export function withLineChecks<
 }
 
 /**
- * Every reason a completed receipt needs review, in `REVIEW_REASONS` order. `dateReasons` come from the date
- * resolver, which needs the printed text; the rest are computed from the fields. Edits go through `editedReasons`.
+ * Every reason a completed receipt needs review, in `REVIEW_REASONS` order. `readReasons` are found when the
+ * reply is read: the date resolver's, which need the printed text, and `repeated_items`. The rest are computed
+ * from the fields. Edits go through `editedReasons`.
  */
 export function reviewReasons(
   fields: CheckedFields,
-  dateReasons: readonly DateReason[] = [],
+  readReasons: readonly ReviewReason[] = [],
 ): ReviewReason[] {
-  const found = new Set<ReviewReason>(dateReasons);
+  const found = new Set<ReviewReason>(readReasons);
   if (!fields.merchant?.trim()) found.add("no_merchant");
   if (!fields.receiptDate && !found.has("date_implausible")) found.add("no_date");
   if (cents(fields.total) === null) found.add("no_total");
@@ -228,8 +267,10 @@ export function recheckedReasons(
 ): string[] {
   const dates = dateReasons ?? previous.filter(isDateReason);
   const known = REVIEW_REASONS as readonly string[];
+  // Items are never edited, so the reply's repeated run still stands.
+  const repeated: ReviewReason[] = previous.includes(REPEATED_ITEMS) ? [REPEATED_ITEMS] : [];
   return inOrder([
-    ...reviewReasons(fields, dates),
+    ...reviewReasons(fields, [...dates, ...repeated]),
     ...(duplicate ? [POSSIBLE_DUPLICATE] : []),
     ...previous.filter((reason) => !known.includes(reason)),
   ]);

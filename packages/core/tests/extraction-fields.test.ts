@@ -1,6 +1,7 @@
 import type { ReceiptExtraction } from "@receipt-ocr/ai";
 import { describe, expect, it } from "vitest";
 import { storedExtraction } from "../src/extraction-fields";
+import { REPEATED_ITEMS_LIMIT } from "../src/review-reasons";
 
 const UPLOAD_DAY = "2026-11-10";
 
@@ -151,6 +152,27 @@ describe("storedExtraction", () => {
       discount: null,
       reviewReasons: [],
     });
+  });
+
+  it("flags an item list that loops, and keeps every line as read", () => {
+    const tea = {
+      name: "Masala Tea",
+      quantity: 1,
+      unitPrice: 100,
+      totalPrice: 100,
+      confidence: 0.9,
+    };
+    const looped = storedExtraction(
+      reply({ items: Array.from({ length: REPEATED_ITEMS_LIMIT }, () => tea) }),
+      UPLOAD_DAY,
+    );
+    expect(looped.reviewReasons).toContain("repeated_items");
+    expect(looped.items).toHaveLength(REPEATED_ITEMS_LIMIT);
+    const fewer = storedExtraction(
+      reply({ items: Array.from({ length: REPEATED_ITEMS_LIMIT - 1 }, () => tea) }),
+      UPLOAD_DAY,
+    );
+    expect(fewer.reviewReasons).not.toContain("repeated_items");
   });
 
   it("drops a date after the upload day", () => {
