@@ -39,6 +39,26 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(/\/sign-in/);
   });
 
+  test("the chat launcher stays off the hero's example and returns past it", async ({ page }) => {
+    await page.goto("/");
+    const launcher = page.locator('button[aria-label="Contact support"]');
+    // The wrapper fades; the button itself keeps opacity 1.
+    const corner = launcher.locator("..");
+    await expect(launcher).toHaveAttribute("inert");
+    await expect(corner).toHaveCSS("opacity", "0");
+
+    await page.locator("#how").scrollIntoViewIfNeeded();
+    await expect(launcher).not.toHaveAttribute("inert");
+    await expect(corner).toHaveCSS("opacity", "1");
+    await launcher.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+
+    // An open panel stays put when the hero comes back into view.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.locator('button[aria-label="Close support"]')).not.toHaveAttribute("inert");
+  });
+
   for (const width of [375, 390, 430]) {
     test(`at ${width} px the hero fits, with full-width buttons and the example below`, async ({
       page,
@@ -82,6 +102,15 @@ test("the hero names the job and reads its example as one caption, with invented
     /^https:\/\/github\.com\//,
   );
   await expect(checked).not.toContainText(/open source/i);
+});
+
+test("on a wide screen the chat launcher shows beside the hero", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const launcher = page.getByRole("button", { name: "Contact support" });
+  await expect(launcher).toBeVisible();
+  await expect(launcher).not.toHaveAttribute("inert");
+  await expect(launcher.locator("..")).toHaveCSS("opacity", "1");
 });
 
 test("the first Tab offers a skip link that moves focus past the header", async ({ page }) => {

@@ -29,7 +29,7 @@ const corners = [
 export function Hero({ tryIt }: { tryIt: boolean }) {
   const wide = "w-full sm:w-auto";
   return (
-    <section className="relative px-5 pt-24 pb-16 sm:pt-32 sm:pb-24 lg:pt-36">
+    <section id="hero" className="relative px-5 pt-24 pb-16 sm:pt-32 sm:pb-24 lg:pt-36">
       <div aria-hidden className="grid-mask-right pointer-events-none absolute inset-0 opacity-40">
         <div className="receipt-grid absolute -inset-1" />
       </div>
@@ -44,7 +44,7 @@ export function Hero({ tryIt }: { tryIt: boolean }) {
             Receipt photo <span aria-hidden>→</span>
             <span className="sr-only">to</span> CSV
           </p>
-          <h1 className="mt-4 text-[2.625rem] leading-[1.02] font-bold tracking-tight sm:text-6xl lg:text-[4rem]">
+          <h1 className="mt-4 text-[2.625rem] leading-[1.02] font-bold tracking-tight sm:text-6xl lg:text-[3.25rem] xl:text-[4rem]">
             <span className="block">Receipts in.</span>{" "}
             <span className="block text-primary">Spreadsheet out.</span>
           </h1>
@@ -86,7 +86,7 @@ export function Hero({ tryIt }: { tryIt: boolean }) {
 /** A synthetic receipt photo, the fields read from it and its CSV rows. Not real data, so read as one caption. */
 function HeroExample() {
   return (
-    <figure className="mx-auto w-full max-w-[33rem] lg:mx-0">
+    <figure className="w-full max-w-[33rem] max-sm:mx-auto">
       <figcaption className="sr-only">
         Example: a receipt photo, found and cropped by the camera, and the data read from it.
       </figcaption>
