@@ -61,8 +61,8 @@ describe("checksFor", () => {
 
   it("asks for a check of an item list that repeats", () => {
     expect(checksFor(receipt({ reviewReasons: ["repeated_items"] }), money)).toEqual([
-      "The same lines repeat many times in the item list, which can happen when the photo is misread. Check the items against the photo.",
+      "The same line items are listed many times in a row, which can happen when the photo is misread. Line items can't be edited, so check that the total matches the photo.",
     ]);
-    expect(shortReason(["repeated_items"])).toBe("Lines repeat");
+    expect(shortReason(["repeated_items"])).toBe("Items repeat");
   });
 });

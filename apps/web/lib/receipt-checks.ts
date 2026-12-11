@@ -30,7 +30,7 @@ const SHORT: Partial<Record<string, string>> = {
   no_total: "No total",
   no_currency: "No currency",
   totals_mismatch: "Amounts don't add up",
-  repeated_items: "Lines repeat",
+  repeated_items: "Items repeat",
   date_ambiguous: "Date unclear",
   date_conflict: "Date unclear",
   date_implausible: "Date unclear",
@@ -72,7 +72,7 @@ export function checksFor(receipt: CheckedReceipt, money: (value: string | null)
           : `The amounts add up to ${money(expected.toFixed(2))}, but the total says ${money(receipt.total)}. Rounding can explain a small gap; otherwise check the numbers against the ${noun}.`;
       }
       case "repeated_items":
-        return `The same lines repeat many times in the item list, which can happen when the ${noun} is misread. Check the items against the ${noun}.`;
+        return `The same line items are listed many times in a row, which can happen when the ${noun} is misread. Line items can't be edited, so check that the total matches the ${noun}.`;
       case "date_ambiguous":
         return `The date could be read more than one way, or is a long time ago. Check it against the ${noun}.`;
       case "date_conflict":
