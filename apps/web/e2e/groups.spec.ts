@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { seedReceipts, signUp, uniqueEmail } from "./helpers";
+import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 // Sign-up is limited per client IP; give every test (and retry) its own address.
 test.beforeEach(async ({ context }) => {
@@ -98,7 +98,9 @@ test("on a phone the picker opens as a sheet and works by keyboard", async ({ pa
   await signUp(page, email);
   const [id] = await seedReceipts(email, ["Client lunch"]);
   await page.goto(`/app/receipts/${id}`);
-  await page.getByRole("button", { name: "Add to group" }).click();
+  const trigger = page.getByRole("button", { name: "Add to group" });
+  await waitForHydrated(trigger);
+  await trigger.click();
   const sheet = page.getByRole("dialog", { name: "Add to group" });
   await expect(sheet).toBeVisible();
   await sheet.getByLabel("Search or create a group").fill("Client A");

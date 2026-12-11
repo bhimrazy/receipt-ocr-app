@@ -66,13 +66,15 @@ export function ReceiptReviewProvider({
   // Not `disabled` while saving: the control that just appeared must be able to take focus.
   const saving = useRef(false);
   // The control that replaces the one just used takes focus, so keyboard users aren't dropped to <body>.
-  const focusAfter = useRef(false);
+  // Holds the review state to focus for. A click made before hydration is replayed after it, so the
+  // mount effect can run while the state still has its old value; it must not spend the focus then.
+  const focusFor = useRef<boolean | null>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const looksRightRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!focusAfter.current) return;
-    focusAfter.current = false;
+    if (focusFor.current === null || focusFor.current !== Boolean(review)) return;
+    focusFor.current = null;
     (review ? undoRef : looksRightRef).current?.focus();
   }, [review]);
 
@@ -80,7 +82,7 @@ export function ReceiptReviewProvider({
     if (saving.current) return;
     saving.current = true;
     const previous = review;
-    focusAfter.current = true;
+    focusFor.current = reviewed;
     setReview(reviewed ? { at: new Date(), name: viewerName } : null);
     const status = await fetch(`/api/receipts/${receipt.id}`, {
       method: "PATCH",
@@ -91,7 +93,7 @@ export function ReceiptReviewProvider({
       .catch(() => null);
     saving.current = false;
     if (status === null || status >= 400) {
-      focusAfter.current = true;
+      focusFor.current = Boolean(previous);
       setReview(previous);
       notify.error(reviewed ? "Couldn't mark this receipt reviewed" : "Couldn't undo the review", {
         description: reviewFailure(status),
