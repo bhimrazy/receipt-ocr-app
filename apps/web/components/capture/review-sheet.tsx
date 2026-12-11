@@ -58,9 +58,22 @@ import {
   renderPreview,
   THUMB_RENDER,
 } from "@/lib/capture/render";
+import {
+  createUprightChecks,
+  turnEdit,
+  turnOf,
+  uprightAllowed,
+  uprightInfo,
+  within,
+  type UprightAnswer,
+  type UprightChecks,
+  type UprightRecord,
+} from "@/lib/capture/upright";
+import { createLocalOcr } from "@/lib/ocr-local/client";
 import { ENCODING, TooLargeError } from "@/lib/upload-encoding";
 import {
   attachPhotoCheck,
+  attachUpright,
   chosenOption,
   encodeUpload,
   SIZE_IDS,
@@ -124,6 +137,14 @@ function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): EditState
   const detection = startingDetection(live, () => detectOnBitmap(bitmap));
   return editFromDetection(detection, rememberedFilter());
 }
+
+/**
+ * How long a photo that just opened waits for the upright check before it is shown as taken. A
+ * later answer still turns it, if nobody has touched it yet.
+ */
+const UPRIGHT_WAIT_MS = 1500;
+/** How long Upload waits for the check of a photo nobody opened. */
+const UPRIGHT_UPLOAD_WAIT_MS = 4000;
 
 /** Wait after the last edit before the full-size render, which blocks the main thread. */
 const ENCODE_DELAY_MS = 400;
@@ -217,6 +238,12 @@ export default function ReviewSheet({
   const checksRef = useRef(checks);
   const editsRef = useRef<Record<string, EditState>>({});
   const faded = useRef(new Set<string>());
+  // Keyed by blob, so a retaken photo (same id, new blob) starts over.
+  const uprightRef = useRef<{ checks: UprightChecks; dispose: () => void } | null>(null);
+  const uprightRecords = useRef(new WeakMap<Blob, UprightRecord>());
+  const startEdits = useRef(new WeakMap<Blob, EditState>());
+  // Upload has read the edits: a turn found now would not reach the file.
+  const sending = useRef(false);
   useEffect(() => {
     checksRef.current = checks;
     editsRef.current = edits;
@@ -258,6 +285,45 @@ export default function ReviewSheet({
   const current = images[Math.min(index, images.length - 1)];
   const edit = current ? edits[current.id] : undefined;
   const bitmap = loaded && current && loaded.id === current.id ? loaded.bitmap : null;
+
+  /** The photo's upright check, started on first ask; undefined where it doesn't run. */
+  function uprightFor(image: ReviewImage): Promise<UprightAnswer> | undefined {
+    if (!uprightRef.current) {
+      if (!uprightAllowed()) return undefined;
+      const ocr = createLocalOcr();
+      uprightRef.current = {
+        checks: createUprightChecks({ load: loadForCheck, check: ocr.upright }),
+        dispose: ocr.dispose,
+      };
+    }
+    return uprightRef.current.checks.get(image.blob);
+  }
+
+  /** The edit a photo opens on: the starting edit, turned upright when the check is sure. */
+  function openingEdit(image: ReviewImage, decoded: ImageBitmap, answer?: UprightAnswer) {
+    const start = startingEdit(decoded, image.live);
+    const turn = turnOf(answer);
+    startEdits.current.set(image.blob, start);
+    uprightRecords.current.set(image.blob, { answer, applied: turn !== 0 });
+    return turnEdit(start, turn);
+  }
+
+  /** A check that answers after its photo opened turns it, unless the user has changed it. */
+  function applyLate(image: ReviewImage, answer: UprightAnswer) {
+    const record = uprightRecords.current.get(image.blob);
+    if (!record || record.answer) return;
+    record.answer = answer;
+    const turn = turnOf(answer);
+    const start = startEdits.current.get(image.blob);
+    if (turn === 0 || !start || sending.current || editsRef.current[image.id] !== start) return;
+    record.applied = true;
+    setEdits((all) =>
+      all[image.id] === start ? { ...all, [image.id]: turnEdit(start, turn) } : all,
+    );
+  }
+
+  const uprightOf = (image: ReviewImage) => (edit: EditState) =>
+    uprightInfo(uprightRecords.current.get(image.blob), edit);
   // The upload sizes, from the shape of the crop alone: known at once, before any encode.
   const plan = useMemo(
     () => (bitmap && edit ? uploadPlan(renderedSize(bitmap, edit, FULL_RENDER)) : null),
@@ -278,13 +344,17 @@ export default function ReviewSheet({
     let cancelled = false;
     let bmp: ImageBitmap | null = null;
     loadImage(current.blob)
-      .then((decoded) => {
+      .then(async (decoded) => {
         if (cancelled) return decoded.close();
         bmp = decoded;
+        const opened = editsRef.current[current.id];
+        const pending = opened ? undefined : uprightFor(current);
+        const answer = pending && (await within(pending, UPRIGHT_WAIT_MS));
+        if (cancelled) return;
+        const edit = opened ?? openingEdit(current, decoded, answer);
         setLoaded({ id: current.id, bitmap: decoded });
-        setEdits((all) =>
-          all[current.id] ? all : { ...all, [current.id]: startingEdit(decoded, current.live) },
-        );
+        setEdits((all) => (all[current.id] ? all : { ...all, [current.id]: edit }));
+        if (pending && !answer) void pending.then((late) => applyLate(current, late));
       })
       .catch(() => {
         if (!cancelled) setFailed((all) => ({ ...all, [current.id]: true }));
@@ -297,6 +367,16 @@ export default function ReviewSheet({
       }
     };
   }, [current]);
+
+  // Asks for every photo's upright check, after the shown one's: one at a time, so a photo nobody
+  // opens is ready by Upload. Each is asked once; the worker stops when the sheet closes.
+  useEffect(() => {
+    if (current) uprightFor(current);
+    for (const image of images) uprightFor(image);
+    // Reruns when the photos change (a retake), not when another one is shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images]);
+  useEffect(() => () => uprightRef.current?.dispose(), []);
 
   // Encodes the real uploads for this edit (preview step only): the chosen size first, then the
   // other options from the same render, so the picker shows real bytes. A new edit, photo or
@@ -321,6 +401,7 @@ export default function ReviewSheet({
     const id = current.id;
     const name = current.name;
     const source = current.source;
+    const blob = current.blob;
     let cancelled = false;
     const record = (sizeId: SizeId, result: File | EncodeFailure, made: UploadPlan) =>
       setEncodes((all) => {
@@ -344,7 +425,11 @@ export default function ReviewSheet({
             const file = await encodeUpload(
               canvas,
               name,
-              encodeOptions(edit, sizeId, { seen: true, source }),
+              encodeOptions(edit, sizeId, {
+                seen: true,
+                source,
+                upright: uprightInfo(uprightRecords.current.get(blob), edit),
+              }),
             );
             if (!cancelled) record(sizeId, file, made);
           } catch (error) {
@@ -441,7 +526,12 @@ export default function ReviewSheet({
       check: (image, small) => {
         const started = performance.now();
         // The crop the user already made, if any: the key then matches the real one.
-        const smallEdit = editsRef.current[image.id] ?? startingEdit(small, image.live);
+        const smallEdit =
+          editsRef.current[image.id] ??
+          turnEdit(
+            startingEdit(small, image.live),
+            turnOf(uprightRef.current?.checks.peek(image.blob)),
+          );
         const check = checkOnBitmap(small, smallEdit);
         const info = photoCheckInfo(check, performance.now() - started, image.retaken);
         const key = shapeKeyOf(image.id, smallEdit);
@@ -518,6 +608,7 @@ export default function ReviewSheet({
     job.current?.cancel();
     job.current = null;
     setUploadError(null);
+    sending.current = true;
     try {
       for (const [i, image] of images.entries()) {
         setWorking(`Preparing ${i + 1} of ${images.length}…`);
@@ -528,6 +619,8 @@ export default function ReviewSheet({
           const file = ready.files[chosenOption(ready.plan, size).id];
           if (file) {
             if (photoCheck) attachPhotoCheck(file, photoCheck);
+            const upright = uprightOf(image)(saved);
+            if (upright) attachUpright(file, upright);
             files.push(file);
             continue;
           }
@@ -535,9 +628,15 @@ export default function ReviewSheet({
         try {
           files.push(
             await preparePhoto(
-              { ...image, photoCheck },
+              { ...image, photoCheck, upright: uprightOf(image) },
               saved,
-              (bitmap) => startingEdit(bitmap, image.live),
+              async (bitmap) => {
+                const pending = uprightFor(image);
+                const answer = pending && (await within(pending, UPRIGHT_UPLOAD_WAIT_MS));
+                return pending
+                  ? openingEdit(image, bitmap, answer)
+                  : startingEdit(bitmap, image.live);
+              },
               size,
             ),
           );
@@ -548,6 +647,7 @@ export default function ReviewSheet({
         }
       }
     } finally {
+      sending.current = false;
       setWorking(null);
     }
     const heldIds = images.filter((image) => image.id in held).map((image) => image.id);

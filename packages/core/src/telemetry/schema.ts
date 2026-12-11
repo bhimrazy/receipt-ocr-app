@@ -155,6 +155,19 @@ export const EVENT_SCHEMA = {
       ms: "int",
     },
   },
+  /** On-device upright check from the review sheet; client-reported, checked against our own values. */
+  upright: {
+    group: {
+      /** `turned`, `upright`, `unsure` (left as taken), `late` (a turn found after the photo was edited or sent) or `failed`. */
+      decision: "token",
+      /** Clockwise quarter turn the check found: 0, 90, 180 or 270 (0 unless it was sure). */
+      turn: "int",
+      /** The photo was sent at another turn than the check left it at: the user turned it. */
+      changed: "bool",
+      /** Time the check took on the device, ms. */
+      ms: "int",
+    },
+  },
   /** A named action (admin action, auth endpoint). */
   action: "token",
   /** A short qualifier for events that need one (job kind, settings key). */
