@@ -188,6 +188,18 @@ describe("runChain", () => {
     ]);
   });
 
+  it("moves on from a reply cut off at the output cap, noting why on its attempt", async () => {
+    const call: ExtractCall = ({ model }) =>
+      model === A
+        ? Effect.fail({ ...failure("invalid-output"), stopReason: "length" })
+        : success(model);
+    const exit = await run(runChain([step(A), step(B)], call));
+    expect(Exit.isSuccess(exit) && exit.value.attempts).toMatchObject([
+      { model: A, kind: "invalid-output", stopReason: "length" },
+      { model: B, kind: "ok" },
+    ]);
+  });
+
   it("fails with every attempt listed when all models fail", async () => {
     const { call } = fakeCall({ [A]: { error: "provider-error" }, [B]: { error: "rate-limited" } });
     const exit = await run(runChain([step(A), step(B)], call));

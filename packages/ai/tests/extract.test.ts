@@ -1,3 +1,4 @@
+import type { FinishReason } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OcrCallError } from "../src/errors";
@@ -40,7 +41,7 @@ const googleUsage = {
   outputTokens: { total: 300, text: 120, reasoning: 180 },
 };
 
-const reply = (text: string, finish: "stop" | "length" | "content-filter" = "stop") =>
+const reply = (text: string, finish: FinishReason = "stop") =>
   new MockLanguageModelV4({
     doGenerate: {
       content: text ? [{ type: "text", text }] : [],
@@ -95,7 +96,44 @@ describe("extractWith (mock model)", () => {
     const error = await extractWith(reply("", "length"), { file: file("x"), maxRetries: 0 }).catch(
       (e: unknown) => e,
     );
-    expect(error).toMatchObject({ kind: "invalid-output", usage: expectedUsage });
+    expect(error).toMatchObject({
+      kind: "invalid-output",
+      usage: expectedUsage,
+      stopReason: "length",
+    });
+  });
+
+  const complete = JSON.stringify(FIXTURE_RECEIPTS[0]);
+  // A model looping on one line until the output cap: the JSON never closes.
+  const loopItem = { name: "TEA", quantity: 1, unitPrice: 1.5, totalPrice: 1.5, confidence: 0.9 };
+  const cutOff = JSON.stringify({
+    ...FIXTURE_RECEIPTS[0],
+    items: Array.from({ length: 400 }, () => loopItem),
+  }).slice(0, 9_000);
+
+  it.each<[string, FinishReason, string, string]>([
+    ["a cut-off reply that still parses", "length", complete, "invalid-output"],
+    ["a reply cut off mid-JSON by a loop", "length", cutOff, "invalid-output"],
+    ["a provider error stop", "error", complete, "provider-error"],
+    ["an unknown stop", "other", complete, "invalid-output"],
+    ["an interrupted reply", "interrupted", complete, "invalid-output"],
+    ["a cut-off reply with prose", "length", "Here is the receipt: {", "invalid-output"],
+  ])("never returns %s as data", async (_, finish, text, kind) => {
+    const error = await extractWith(reply(text, finish), {
+      file: file("x"),
+      maxRetries: 0,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(OcrCallError);
+    expect(error).toMatchObject({ kind, usage: expectedUsage, stopReason: finish });
+    expect((error as Error).message).toBe(`OCR call failed: ${kind} (stopped: ${finish})`);
+  });
+
+  it("has no stop reason when the model finished and the output broke the schema", async () => {
+    const error = await extractWith(reply('{"merchant": 3}'), {
+      file: file("x"),
+      maxRetries: 0,
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "invalid-output", stopReason: undefined });
   });
 
   it.each([
@@ -108,7 +146,11 @@ describe("extractWith (mock model)", () => {
       maxRetries: 0,
     }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(OcrCallError);
-    expect(error).toMatchObject({ kind: "refused", usage: expectedUsage });
+    expect(error).toMatchObject({
+      kind: "refused",
+      usage: expectedUsage,
+      stopReason: "content-filter",
+    });
   });
 
   it("has no usage when the provider call itself failed", async () => {
