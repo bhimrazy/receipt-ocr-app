@@ -50,4 +50,86 @@ describe("datesIn", () => {
     expect(isos("Ref 1234-56-7890")).toEqual([]);
     expect(isos("0123456789")).toEqual([]);
   });
+
+  describe("a Gregorian and a Bikram Sambat date glued with a bracket", () => {
+    it.each([
+      "12/10/2026(26/08/2083)",
+      "12/10/26(26/08/2083)",
+      "Date: 2026-10-12(2083-06-26)",
+      "2083-06-26(2026-10-12)",
+    ])("reads only the Gregorian date in %s", (text) => {
+      expect(isos(text)).toEqual(["2026-10-12"]);
+    });
+
+    it("reads nothing from the Bikram Sambat date alone", () => {
+      expect(isos("(26/08/2083)")).toEqual([]);
+      expect(isos("(2083-06-26)")).toEqual([]);
+    });
+  });
+
+  describe("month names", () => {
+    it.each([
+      ["OCT 17, 2026", "2026-10-17"],
+      ["17 Oct 2026", "2026-10-17"],
+      ["Oct-17-2026", "2026-10-17"],
+      ["17-OCT-2026", "2026-10-17"],
+      ["Oct. 17 2026", "2026-10-17"],
+      ["Date: 17-OCT-26", "2026-10-17"],
+      ["17 Oct 26", "2026-10-17"],
+    ])("reads %s", (text, iso) => {
+      expect(isos(text)).toEqual([iso]);
+    });
+
+    it("marks a two-digit year so it is only trusted next to a label", () => {
+      expect(datesIn("17-OCT-26", today, false)[0]?.shortYear).toBe(true);
+      expect(datesIn("17-OCT-2026", today, false)[0]?.shortYear).toBe(false);
+    });
+
+    it.each([
+      ["OC1 17, 2026", "2026-10-17"],
+      ["0CT 17 2026", "2026-10-17"],
+      ["17 OC1 2026", "2026-10-17"],
+      ["N0V 3 2026", "2026-11-03"],
+      ["3 N0V 2026", "2026-11-03"],
+      ["SEP1 3 2026", "2026-09-03"],
+    ])("repairs the digits OCR put in the month word of %s", (text, iso) => {
+      expect(isos(text)).toEqual([iso]);
+    });
+
+    it("never builds a date from digits outside a month word", () => {
+      expect(isos("101 17 2026")).toEqual([]);
+      expect(isos("100 3 2026")).toEqual([]);
+      expect(isos("17 100 2026")).toEqual([]);
+      expect(isos("Tel 011 17 2026")).toEqual([]);
+      expect(isos("OC17 2026")).toEqual([]);
+    });
+
+    it("rejects whole words that only contain a month", () => {
+      expect(isos("Decaf 12 2024")).toEqual([]);
+      expect(isos("Mayo 5 2026")).toEqual([]);
+    });
+
+    it("does not read a time, an amount or an invoice number as a short year", () => {
+      expect(isos("17 Oct 12:30")).toEqual([]);
+      expect(isos("17 Oct 26.50")).toEqual([]);
+      expect(isos("17 Oct 26,50")).toEqual([]);
+      expect(isos("17 Oct 2026123")).toEqual([]);
+      expect(isos("17 Oct 20")).toEqual([]);
+    });
+  });
+
+  describe("a two-digit year first", () => {
+    it("is refused: 26-10-12 would be 2012 day first and a guess year first", () => {
+      expect(isos("26-10-12")).toEqual([]);
+      expect(isos("Date: 26/10/12")).toEqual([]);
+    });
+
+    it("keeps day first when that reading is a recent date", () => {
+      expect(isos("12-10-26")).toEqual(["2026-10-12"]);
+    });
+
+    it("reads nothing from a year written with three digits", () => {
+      expect(isos("083-4-04")).toEqual([]);
+    });
+  });
 });

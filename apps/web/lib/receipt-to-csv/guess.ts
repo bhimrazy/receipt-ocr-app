@@ -701,7 +701,10 @@ function guessDate(
   };
 }
 
-/** Bikram Sambat dates in `text` (`2083/07/09` or `09/07/2083`) as Gregorian ISO days. */
+/**
+ * Bikram Sambat dates in `text` (`2083/07/09`, `09/07/2083` or `083-07-09`, a year written without its
+ * leading 2) as Gregorian ISO days.
+ */
 function bsToGregorian(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(/(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g)) {
@@ -710,6 +713,10 @@ function bsToGregorian(text: string): string[] {
   }
   for (const m of text.matchAll(/(?<![\d.])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)/g)) {
     const iso = bsToAd({ year: +m[3]!, month: +m[2]!, day: +m[1]! });
+    if (iso) out.push(iso);
+  }
+  for (const m of text.matchAll(/(?<![\d.])0(\d{2})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g)) {
+    const iso = bsToAd({ year: 2000 + +m[1]!, month: +m[2]!, day: +m[3]! });
     if (iso) out.push(iso);
   }
   return out;
