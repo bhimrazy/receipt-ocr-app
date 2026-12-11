@@ -48,7 +48,7 @@ flowchart LR
   fallback["Camera app<br/>(input capture)"] --> review
   pick["File picker,<br/>drop, share"] -->|photos| review
   pick -->|PDFs| prep
-  tray -->|Done| review["Review: 1 corners (auto-detected), rotate;<br/>2 preview, filter, size; delete"]
+  tray -->|Done| review["Review: 1 turned upright and corners (auto-detected), rotate;<br/>2 preview, filter, size; delete"]
   review -->|"rendered canvas"| prep["encodeUpload<br/>(size by shape, quality ladder)"]
   prep --> queue["Batch queue<br/>2 at a time"]
   queue -->|"POST /api/receipts"| server[(Server)]
@@ -72,6 +72,12 @@ flowchart LR
   (Otsu thresholds on luma and on a paper channel that sinks coloured tables, largest component of each mask, convex
   hull, four corners, best-ranked candidate) and places the corners there; when it isn't
   confident, the crop is the whole image.
+  - _Upright_: on a touch device (`(pointer: coarse)`, not Save-Data, a browser that can run on-device OCR), the
+    sheet sends a 1,024 px copy of each photo to the on-device OCR worker, one at a time, the shown photo first
+    ([upright check](../ocr-local.md#upright-check)). A photo waits up to 1.5 s for its answer before it shows; a
+    sure answer opens it turned upright, crop outline included. A later answer still turns it if nobody has touched
+    it and Upload hasn't started. A photo nobody opened waits up to 4 s at Upload. Unsure, failed or too late: the
+    photo stays as taken, and Rotate turns it by hand. A desktop downloads nothing for it.
   - _Photo check_: once a photo is shown, and again about 300 ms after a crop or turn settles, `checkPhoto`
     ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows, in place of its usual text, one amber
     line for the worst issue (dark, glare or washed out; blur is measured but not shown yet), with a Retake button for in-app camera photos.
@@ -134,7 +140,10 @@ flowchart LR
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,
   `pc_p95`, `pc_p5`, `pc_glare`, `pc_retaken` and `pc_ms`; the server keeps them as `photo_check` only when the
   version is the current `PHOTO_CHECK_VERSION` and sharpness, p95 and p5 are all valid, keeps issue tokens from the fixed list, and drops any number outside
-  its range. They are aggregate numbers and fixed tokens, with no pixels and no text. Absent `crop` fields mean an old client, a PDF, or a photo the browser could not
+  its range. They are aggregate numbers and fixed tokens, with no pixels and no text. A photo whose upright check
+  ran also carries `up_decision` (`turned`, `upright`, `unsure`, `late` or `failed`), `up_turn` (0, 90, 180 or 270),
+  `up_changed` (the user turned it after the check) and `up_ms`; the server keeps them as the `upright` group only when
+  the decision and turn are ours and changed is `0` or `1`. Absent `crop` fields mean an old client, a PDF, or a photo the browser could not
   decode (the original is sent as it is).
 - A file still over 4 MB (`DEPLOYMENT_BODY_LIMIT_BYTES` in
   [`upload-limits.ts`](../../../packages/core/src/upload-limits.ts)) is refused before upload.

@@ -76,6 +76,20 @@ describe("createLocalOcr", () => {
     expect(t.workers).toHaveLength(1);
   });
 
+  it("answers an upright check with the worker's result and closes its bitmap", async () => {
+    const t = setup();
+    await warmUp(t);
+    const image = bitmap();
+    const upright = t.ocr.upright(image);
+    await flush();
+    const w = t.workers[0]!;
+    expect(w.last().type).toBe("upright");
+    const answer = { sure: true, turn: 90, read: 3, votes: { forward: 3, flipped: 0 }, ms: 5 };
+    w.reply({ type: "upright", id: w.last().id, result: answer } as WorkerReply);
+    await expect(upright).resolves.toEqual(answer);
+    expect(image.close).toHaveBeenCalled();
+  });
+
   it("sends one read at a time, and starts each timeout when the read is sent", async () => {
     const t = setup();
     await warmUp(t);

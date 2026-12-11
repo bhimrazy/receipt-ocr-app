@@ -200,6 +200,40 @@ describe("photo check telemetry", () => {
   });
 });
 
+describe("upright telemetry", () => {
+  const encoded = { width: 1, height: 1, quality: 0.8, attempts: 1, rescued: false };
+  const upright = { decision: "turned" as const, turn: 90 as const, changed: false, ms: 412 };
+  const formWith = (fields: Record<string, string>) => {
+    const form = new FormData();
+    setUploadInfo(form, { ...encoded, upright });
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    return form;
+  };
+
+  it("round-trips the decision, the turn, whether the user turned it again and the time", () => {
+    expect(readUploadInfo(formWith({})).upright).toEqual(upright);
+    const unsure = readUploadInfo(
+      formWith({ up_decision: "unsure", up_turn: "0", up_changed: "1", up_ms: "" }),
+    ).upright;
+    expect(unsure).toEqual({ decision: "unsure", turn: 0, changed: true });
+  });
+
+  it("sends nothing when the check did not run", () => {
+    const form = new FormData();
+    setUploadInfo(form, encoded);
+    expect([...form.keys()].filter((key) => key.startsWith("up_"))).toEqual([]);
+    expect(readUploadInfo(form).upright).toBeUndefined();
+  });
+
+  it("drops the check for a decision or turn outside our own values", () => {
+    expect(readUploadInfo(formWith({ up_decision: "sideways" })).upright).toBeUndefined();
+    expect(readUploadInfo(formWith({ up_turn: "45" })).upright).toBeUndefined();
+    expect(readUploadInfo(formWith({ up_turn: "" })).upright).toBeUndefined();
+    expect(readUploadInfo(formWith({ up_changed: "yes" })).upright).toBeUndefined();
+    expect(readUploadInfo(formWith({ up_ms: "-3" })).upright).not.toHaveProperty("ms");
+  });
+});
+
 describe("imageFields", () => {
   it("reads the size from a PNG header and works out bytes per pixel", () => {
     const png = new Uint8Array(1000);

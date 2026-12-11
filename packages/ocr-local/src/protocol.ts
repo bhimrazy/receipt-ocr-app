@@ -1,9 +1,12 @@
 import { ModelIntegrityError, ModelShapeError } from "./load";
 import type { PageResult } from "./pipeline";
+import type { UprightResult } from "./upright";
 
 /** Main thread to worker. Every request has an id its reply carries; the bitmap is transferred. */
 export type WorkerRequest =
-  { type: "init"; id: number } | { type: "read"; id: number; bitmap: ImageBitmap };
+  | { type: "init"; id: number }
+  | { type: "read"; id: number; bitmap: ImageBitmap }
+  | { type: "upright"; id: number; bitmap: ImageBitmap };
 
 export type ErrorKind = "model-integrity" | "oom" | "image" | "runtime";
 
@@ -15,6 +18,7 @@ export type WorkerReply =
   | { type: "progress"; id: number; loaded: number; total: number }
   | { type: "ready"; id: number; initMs: number }
   | { type: "result"; id: number; result: PageResult; decodeMs: number }
+  | { type: "upright"; id: number; result: UprightResult }
   | { type: "error"; id: number; kind: ErrorKind; detail: string };
 
 /** The image could not be drawn or read back (a canvas over the browser's size limit, for one). */

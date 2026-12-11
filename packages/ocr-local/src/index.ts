@@ -21,3 +21,4 @@ export {
   type WorkerRequest,
 } from "./protocol";
 export { unsupportedReason, type Unsupported } from "./support";
+export { detectUpright, type UprightResult } from "./upright";
