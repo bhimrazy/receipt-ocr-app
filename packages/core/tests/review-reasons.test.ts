@@ -93,6 +93,12 @@ describe("reviewReasons", () => {
     ).toEqual(["no_merchant", "no_date", "no_total", "no_currency"]);
   });
 
+  it("flags a zero total, which a model may write for one it couldn't read", () => {
+    expect(reviewReasons(fields({ total: "0" }))).toEqual(["zero_total"]);
+    expect(reviewReasons(fields({ total: "0.00", subtotal: "0.00" }))).toEqual(["zero_total"]);
+    expect(reviewReasons(fields({ total: "0.01", subtotal: "0.01" }))).toEqual([]);
+  });
+
   it("adds a totals mismatch", () => {
     expect(reviewReasons(fields({ lines: ["10.00"], total: "12.00" }))).toEqual([
       "totals_mismatch",
@@ -145,6 +151,12 @@ describe("editedReasons", () => {
       ["no_merchant", "totals_mismatch"],
     );
     expect(editedReasons(["no_merchant"], base, new Set(["merchant"]))).toEqual([]);
+  });
+
+  it("clears zero_total once a person sets the total, and keeps it when they set it to zero", () => {
+    expect(editedReasons(["zero_total"], base, new Set(["total"]))).toEqual([]);
+    const zero = fields({ total: "0.00", subtotal: "0.00" });
+    expect(editedReasons(["zero_total"], zero, new Set(["total"]))).toEqual(["zero_total"]);
   });
 
   it("adds nothing for fields the edit didn't touch, so an old receipt isn't newly flagged", () => {

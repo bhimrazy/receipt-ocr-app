@@ -153,6 +153,15 @@ describe("storedExtraction", () => {
     expect(stored.reviewReasons).toEqual(["no_merchant", "no_date", "no_total", "no_currency"]);
   });
 
+  it("keeps a total read as zero and flags it, since the model may have written 0 for an unreadable one", () => {
+    const stored = storedExtraction(
+      reply({ subtotal: null, serviceCharge: null, tax: null, total: 0, items: [] }),
+      UPLOAD_DAY,
+    );
+    expect(stored.total).toBe("0");
+    expect(stored.reviewReasons).toEqual(["zero_total"]);
+  });
+
   it("keeps a currency that isn't an ISO code out, instead of guessing one", () => {
     for (const currency of ["Rs", "$", "N/A", "rupees"]) {
       expect(storedExtraction(reply({ currency }), UPLOAD_DAY).currency).toBeNull();

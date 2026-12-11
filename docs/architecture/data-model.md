@@ -244,9 +244,10 @@ before it, they stay null.
 **Needs review** is `status = 'completed' AND review_reasons <> '{}' AND reviewed_at IS NULL` (History filter and
 the Home count, and every warning badge). `review_reasons` holds the codes of the deterministic checks that failed,
 decided in `packages/core/src/review-reasons.ts`: `reviewReasons()` at completion, `editedReasons()` on an edit,
-`recheckedReasons()` in the recheck job. The codes are `no_merchant`, `no_date`, `no_total`, `no_currency`,
-`totals_mismatch`, the resolver's `date_ambiguous`, `date_conflict` and `date_implausible`, and
-`possible_duplicate`. The totals check is exact to the cent, except that a whole-number total may be up to 0.99 off
+`recheckedReasons()` in the recheck job. The codes are `no_merchant`, `no_date`, `no_total`, `zero_total`,
+`no_currency`, `totals_mismatch`, the resolver's `date_ambiguous`, `date_conflict` and `date_implausible`, and
+`possible_duplicate`. `zero_total` keeps a total read as 0 (some receipts are zero) but asks for a check, since a
+model may write 0 for a total it couldn't read. The totals check is exact to the cent, except that a whole-number total may be up to 0.99 off
 (bills rounded to the unit). An edit rechecks only the reasons that read a changed field; a changed date or calendar
 drops the date reasons. `low_confidence` was set only by migration `0003_receipt_fields`, on receipts below 0.9
 confidence; edits keep it and the recheck job drops it. The model's `confidence` is a hint only. There is no CHECK on
