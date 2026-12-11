@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { totpFromBase32 } from "../lib/totp";
 
@@ -40,6 +40,22 @@ async function giveFreshClientIp(page: Page) {
 /** Typing before React hydrates is lost and a submit reloads the page; the form flags when it is ready. */
 export async function waitForAuthForm(page: Page) {
   await page.locator("form[data-ready='true']").waitFor();
+}
+
+/**
+ * Server-rendered controls are visible and clickable before React hydrates, and a click then does
+ * nothing. React tags a DOM node with its props once it hydrates it, so wait for that on the
+ * control about to be clicked.
+ */
+export async function waitForHydrated(locator: Locator) {
+  // Polled, because on a phone the first render is replaced: the page renders a popover on the
+  // server and swaps it for a sheet once it knows the screen is narrow.
+  await expect
+    .poll(
+      () => locator.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps$"))),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
 }
 
 export async function signUp(page: Page, email: string) {

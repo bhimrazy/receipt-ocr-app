@@ -26,10 +26,16 @@ test("marking a receipt reviewed replaces its checks with who reviewed it, and U
   await expect(checked).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Mark as reviewed" })).toHaveCount(0);
 
+  // The page shows the review at once and saves in the background; a reload before the PATCH
+  // lands aborts the save.
+  const saved = () =>
+    page.waitForResponse((res) => res.request().method() === "PATCH" && res.url().includes(id!));
+  const firstSave = saved();
   await card.getByRole("button", { name: "Looks right" }).click();
   await expect(card).toBeHidden();
   await expect(page.getByText("Reviewed by E2E User")).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo review" })).toBeFocused();
+  expect((await firstSave).ok()).toBe(true);
   await expect(checked).toBeAttached();
   await expect(flag).toHaveCount(0);
 
@@ -41,11 +47,13 @@ test("marking a receipt reviewed replaces its checks with who reviewed it, and U
   await expect(page.getByText("Review Test Shop")).toHaveCount(0);
 
   await page.goto(`/app/receipts/${id}`);
+  const undoSave = saved();
   await page.getByRole("button", { name: "Undo review" }).click();
   await expect(card).toBeVisible();
   await expect(card.getByRole("button", { name: "Looks right" })).toBeFocused();
   await expect(flag).toBeVisible();
   await expect(checked).toHaveCount(0);
+  expect((await undoSave).ok()).toBe(true);
   await page.reload();
   await expect(card).toBeVisible();
 
