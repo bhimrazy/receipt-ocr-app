@@ -1,7 +1,8 @@
 import "server-only";
-import { NewsletterGateway } from "@receipt-ocr/core";
+import { NewsletterGateway, type NewsletterList } from "@receipt-ocr/core";
 import {
   newsletterConfirmEmail,
+  onDeviceConfirmEmail,
   sendEmail,
   subscribeContact,
   unsubscribeContact,
@@ -14,26 +15,31 @@ import { errorFields, logger } from "./log";
 import { mailer } from "./mailer";
 import { runtime } from "./runtime";
 
-const contactList = { apiKey: emailEnv.resendApiKey, segmentId: newsletterEnv.segmentId };
+const contactList = (list: NewsletterList) => ({
+  apiKey: emailEnv.resendApiKey,
+  segmentId: list === "on_device" ? newsletterEnv.onDeviceSegmentId : newsletterEnv.segmentId,
+});
+
+const confirmEmail = { product_updates: newsletterConfirmEmail, on_device: onDeviceConfirmEmail };
 
 const outcome = (result: ContactResult) =>
   result.ok ? ("ok" as const) : (result.reason as "not_configured" | "failed");
 
 /**
  * Wires the newsletter service to Resend: the confirmation mail goes through the shared mailer,
- * contacts through the product-updates segment. Secrets are read per call; without one the
- * service refuses to sign or verify.
+ * contacts through each list's segment. Secrets are read per call; without one the service
+ * refuses to sign or verify.
  */
 export const NewsletterGatewayLive = Layer.succeed(NewsletterGateway, {
   get secrets() {
     return newsletterSecrets();
   },
   appUrl: emailContext.appUrl,
-  sendConfirmation: ({ to, confirmUrl, unsubscribeUrl, expiresInSeconds }) =>
+  sendConfirmation: ({ list, to, confirmUrl, unsubscribeUrl, expiresInSeconds }) =>
     Effect.promise(async () => {
       const result = await sendEmail(mailer, {
         to,
-        ...newsletterConfirmEmail(emailContext, {
+        ...confirmEmail[list](emailContext, {
           url: confirmUrl,
           unsubscribeUrl,
           expiresInSeconds,
@@ -42,10 +48,10 @@ export const NewsletterGatewayLive = Layer.succeed(NewsletterGateway, {
       if (result.delivered) return "ok" as const;
       return result.reason;
     }),
-  subscribe: (email) =>
-    Effect.promise(async () => outcome(await subscribeContact(contactList, email))),
-  unsubscribe: (email) =>
-    Effect.promise(async () => outcome(await unsubscribeContact(contactList, email))),
+  subscribe: (email, list) =>
+    Effect.promise(async () => outcome(await subscribeContact(contactList(list), email))),
+  unsubscribe: (email, list) =>
+    Effect.promise(async () => outcome(await unsubscribeContact(contactList(list), email))),
 });
 
 /** Whether a Better Auth sign-up body carries the ticked "product updates" box. */

@@ -13,6 +13,7 @@ import {
   greetingName,
   invitationEmail,
   newsletterConfirmEmail,
+  onDeviceConfirmEmail,
   passkeyAddedEmail,
   passkeyRemovedEmail,
   passwordChangedEmail,
@@ -93,6 +94,19 @@ const cases: Record<
   newsletterConfirm: {
     make: (ctx) =>
       newsletterConfirmEmail(ctx, {
+        url,
+        expiresInSeconds: hour,
+        unsubscribeUrl: "https://app.example/newsletter/unsubscribe?t=abc",
+      }),
+    input: {
+      url,
+      expiry: "1 hour",
+      unsubscribeUrl: "https://app.example/newsletter/unsubscribe?t=abc",
+    },
+  },
+  onDeviceConfirm: {
+    make: (ctx) =>
+      onDeviceConfirmEmail(ctx, {
         url,
         expiresInSeconds: hour,
         unsubscribeUrl: "https://app.example/newsletter/unsubscribe?t=abc",

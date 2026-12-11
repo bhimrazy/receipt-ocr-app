@@ -85,6 +85,7 @@ if [ "$turnstile" = 1 ]; then
   export NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA
   # Shows the product-updates form; without a mailer nothing is sent.
   export RESEND_NEWSLETTER_SEGMENT_ID=e2e-segment
+  export RESEND_ON_DEVICE_SEGMENT_ID=e2e-on-device-segment
   bun run build
   trap 'stop_server; cleanup' EXIT
   # pass: Cloudflare's always-passing secret; fail: its always-rejecting one.

@@ -1,9 +1,11 @@
+import { createHmac } from "node:crypto";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   confirmNewsletter,
   isNewsletterEmail,
   NewsletterGateway,
+  newsletterTokenList,
   requestNewsletterSubscription,
   signNewsletterToken,
   unsubscribeNewsletter,
@@ -25,7 +27,36 @@ describe("newsletter tokens", () => {
     expect(verifyNewsletterToken(secret, "confirm", token, now)).toEqual({
       ok: true,
       email: "ada@example.com",
+      list: "product_updates",
     });
+  });
+
+  it("carries a list other than product updates, and refuses an unknown one", () => {
+    const token = signNewsletterToken(secret, "unsubscribe", "a@b.co", { list: "on_device" });
+    expect(verifyNewsletterToken(secret, "unsubscribe", token)).toMatchObject({
+      ok: true,
+      list: "on_device",
+    });
+    expect(newsletterTokenList(token)).toBe("on_device");
+    // A product-updates token is the same bytes as one minted before lists existed.
+    const plain = signNewsletterToken(secret, "unsubscribe", "a@b.co");
+    expect(signNewsletterToken(secret, "unsubscribe", "a@b.co", { list: "product_updates" })).toBe(
+      plain,
+    );
+    expect(newsletterTokenList(plain)).toBe("product_updates");
+    expect(newsletterTokenList("junk")).toBe("product_updates");
+
+    const body = Buffer.from(
+      JSON.stringify({ p: "unsubscribe", e: "a@b.co", l: "other" }),
+    ).toString("base64url");
+    const mac = createHmac("sha256", createHmac("sha256", secret).update("newsletter:v1").digest())
+      .update(body)
+      .digest("base64url");
+    expect(verifyNewsletterToken(secret, "unsubscribe", `${body}.${mac}`)).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(newsletterTokenList(`${body}.${mac}`)).toBe("product_updates");
   });
 
   it("expires after the lifetime but never when none is set", () => {
@@ -72,12 +103,12 @@ function setup(options: { allowed?: boolean; gateway?: GatewayOutcome } = {}) {
       calls.mail!.push(input);
       return Effect.succeed(options.gateway ?? "ok");
     },
-    subscribe: (email) => {
-      calls.subscribe!.push(email);
+    subscribe: (email, list) => {
+      calls.subscribe!.push(list === "product_updates" ? email : `${list}:${email}`);
       return Effect.succeed(options.gateway ?? "ok");
     },
-    unsubscribe: (email) => {
-      calls.unsubscribe!.push(email);
+    unsubscribe: (email, list) => {
+      calls.unsubscribe!.push(list === "product_updates" ? email : `${list}:${email}`);
       return Effect.succeed(options.gateway ?? "ok");
     },
   });
@@ -166,6 +197,19 @@ describe("newsletter service", () => {
     const leaveToken = new URL(mail.unsubscribeUrl).searchParams.get("t")!;
     expect(verifyNewsletterToken(secret, "confirm", confirmToken).ok).toBe(true);
     expect(verifyNewsletterToken(secret, "unsubscribe", leaveToken).ok).toBe(true);
+  });
+
+  it("keeps a list from the request through confirm and unsubscribe", async () => {
+    const { calls, run } = setup();
+    expect(await run(requestNewsletterSubscription("a@b.co", "on_device"))).toBe("sent");
+    const mail = calls.mail![0] as { list: string; confirmUrl: string; unsubscribeUrl: string };
+    expect(mail.list).toBe("on_device");
+    const confirm = new URL(mail.confirmUrl).searchParams.get("t")!;
+    const leave = new URL(mail.unsubscribeUrl).searchParams.get("t")!;
+    expect(await run(confirmNewsletter(confirm))).toBe("done");
+    expect(await run(unsubscribeNewsletter(leave))).toBe("done");
+    expect(calls.subscribe).toEqual(["on_device:a@b.co"]);
+    expect(calls.unsubscribe).toEqual(["on_device:a@b.co"]);
   });
 
   it("sends nothing once the address is over its hourly cap", async () => {
