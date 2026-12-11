@@ -89,6 +89,9 @@ decides.
   the end of the table.
 - **No `dates` from the model.** Extraction before v3 returns only the model's own AD reading. That reading goes
   through the same rules. Its calendar is null unless its year shows it is BS.
+- **`dates` with no sale date in it.** From v3 the model's own reading only breaks ties between printed readings.
+  When `dates` is empty, or holds only due dates and fiscal years, the date is null (and `no_date`), whatever the
+  model read: a reading with no printed date behind it is a guess, often today's date from the prompt.
 
 ## Migration 0003 rollout
 
