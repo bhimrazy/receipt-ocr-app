@@ -23,6 +23,8 @@ import {
   formatMonthShort,
   formatSpan,
   formatWeekday,
+  currencyCount,
+  NO_CURRENCY,
 } from "./format";
 import { TimeZoneCookie } from "./time-zone-cookie";
 import { LazySparkline, LazyTimeChart } from "./lazy-charts";
@@ -99,7 +101,7 @@ export function SpendDashboardView({
   return (
     <section aria-labelledby="spending-heading">
       <TimeZoneCookie current={dashboard.timeZone} />
-      <SpendingHeader multiCurrency={dashboard.currencies.length > 1} />
+      <SpendingHeader multiCurrency={currencyCount(dashboard.currencies) > 1} />
 
       <DashboardControls
         currencies={dashboard.currencies}
@@ -107,6 +109,14 @@ export function SpendDashboardView({
         search={search}
         selected={spend?.currency ?? null}
       />
+
+      {spend?.currency === NO_CURRENCY ? (
+        <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground">
+          <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          Receipts with no currency are kept apart, and their total can mix currencies. A receipt
+          moves to its currency once the currency is set.
+        </p>
+      ) : null}
 
       {spend && spend.usesUploadDate > 0 ? (
         <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground">
@@ -132,6 +142,11 @@ export function SpendDashboardView({
           {spend.count === 0 ? (
             <NothingInRange
               span={span}
+              title={
+                spend.currency === NO_CURRENCY
+                  ? `No receipts dated ${span} are missing a currency.`
+                  : undefined
+              }
               what={`${spend.currency} receipts`}
               widerHref={
                 range.preset === "12m"

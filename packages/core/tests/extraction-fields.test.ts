@@ -87,6 +87,87 @@ describe("storedExtraction", () => {
     expect(stored.reviewReasons).toEqual(["no_merchant", "no_total", "no_currency"]);
   });
 
+  /** Nothing the app could mistake for a reading: no upload day, no 0, no USD. */
+  const UNREAD = {
+    merchant: null,
+    receiptDate: null,
+    receiptDateCalendar: null,
+    invoiceNumber: null,
+    merchantTaxId: null,
+    currency: null,
+    subtotal: null,
+    discount: null,
+    serviceCharge: null,
+    tax: null,
+    tip: null,
+    total: null,
+  };
+
+  it("stores null, never a default, for every field the model returned as unreadable", () => {
+    const stored = storedExtraction(
+      reply({
+        merchant: null,
+        receiptDate: null,
+        dates: [],
+        invoiceNumber: null,
+        merchantTaxId: null,
+        currency: null,
+        subtotal: null,
+        discount: null,
+        serviceCharge: null,
+        tax: null,
+        tip: null,
+        total: null,
+      }),
+      UPLOAD_DAY,
+    );
+    expect(stored).toMatchObject(UNREAD);
+    expect(stored.reviewReasons).toEqual(["no_merchant", "no_date", "no_total", "no_currency"]);
+  });
+
+  it("stores no date when the model gives one but copied none from the receipt", () => {
+    const due: Date3 = { ...printed("2026-12-01", "Due date"), role: "other" };
+    for (const dates of [[], [due]]) {
+      const stored = storedExtraction(reply({ receiptDate: UPLOAD_DAY, dates }), UPLOAD_DAY);
+      expect(stored.receiptDate).toBeNull();
+      expect(stored.reviewReasons).toContain("no_date");
+    }
+  });
+
+  it("stores null for fields an older reply leaves out or fills with blanks", () => {
+    // A v1 or v2 reply (raw_json from before v3) has no dates, bill number, tax id, discount or service charge.
+    const old = {
+      merchant: "  ",
+      receiptDate: null,
+      category: "Meals",
+      currency: " ",
+      subtotal: null,
+      tax: null,
+      tip: null,
+      total: Number.NaN,
+      confidence: 0.4,
+      items: [],
+    } as unknown as ReceiptExtraction;
+    const stored = storedExtraction(old, UPLOAD_DAY);
+    expect(stored).toMatchObject(UNREAD);
+    expect(stored.reviewReasons).toEqual(["no_merchant", "no_date", "no_total", "no_currency"]);
+  });
+
+  it("keeps a total read as zero and flags it, since the model may have written 0 for an unreadable one", () => {
+    const stored = storedExtraction(
+      reply({ subtotal: null, serviceCharge: null, tax: null, total: 0, items: [] }),
+      UPLOAD_DAY,
+    );
+    expect(stored.total).toBe("0");
+    expect(stored.reviewReasons).toEqual(["zero_total"]);
+  });
+
+  it("keeps a currency that isn't an ISO code out, instead of guessing one", () => {
+    for (const currency of ["Rs", "$", "N/A", "rupees"]) {
+      expect(storedExtraction(reply({ currency }), UPLOAD_DAY).currency).toBeNull();
+    }
+  });
+
   it("drops a bill number that is the seller's PAN, whatever its spacing", () => {
     const stored = storedExtraction(
       reply({ invoiceNumber: "999 000 001", merchantTaxId: "999000001" }),

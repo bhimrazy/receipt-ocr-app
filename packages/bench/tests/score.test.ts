@@ -216,6 +216,42 @@ describe("bench fixtures", () => {
     },
   );
 
+  // A copy too poor to read: the model returns null for each field and no printed date, but still gives a date of
+  // its own (the upload day, as the prompt's "Today is" invites). Nothing may be stored as if it had been read.
+  it.each(truths.filter(([, receipt]) => (receipt as Fixture)._meta?.uploadDay))(
+    "%s stores no guessed value when the fields can't be read",
+    (_, receipt) => {
+      const truth = receipt as Fixture;
+      const uploadDay = truth._meta!.uploadDay!;
+      const unreadable: ReceiptExtraction = {
+        ...perfectReply(truth),
+        merchant: null,
+        receiptDate: uploadDay,
+        dates: [],
+        invoiceNumber: null,
+        currency: null,
+        tax: null,
+        total: null,
+      };
+      const got = storedPrediction(unreadable, uploadDay);
+      expect(got).toMatchObject({ receiptDate: null, invoiceNumber: null });
+      const flags = valueFlags(truth, got);
+      for (const field of [
+        "merchant",
+        "receiptDate",
+        "invoiceNumber",
+        "currency",
+        "tax",
+        "total",
+      ]) {
+        expect(flags[field]?.madeUp ?? false).toBe(false);
+      }
+      expect(got.reviewReasons).toEqual(
+        expect.arrayContaining(["no_merchant", "no_date", "no_total", "no_currency"]),
+      );
+    },
+  );
+
   it.each(truths)("%s has a usable merchant and an AD receiptDate", (_, receipt) => {
     if (receipt.merchant != null) {
       const names = listOf(receipt.merchant);

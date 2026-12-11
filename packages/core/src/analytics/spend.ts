@@ -12,6 +12,12 @@ import { bucketSql, bucketsBetween, fillBuckets, isTimeZone } from "./time-bucke
  * currency: nothing here adds two currencies together.
  */
 
+/**
+ * The group for receipts whose currency wasn't read: ISO 4217's "no currency" code, so it passes the
+ * `?currency=` check and can't be a real currency. Never added into another currency's totals.
+ */
+export const UNKNOWN_CURRENCY = "XXX";
+
 type Amount = { total: number; count: number };
 
 export type SpendBucket = Amount & { start: string; end: string };
@@ -157,7 +163,7 @@ function tagged(scope: AnalyticsScope, w: Windows): SQL {
   const scanFrom = `${addDays(w.windowFrom, -2)}T00:00:00Z`;
   return sql`with base as materialized (
     select r.id,
-      coalesce(r.currency, 'USD') as currency,
+      coalesce(r.currency, ${UNKNOWN_CURRENCY}) as currency,
       r.total,
       coalesce(r.tax, 0) as tax,
       r.category,
@@ -502,9 +508,14 @@ export function assembleDashboard(
     });
   }
 
+  // Unknown last, so the default view is a real currency whenever there is one.
+  const unknown = (spend: CurrencySpend) => (spend.currency === UNKNOWN_CURRENCY ? 1 : 0);
   currencies.sort(
     (a, b) =>
-      b.count - a.count || b.yearCount - a.yearCount || a.currency.localeCompare(b.currency),
+      unknown(a) - unknown(b) ||
+      b.count - a.count ||
+      b.yearCount - a.yearCount ||
+      a.currency.localeCompare(b.currency),
   );
   return { range, today, timeZone, currencies };
 }

@@ -1,6 +1,6 @@
 import type { ReceiptWithItems } from "@receipt-ocr/core";
 import { describe, expect, it } from "vitest";
-import { checksFor } from "@/lib/receipt-checks";
+import { checksFor, shortReason } from "@/lib/receipt-checks";
 
 const receipt = (fields: Partial<ReceiptWithItems> & { lines?: string[] }) => {
   const { lines = [], ...rest } = fields;
@@ -51,6 +51,13 @@ describe("checksFor", () => {
       "The dates printed on the receipt don't agree. Check the date against the PDF.",
       "Something on this receipt needs a check. Compare it with the PDF.",
     ]);
+  });
+
+  it("asks for a check of a total read as zero", () => {
+    expect(checksFor(receipt({ reviewReasons: ["zero_total"], total: "0.00" }), money)).toEqual([
+      "The total was read as $0.00. Some receipts really are zero; otherwise compare the total with the photo.",
+    ]);
+    expect(shortReason(["zero_total"])).toBe("Total is zero");
   });
 
   it("explains the legacy low-confidence flag with the score", () => {

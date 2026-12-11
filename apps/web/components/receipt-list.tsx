@@ -11,7 +11,7 @@ import {
   reviewState,
 } from "@/components/receipt-status";
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
-import { formatMoney, formatReceiptDate } from "@/lib/format";
+import { formatReceiptDate, formatReceiptMoney } from "@/lib/format";
 import { shortReason } from "@/lib/receipt-checks";
 
 /** What a row is called: the merchant once read, the uploaded file name until then. */
@@ -63,13 +63,19 @@ export function ReceiptRowContent({
   added?: string | null;
 }) {
   const completed = receipt.status === "completed";
-  const amount = completed ? formatMoney(receipt.total, receipt.currency) : null;
+  const amount = completed ? formatReceiptMoney(receipt.total, receipt.currency) : null;
   const date = completed
     ? formatReceiptDate(receipt.receiptDate, receipt.receiptDateCalendar)
     : null;
+  // A bare amount is marked here, so the reason needn't say it again.
+  const noCurrency = amount !== null && !receipt.currency;
   const detail =
     completed && reviewState(receipt) === "needs-review"
-      ? shortReason(receipt.reviewReasons)
+      ? shortReason(
+          noCurrency
+            ? receipt.reviewReasons.filter((reason) => reason !== "no_currency")
+            : receipt.reviewReasons,
+        )
       : receipt.category;
   return (
     <div className="min-w-0 flex-1">
@@ -81,6 +87,12 @@ export function ReceiptRowContent({
         {completed ? (
           <>
             <span>{date ?? "No date"}</span>
+            {noCurrency ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>No currency</span>
+              </>
+            ) : null}
             {detail ? (
               <>
                 <span aria-hidden="true">·</span>

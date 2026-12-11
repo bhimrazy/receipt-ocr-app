@@ -28,6 +28,7 @@ const SHORT: Partial<Record<string, string>> = {
   no_merchant: "No merchant",
   no_date: "No date found",
   no_total: "No total",
+  zero_total: "Total is zero",
   no_currency: "No currency",
   totals_mismatch: "Amounts don't add up",
   date_ambiguous: "Date unclear",
@@ -62,6 +63,8 @@ export function checksFor(receipt: CheckedReceipt, money: (value: string | null)
         return "No date was found.";
       case "no_total":
         return "No total was found.";
+      case "zero_total":
+        return `The total was read as ${money("0.00") ?? "0.00"}. Some receipts really are zero; otherwise compare the total with the ${noun}.`;
       case "no_currency":
         return `No currency was found. Amounts show without a currency symbol until you set it.`;
       case "totals_mismatch": {
