@@ -239,6 +239,9 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
                           {r.workspace} · {formatDateTime(r.createdAt)}
+                          {r.status === "completed" && r.total && !r.currency
+                            ? " · No currency"
+                            : null}
                         </p>
                       </div>
                       {r.status === "completed" && r.total ? (

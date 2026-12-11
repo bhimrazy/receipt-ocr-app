@@ -491,7 +491,12 @@ export function HistoryResults({
                   </TableCell>
                   <TableCell className="px-2 text-right lg:px-4">
                     {amount ? (
-                      <span className="font-mono tabular-nums">{amount}</span>
+                      <>
+                        <span className="font-mono tabular-nums">{amount}</span>
+                        {receipt.currency ? null : (
+                          <span className="block text-xs text-muted-foreground">No currency</span>
+                        )}
+                      </>
                     ) : (
                       <Missing />
                     )}
