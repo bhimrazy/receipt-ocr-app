@@ -3,10 +3,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PricingPlans } from "@/components/billing/pricing-plans";
 import { ContactButton } from "@/components/contact-button";
+import { InterestQuestion } from "@/components/interest-question";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { SupportWidget } from "@/components/support-widget";
 import { checkoutOpenToEveryone, getCheckoutConfig } from "@/lib/billing";
+import { newsletterListEnabled } from "@/lib/env";
 import { getPlanTable } from "@/lib/plan-limits";
 import { FREE_FAILED_ROUNDS, formatStorage } from "@receipt-ocr/core/plans";
 import { allowance, pricingHeadline } from "@/lib/plan-copy";
@@ -129,6 +131,8 @@ export default async function PricingPage() {
             <PricingPlans checkoutOpen={checkoutOpenToEveryone(checkout)} plans={plans} />
           </div>
         </section>
+
+        <InterestQuestion notify={newsletterListEnabled("on_device")} surface="pricing" />
 
         <section
           aria-labelledby="pricing-faq"

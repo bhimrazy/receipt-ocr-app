@@ -311,6 +311,24 @@ export const EVENT_SCHEMA = {
     },
   },
 
+  /**
+   * `interest.answer`: an anonymous answer to a product question, set only when the request
+   * succeeds. Our own codes, each checked against a closed list in `interest.ts`; never a user
+   * or workspace id, and no free text.
+   */
+  interest: {
+    group: {
+      /** Which question and copy version: `on_device_v1`. */
+      question: "token",
+      /** `required`, `pay_or_switch`, `nice` or `not_important`. */
+      answer: "token",
+      /** The optional follow-up: `offline`, `device_only`, `no_ai_provider` or `rules`. */
+      reason: "token",
+      /** The page it was answered on: `pricing`. */
+      surface: "token",
+    },
+  },
+
   error: { group: ERROR_FIELDS },
   /** Names of problems logged while this unit ran (`receipt.calls_not_recorded`). */
   notices: "tokens",
@@ -334,6 +352,8 @@ export const EVENT_SCHEMA = {
   storage_keys: "tokens",
   /** Newsletter routes: the step and its result (`confirm_sent`, `confirmed`, `expired`). No address. */
   newsletter: "token",
+  /** Newsletter routes: which list, `product_updates` or `on_device`. */
+  newsletter_list: "token",
   /** CSP reports: the directive and the blocked host or keyword only. */
   violations: { list: { directive: "token", blocked: "token" } },
 } as const satisfies FieldSpec;

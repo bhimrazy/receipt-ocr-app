@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
 import { gaMeasurementId, turnstileOn } from "@/lib/consent/env";
-import { newsletterEnabled } from "@/lib/env";
+import { newsletterEnabled, newsletterListEnabled } from "@/lib/env";
 import { logStorageName } from "@/lib/processors";
 import { parsePostHog } from "@/lib/telemetry/posthog-config";
 import { parseSentryDsn } from "@/lib/telemetry/sentry-config";
@@ -46,6 +46,12 @@ export default function PrivacyPage() {
                   "Product updates list: only if you ask for it, with the form on the home page or the unticked box at sign-up. Joining takes two steps: we email a link to the address you entered, and it is added to the list only when that link is used (it expires after 48 hours; until then we store nothing). The list holds your email address and whether you are subscribed, kept by our email delivery provider, and is used only to send occasional product updates (a few a year). Every email has an unsubscribe link. Unsubscribing keeps the address on the list marked as unsubscribed, so it isn't mailed again; to have it deleted, write to us through the support button. Having an account doesn't put you on the list.",
                 ]
               : []),
+            ...(newsletterListEnabled("on_device")
+              ? [
+                  '"Email me if you build it" list: only if you tick that box under the question on the pricing page and enter your address. It joins the same way as the product updates list, is a separate list, and is used only to send one email if we build what the question describes. Your address is never stored or sent with your answer to the question.',
+                ]
+              : []),
+            "Answer to the pricing page question: if you answer the short question about reading receipts on your phone, we record your answer and the page you answered on, not who you are. It is kept only in our server logs, with no account, workspace or IP address.",
             "Technical data: a session cookie that keeps you signed in and a few other necessary cookies (all listed in the cookie policy), server logs (such as which request was made, when, and any errors) that we use to run the service and investigate errors, and short-lived counters that limit how often we send account emails and contact-form replies to one address or from one IP address (each holds a one-way hash, not the address itself).",
           ],
         },
