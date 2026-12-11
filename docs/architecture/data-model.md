@@ -157,7 +157,7 @@ erDiagram
     int attempts "rounds so far, CHECK 1 to 3"
     date receipt_date "AD, CHECK 2000 to upload day + 1"
     text receipt_date_calendar "gregory or bikram-sambat, null = unknown"
-    text currency "CHECK ISO 4217 shape, null = read as USD"
+    text currency "CHECK ISO 4217 shape, null = not read"
     text invoice_number "as printed, 1 to 64"
     text merchant_tax_id "as printed, 1 to 32"
     text image_object_key

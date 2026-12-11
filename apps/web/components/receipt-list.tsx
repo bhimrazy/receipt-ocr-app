@@ -11,7 +11,7 @@ import {
   reviewState,
 } from "@/components/receipt-status";
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
-import { formatMoney, formatReceiptDate } from "@/lib/format";
+import { formatReceiptDate, formatReceiptMoney } from "@/lib/format";
 import { shortReason } from "@/lib/receipt-checks";
 
 /** What a row is called: the merchant once read, the uploaded file name until then. */
@@ -63,7 +63,7 @@ export function ReceiptRowContent({
   added?: string | null;
 }) {
   const completed = receipt.status === "completed";
-  const amount = completed ? formatMoney(receipt.total, receipt.currency) : null;
+  const amount = completed ? formatReceiptMoney(receipt.total, receipt.currency) : null;
   const date = completed
     ? formatReceiptDate(receipt.receiptDate, receipt.receiptDateCalendar)
     : null;

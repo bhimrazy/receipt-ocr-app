@@ -203,7 +203,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       // different bill, so none is a possible duplicate of another.
       const extraction = {
         ...FIXTURE_RECEIPTS[0]!,
-        dates: [],
+        dates: undefined,
         receiptDate,
         currency,
         merchant: `Bill ${++bills}`,
@@ -224,7 +224,14 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       receiptDate: "2023-07-25",
       receiptDateCalendar: "bikram-sambat",
     });
-    expect((await complete(null, "US$"))?.currency).toBeNull();
+    const unread = await complete(null, "US$");
+    expect(unread?.currency).toBeNull();
+    // Listed and exported as not read, not as the column's USD default.
+    const listed = await repo((r) => r.list(c, {}, { limit: 50, offset: 0 }));
+    expect(listed.rows.find((summary) => summary.id === unread!.id)?.currency).toBeNull();
+    const pending = await run(ingestUpload({ scope: c, fileName: "p.jpg", body: JPEG, limits }));
+    await dropJob(pending.receipt.id);
+    expect(pending.receipt.currency).toBeNull();
 
     const row = await complete("2026-01-31", "USD");
     const id = row!.id;

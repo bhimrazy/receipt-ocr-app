@@ -111,7 +111,7 @@ export const receipts = pgTable(
      */
     receiptDateCalendar: text("receipt_date_calendar"),
     category: text("category"),
-    /** ISO 4217, upper case. Null = not read; readers show it as USD. */
+    /** ISO 4217, upper case. Null = not read: amounts show without a symbol. Inserts set null, not this default. */
     currency: text("currency").default("USD"),
     subtotal: numeric("subtotal", { precision: 12, scale: 2 }),
     tax: numeric("tax", { precision: 12, scale: 2 }),
