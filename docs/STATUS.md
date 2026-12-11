@@ -251,7 +251,7 @@ Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026
 
 Open PRs (2026-12-06):
 
-- Landing redesign PR 1 (Direction B, [spec](plans/2026-12-11-landing-redesign-spec.md)), draft: new hero, the
+- #359 landing redesign PR 1 (Direction B, [spec](plans/2026-12-11-landing-redesign-spec.md)), draft: new hero, the
   Checked section, trims, skip link and tap targets. Waiting on a design critique and the owner's review; PR 2 (the
   remaining sections) waits for it.
 - #345 steady live receipt outline in the camera. CI is green and a preview is up; waiting for the owner's phone test.
