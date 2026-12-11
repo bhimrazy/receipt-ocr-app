@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 // Every answer counts against one per-IP limit (5 per 10 minutes), so this file sends two.
+// The "Email me if you build it" opt-in needs the newsletter on: turnstile.spec.ts covers it.
 
 const QUESTION = /How much would it matter to you\?/;
 
-test("answering the pricing question sends one anonymous answer, then offers the email opt-in", async ({
+test("answering the pricing question sends one anonymous answer with its reason", async ({
   page,
 }) => {
   const posts: string[] = [];
@@ -15,10 +16,10 @@ test("answering the pricing question sends one anonymous answer, then offers the
   const question = page.getByRole("group", { name: QUESTION });
   await expect(question).toBeVisible();
 
-  // Skip and opening the follow-up send nothing.
+  // Opening the follow-up sends nothing.
   const strong = question.getByRole("button", { name: /I'd pay more for it/ });
   await strong.click();
-  await expect(strong).toHaveAttribute("aria-pressed", "true");
+  await expect(strong).toHaveAttribute("aria-current", "true");
   const reason = page.getByRole("group", { name: /What's the main reason\?/ });
   await expect(reason).toBeFocused();
   expect(posts).toHaveLength(0);
@@ -41,14 +42,6 @@ test("answering the pricing question sends one anonymous answer, then offers the
   await expect(thanks).toBeVisible();
   await expect(thanks).toBeFocused();
   await expect(question).toHaveCount(0);
-
-  // The opt-in is separate, unticked, and its request carries no answer.
-  const optIn = page.getByRole("checkbox", { name: "Email me if you build it" });
-  await expect(optIn).not.toBeChecked();
-  await expect(page.getByRole("button", { name: "Notify me" })).toHaveCount(0);
-  await optIn.check();
-  await expect(page.getByRole("textbox", { name: "Email address" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Notify me" })).toBeVisible();
   expect(posts).toHaveLength(1);
 });
 

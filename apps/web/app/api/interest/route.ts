@@ -25,9 +25,15 @@ async function answer(request: Request, _context: unknown, event: WideEvent) {
     "application/x-www-form-urlencoded",
   );
   const reply = (status: number, error?: string, surface: InterestSurface = "pricing") => {
-    event.status_code = status;
+    // A form post is always answered 303; a failed one keeps its cause (400, 429) in the log.
+    event.status_code = form && status === 200 ? 303 : status;
     if (form) {
-      const note = status === 200 ? "interest-thanks" : "interest-failed";
+      const note =
+        status === 200
+          ? "interest-thanks"
+          : status === 429
+            ? "interest-limited"
+            : "interest-failed";
       return new Response(null, {
         status: 303,
         headers: { Location: `${SURFACE_PATH[surface]}#${note}` },
@@ -54,7 +60,10 @@ async function answer(request: Request, _context: unknown, event: WideEvent) {
   );
   if (!limit.allowed) {
     event.outcome = "rate_limited";
-    const response = reply(429, "Too many answers. Try again later.");
+    const response = reply(
+      429,
+      `Too many answers from this network. Try again in ${RATE_LIMIT.windowMs / 60_000} minutes.`,
+    );
     response.headers.set("Retry-After", String(limit.retryAfterSeconds));
     return response;
   }

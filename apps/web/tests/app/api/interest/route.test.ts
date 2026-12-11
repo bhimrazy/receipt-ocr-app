@@ -95,6 +95,9 @@ describe("POST /api/interest", () => {
     const res = await POST(json({ ...answer, answer: "nice" }));
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("120");
+    expect(await res.json()).toEqual({
+      error: "Too many answers from this network. Try again in 10 minutes.",
+    });
     expect(lastEvent()).toMatchObject({ outcome: "rate_limited", status_code: 429 });
     expect(lastEvent().interest).toBeUndefined();
   });
@@ -124,6 +127,7 @@ describe("POST /api/interest", () => {
     expect(res.headers.get("Location")).toBe("/pricing#interest-thanks");
     expect(lastEvent()).toMatchObject({
       outcome: "success",
+      status_code: 303,
       interest: { ...answer, answer: "not_important" },
     });
 
@@ -131,5 +135,9 @@ describe("POST /api/interest", () => {
     expect(bad.status).toBe(303);
     expect(bad.headers.get("Location")).toBe("/pricing#interest-failed");
     expect(lastEvent()).toMatchObject({ outcome: "invalid_answer", status_code: 400 });
+
+    limiter.allowed = false;
+    const limited = await POST(form({ ...answer, answer: "nice" }));
+    expect(limited.headers.get("Location")).toBe("/pricing#interest-limited");
   });
 });
