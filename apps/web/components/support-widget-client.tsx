@@ -16,16 +16,22 @@ type PanelComponent = ComponentType<
   React.ComponentProps<typeof import("@/components/support-panel").default>
 >;
 
+/** Below Tailwind's `lg`, where the launcher sits over page content rather than in the margin. */
+const NARROW = "(width < 64rem)";
+
 /**
  * Opens only when the visitor asks (the launcher or `openSupportWidget`); it never opens itself.
  * Without `launcher`, only `openSupportWidget` opens it, from the page's own Help rows.
+ * With `hideOver`, the closed launcher hides below `lg` while the element with that id is on screen.
  */
 export function SupportWidgetClient({
   email,
   launcher = true,
+  hideOver,
 }: {
   email?: string;
   launcher?: boolean;
+  hideOver?: string;
 }) {
   const [Panel, setPanel] = useState<PanelComponent | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -34,6 +40,8 @@ export function SupportWidgetClient({
   const [opened, setOpened] = useState(false);
   const [topic, setTopic] = useState<SupportTopic>("getting-started");
   const [receiptId, setReceiptId] = useState<string | undefined>();
+  // Starts hidden so the launcher doesn't flash over the hero before the observer reports.
+  const [over, setOver] = useState(Boolean(hideOver));
   const launcherRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   // An open panel keeps the install sheet away.
@@ -67,13 +75,35 @@ export function SupportWidgetClient({
   }, [opened, attempt]);
 
   useEffect(() => {
+    const target = hideOver ? document.getElementById(hideOver) : null;
+    if (!target) return;
+    const narrow = window.matchMedia(NARROW);
+    let inView = true;
+    const sync = () => setOver(inView && narrow.matches);
+    const observer = new IntersectionObserver((entries) => {
+      inView = entries.at(-1)!.isIntersecting;
+      sync();
+    });
+    observer.observe(target);
+    narrow.addEventListener("change", sync);
+    return () => {
+      observer.disconnect();
+      narrow.removeEventListener("change", sync);
+    };
+  }, [hideOver]);
+  const hidden = over && !open;
+
+  useEffect(() => {
     const onOpen = (event: Event) => openWidget((event as CustomEvent<SupportOpenDetail>).detail);
     window.addEventListener(SUPPORT_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(SUPPORT_OPEN_EVENT, onOpen);
   }, [openWidget]);
 
   return (
-    <div className="fixed right-[max(0.5rem,env(safe-area-inset-right))] bottom-[calc(var(--site-bottom-inset,0px)+max(0.5rem+var(--app-bottom-inset,0px),env(safe-area-inset-bottom)))] z-40 flex flex-col items-end gap-3 sm:right-5 sm:bottom-[calc(var(--site-bottom-inset,0px)+1.25rem)]">
+    <div
+      data-over-hero={hidden || undefined}
+      className="fixed right-[max(0.5rem,env(safe-area-inset-right))] bottom-[calc(var(--site-bottom-inset,0px)+max(0.5rem+var(--app-bottom-inset,0px),env(safe-area-inset-bottom)))] z-40 flex flex-col items-end gap-3 transition motion-reduce:transition-none sm:right-5 sm:bottom-[calc(var(--site-bottom-inset,0px)+1.25rem)] max-lg:data-[over-hero]:pointer-events-none max-lg:data-[over-hero]:translate-y-2 max-lg:data-[over-hero]:opacity-0"
+    >
       {opened ? (
         failed ? (
           <div
@@ -107,6 +137,7 @@ export function SupportWidgetClient({
       {launcher ? (
         <button
           ref={launcherRef}
+          inert={hidden}
           type="button"
           onClick={() => (open ? close() : openWidget())}
           onFocus={() => void loadPanel().catch(() => {})}

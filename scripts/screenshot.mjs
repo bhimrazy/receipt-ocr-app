@@ -10,6 +10,7 @@
 // are slow, so it also allows 120 s a page (default: networkidle, 30 s).
 // --theme stores that choice before each page loads, as the theme toggle does (default: dark).
 // --login signs in through the Better Auth API first, so app routes render as that user.
+// Pages render with reduced motion, so entrances don't decide what a capture shows.
 // Files are named <path-slug>@<width>-<theme>.png. Console errors and failed requests are printed per page.
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -50,6 +51,9 @@ try {
       viewport: { width, height: width < 600 ? 844 : 900 },
       deviceScaleFactor: width < 600 ? 2 : 1,
       colorScheme: theme,
+      // Stills must not depend on entrance timing: a full-page capture re-lays the page out, which
+      // restarts entrances on elements that pass through display:none (the hero's item list).
+      reducedMotion: "reduce",
     });
     await context.addInitScript((value) => localStorage.setItem("theme", value), theme);
     const login = flag("login");
