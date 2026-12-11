@@ -8,7 +8,7 @@ export const homeFaqs = [
   },
   {
     q: "How accurate is the extraction?",
-    a: "Receipts with a missing total or date or with totals that don't add up get a Needs review flag, and lines whose numbers don't add up are marked, so you know what to check.",
+    a: "No reader gets every receipt right, so every receipt is checked: when amounts don't add up, or the total, date or currency is missing, it goes to Needs review with the reason. You can correct any field before you export.",
   },
   {
     q: "Where is my receipt data stored?",

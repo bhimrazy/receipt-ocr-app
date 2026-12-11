@@ -8,21 +8,20 @@ import {
   Calculator,
   Code2,
   Download,
-  ListChecks,
   Plus,
   ScanLine,
   Search,
-  Shield,
   Users,
 } from "lucide-react";
 import Link from "next/link";
 import { ContactButton } from "@/components/contact-button";
-import { HeroFloatingReceipts } from "@/components/hero-floating-receipts";
+import { CheckedSection } from "@/components/landing/checked-section";
+import { Hero } from "@/components/landing/hero";
 import { LandingInstallOffer } from "@/components/landing-install";
 import { PlanCard } from "@/components/plan-card";
-import { ProductPreview } from "@/components/product-preview";
 import { NewsletterSignup } from "@/components/newsletter-signup";
 import { SiteFooter } from "@/components/site-footer";
+import { SkipLink } from "@/components/skip-link";
 import { newsletterEnabled } from "@/lib/env";
 import { SiteHeader } from "@/components/site-header";
 import { StandaloneHome } from "@/components/standalone";
@@ -48,16 +47,6 @@ const features = [
     desc: "Merchant, date, line items, tax, and totals pulled into clean fields you can check and correct.",
   },
   {
-    icon: ListChecks,
-    title: "Checks before you trust it",
-    desc: "Lines whose numbers don't add up are marked, and receipts with a missing total or date, or totals that don't add up, get a Needs review flag.",
-  },
-  {
-    icon: Shield,
-    title: "Private by design",
-    desc: "Receipts are private to your workspace. Photos your browser can open are re-encoded before upload, which removes camera location data.",
-  },
-  {
     icon: Download,
     title: "Export anywhere",
     desc: "Export any receipt as CSV, or download your whole filtered history as one CSV for your spreadsheet.",
@@ -72,13 +61,6 @@ const features = [
     title: "Shared workspaces",
     desc: "Invite the people you work with. Everyone uploads into the same history, so receipts aren't scattered across phones.",
   },
-];
-
-const stats: Array<[string, string]> = [
-  ["Line items", "Scanned too, not just the total"],
-  ["Checks", "Lines and totals that don't add up"],
-  ["CSV export", "Per receipt or your whole history"],
-  ["$0", "To start, no card required"],
 ];
 
 const steps = (batchMax: number) => [
@@ -152,6 +134,7 @@ export function LandingPage({
   return (
     // Hidden in the installed app, which StandaloneHome sends on to /app or /sign-in.
     <div className="min-h-screen overflow-hidden bg-background text-foreground standalone:invisible">
+      <SkipLink />
       <StandaloneHome />
       <script
         type="application/ld+json"
@@ -163,103 +146,9 @@ export function LandingPage({
       />
       <SiteHeader />
 
-      <main>
-        <section className="relative flex items-center justify-center px-5 pb-28 pt-40 text-center md:pt-44">
-          <div className="grid-mask pointer-events-none absolute inset-0 opacity-40">
-            <div className="receipt-grid absolute -inset-1" />
-          </div>
-          <div className="hero-aurora pointer-events-none absolute left-1/2 top-[36%] size-[780px] -translate-x-1/2 -translate-y-1/2 rounded-full" />
-          <HeroFloatingReceipts />
-
-          <div className="relative z-10 mx-auto max-w-3xl animate-rise">
-            <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-hairline bg-wash-subtle px-4 py-1.5 font-mono text-xs text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-primary shadow-[0_0_10px_var(--primary)]" />
-              Free to start
-            </div>
-            <h1 className="text-balance text-5xl font-bold leading-[1.05] tracking-tight md:text-7xl">
-              <span className="block">Receipts to</span>
-              <span className="text-gradient block">structured data</span>
-            </h1>
-            <p className="mx-auto mt-6 max-w-xl text-pretty text-base leading-8 text-foreground/80 md:text-lg">
-              Snap or upload any receipt and get clean, structured data: merchant, line items, tax,
-              and totals, ready to search, review, and export.
-            </p>
-            <div className="mt-9 flex flex-wrap justify-center gap-3">
-              <Button asChild size="lg">
-                <Link href="/sign-up">
-                  Start free <ArrowRight className="size-4" />
-                </Link>
-              </Button>
-              {tryIt ? (
-                <Button asChild variant="outline" size="lg">
-                  <Link href={RECEIPT_TO_CSV_PATH}>
-                    <ScanLine aria-hidden className="size-4" /> Try the free reader
-                  </Link>
-                </Button>
-              ) : (
-                <Button asChild variant="outline" size="lg">
-                  <a href="#how">See how it works</a>
-                </Button>
-              )}
-            </div>
-            <p className="mt-5 font-mono text-xs text-muted-foreground">
-              No card needed · Photos and PDFs
-            </p>
-          </div>
-        </section>
-
-        <section className="relative px-5 sm:pb-8">
-          <div className="mx-auto -mt-6 max-w-4xl animate-rise">
-            <ProductPreview />
-          </div>
-        </section>
-
-        <section className="mt-8 border-y border-border bg-secondary/30 px-5 py-12 sm:mt-16">
-          <div className="mx-auto grid max-w-5xl grid-cols-2 gap-x-8 gap-y-10 text-center md:grid-cols-4">
-            {stats.map(([value, label]) => (
-              <div key={label}>
-                <div className="font-mono text-xl font-bold tracking-tight text-foreground md:text-2xl">
-                  {value}
-                </div>
-                <div className="mt-2 text-sm text-muted-foreground">{label}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section id="features" className="relative scroll-mt-24 px-5 py-24 md:py-28">
-          <div className="glow-orb pointer-events-none absolute left-1/2 top-0 size-[500px] -translate-x-1/2 rounded-full bg-primary/5 blur-[160px]" />
-          <div className="relative mx-auto max-w-6xl">
-            <div className="mx-auto mb-14 max-w-2xl text-center">
-              <SectionLabel>What you get</SectionLabel>
-              <h2 className="mt-3 text-3xl font-bold tracking-tight md:text-4xl">
-                Everything from snap to export
-              </h2>
-              <p className="mt-4 text-pretty text-muted-foreground">
-                Capture, extract, review, and export in one place, with your data staying yours the
-                whole way through.
-              </p>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {features.map((feature) => {
-                const Icon = feature.icon;
-                return (
-                  <Card
-                    className="group relative overflow-hidden p-6 transition duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl hover:shadow-primary/5"
-                    key={feature.title}
-                  >
-                    <div className="absolute -right-12 -top-12 size-32 rounded-full bg-primary/0 blur-3xl transition duration-300 group-hover:bg-primary/10" />
-                    <div className="mb-4 flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition group-hover:scale-105 group-hover:bg-primary/15">
-                      <Icon className="size-5" />
-                    </div>
-                    <h3 className="font-semibold">{feature.title}</h3>
-                    <p className="mt-2 text-sm leading-6 text-muted-foreground">{feature.desc}</p>
-                  </Card>
-                );
-              })}
-            </div>
-          </div>
-        </section>
+      <main className="focus:outline-none" id="main-content" tabIndex={-1}>
+        <Hero tryIt={tryIt} />
+        <CheckedSection tryIt={tryIt} />
 
         <section
           id="how"
@@ -290,12 +179,45 @@ export function LandingPage({
           </div>
         </section>
 
+        <section id="features" className="scroll-mt-24 border-t border-border px-5 py-24 md:py-28">
+          <div className="mx-auto max-w-6xl">
+            <div className="mx-auto mb-14 max-w-2xl text-center">
+              <SectionLabel>What you get</SectionLabel>
+              <h2 className="mt-3 text-3xl font-bold tracking-tight md:text-4xl">
+                Everything from snap to export
+              </h2>
+              <p className="mt-4 text-pretty text-muted-foreground">
+                Capture, extract, review, and export in one place, with your data staying yours the
+                whole way through.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {features.map((feature) => {
+                const Icon = feature.icon;
+                return (
+                  <Card
+                    className="group relative overflow-hidden p-6 transition duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl hover:shadow-primary/5"
+                    key={feature.title}
+                  >
+                    <div className="absolute -right-12 -top-12 size-32 rounded-full bg-primary/0 blur-3xl transition duration-300 group-hover:bg-primary/10" />
+                    <div className="mb-4 flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition group-hover:scale-105 group-hover:bg-primary/15">
+                      <Icon className="size-5" />
+                    </div>
+                    <h3 className="font-semibold">{feature.title}</h3>
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground">{feature.desc}</p>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         <section className="border-t border-border px-5 py-24 md:py-28">
           <div className="mx-auto max-w-6xl">
             <div className="mx-auto mb-14 max-w-2xl text-center">
               <SectionLabel>Who it&apos;s for</SectionLabel>
               <h2 className="mt-3 text-3xl font-bold tracking-tight md:text-4xl">
-                Built for anyone with a pile of receipts
+                Made for the people who keep the books
               </h2>
               <p className="mt-4 text-pretty text-muted-foreground">
                 From a single freelancer to a team that needs every line item, the same clean data
@@ -457,7 +379,6 @@ export function LandingPage({
             <div className="grid-mask pointer-events-none absolute inset-0 opacity-30">
               <div className="receipt-grid absolute -inset-1" />
             </div>
-            <div className="glow-orb pointer-events-none absolute left-1/2 top-full size-[500px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/15 blur-[130px] light:bg-primary/10" />
             <div className="relative">
               <h2 className="text-balance text-3xl font-bold tracking-tight md:text-4xl">
                 Start turning receipts into data
