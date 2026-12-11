@@ -10,6 +10,7 @@
     "./telemetry/otlp": "./src/telemetry/otlp.ts",
     "./upload-limits": "./src/upload-limits.ts",
     "./group-rules": "./src/group-rules.ts",
+    "./interest": "./src/interest.ts",
     "./receipt-fields": "./src/receipt-fields.ts",
     "./review-reasons": "./src/review-reasons.ts",
     "./extraction-fields": "./src/extraction-fields.ts"
