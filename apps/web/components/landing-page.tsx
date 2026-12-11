@@ -7,7 +7,6 @@ import {
   Check,
   Calculator,
   Code2,
-  Download,
   Plus,
   ScanLine,
   Search,
@@ -43,13 +42,8 @@ const recentlyShipped = [
 const features = [
   {
     icon: ScanLine,
-    title: "Accurate extraction",
+    title: "Every line, not just the total",
     desc: "Merchant, date, line items, tax, and totals pulled into clean fields you can check and correct.",
-  },
-  {
-    icon: Download,
-    title: "Export anywhere",
-    desc: "Export any receipt as CSV, or download your whole filtered history as one CSV for your spreadsheet.",
   },
   {
     icon: Search,
@@ -191,7 +185,7 @@ export function LandingPage({
                 whole way through.
               </p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {features.map((feature) => {
                 const Icon = feature.icon;
                 return (
@@ -434,7 +428,8 @@ export function LandingPage({
       </main>
 
       <SiteFooter />
-      <SupportWidget />
+      {/* Below lg the launcher would sit on the hero's example data. */}
+      <SupportWidget hideOver="hero" />
       <LandingInstallOffer />
     </div>
   );

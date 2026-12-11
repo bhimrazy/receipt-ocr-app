@@ -17,13 +17,13 @@ const facts = (tryIt: boolean): Fact[] => [
       }
     : {
         label: "Duplicates",
-        title: "Repeats are caught",
-        body: "A receipt that looks like one already in your workspace goes to Needs review, with a link to the other.",
+        title: "Possible duplicates flagged",
+        body: "A receipt that looks like one you already added goes to Needs review, with a link to the earlier one.",
       },
   {
     label: "Private",
-    title: "Location data removed",
-    body: "Photos your browser can open are re-encoded before upload, which drops camera location data.",
+    title: "Camera location removed",
+    body: "Your browser re-encodes each photo it can open before upload, which drops camera location data. Other files upload unchanged.",
   },
   {
     label: "Yours",
@@ -66,11 +66,11 @@ export function CheckedSection({ tryIt }: { tryIt: boolean }) {
           <PaperReceipt />
           <ul className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2">
             {facts(tryIt).map((fact) => (
-              <li className="flex flex-col bg-card p-6" key={fact.label}>
+              <li className="flex flex-col bg-card p-5 sm:p-6" key={fact.label}>
                 <p className="font-mono text-2xs tracking-[0.14em] text-primary uppercase">
                   {fact.label}
                 </p>
-                <h3 className="mt-2.5 font-semibold">{fact.title}</h3>
+                <h3 className="mt-2 font-semibold">{fact.title}</h3>
                 <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{fact.body}</p>
                 {fact.link ? (
                   <Link
