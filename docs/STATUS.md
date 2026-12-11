@@ -251,6 +251,10 @@ Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026
 
 Open PRs (2026-12-06):
 
+- Automatic upright (decision 64): on touch devices the review sheet asks the on-device OCR worker which way up
+  each photo is, from the existing detector's line directions and Latin reads both ways round, and opens it turned.
+  Unsure photos stay as taken; Rotate stays. No new model; Devanagari-only pages stay unchanged. Needs the owner's
+  phone test (timing on a real phone, first-visit download).
 - #345 steady live receipt outline in the camera. CI is green and a preview is up; waiting for the owner's phone test.
 - #342 benchmark image prep steps (crop, upright, enhance) and an on-device OCR hint; #340 prompt experiments v4-short
   and v4-nepal for the benchmark. Both are tooling for research that is paused (below).

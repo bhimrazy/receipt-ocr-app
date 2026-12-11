@@ -39,7 +39,11 @@ export const UPRIGHT_RULES = {
   diagonalBand: 15,
   /** Lines read both ways round, longest first. */
   maxReads: 10,
-  /** A line votes only when its better reading is this confident and beats the other by `margin`. */
+  /**
+   * A line votes only when its better reading scores this much and beats the other by `margin`.
+   * The score is the mean of the mean and the lowest character confidence: text upside down
+   * still reads at a mean near 0.85, but its weakest character is far less sure.
+   */
   minConf: 0.7,
   margin: 0.2,
   minChars: 3,
