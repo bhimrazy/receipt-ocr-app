@@ -52,7 +52,7 @@ const isUnedited = (edit: EditState) =>
 export async function preparePhoto(
   image: { blob: Blob; name: string; source?: CropSource; photoCheck?: PhotoCheckInfo },
   edit: EditState | undefined,
-  startingEdit: (bitmap: ImageBitmap) => EditState,
+  startingEdit: (bitmap: ImageBitmap) => EditState | Promise<EditState>,
   size?: SizeId,
 ): Promise<File> {
   const original = () =>
@@ -67,7 +67,7 @@ export async function preparePhoto(
   let chosen = edit;
   let canvas: HTMLCanvasElement | undefined;
   try {
-    chosen ??= startingEdit(bitmap);
+    chosen ??= await startingEdit(bitmap);
     canvas = renderEdit(bitmap, chosen, FULL_RENDER);
     return await encodeUpload(
       canvas,

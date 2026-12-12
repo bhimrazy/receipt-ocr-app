@@ -1,3 +1,4 @@
+export { DOC_CORNER_LEAN, type CornerModelDescriptor } from "./corners/model";
 export { ModelIntegrityError, ModelShapeError } from "./load";
 export { SUMOOCR_TINY, type ModelDescriptor, type ModelFile } from "./models";
 export { FIRST_VISIT_BYTES, FIRST_VISIT_SIZE_COPY } from "./payload";
@@ -21,3 +22,4 @@ export {
   type WorkerRequest,
 } from "./protocol";
 export { unsupportedReason, type Unsupported } from "./support";
+export { ortWasmUrl } from "./wasm-url";

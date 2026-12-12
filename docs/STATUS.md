@@ -251,6 +251,11 @@ Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026
 
 Open PRs (2026-12-06):
 
+- #351 learned corner model (DocCornerNet LEAN, MIT) in the camera and the review sheet, gated by agreement with the
+  classical detector at IoU 0.9; loads in the background, cached by the service worker
+  ([plan](plans/2026-12-06-learned-corner-model.md)). Waiting for the owner's phone test; decisions L1 to L4 in the
+  plan were built with the recommended defaults.
+
 - #345 steady live receipt outline in the camera. CI is green and a preview is up; waiting for the owner's phone test.
 - #342 benchmark image prep steps (crop, upright, enhance) and an on-device OCR hint; #340 prompt experiments v4-short
   and v4-nepal for the benchmark. Both are tooling for research that is paused (below).

@@ -10,23 +10,25 @@ worker, Node and Bun. The web app keeps the camera, canvas and DOM work and the 
 
 All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index.ts)):
 
-| Export                                                             | Does                                                                                                                                             |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Point`, `Quad`, `Pixels`, `Homography`                            | Types. A `Quad` is top-left, top-right, bottom-right, bottom-left; `Pixels` is RGBA like `ImageData`                                             |
-| `isConvex`, `quadArea`, `cornerAngles`                             | Quad checks                                                                                                                                      |
-| `homography`, `applyHomography`                                    | The projective transform between two quads; null for a folded or flat one                                                                        |
-| `convexHull`, `minAreaRect`, `rectCorners`                         | Hull of a point set, its smallest rotated rectangle (rotating calipers), and that rectangle's corners; used by [ocr-local](ocr-local.md)         |
-| `straightenedSize`, `warpQuad`                                     | Output size within a pixel budget, and the bilinear warp of a quad into a rectangle                                                              |
-| `detectQuad(pixels)` → `Detection`                                 | The receipt outline, normalised to 0..1, with a confidence and a level: `apply`, `suggest` or `none`                                             |
-| `createStabiliser({ width, height })`, `interpolate`               | Per-check detections to one steady outline (time-based EMA, IoU match, jump and hide delays, hysteresis on `sure`); the per-frame ease toward it |
-| `DETECT_EDGE`                                                      | Long edge (256 px) the detector works at, so callers can hand it an already reduced frame                                                        |
-| `checkPhoto(rgb, quad, level)` → `PhotoCheck`                      | On-device photo check: `blurry`, `dark`, `glare`, `overexposed` (and `no_outline` on request) with the measures behind them                      |
-| `PHOTO_CHECK_VERSION`, `PHOTO_THRESHOLDS`                          | Version of the algorithms and thresholds, bumped when either changes so telemetry compares like with like                                        |
-| `toLuma`, `toRgba`, `quadMask`, `sharpness`, `exposure`, `glare`   | The parts of the check, each pure and tested alone                                                                                               |
-| `segmentReceipt(lines, { threeDecimal })` → `ReceiptSegments`      | Header, items, totals and footer as line indices, each line's block, and the items block read as `ItemRow`s (name, lines, amount)                |
-| `LayoutLine`, `ReceiptBlock`, `RECEIPT_BLOCKS`, `ItemRow`          | Types. A `LayoutLine` is `{ text, box }`, structurally an OCR line from [ocr-local](ocr-local.md)                                                |
-| `amountsIn`, `normaliseAmount`, `isThreeDecimal`, `CURRENCY_CODES` | Printed amounts as plain decimal strings (`22800.00`): thousands, lakhs, decimal commas, three-decimal currencies                                |
-| `toMilli`, `fromMilli`                                             | Decimal strings to and from thousandths, so sums of amounts are exact                                                                            |
+| Export                                                             | Does                                                                                                                                                |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Point`, `Quad`, `Pixels`, `Homography`                            | Types. A `Quad` is top-left, top-right, bottom-right, bottom-left; `Pixels` is RGBA like `ImageData`                                                |
+| `isConvex`, `quadArea`, `cornerAngles`                             | Quad checks                                                                                                                                         |
+| `homography`, `applyHomography`                                    | The projective transform between two quads; null for a folded or flat one                                                                           |
+| `convexHull`, `minAreaRect`, `rectCorners`                         | Hull of a point set, its smallest rotated rectangle (rotating calipers), and that rectangle's corners; used by [ocr-local](ocr-local.md)            |
+| `straightenedSize`, `warpQuad`                                     | Output size within a pixel budget, and the bilinear warp of a quad into a rectangle                                                                 |
+| `detectQuad(pixels)` → `Detection`                                 | The receipt outline, normalised to 0..1, with a confidence and a level: `apply`, `suggest` or `none`                                                |
+| `gateDetections(classical, model)` → `GatedDetection`              | Combines a corner model's answer with `detectQuad`'s: the model's quad is the outline, `apply` only when the two agree at IoU `AGREE_IOU` (0.9)     |
+| `quadFromCorners(xy)`, `ModelCorners`, `Detector`                  | Eight model outputs to a quad in this package's order (top-left first, clockwise, clamped to the frame); the model's answer; `model` or `classical` |
+| `createStabiliser({ width, height })`, `interpolate`               | Per-check detections to one steady outline (time-based EMA, IoU match, jump and hide delays, hysteresis on `sure`); the per-frame ease toward it    |
+| `DETECT_EDGE`                                                      | Long edge (256 px) the detector works at, so callers can hand it an already reduced frame                                                           |
+| `checkPhoto(rgb, quad, level)` → `PhotoCheck`                      | On-device photo check: `blurry`, `dark`, `glare`, `overexposed` (and `no_outline` on request) with the measures behind them                         |
+| `PHOTO_CHECK_VERSION`, `PHOTO_THRESHOLDS`                          | Version of the algorithms and thresholds, bumped when either changes so telemetry compares like with like                                           |
+| `toLuma`, `toRgba`, `quadMask`, `sharpness`, `exposure`, `glare`   | The parts of the check, each pure and tested alone                                                                                                  |
+| `segmentReceipt(lines, { threeDecimal })` → `ReceiptSegments`      | Header, items, totals and footer as line indices, each line's block, and the items block read as `ItemRow`s (name, lines, amount)                   |
+| `LayoutLine`, `ReceiptBlock`, `RECEIPT_BLOCKS`, `ItemRow`          | Types. A `LayoutLine` is `{ text, box }`, structurally an OCR line from [ocr-local](ocr-local.md)                                                   |
+| `amountsIn`, `normaliseAmount`, `isThreeDecimal`, `CURRENCY_CODES` | Printed amounts as plain decimal strings (`22800.00`): thousands, lakhs, decimal commas, three-decimal currencies                                   |
+| `toMilli`, `fromMilli`                                             | Decimal strings to and from thousandths, so sums of amounts are exact                                                                               |
 
 ## Key modules
 
@@ -35,6 +37,7 @@ All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index
 | [`geometry.ts`](../../packages/vision/src/geometry.ts)                     | Points, quads, homography, warp                                                                                                                                               |
 | [`detect/channels.ts`](../../packages/vision/src/detect/channels.ts)       | Area-averaged luma and a paper channel (luma minus twice chroma) at 256 px, 3x3 blur, Otsu threshold (optionally above a floor, for a second split)                           |
 | [`detect/outline.ts`](../../packages/vision/src/detect/outline.ts)         | Largest connected components, convex hull, the four hull corners of the quad                                                                                                  |
+| [`detect/gate.ts`](../../packages/vision/src/detect/gate.ts)               | The agreement gate between a learned corner model and `detectQuad`, and the corner ordering for model outputs                                                                 |
 | [`detect/detect-quad.ts`](../../packages/vision/src/detect/detect-quad.ts) | Five masks, scoring a candidate (cover, angles, fill, share), ranking by confidence plus the weakest side's luma step, and the `apply` evidence rules (plain luma split only) |
 | [`layout/amount.ts`](../../packages/vision/src/layout/amount.ts)           | Amount parsing, shared by the segmenter and the receipt-to-csv guess, CSV and view                                                                                            |
 | [`layout/rows.ts`](../../packages/vision/src/layout/rows.ts)               | Levelling, the price column fit and grouping lines into rows                                                                                                                  |
@@ -63,9 +66,34 @@ flowchart LR
   rank --> det[Detection: quad, confidence, level]
 ```
 
-The camera sheet runs `detectQuad` in a worker (`apps/web/lib/capture/outline.worker.ts`) and steadies it with
-`createStabiliser`; the review sheet (`apps/web/lib/capture/render.ts`) draws the photo to a canvas, reads its pixels
-and calls `detectQuad`; the crop is then warped with `warpQuad` before the filters run.
+The camera sheet runs `detectQuad` in a worker (`apps/web/lib/capture/outline.worker.ts`), and the same worker runs
+the DocCornerNet corner model from [ocr-local](ocr-local.md#corner-model) once it has loaded. The page passes both
+answers through `gateDetections` and steadies the result with `createStabiliser`. The review sheet does the same for
+a still photo: `detectQuad` on the page (`apps/web/lib/capture/render.ts`), the model's corners from the worker, then
+the gate. The crop is then warped with `warpQuad` before the filters run.
+
+### The corner model gate
+
+```mermaid
+flowchart LR
+  frame[frame or photo] --> v2[detectQuad at 256 px]
+  frame --> sq[224 x 224 stretched copy] --> m[DocCornerNet LEAN, worker]
+  m --> ok{model loaded, score 0.5 or more, convex, 5% of frame or more?}
+  ok -- no model --> c[detectQuad's outline and level, as before]
+  ok -- "unusable, or no answer once loaded" --> none[no outline: the steady outline holds for its miss grace, then fades]
+  ok -- yes --> agree{IoU with detectQuad's quad at least 0.9?}
+  v2 --> agree
+  agree -- yes --> apply[model's quad, apply]
+  agree -- no --> suggest[model's quad, suggest]
+```
+
+The model finds the paper far more often than `detectQuad` (on 364 real photos, bad outlines under IoU 0.7 fell from
+90 to 29), but its own score only says a document is present (above 0.999 on 356 of 364 photos, wrong ones
+included). Agreement does say the corners are right: at 0.9, 42% of those photos pass, 92% of them within IoU 0.9 of
+the hand-drawn paper and none under 0.7. Once the model is loaded, the outline only ever comes from it: when it is
+unsure (score under 0.5, a bad quad, or no answer) there is no outline, never `detectQuad`'s, which on a blurred
+hand-held frame is a huge quad over the hand and the background. `detectQuad` still feeds the agreement. The threshold and its
+evidence are in the [plan](../plans/2026-12-06-learned-corner-model.md); `bun run bench:corners` re-scores it.
 
 ### Photo check
 
