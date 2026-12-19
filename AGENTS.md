@@ -112,6 +112,7 @@ with production). When a PR with a visible change (UI, copy, flows) is ready for
 once: `gh pr edit <number> --add-label preview`. It deploys once; later pushes don't. After a fix round the owner needs
 to see, re-add it (`--remove-label` then `--add-label`); otherwise leave it. Don't add it to docs, CI, test or
 backend-only PRs.
+Never add the `preview` label to a Dependabot PR.
 
 ## Validation
 
