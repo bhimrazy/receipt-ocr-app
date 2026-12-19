@@ -179,6 +179,11 @@ export interface ContactListConfig {
   apiKey?: string;
   /** The Resend segment (formerly audience) the product-updates contacts belong to. */
   segmentId?: string;
+  /**
+   * Touch only this segment, never the contact's own `unsubscribed` flag, which covers every
+   * Broadcast. For a list that must not change the person's other email preferences.
+   */
+  segmentOnly?: boolean;
   log?: (event: EmailLogEvent) => void;
 }
 
@@ -198,13 +203,15 @@ export async function subscribeContact(
     const api = resend(apiKey);
     const created = await api.contacts.create({
       email,
-      unsubscribed: false,
+      ...(config.segmentOnly ? {} : { unsubscribed: false }),
       segments: [{ id: segmentId }],
     });
     if (created.error) {
       // Most likely the contact exists already: re-subscribe it and make sure it is in the segment.
-      const updated = await api.contacts.update({ email, unsubscribed: false });
-      if (updated.error) throw updated.error;
+      if (!config.segmentOnly) {
+        const updated = await api.contacts.update({ email, unsubscribed: false });
+        if (updated.error) throw updated.error;
+      }
       const added = await api.contacts.segments.add({ email, segmentId });
       // Already in the segment is fine; anything else surfaces on the next attempt.
       if (added.error && added.error.statusCode !== 409 && added.error.statusCode !== 422) {
@@ -218,7 +225,7 @@ export async function subscribeContact(
   }
 }
 
-/** Marks the contact unsubscribed from all Broadcasts. A contact that is not there counts as done. */
+/** Marks the contact unsubscribed from all Broadcasts, or with `segmentOnly` removes it from the segment. A contact that is not there counts as done. */
 export async function unsubscribeContact(
   config: ContactListConfig,
   email: string,
@@ -226,7 +233,10 @@ export async function unsubscribeContact(
   if (!config.apiKey || !config.segmentId) return { ok: false, reason: "not_configured" };
   const log = config.log ?? consoleLog;
   try {
-    const { error } = await resend(config.apiKey).contacts.update({ email, unsubscribed: true });
+    const api = resend(config.apiKey);
+    const { error } = config.segmentOnly
+      ? await api.contacts.segments.remove({ email, segmentId: config.segmentId })
+      : await api.contacts.update({ email, unsubscribed: true });
     if (error && error.statusCode !== 404) throw error;
     return { ok: true };
   } catch (cause) {

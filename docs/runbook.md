@@ -327,7 +327,8 @@ The page, the Operations banner, the `backup.overdue` alert or a red **Database 
    copies, and treat it as a bug. `timed_out` (no result after 60 minutes) or `interrupted`, the job was cancelled
    or died; `backup.check` and the next Back up now close such a run, so nothing needs cleaning up. A scheduled run
    that is red with "another backup is in flight" made no copy: back up now once the other run has ended.
-3. Overdue with no failed run: GitHub disables scheduled workflows in a public repository after 60 days without
+3. Overdue means the newest good copy is over 30 hours old (GitHub often starts the daily run hours late, which
+   doesn't count). With no failed run: GitHub disables scheduled workflows in a public repository after 60 days without
    activity. **Actions → Database Backup → Enable workflow.**
 4. **Back up now** from the page once fixed, and check it passes.
 

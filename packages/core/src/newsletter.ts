@@ -16,6 +16,16 @@ export const CONFIRM_MAILS_PER_HOUR = 2;
 export type GatewayOutcome = "ok" | "not_configured" | "failed";
 
 /**
+ * Each list is its own Resend segment and confirm mail. `on_device` is the pricing question's
+ * "Email me if you build it"; nothing ties its contacts to an answer.
+ */
+export const NEWSLETTER_LISTS = ["product_updates", "on_device"] as const;
+export type NewsletterList = (typeof NEWSLETTER_LISTS)[number];
+
+const isNewsletterList = (value: unknown): value is NewsletterList =>
+  (NEWSLETTER_LISTS as readonly unknown[]).includes(value);
+
+/**
  * What the web app provides: the signing secret, the app origin, the confirmation mail and the
  * Resend contact list. `email` is personal data: never log it.
  */
@@ -26,15 +36,16 @@ export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/Newsletter
     readonly secrets: readonly string[];
     readonly appUrl: string;
     readonly sendConfirmation: (input: {
+      list: NewsletterList;
       to: string;
       confirmUrl: string;
       unsubscribeUrl: string;
       expiresInSeconds: number;
     }) => Effect.Effect<GatewayOutcome>;
     /** Adds the contact to the list, or re-subscribes one who had left. */
-    readonly subscribe: (email: string) => Effect.Effect<GatewayOutcome>;
+    readonly subscribe: (email: string, list: NewsletterList) => Effect.Effect<GatewayOutcome>;
     /** Marks the contact unsubscribed; a contact that does not exist counts as done. */
-    readonly unsubscribe: (email: string) => Effect.Effect<GatewayOutcome>;
+    readonly unsubscribe: (email: string, list: NewsletterList) => Effect.Effect<GatewayOutcome>;
   }
 >() {}
 
@@ -52,12 +63,13 @@ export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 /**
  * `<base64url payload>.<base64url HMAC>`; `ttlSeconds` omitted means the token never expires.
  * Throws on an empty secret: an unconfigured deployment must not mint forgeable tokens.
+ * Product-updates tokens carry no list, so links mailed before lists existed still verify.
  */
 export function signNewsletterToken(
   secret: string,
   purpose: Purpose,
   email: string,
-  options: { now?: number; ttlSeconds?: number } = {},
+  options: { now?: number; ttlSeconds?: number; list?: NewsletterList } = {},
 ): string {
   if (!secret) throw new Error("A newsletter token needs a signing secret");
   const now = options.now ?? Date.now();
@@ -65,13 +77,14 @@ export function signNewsletterToken(
     p: purpose,
     e: normalizeEmail(email),
     ...(options.ttlSeconds ? { x: Math.floor(now / 1000) + options.ttlSeconds } : {}),
+    ...(options.list && options.list !== "product_updates" ? { l: options.list } : {}),
   };
   const body = b64(JSON.stringify(payload));
   return `${body}.${b64(sign(secret, body))}`;
 }
 
 export type VerifiedToken =
-  { ok: true; email: string } | { ok: false; reason: "invalid" | "expired" };
+  { ok: true; email: string; list: NewsletterList } | { ok: false; reason: "invalid" | "expired" };
 
 /** Checks signature, purpose and expiry. A token for one purpose never works for the other. */
 export function verifyNewsletterToken(
@@ -92,14 +105,12 @@ export function verifyNewsletterToken(
   });
   if (!signed) return { ok: false, reason: "invalid" };
   try {
-    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as {
-      p?: unknown;
-      e?: unknown;
-      x?: unknown;
-    };
+    const payload = decodePayload(body);
+    const list = payload.l ?? "product_updates";
     if (payload.p !== purpose || typeof payload.e !== "string" || !payload.e) {
       return { ok: false, reason: "invalid" };
     }
+    if (!isNewsletterList(list)) return { ok: false, reason: "invalid" };
     // A confirm token always expires; one without an expiry was not minted by us.
     if (purpose === "confirm" && typeof payload.x !== "number") {
       return { ok: false, reason: "invalid" };
@@ -107,9 +118,30 @@ export function verifyNewsletterToken(
     if (typeof payload.x === "number" && payload.x * 1000 < now) {
       return { ok: false, reason: "expired" };
     }
-    return { ok: true, email: payload.e };
+    return { ok: true, email: payload.e, list };
   } catch {
     return { ok: false, reason: "invalid" };
+  }
+}
+
+const decodePayload = (body: string) =>
+  JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as {
+    p?: unknown;
+    e?: unknown;
+    x?: unknown;
+    l?: unknown;
+  };
+
+/**
+ * The list a token names, read without checking its signature: only for choosing page copy
+ * before the button is pressed. Anything unreadable reads as product updates.
+ */
+export function newsletterTokenList(token: string): NewsletterList {
+  try {
+    const list = decodePayload(token.split(".")[0] ?? "").l ?? "product_updates";
+    return isNewsletterList(list) ? list : "product_updates";
+  } catch {
+    return "product_updates";
   }
 }
 
@@ -125,7 +157,10 @@ export type RequestOutcome = "sent" | "rate_limited" | "not_configured" | "faile
  * Mails a confirmation link to the address. Callers answer the visitor identically whatever this
  * returns, so a new, pending or already subscribed address looks the same from outside.
  */
-export const requestNewsletterSubscription = (rawEmail: string) =>
+export const requestNewsletterSubscription = (
+  rawEmail: string,
+  list: NewsletterList = "product_updates",
+) =>
   Effect.gen(function* () {
     const gateway = yield* NewsletterGateway;
     const email = normalizeEmail(rawEmail);
@@ -141,9 +176,11 @@ export const requestNewsletterSubscription = (rawEmail: string) =>
     if (!limit.allowed) return "rate_limited" as const satisfies RequestOutcome;
     const confirm = signNewsletterToken(current, "confirm", email, {
       ttlSeconds: CONFIRM_TTL_SECONDS,
+      list,
     });
-    const leave = signNewsletterToken(current, "unsubscribe", email);
+    const leave = signNewsletterToken(current, "unsubscribe", email, { list });
     const outcome = yield* gateway.sendConfirmation({
+      list,
       to: email,
       confirmUrl: `${gateway.appUrl}/newsletter/confirm?t=${confirm}`,
       unsubscribeUrl: `${gateway.appUrl}/newsletter/unsubscribe?t=${leave}`,
@@ -160,7 +197,7 @@ export const confirmNewsletter = (token: string) =>
     const gateway = yield* NewsletterGateway;
     const verified = verifyNewsletterToken(gateway.secrets, "confirm", token);
     if (!verified.ok) return verified.reason satisfies TokenOutcome;
-    const outcome = yield* gateway.subscribe(verified.email);
+    const outcome = yield* gateway.subscribe(verified.email, verified.list);
     return (outcome === "ok" ? "done" : "unavailable") satisfies TokenOutcome;
   });
 
@@ -170,6 +207,6 @@ export const unsubscribeNewsletter = (token: string) =>
     const gateway = yield* NewsletterGateway;
     const verified = verifyNewsletterToken(gateway.secrets, "unsubscribe", token);
     if (!verified.ok) return verified.reason satisfies TokenOutcome;
-    const outcome = yield* gateway.unsubscribe(verified.email);
+    const outcome = yield* gateway.unsubscribe(verified.email, verified.list);
     return (outcome === "ok" ? "done" : "unavailable") satisfies TokenOutcome;
   });

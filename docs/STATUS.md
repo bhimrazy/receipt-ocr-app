@@ -167,7 +167,8 @@ pull` can't read them back), and the repository has no outside collaborators. Th
 - Keep every new production secret Sensitive in Vercel; the build tolerates their placeholders.
 - Product updates signup: built but off until you create a Resend segment (Audiences are now "segments"), set
   `RESEND_NEWSLETTER_SEGMENT_ID`, and use a **full-access** `RESEND_API_KEY` (a sending-only key cannot add
-  contacts). Details and limits: [plan](plans/2026-11-08-newsletter.md).
+  contacts). Details and limits: [plan](plans/2026-11-08-newsletter.md). The pricing page question's "Email me if
+  you build it" opt-in also needs a second segment in `RESEND_ON_DEVICE_SEGMENT_ID`.
 - Standing decisions and dated reminders: [decisions.md](decisions.md).
 - The production Gemini key must belong to a paid Google project (free-tier content can be used by Google).
 - If an admin saved an OCR chain naming `gemini-3.7-flash`, re-save it in Admin → Settings.
@@ -243,7 +244,7 @@ Daily database backups: #349 replaces the closed #131 (`ops/db-backups`); see La
 - #341 a correctly read AD date is kept over a Miti misread by a month or more.
 - #343 the Claude system prompt is cached; the benchmark has `--no-cache` for the A/B.
 
-Pending: #349 (migration `0014`, awaiting the owner's go); #307 regenerates its migration after it.
+Pending: migration `0015_purge_indexes` (the purge and foreign-key indexes, PR #307's remainder), awaiting the owner's go; `0014` is applied.
 
 ## In flight
 
@@ -251,15 +252,18 @@ Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026
 
 Open PRs (2026-12-06):
 
+- #359 landing redesign PR 1 (Direction B, [spec](plans/2026-12-11-landing-redesign-spec.md)), draft: new hero, the
+  Checked section, trims, skip link and tap targets. Waiting on a design critique and the owner's review; PR 2 (the
+  remaining sections) waits for it.
 - #345 steady live receipt outline in the camera. CI is green and a preview is up; waiting for the owner's phone test.
 - #342 benchmark image prep steps (crop, upright, enhance) and an on-device OCR hint; #340 prompt experiments v4-short
   and v4-nepal for the benchmark. Both are tooling for research that is paused (below).
-- #307 purge indexes (its migration is regenerated after #349's `0014`), per-table purge failures and the verification purge. Needs the owner's go to
-  roll out. The purge handling could be split out and merged first.
+- #307 is superseded: its purge handling shipped in #352 and its indexes are migration `0015_purge_indexes`, awaiting the
+  owner's go to roll out. Close #307 once that merges.
 - #301 Dependabot bump of Postgres 18.7 to 19.0 (compose and CI images). Needs a decision on the major version.
 - #349 database backups with admin controls: a daily GitHub Actions run (pg_dump from an exported snapshot, age
   encryption to the owner's offline key, a separate R2 bucket with lock and lifecycle rules, a restore check every
-  run), `backup_runs` and the `step_up_events.session_id` FK dropped (migration `0014`, needs the owner's go; #307 regenerates its migration after it), Admin → Settings →
+  run), `backup_runs` and the `step_up_events.session_id` FK dropped (migration `0014`, applied), Admin → Settings →
   Database backups, an Operations banner and the `backup.overdue` alert. Off until set up. A size-drop warning is a
   later PR.
 
@@ -301,8 +305,7 @@ reading low. No migration. Still open from P1-1: measure output tokens a second 
 bound the item cap to what a step can emit.
 
 `maintenance.purge` goes on past a failing table (stopping after two in a row or 30 s) and purges `verification`
-(2026-12-03 database review P3-6). The purge indexes (migration `0014`, PR #307, to be regenerated under the next free
-number) wait for the owner's go; until then the purge works without them, only slower.
+(2026-12-03 database review P3-6). The purge indexes (migration `0015`) wait for the owner's go; until then the purge works without them, only slower.
 
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
