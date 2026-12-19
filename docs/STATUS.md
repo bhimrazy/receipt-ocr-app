@@ -1,7 +1,7 @@
 # Status and handoff
 
 Where the project stands, what is in flight, and what needs a decision. Read this first when picking the work up on a
-new machine; keep it current when something merges or a decision is made. Last updated 2026-12-06.
+new machine; keep it current when something merges or a decision is made. Last updated 2026-12-19.
 
 How the system is built (every app and package, the main flows and the data model) is in
 [architecture](architecture/README.md).
@@ -244,32 +244,59 @@ Daily database backups: #349 replaces the closed #131 (`ops/db-backups`); see La
 - #341 a correctly read AD date is kept over a Miti misread by a month or more.
 - #343 the Claude system prompt is cached; the benchmark has `--no-cache` for the A/B.
 
-Pending: migration `0015_purge_indexes` (the purge and foreign-key indexes, PR #307's remainder), awaiting the owner's go; `0014` is applied.
+## Shipped 2026-12-07 to 2026-12-19
+
+- [#345](https://github.com/bhimrazy/receipt-ocr-app/pull/345) steady live receipt outline in the camera (a stabiliser over the detected quad; [spec](plans/2026-12-06-steady-camera-outline-spec.md)).
+- [#347](https://github.com/bhimrazy/receipt-ocr-app/pull/347) `cross-spawn` pinned to 7.1.2 through an override, which drops its audit ignores.
+- [#348](https://github.com/bhimrazy/receipt-ocr-app/pull/348) the receipt poll reads fewer columns, and a signed-out request gets its 401 before the second session read.
+- [#349](https://github.com/bhimrazy/receipt-ocr-app/pull/349) database backups with admin controls (migration `0014_backup_runs`; details under In flight).
+- [#350](https://github.com/bhimrazy/receipt-ocr-app/pull/350) docs and a code comment stop naming the private research path.
+- [#352](https://github.com/bhimrazy/receipt-ocr-app/pull/352) `maintenance.purge` goes on past a failing table and purges `verification`.
+- [#353](https://github.com/bhimrazy/receipt-ocr-app/pull/353) `db:migrate` shows migration errors; `0014` drops the `step_up_events` FK by lookup, with a 10 s lock wait.
+- [#355](https://github.com/bhimrazy/receipt-ocr-app/pull/355) why the 2026-12-06 load numbers dropped, and a fixed load seed.
+
+Merged 2026-12-19:
+
+- [#359](https://github.com/bhimrazy/receipt-ocr-app/pull/359) landing hero shows a receipt becoming data (redesign PR 1).
+- [#360](https://github.com/bhimrazy/receipt-ocr-app/pull/360) never save an unfinished reply; looping item lists are flagged for review.
+- [#363](https://github.com/bhimrazy/receipt-ocr-app/pull/363) anonymous question about reading receipts on the phone (pricing).
+- [#364](https://github.com/bhimrazy/receipt-ocr-app/pull/364) review, groups and admin-ops e2e specs made reliable; [#366](https://github.com/bhimrazy/receipt-ocr-app/pull/366) the group picker button waits for hydration.
+- [#365](https://github.com/bhimrazy/receipt-ocr-app/pull/365) more receipt date formats in the on-device guesser.
+- [#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367) purge and user set-null indexes, migration `0015` (merged, not yet run on any database; replaces [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307)).
+- [#368](https://github.com/bhimrazy/receipt-ocr-app/pull/368) safe minor and patch bumps from [#358](https://github.com/bhimrazy/receipt-ocr-app/pull/358); [#357](https://github.com/bhimrazy/receipt-ocr-app/pull/357) rustfs 1.0.6 to 1.0.7; [#370](https://github.com/bhimrazy/receipt-ocr-app/pull/370) vite pinned to 8.2.6 for a critical
+  dev-server advisory.
+- [#371](https://github.com/bhimrazy/receipt-ocr-app/pull/371) preview deploys gated on the PR author, with a reinstalled CLI.
+- [#372](https://github.com/bhimrazy/receipt-ocr-app/pull/372) backups: overdue is judged by the newest copy's age.
+- [#373](https://github.com/bhimrazy/receipt-ocr-app/pull/373) the CSV formula guard sees through leading whitespace and line breaks.
+- [#375](https://github.com/bhimrazy/receipt-ocr-app/pull/375) Bun upgraded to 1.5.0. The owner waived the 7-day cooldown for the Bun binary only; packages keep it.
+- [#377](https://github.com/bhimrazy/receipt-ocr-app/pull/377) the PR template asks for the preview link in the description.
+
+Migration `0014` (in [#349](https://github.com/bhimrazy/receipt-ocr-app/pull/349) and [#353](https://github.com/bhimrazy/receipt-ocr-app/pull/353)) is already applied to `production-db`; `0015` ([#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367)) is not. Auto-deploys skip
+while `main` holds a migration newer than the last deploy, so the next production deploy is manual and needs `0015` run
+on `production-db` first, on the owner's go.
 
 ## In flight
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).
 
-Open PRs (2026-12-06):
+Open PRs (2026-12-19, evening):
 
-- #362 automatic upright (decision 64): on touch devices the review sheet asks the on-device OCR worker which way up
-  each photo is, from the existing detector's line directions and Latin reads both ways round, and opens it turned.
-  Unsure photos stay as taken; Rotate stays. No new model; Devanagari-only pages stay unchanged. Needs the owner's
-  phone test (timing on a real phone, first-visit download).
-- #359 landing redesign PR 1 (Direction B, [spec](plans/2026-12-11-landing-redesign-spec.md)), draft: new hero, the
-  Checked section, trims, skip link and tap targets. Waiting on a design critique and the owner's review; PR 2 (the
-  remaining sections) waits for it.
-- #345 steady live receipt outline in the camera. CI is green and a preview is up; waiting for the owner's phone test.
-- #342 benchmark image prep steps (crop, upright, enhance) and an on-device OCR hint; #340 prompt experiments v4-short
-  and v4-nepal for the benchmark. Both are tooling for research that is paused (below).
-- #307 is superseded: its purge handling shipped in #352 and its indexes are migration `0015_purge_indexes`, awaiting the
-  owner's go to roll out. Close #307 once that merges.
-- #301 Dependabot bump of Postgres 18.7 to 19.0 (compose and CI images). Needs a decision on the major version.
-- #349 database backups with admin controls: a daily GitHub Actions run (pg_dump from an exported snapshot, age
-  encryption to the owner's offline key, a separate R2 bucket with lock and lifecycle rules, a restore check every
-  run), `backup_runs` and the `step_up_events.session_id` FK dropped (migration `0014`, applied), Admin → Settings →
-  Database backups, an Operations banner and the `backup.overdue` alert. Off until set up. A size-drop warning is a
-  later PR.
+- Camera and capture: [#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351) learned corner model in the camera, gated by agreement, and [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354) no flash from camera to
+  review (both wait for the owner); [#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362) rotated photos turned upright on the phone before extraction (fix round).
+- Extraction and fields: [#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361) missing fields stay empty, no guessed date or USD currency (fix round).
+- Guides: [#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374) `/guides` section and its first guide, Receipt OCR explained (infographics in progress).
+- Email: [#379](https://github.com/bhimrazy/receipt-ocr-app/pull/379) templates regenerated after the react-email bump; main CI is red until it merges.
+- Tooling: [#376](https://github.com/bhimrazy/receipt-ocr-app/pull/376) type check with `bun check`.
+- Dependencies: [#378](https://github.com/bhimrazy/receipt-ocr-app/pull/378) the new Dependabot group of 33 updates; [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356) Postgres 18.7 to 19.0 (compose and CI images;
+  production runs 17).
+- Owner to decide, close or keep: [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307) (superseded by [#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367)) and [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356).
+- Benchmark tooling for paused research: [#342](https://github.com/bhimrazy/receipt-ocr-app/pull/342) image prep steps (crop, upright, enhance) and an on-device OCR hint; [#340](https://github.com/bhimrazy/receipt-ocr-app/pull/340)
+  v4-short and v4-nepal prompt experiments.
+
+Database backups (merged, [#349](https://github.com/bhimrazy/receipt-ocr-app/pull/349), 2026-12-06): a daily GitHub Actions run (pg_dump from an exported snapshot, age
+encryption to the owner's offline key, a separate R2 bucket with lock and lifecycle rules, a restore check every
+run), `backup_runs` and the `step_up_events.session_id` FK dropped (migration `0014`), Admin, Settings, Database
+backups, an Operations banner and the `backup.overdue` alert. Off until set up. A size-drop warning is a later PR.
 
 Model research is paused (2026-12-06). The work on custom and open models is kept as a private reference archive in the
 gitignored `.research/` folder; app work comes first. The benchmark tooling that merged stays.
@@ -309,7 +336,8 @@ reading low. No migration. Still open from P1-1: measure output tokens a second 
 bound the item cap to what a step can emit.
 
 `maintenance.purge` goes on past a failing table (stopping after two in a row or 30 s) and purges `verification`
-(2026-12-03 database review P3-6). The purge indexes (migration `0015`) wait for the owner's go; until then the purge works without them, only slower.
+(2026-12-03 database review P3-6). The purge indexes (migration `0015`, #367, merged, not yet run on any database) wait
+for the owner's go; until then the purge works without them, only slower.
 
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
@@ -397,6 +425,13 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
     from 80% of today's limit or when used up, storage only from 80% and always on Billing, upgrade button only at
     100% of the month, a text link at 100% of the day, "Need more? Contact us" for a Pro owner at 100%), and its plan
     rows exactly. Storage rows go live only in the release that enforces the cap.
+16. Open 2026-12-19:
+    - Deploy go: `production-db` has `0014` but not `0015` ([#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367)). Run `0015` first, then deploy `main` by hand
+      (auto-deploys skip while `main` holds a newer migration).
+    - Fix rounds in progress: [#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361), [#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362); [#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374) (guides, infographics) is open.
+    - Camera: [#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351) and [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354) wait for your phone test.
+    - Close [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307) (superseded by [#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367))? Close [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356) (Postgres 19 against production on 17) or plan the upgrade?
+    - [#378](https://github.com/bhimrazy/receipt-ocr-app/pull/378) is the new Dependabot group; the TypeScript 7 and effect 4 majors are in it. Take them now or later?
 
 ## Roadmap (order)
 
