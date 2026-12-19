@@ -3,6 +3,7 @@ import { encodeUpload, prepareFile, type SizeId } from "@/lib/upload-prep";
 import { cropInfo, type CropSource } from "./crop-outcome";
 import { isFullFrame, type EditState } from "./edit-state";
 import type { PhotoCheckInfo } from "./photo-check";
+import type { UprightInfo } from "./upright";
 import { FULL_RENDER, loadImage, releaseCanvas, renderEdit } from "./render";
 
 /** A reviewed photo that could not be turned into an upload; it is held back, not sent. */
@@ -20,13 +21,19 @@ export class EditFailedError extends Error {
 export function encodeOptions(
   edit: EditState,
   size: SizeId | undefined,
-  review: { seen: boolean; source?: CropSource; photoCheck?: PhotoCheckInfo },
+  review: {
+    seen: boolean;
+    source?: CropSource;
+    photoCheck?: PhotoCheckInfo;
+    upright?: UprightInfo;
+  },
 ) {
   return {
     size,
     filter: edit.filter,
     crop: cropInfo(edit, review),
     ...(review.photoCheck ? { photoCheck: review.photoCheck } : {}),
+    ...(review.upright ? { upright: review.upright } : {}),
   };
 }
 
@@ -36,7 +43,8 @@ const isUnedited = (edit: EditState) =>
 
 /**
  * The file to upload for one reviewed photo. `edit` is what the user saw, or `startingEdit`
- * builds it for a photo they never opened. The rendered edit is encoded directly, at the upload
+ * builds it for a photo they never opened. `image.upright` reports the upright check for the
+ * edit that is sent. The rendered edit is encoded directly, at the upload
  * size picked in review (`size`, see `encodeUpload`).
  *
  * - The browser can't decode it (HEIC outside Safari): the original goes, and the server judges
@@ -50,9 +58,15 @@ const isUnedited = (edit: EditState) =>
  * the hard cap throws `TooLargeError`.
  */
 export async function preparePhoto(
-  image: { blob: Blob; name: string; source?: CropSource; photoCheck?: PhotoCheckInfo },
+  image: {
+    blob: Blob;
+    name: string;
+    source?: CropSource;
+    photoCheck?: PhotoCheckInfo;
+    upright?: (edit: EditState) => UprightInfo | undefined;
+  },
   edit: EditState | undefined,
-  startingEdit: (bitmap: ImageBitmap) => EditState,
+  startingEdit: (bitmap: ImageBitmap) => EditState | Promise<EditState>,
   size?: SizeId,
 ): Promise<File> {
   const original = () =>
@@ -67,7 +81,7 @@ export async function preparePhoto(
   let chosen = edit;
   let canvas: HTMLCanvasElement | undefined;
   try {
-    chosen ??= startingEdit(bitmap);
+    chosen ??= await startingEdit(bitmap);
     canvas = renderEdit(bitmap, chosen, FULL_RENDER);
     return await encodeUpload(
       canvas,
@@ -76,6 +90,7 @@ export async function preparePhoto(
         seen: edit !== undefined,
         source: image.source,
         photoCheck: image.photoCheck,
+        upright: image.upright?.(chosen),
       }),
     );
   } catch (error) {
