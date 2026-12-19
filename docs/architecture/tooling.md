@@ -95,7 +95,7 @@ connections, per-statement times and the app's wide events. Details: [`packages/
 
 ```mermaid
 flowchart TD
-  base[oven/bun:1.4.5-alpine<br/>pinned by digest] --> builder
+  base[oven/bun:1.5.0-alpine<br/>pinned by digest] --> builder
   builder[builder stage<br/>frozen install, next build standalone] --> runner
   builder -. "also runs" .-> migrate[migrate service<br/>bun run db:migrate]
   runner[runner stage<br/>bun apps/web/server.js, user nextjs]
