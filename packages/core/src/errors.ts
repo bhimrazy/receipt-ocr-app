@@ -79,6 +79,8 @@ export type OcrAttempt = {
   retryAfterMs?: number;
   /** Skipped before any request (the model can't take this file): free, and not a model call. */
   skipped?: true;
+  /** The AI SDK finish reason of a reply that ended unfinished (`length`, `content-filter`, ...). */
+  stopReason?: string;
 };
 
 export class OcrError extends Data.TaggedError("OcrError")<{

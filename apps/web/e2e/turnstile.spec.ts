@@ -74,6 +74,25 @@ test.describe("with Turnstile on and a passing secret", () => {
     await expect(section.getByRole("status")).toContainText("Check your inbox");
   });
 
+  test("the pricing question's opt-in is unticked and joins its own list without the answer", async ({
+    page,
+  }) => {
+    await page.goto("/pricing");
+    await page.getByRole("button", { name: "It doesn't matter to me" }).click();
+    const optIn = page.getByRole("checkbox", { name: "Email me if you build it" });
+    await expect(optIn).not.toBeChecked();
+    await expect(page.getByRole("button", { name: "Notify me" })).toHaveCount(0);
+    await optIn.check();
+    await page.getByLabel("Email address").fill(uniqueEmail("turnstile-interest"));
+    await expect(page.locator('[data-turnstile="ready"]')).toBeAttached({ timeout: 30_000 });
+    const request = page.waitForRequest("**/api/newsletter/subscribe");
+    await page.getByRole("button", { name: "Notify me" }).click();
+    const body = JSON.parse((await request).postData() ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["company", "email", "list"]);
+    expect(body.list).toBe("on_device");
+    await expect(page.getByRole("status").filter({ hasText: "Check your inbox" })).toBeVisible();
+  });
+
   test("the widget takes the page's theme and follows a theme switch", async ({ page }) => {
     // A stand-in for Cloudflare's script that records what each widget is rendered with.
     await page.route("**/challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>

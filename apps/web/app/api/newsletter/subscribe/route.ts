@@ -1,14 +1,22 @@
-import { requestNewsletterSubscription, hitRateLimit, isNewsletterEmail } from "@receipt-ocr/core";
+import {
+  hitRateLimit,
+  isNewsletterEmail,
+  NEWSLETTER_LISTS,
+  requestNewsletterSubscription,
+} from "@receipt-ocr/core";
 import { Effect } from "effect";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { newsletterEnabled } from "@/lib/env";
+import { newsletterEnabled, newsletterListEnabled } from "@/lib/env";
 import { clientIp, crossOriginResponse, withRequestEvent } from "@/lib/http";
 import { MAX_FORM_JSON_BYTES, readJson } from "@/lib/json-body";
 import type { WideEvent } from "@/lib/log";
 import { NewsletterGatewayLive } from "@/lib/newsletter";
 import { runtime } from "@/lib/runtime";
 import { checkTurnstile } from "@/lib/turnstile";
+
+// A missing or unknown list is the product-updates one.
+const listSchema = z.enum(NEWSLETTER_LISTS).catch("product_updates");
 
 /** Per client IP; without a trusted IP header everyone shares one bucket. */
 const RATE_LIMIT = { windowMs: 10 * 60_000, max: 5 };
@@ -59,6 +67,13 @@ async function subscribe(request: Request, _context: unknown, event: WideEvent) 
     return read.response;
   }
   const data = read.data;
+  const list = listSchema.parse(data.list);
+  event.newsletter_list = list;
+  if (!newsletterListEnabled(list)) {
+    event.status_code = 404;
+    event.outcome = "not_enabled";
+    return NextResponse.json({ error: "Not available" }, { status: 404 });
+  }
 
   // Humans never see the honeypot; bots fill it. Pretend success.
   if (typeof data.company === "string" && data.company.trim() !== "") {
@@ -89,7 +104,7 @@ async function subscribe(request: Request, _context: unknown, event: WideEvent) 
   }
 
   event.newsletter = await runtime.runPromise(
-    requestNewsletterSubscription(email).pipe(
+    requestNewsletterSubscription(email, list).pipe(
       Effect.provide(NewsletterGatewayLive),
       Effect.map((result) => (result === "sent" ? "confirm_sent" : result)),
     ),

@@ -27,6 +27,8 @@ import { Ocr } from "../src/ocr";
 import { MB } from "../src/plans";
 import { Storage } from "../src/services";
 import { decideStorage } from "../src/storage-quota";
+import { withWideEvent } from "../src/telemetry/current";
+import type { WideEvent } from "../src/telemetry/schema";
 
 const scope = { organizationId: "org-a", userId: "user-a" };
 const limits = { perMinute: 10, perDay: 20 };
@@ -243,6 +245,7 @@ function harness(
                 kind: "invalid-output",
                 ms: 9,
                 usage: USAGE,
+                stopReason: "length",
               },
               { model: "fixture", step: 1, kind: "provider-error", ms: 1, usage: null },
             ],
@@ -555,6 +558,19 @@ describe("runExtraction", () => {
       ["record", 2, 0, "invalid-output", 1125, "2026-11-06"],
       ["record", 2, 1, "provider-error", null, null],
     ]);
+  });
+
+  it("puts the finish reason of a cut-off reply on the wide event", async () => {
+    const h = harness({ ocr: "fail" });
+    const ingested = await h.run(ingestUpload({ scope, fileName: "r.jpg", body: JPEG, limits }));
+    if (!Exit.isSuccess(ingested)) throw new Error("ingest failed");
+    const wide: WideEvent = { event: "job.attempt" };
+    await h.run(
+      runExtraction({ receiptId: ingested.value.receipt.id, scope, round: 1, jobAttempt: 1 }).pipe(
+        withWideEvent(wide),
+      ),
+    );
+    expect(wide.ocr).toMatchObject({ stop_reason: "length", failure_kind: "provider-error" });
   });
 
   it("a failed attempt leaves the receipt processing; settling marks it failed for the UI", async () => {
