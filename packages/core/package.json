@@ -15,8 +15,8 @@
     "./extraction-fields": "./src/extraction-fields.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit",
+    "build": "bun check",
+    "typecheck": "bun check",
     "test:int": "vitest run --root ../.. --project int packages/core/",
     "backup:run": "bun src/backups/cli.ts"
   },

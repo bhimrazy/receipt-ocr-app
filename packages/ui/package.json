@@ -9,8 +9,8 @@
     "./components/*": "./src/components/*.tsx"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "build": "bun check",
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

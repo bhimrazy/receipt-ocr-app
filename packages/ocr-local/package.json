@@ -9,8 +9,8 @@
     "./runtime": "./src/runtime.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tests"
+    "build": "bun check",
+    "typecheck": "bun check && bun check -p tests"
   },
   "dependencies": {
     "@receipt-ocr/vision": "workspace:*",
