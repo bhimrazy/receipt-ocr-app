@@ -671,7 +671,7 @@ function ReceiptDrawing() {
       ))}
       {/* 2: a fold across the item lines. */}
       <path
-        className="fill-foreground/[0.06] dark:fill-background/15"
+        className="fill-foreground/5 dark:fill-background/15"
         d="M20,140 L216,128 L216,140 L20,152 Z"
       />
       <line
