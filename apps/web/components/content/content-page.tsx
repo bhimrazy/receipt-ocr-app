@@ -87,7 +87,8 @@ export function Shell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen overflow-hidden bg-background text-foreground">
+    // clip, not hidden: hidden makes this a scroll container, and the guide rail could not stick.
+    <div className="min-h-screen overflow-clip bg-background text-foreground">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
