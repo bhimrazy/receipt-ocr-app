@@ -286,11 +286,16 @@ describe("content pages are discoverable", () => {
     }
   });
 
-  it("the footer has a column per collection linking each of its pages", () => {
+  it("the footer has a column per collection linking each of its pages, then its hub", () => {
     const columns = contentFooterColumns();
     expect(columns.map((c) => c.title)).toEqual(contentCollections.map((c) => c.label));
-    expect(columns.flatMap((c) => c.links.map((l) => l.href))).toEqual(
-      contentPages.map(contentPath),
-    );
+    columns.forEach((column, index) => {
+      const collection = contentCollections[index]!;
+      expect(column.links.map((l) => l.href)).toEqual([
+        ...pagesIn(collection.id).map(contentPath),
+        collection.path,
+      ]);
+      expect(column.links.at(-1)!.label).toBe(`All ${collection.label.toLowerCase()}`);
+    });
   });
 });

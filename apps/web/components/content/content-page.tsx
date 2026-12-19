@@ -6,7 +6,7 @@ import { HeroArt } from "@/components/content/content-art";
 import { ContentExampleView } from "@/components/content/content-example";
 import { FactTiles, IconTile, SectionBody } from "@/components/content/content-sections";
 import { SiteFooter } from "@/components/site-footer";
-import { SiteHeader, type NavLink } from "@/components/site-header";
+import { SiteHeader } from "@/components/site-header";
 import { SkipLink } from "@/components/skip-link";
 import { SupportWidget } from "@/components/support-widget";
 import {
@@ -28,13 +28,6 @@ import type {
 import { jsonLdScript } from "@/lib/seo";
 
 export const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-const navLinks = (collection: ContentCollection): NavLink[] => [
-  { href: "/#how", label: "How it works" },
-  { href: collection.path, label: collection.label },
-  { href: "/pricing", label: "Pricing" },
-  { href: "/#faq", label: "FAQ" },
-];
 
 export function Breadcrumbs({ trail }: { trail: Array<{ name: string; path: string }> }) {
   return (
@@ -78,11 +71,9 @@ function SignUpButton({ size }: { size?: "lg" }) {
 }
 
 export function Shell({
-  collection,
   jsonLd,
   children,
 }: {
-  collection: ContentCollection;
   jsonLd: Record<string, unknown>;
   children: React.ReactNode;
 }) {
@@ -94,7 +85,7 @@ export function Shell({
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
       <SkipLink />
-      <SiteHeader links={navLinks(collection)} />
+      <SiteHeader />
       <main id="main-content">{children}</main>
       <SiteFooter />
       <SupportWidget />
@@ -255,7 +246,7 @@ export function ContentPageView({ page }: { page: UseCasePage }) {
     .filter((p): p is UseCasePage => p !== undefined && isUseCase(p));
   const split = page.exampleAfter ?? 1;
   return (
-    <Shell collection={collection} jsonLd={contentJsonLd(page)}>
+    <Shell jsonLd={contentJsonLd(page)}>
       <Hero
         art={page.heroArt}
         eyebrow={collection.label}
@@ -337,7 +328,7 @@ export function ContentPageView({ page }: { page: UseCasePage }) {
 /** A collection's hub page: hero and a card per page. */
 export function ContentHubView({ collection }: { collection: ContentCollection }) {
   return (
-    <Shell collection={collection} jsonLd={collectionJsonLd(collection)}>
+    <Shell jsonLd={collectionJsonLd(collection)}>
       <Hero
         art={collection.heroArt}
         eyebrow={collection.label}

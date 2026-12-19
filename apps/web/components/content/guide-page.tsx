@@ -119,7 +119,7 @@ export function GuidePageView({ guide }: { guide: GuidePage }) {
   ];
 
   return (
-    <Shell collection={collection} jsonLd={guideJsonLd(guide)}>
+    <Shell jsonLd={guideJsonLd(guide)}>
       <article className="px-5 pt-28 md:pt-36">
         <div className="mx-auto max-w-5xl">
           <header>
@@ -263,7 +263,7 @@ export function GuidePageView({ guide }: { guide: GuidePage }) {
 /** The guides hub: a reading index with no art and no buttons in its top band. */
 export function GuidesHubView({ collection }: { collection: ContentCollection }) {
   return (
-    <Shell collection={collection} jsonLd={collectionJsonLd(collection)}>
+    <Shell jsonLd={collectionJsonLd(collection)}>
       <section className="relative px-5 pt-32 pb-12 md:pt-40">
         <div className="grid-mask pointer-events-none absolute inset-0 opacity-30">
           <div className="receipt-grid absolute -inset-1" />

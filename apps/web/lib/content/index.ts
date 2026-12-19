@@ -270,16 +270,19 @@ export function contentLlmsSections(): string[] {
   ]);
 }
 
-/** Footer columns, one per collection. */
+/** Footer columns, one per collection: its pages, then its hub. */
 export function contentFooterColumns(): Array<{
   title: string;
   links: Array<{ label: string; href: string }>;
 }> {
   return contentCollections.map((collection) => ({
     title: collection.label,
-    links: pagesIn(collection.id).map((page) => ({
-      label: page.navLabel,
-      href: contentPath(page),
-    })),
+    links: [
+      ...pagesIn(collection.id).map((page) => ({
+        label: page.navLabel,
+        href: contentPath(page),
+      })),
+      { label: `All ${collection.label.toLowerCase()}`, href: collection.path },
+    ],
   }));
 }

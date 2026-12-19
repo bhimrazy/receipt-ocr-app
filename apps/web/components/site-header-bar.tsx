@@ -2,6 +2,7 @@
 
 import { ArrowRight, Menu, X } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Brand } from "@/components/brand";
 import { useSiteInstall } from "@/components/landing-install";
@@ -15,6 +16,13 @@ const focusRing =
 const noopSubscribe = () => () => {};
 
 const join = (...classes: string[]) => classes.join(" ");
+
+/** `page` on the link's own page, `true` inside its section (a guide under Guides). */
+function currentFor(href: string, pathname: string): "page" | "true" | undefined {
+  if (!href.startsWith("/") || href.includes("#")) return undefined;
+  if (pathname === href) return "page";
+  return pathname.startsWith(`${href}/`) ? "true" : undefined;
+}
 
 /**
  * The interactive part of SiteHeader. Button classes arrive precomputed from the server so this
@@ -35,6 +43,7 @@ export function SiteHeaderBar({
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const install = useSiteInstall();
+  const pathname = usePathname();
 
   const closeMenu = useCallback((restoreFocus: boolean) => {
     setMenuOpen(false);
@@ -94,8 +103,9 @@ export function SiteHeaderBar({
         <nav aria-label="Main" className="hidden items-center gap-1 lg:flex standalone:hidden!">
           {links.map((link) => (
             <a
+              aria-current={currentFor(link.href, pathname)}
               className={join(
-                "rounded-full px-4 py-2 text-sm text-muted-foreground transition-colors hover:bg-wash hover:text-foreground",
+                "rounded-full px-4 py-2 text-sm text-muted-foreground transition-colors hover:bg-wash hover:text-foreground aria-[current=page]:text-foreground aria-[current=true]:text-foreground",
                 focusRing,
               )}
               href={link.href}
@@ -159,8 +169,9 @@ export function SiteHeaderBar({
             {links.map((link) => (
               <li key={link.href}>
                 <a
+                  aria-current={currentFor(link.href, pathname)}
                   className={join(
-                    "flex min-h-12 items-center rounded-2xl px-4 text-base text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground",
+                    "flex min-h-12 items-center rounded-2xl px-4 text-base text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground aria-[current=page]:text-foreground aria-[current=true]:text-foreground",
                     focusRing,
                   )}
                   href={link.href}

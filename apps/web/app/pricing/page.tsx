@@ -24,13 +24,6 @@ export const metadata: Metadata = pageMetadata({
 // Prints the plan limits; an admin save also revalidates (revalidatePlanCopy).
 export const revalidate = 3600;
 
-const links = [
-  { href: "/#how", label: "How it works" },
-  { href: "/#features", label: "Features" },
-  { href: "/pricing", label: "Pricing" },
-  { href: "/#faq", label: "FAQ" },
-];
-
 export default async function PricingPage() {
   const [plans, checkout] = await Promise.all([getPlanTable(), getCheckoutConfig()]);
   const { free, pro } = plans;
@@ -114,7 +107,7 @@ export default async function PricingPage() {
 
   return (
     <div className="min-h-screen overflow-hidden bg-background text-foreground">
-      <SiteHeader links={links} />
+      <SiteHeader />
       <main>
         <section className="px-5 pb-20 pt-36 md:pt-40">
           <div className="mx-auto max-w-5xl">
