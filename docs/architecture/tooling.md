@@ -25,7 +25,7 @@ container images and GitHub workflows. Deployment as a flow is on [its own page]
 | bun fmt    | [`.prettierrc.json`](../../.prettierrc.json), [`.prettierignore`](../../.prettierignore) | Bun's built-in formatter, Prettier-compatible output; also formats Markdown                                                         |
 | knip       | [`knip.json`](../../knip.json)                                                           | Unused files and dependencies                                                                                                       |
 
-Packages have no build output: each `build` script is `tsc --noEmit`, and Next.js compiles their TypeScript source
+Packages have no build output: each `build` script is `bun check`, and Next.js compiles their TypeScript source
 directly (`transpilePackages`).
 
 ## OCR benchmark
@@ -95,7 +95,7 @@ connections, per-statement times and the app's wide events. Details: [`packages/
 
 ```mermaid
 flowchart TD
-  base[oven/bun:1.4.5-alpine<br/>pinned by digest] --> builder
+  base[oven/bun:1.5.0-alpine<br/>pinned by digest] --> builder
   builder[builder stage<br/>frozen install, next build standalone] --> runner
   builder -. "also runs" .-> migrate[migrate service<br/>bun run db:migrate]
   runner[runner stage<br/>bun apps/web/server.js, user nextjs]

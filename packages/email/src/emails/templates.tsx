@@ -502,6 +502,46 @@ const newsletterConfirm: EmailDefinition = {
   },
 };
 
+/**
+ * Double opt-in for the pricing question's "Email me if you build it". The copy promises one email
+ * if the mode is built, never that it will be.
+ */
+const onDeviceConfirm: EmailDefinition = {
+  slots: ["url", "urlLabel", "expiry", "unsubscribeUrl"],
+  render(v, shared) {
+    const heading = "Confirm one email from us";
+    const body = `You asked us to email you if we build a mode that reads receipts on your phone, so the photo is never sent to us or to an AI service. We haven't built it yet. One click below confirms it, and then we'll email you once if we do.`;
+    const expiry = `This link works for ${v.expiry}.`;
+    const reason = `You're getting this because this address was entered under a question on the ${BRAND} pricing page.`;
+    const noteText = `Didn't ask for this? Just ignore this email and you won't be added. To make sure we never email you about it, unsubscribe: ${v.unsubscribeUrl}`;
+    return {
+      html: (
+        <Layout
+          shared={shared}
+          preheader="One click, and we'll email you once if we build it."
+          heading={heading}
+          reason={reason}
+        >
+          <P>{body}</P>
+          <Action label="Confirm" url={v.url} urlLabel={v.urlLabel} expiry={expiry} />
+          <Note>
+            Didn&apos;t ask for this? Just ignore this email and you won&apos;t be added. To make
+            sure we never email you about it,{" "}
+            <InlineLink href={v.unsubscribeUrl}>unsubscribe</InlineLink>.
+          </Note>
+        </Layout>
+      ),
+      text: plainText(shared, {
+        heading,
+        body: [body],
+        action: { label: "Confirm", url: v.url, expiry },
+        note: noteText,
+        reason,
+      }),
+    };
+  },
+};
+
 /** Sent once, after the account exists and its address is verified. The limit is the user's plan. */
 const welcome: EmailDefinition = {
   slots: ["url", "urlLabel", "planLine"],
@@ -600,6 +640,7 @@ export const definitions = {
   welcome,
   contactReply,
   newsletterConfirm,
+  onDeviceConfirm,
 } satisfies Record<string, EmailDefinition>;
 
 export type TemplateName = keyof typeof definitions;

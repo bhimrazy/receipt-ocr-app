@@ -9,11 +9,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import * as ort from "onnxruntime-web";
 import sharp from "sharp";
 import { SUMOOCR_TINY } from "../src/models";
-import { inputSize, readPage, type Engine, type OcrLine } from "../src/pipeline";
-import { CtcDecoder } from "../src/post/ctc";
+import { loadModelFromDisk } from "./node";
+import { inputSize, readPage, type OcrLine } from "../src/pipeline";
 import { keyTokenRecall, matchLines, nameWordRecall, type RefLine } from "./score";
 
 const { values, positionals } = parseArgs({
@@ -27,31 +26,7 @@ const { values, positionals } = parseArgs({
 });
 
 const modelDir = path.join(import.meta.dirname, "../../../apps/web/public", SUMOOCR_TINY.baseUrl);
-const file = (name: string) => readFileSync(path.join(modelDir, name));
-
-ort.env.wasm.numThreads = 1;
-const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" } as const;
-const det = await ort.InferenceSession.create(file(SUMOOCR_TINY.files.det.name), options);
-const rec = await ort.InferenceSession.create(file(SUMOOCR_TINY.files.rec.name), options);
-const classes = JSON.parse(file(SUMOOCR_TINY.files.classes.name).toString()) as string[];
-const decoder = new CtcDecoder(classes, SUMOOCR_TINY.rec);
-
-async function run(session: ort.InferenceSession, input: Float32Array, w: number, h: number) {
-  const out = await session.run({
-    [session.inputNames[0]!]: new ort.Tensor("float32", input, [1, 3, h, w]),
-  });
-  return out[session.outputNames[0]!]!;
-}
-
-const engine: Engine = {
-  async detect(input, w, h) {
-    return (await run(det, input, w, h)).data as Float32Array;
-  },
-  async recognise(input, w, h) {
-    const y = await run(rec, input, w, h);
-    return { probs: y.data as Float32Array, steps: y.dims[1]! };
-  },
-};
+const { engine, decoder } = await loadModelFromDisk(SUMOOCR_TINY, modelDir);
 
 const ref = values.ref
   ? (JSON.parse(readFileSync(values.ref, "utf8")) as Record<string, { lines: RefLine[] }>)

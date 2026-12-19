@@ -1,5 +1,6 @@
 import { OCR_MODELS, OCR_PROVIDERS } from "@receipt-ocr/ai/models";
 import {
+  backupStatus,
   DEFAULT_PLANS,
   findUser,
   loadDailyOcrCap,
@@ -9,9 +10,14 @@ import {
 } from "@receipt-ocr/core";
 import { Effect } from "effect";
 import type { Metadata } from "next";
+import { Badge } from "@receipt-ocr/ui/components/badge";
+import { buttonVariants } from "@receipt-ocr/ui/components/button";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { backupsFailing, type BackupStatusSummary } from "@/components/admin/backup-status";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { SettingsSection } from "@/components/settings-section";
+import { formatBackupSize, formatSince } from "@/lib/backups";
 import { formatDateTime } from "@/lib/format";
 import { runtime } from "@/lib/runtime";
 import { requireAdmin } from "@/lib/session";
@@ -32,11 +38,12 @@ async function savedLine(saved?: { updatedAt: Date; updatedBy: string | null }) 
 export default async function AdminSettingsPage() {
   logPageRender("/admin/settings");
   await requireAdmin();
-  const [snapshot, available, cap] = await runtime.runPromise(
+  const [snapshot, available, cap, backups] = await runtime.runPromise(
     Effect.all([
       Effect.flatMap(Settings, (settings) => settings.get),
       providerAvailability,
       loadDailyOcrCap.pipe(Effect.orElseSucceed(() => undefined)),
+      backupStatus().pipe(Effect.orElseSucceed(() => null)),
     ]),
   );
   // The offline fixture is only offered where it can run (tests, local).
@@ -122,6 +129,66 @@ export default async function AdminSettingsPage() {
           )}
         </p>
       </SettingsSection>
+
+      <SettingsSection
+        badge={backups ? <BackupBadge status={backups} /> : undefined}
+        description="Encrypted daily copies in a separate bucket."
+        id="database-backups"
+        title="Database backups"
+      >
+        {backups ? (
+          <BackupSummary now={new Date()} status={backups} />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            The backup status couldn&apos;t be loaded.
+          </p>
+        )}
+        <Link
+          className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-4`}
+          href="/admin/settings/backups"
+        >
+          Open Database backups
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </SettingsSection>
     </>
+  );
+}
+
+function BackupBadge({ status }: { status: BackupStatusSummary }) {
+  if (!status.configured) return <Badge variant="secondary">Not set up</Badge>;
+  if (backupsFailing(status)) return <Badge variant="warning">Failing</Badge>;
+  return status.settings.scheduleEnabled ? (
+    <Badge variant="success">On</Badge>
+  ) : (
+    <Badge variant="secondary">Off</Badge>
+  );
+}
+
+function BackupSummary({ status, now }: { status: BackupStatusSummary; now: Date }) {
+  const good = status.newestGood;
+  if (!status.configured) {
+    return (
+      <p className="text-sm">
+        Not set up on this server. The setup steps are on the Database backups page.
+      </p>
+    );
+  }
+  if (backupsFailing(status)) {
+    return (
+      <p className="text-sm text-warning">
+        {good?.finishedAt
+          ? `No good backup since ${formatSince(good.finishedAt, now)}.`
+          : "No good backup yet."}
+      </p>
+    );
+  }
+  const lastGood = good?.finishedAt
+    ? `Last good backup ${formatDateTime(good.finishedAt)} (${formatBackupSize(good.encryptedBytes)}). Restore check passed.`
+    : "No backups yet.";
+  return (
+    <p className="text-sm">
+      {status.settings.scheduleEnabled ? lastGood : `Scheduled backups are off. ${lastGood}`}
+    </p>
   );
 }

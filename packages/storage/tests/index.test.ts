@@ -1,12 +1,15 @@
 import { NoSuchKey } from "@aws-sdk/client-s3";
 import { describe, expect, it, vi } from "vitest";
 import {
+  backupManifestKey,
+  backupObjectKey,
   getObject,
   ObjectNotFound,
   objectSize,
   probeBucket,
   receiptObjectKey,
   s3Client,
+  signedDownloadUrl,
   signedGetUrl,
 } from "../src/index";
 
@@ -124,5 +127,28 @@ describe("objectSize", () => {
     const other = await objectSize(config, "users/u1/receipts/r1.jpg").catch((e: unknown) => e);
     expect(other).not.toBeInstanceOf(ObjectNotFound);
     send.mockRestore();
+  });
+});
+
+describe("backup objects", () => {
+  it("files a backup under its tier and UTC day, with the manifest beside it", () => {
+    const key = backupObjectKey(
+      "weekly",
+      new Date("2026-12-06T21:15:07.123Z"),
+      "0f9e8d7c-1111-4222-8333-444455556666",
+    );
+    expect(key).toBe("weekly/2026-12-06/receipt-ocr-20261206T211507Z-0f9e8d7c.dump.age");
+    expect(backupManifestKey(key)).toBe(
+      "weekly/2026-12-06/receipt-ocr-20261206T211507Z-0f9e8d7c.manifest.json",
+    );
+  });
+
+  it("signs a 5-minute, uncached download with a safe file name", async () => {
+    const url = new URL(await signedDownloadUrl(config, "daily/x.dump.age", 'a"b.dump.age'));
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("300");
+    expect(url.searchParams.get("response-cache-control")).toBe("no-store");
+    expect(url.searchParams.get("response-content-disposition")).toBe(
+      'attachment; filename="a_b.dump.age"',
+    );
   });
 });

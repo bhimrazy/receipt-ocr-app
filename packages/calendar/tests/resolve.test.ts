@@ -165,6 +165,21 @@ describe("resolveReceiptDate", () => {
     ],
     ["15: nothing printed", { dates: [], modelReading: null }, result(null, null)],
     [
+      "15: nothing printed, so the model's reading (today's date) is a guess",
+      { dates: [], modelReading: uploadDay },
+      result(null, null),
+    ],
+    [
+      "15: only a due date, with a model reading of the sale date",
+      { dates: [date("2026-01-10", "Due date", "other")], modelReading: "2025-12-10" },
+      result(null, null),
+    ],
+    [
+      "15: only a fiscal year, with a model reading",
+      { dates: [date("2081/82")], modelReading: "2025-07-25" },
+      result(null, null),
+    ],
+    [
       "15: only a due date",
       { dates: [date("2026-01-10", "Due date", "other")] },
       result(null, null),

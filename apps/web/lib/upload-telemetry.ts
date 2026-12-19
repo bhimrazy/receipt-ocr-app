@@ -8,6 +8,7 @@ import {
   DETECTION_LEVELS,
 } from "./capture/crop-outcome";
 import { FILTERS } from "./capture/filters";
+import { UPRIGHT_DECISIONS } from "./capture/upright";
 import { ENCODING } from "./upload-encoding";
 import { SIZE_IDS, type SizeId, type UploadInfo } from "./upload-prep";
 
@@ -37,6 +38,10 @@ const FIELDS = {
   pcGlare: "pc_glare",
   pcRetaken: "pc_retaken",
   pcMs: "pc_ms",
+  upDecision: "up_decision",
+  upTurn: "up_turn",
+  upChanged: "up_changed",
+  upMs: "up_ms",
 } as const;
 
 /** Puts `info` on an upload form. */
@@ -66,6 +71,13 @@ export function setUploadInfo(form: FormData, info: UploadInfo | undefined) {
     form.set(FIELDS.pcGlare, String(check.glare));
     form.set(FIELDS.pcRetaken, check.retaken ? "1" : "0");
     form.set(FIELDS.pcMs, String(check.ms));
+  }
+  const up = info.upright;
+  if (up) {
+    form.set(FIELDS.upDecision, up.decision);
+    form.set(FIELDS.upTurn, String(up.turn));
+    form.set(FIELDS.upChanged, up.changed ? "1" : "0");
+    if (up.ms !== undefined) form.set(FIELDS.upMs, String(up.ms));
   }
 }
 
@@ -115,6 +127,19 @@ function readPhotoCheck(form: FormData) {
   };
 }
 
+const TURNS = new Set([0, 90, 180, 270]);
+
+/** The upright check, if its decision is one of ours and its turn a quarter turn. */
+function readUpright(form: FormData) {
+  const decision = oneOf(UPRIGHT_DECISIONS, form.get(FIELDS.upDecision));
+  const raw = form.get(FIELDS.upTurn);
+  const turn = typeof raw === "string" && raw !== "" ? Number(raw) : NaN;
+  const changed = form.get(FIELDS.upChanged);
+  if (!decision || !TURNS.has(turn) || (changed !== "1" && changed !== "0")) return undefined;
+  const ms = inRange(form.get(FIELDS.upMs), 0, 60_000, true);
+  return { decision, turn, changed: changed === "1", ...(ms !== undefined ? { ms } : {}) };
+}
+
 /** What the server accepts back from a form: only known ids and the ladder's own numbers. */
 export function readUploadInfo(form: FormData): {
   size_choice?: SizeId;
@@ -128,6 +153,7 @@ export function readUploadInfo(form: FormData): {
     fallback?: string;
   };
   photo_check?: NonNullable<ReturnType<typeof readPhotoCheck>>;
+  upright?: NonNullable<ReturnType<typeof readUpright>>;
 } {
   const quality = Number(form.get(FIELDS.quality));
   const attempts = Number(form.get(FIELDS.attempts));
@@ -148,6 +174,7 @@ export function readUploadInfo(form: FormData): {
   const detector = oneOf(CROP_DETECTORS, form.get(FIELDS.cropDetector));
   const fallback = oneOf(CROP_FALLBACKS, form.get(FIELDS.cropFallback));
   const photoCheck = readPhotoCheck(form);
+  const upright = readUpright(form);
   return {
     ...(size ? { size_choice: size } : {}),
     ...(Object.keys(encode).length > 0 ? { encode } : {}),
@@ -164,6 +191,7 @@ export function readUploadInfo(form: FormData): {
         }
       : {}),
     ...(photoCheck ? { photo_check: photoCheck } : {}),
+    ...(upright ? { upright } : {}),
   };
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatAmount,
   formatReceiptDate,
+  formatReceiptMoney,
   formatTimeUntil,
   money,
   pct,
@@ -29,6 +30,15 @@ describe("formatAmount", () => {
   it("writes a plain amount with no symbol, and nothing for no amount", () => {
     expect(formatAmount("1234.5")).toBe("1,234.50");
     expect(formatAmount(null)).toBeNull();
+  });
+});
+
+describe("formatReceiptMoney", () => {
+  it("adds the symbol only for a currency that was read, never a default one", () => {
+    expect(formatReceiptMoney("12.5", "USD")).toBe("$12.50");
+    expect(formatReceiptMoney("12.5", null)).toBe("12.50");
+    expect(formatReceiptMoney(null, null)).toBeNull();
+    expect(formatReceiptMoney(null, "USD")).toBeNull();
   });
 });
 

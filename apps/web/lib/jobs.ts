@@ -2,6 +2,7 @@ import "server-only";
 import {
   drainOnce,
   JOB_REGISTRY,
+  scheduleBackupCheck,
   scheduleMaintenance,
   scheduleFileSizeBackfill,
   scheduleRecheck,
@@ -104,7 +105,12 @@ const DRAIN_CONCURRENCY = 3;
  */
 export const drainQueue = (context: WideEventFields) =>
   Effect.zipRight(
-    Effect.all([scheduleMaintenance(), scheduleRecheck(), scheduleFileSizeBackfill()]),
+    Effect.all([
+      scheduleMaintenance(),
+      scheduleBackupCheck(),
+      scheduleRecheck(),
+      scheduleFileSizeBackfill(),
+    ]),
     drainOnce({
       worker: workerId(),
       registry: JOB_REGISTRY,

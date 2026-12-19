@@ -7,12 +7,12 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "build": "bun check",
+    "typecheck": "bun check"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1157.0",
-    "@aws-sdk/s3-request-presigner": "3.1157.0"
+    "@aws-sdk/client-s3": "3.1180.0",
+    "@aws-sdk/s3-request-presigner": "3.1180.0"
   },
   "devDependencies": {
     "@types/node": "25.9.1",

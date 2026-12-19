@@ -1,5 +1,5 @@
 import { sql } from "@receipt-ocr/db";
-import { Effect } from "effect";
+import { Clock, Effect, Either } from "effect";
 import { z } from "zod";
 import { clearProviderTokens } from "../../account-security";
 import {
@@ -7,7 +7,9 @@ import {
   purgeExpiredSessions,
   purgeInvitations,
   purgeStepUpEvents,
+  purgeVerifications,
 } from "../../retention";
+import type { DbError } from "../../errors";
 import { Db } from "../../services";
 import { purgeRateLimits } from "../../workspace";
 import { purgeStepUpCodes } from "../../step-up/store";
@@ -27,6 +29,13 @@ const MAINTENANCE_PURGE_MAX_ATTEMPTS = 5;
 export const PURGE_BATCH = 500;
 /** Batches per run. Anything left waits for the next day's run. */
 const PURGE_MAX_BATCHES = 20;
+/**
+ * No batch starts after this much of the run. One batch can take the client's 15 s query timeout,
+ * so the run ends within about 45 s: inside the drain route's 60 s and the 120 s lease.
+ */
+export const PURGE_BUDGET_MS = 30_000;
+/** Tables in a row that may fail before the run stops: past that the database is likely down. */
+const PURGE_MAX_FAILED_IN_A_ROW = 2;
 
 const maintenancePurgePayload = z.object({});
 type MaintenancePurgePayload = z.infer<typeof maintenancePurgePayload>;
@@ -80,17 +89,43 @@ const queueOrphanSweep = Effect.flatMap(Db, ({ use }) =>
   }),
 );
 
-/** Runs one table's purge until a batch comes back short or the run's batch budget is spent. */
-const inBatches = <E, R>(purge: (limit: number) => Effect.Effect<number, E, R>) =>
+/**
+ * Runs one table's purge until a batch comes back short, the batch budget is spent or `deadline`
+ * (epoch ms) has passed. A failed batch ends this table's purge and is returned with the rows deleted
+ * before it.
+ */
+const inBatches = <R>(
+  purge: (limit: number) => Effect.Effect<number, DbError, R>,
+  deadline: number,
+) =>
   Effect.gen(function* () {
-    let total = 0;
+    let deleted = 0;
     for (let batch = 0; batch < PURGE_MAX_BATCHES; batch++) {
-      const deleted = yield* purge(PURGE_BATCH);
-      total += deleted;
-      if (deleted < PURGE_BATCH) break;
+      if ((yield* Clock.currentTimeMillis) >= deadline) break;
+      const result = yield* Effect.either(purge(PURGE_BATCH));
+      if (Either.isLeft(result)) return { deleted, error: result.left };
+      deleted += result.right;
+      if (result.right < PURGE_BATCH) break;
     }
-    return total;
+    return { deleted, error: undefined };
   });
+
+/** In run order; the keys name the tables in the run's `counts` and `failed_tables`. */
+const PURGES = {
+  support_messages: purgeSupportMessages,
+  step_up_codes: purgeStepUpCodes,
+  jobs_succeeded: (n: number) => purgeFinishedJobs("succeeded", n),
+  jobs_failed: (n: number) => purgeFinishedJobs("failed", n),
+  sessions: purgeExpiredSessions,
+  step_up_events: purgeStepUpEvents,
+  invitations: purgeInvitations,
+  verifications: purgeVerifications,
+  admin_audit_log: purgeAdminAuditLog,
+  rate_limits: purgeRateLimits,
+  provider_tokens: clearProviderTokens,
+} satisfies Record<string, (limit: number) => Effect.Effect<number, DbError, Db>>;
+
+type PurgeTable = keyof typeof PURGES;
 
 /** Deletes data past its retention period, in batches; a retry after a partial run is safe. */
 export const maintenancePurge: JobDefinition<MaintenancePurgePayload, Db> = {
@@ -100,25 +135,38 @@ export const maintenancePurge: JobDefinition<MaintenancePurgePayload, Db> = {
   leaseSeconds: 120,
   backoff: { baseMs: 60_000, capMs: 60 * 60_000 },
 
-  run: () =>
+  run: (_payload, { job, attempt }) =>
     Effect.gen(function* () {
-      const deleted = {
-        support_messages: yield* inBatches(purgeSupportMessages),
-        step_up_codes: yield* inBatches(purgeStepUpCodes),
-        jobs_succeeded: yield* inBatches((n) => purgeFinishedJobs("succeeded", n)),
-        jobs_failed: yield* inBatches((n) => purgeFinishedJobs("failed", n)),
-        sessions: yield* inBatches(purgeExpiredSessions),
-        step_up_events: yield* inBatches(purgeStepUpEvents),
-        invitations: yield* inBatches(purgeInvitations),
-        admin_audit_log: yield* inBatches(purgeAdminAuditLog),
-        rate_limits: yield* inBatches(purgeRateLimits),
-        provider_tokens: yield* inBatches(clearProviderTokens),
-      };
+      const deadline = (yield* Clock.currentTimeMillis) + PURGE_BUDGET_MS;
+      const deleted: Partial<Record<PurgeTable, number>> = {};
+      const failed: PurgeTable[] = [];
+      let failedInARow = 0;
+      let firstError: DbError | undefined;
+      // A table that fails (a batch past the statement timeout) doesn't stop the tables after it, but
+      // failures in a row (the database is down) or the time budget do. Tables not run are missing
+      // from `counts`; the retry runs them.
+      for (const table of Object.keys(PURGES) as PurgeTable[]) {
+        if (failedInARow >= PURGE_MAX_FAILED_IN_A_ROW) break;
+        if ((yield* Clock.currentTimeMillis) >= deadline) break;
+        const result = yield* inBatches(PURGES[table], deadline);
+        deleted[table] = result.deleted;
+        if (result.error) {
+          failed.push(table);
+          failedInARow++;
+          firstError ??= result.error;
+        } else {
+          failedInARow = 0;
+        }
+      }
       yield* annotateEvent({
         count: Object.values(deleted).reduce((sum, n) => sum + n, 0),
         counts: deleted,
+        ...(failed.length > 0 && { failed_tables: failed }),
       });
-      yield* queueOrphanSweep;
+      // Once a day: on the attempt that succeeds, or on the last one if none does.
+      if (!firstError || attempt >= job.maxAttempts) yield* queueOrphanSweep;
+      // Failing after the other tables ran lets the retry redo the failed ones; every purge is safe to repeat.
+      if (firstError) return yield* Effect.fail(firstError);
       return deleted;
     }).pipe(
       Effect.catchTag("DbError", (error) =>

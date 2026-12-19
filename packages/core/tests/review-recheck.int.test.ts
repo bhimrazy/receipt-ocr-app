@@ -142,7 +142,11 @@ describe.skipIf(!enabled)("possible duplicates and the recheck job", () => {
     const coffee = bill({ merchant: "Blue Bottle Coffee", total: 185 });
     const cup = await receipt(a, coffee);
     const again = await receipt(a, { ...coffee, merchant: "blue-bottle coffee" });
-    const otherDay = await receipt(a, { ...coffee, receiptDate: "2026-10-13", dates: [] });
+    const otherDay = await receipt(a, {
+      ...coffee,
+      receiptDate: "2026-10-13",
+      dates: [{ text: "2026-10-13", label: "Date", calendar: null, role: "transaction" }],
+    });
     expect(await reasons(a, cup)).not.toContain("possible_duplicate");
     expect(await reasons(a, again)).toContain("possible_duplicate");
     expect(await reasons(a, otherDay)).not.toContain("possible_duplicate");

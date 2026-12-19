@@ -10,26 +10,29 @@
     "./telemetry/otlp": "./src/telemetry/otlp.ts",
     "./upload-limits": "./src/upload-limits.ts",
     "./group-rules": "./src/group-rules.ts",
+    "./interest": "./src/interest.ts",
     "./receipt-fields": "./src/receipt-fields.ts",
     "./review-reasons": "./src/review-reasons.ts",
     "./extraction-fields": "./src/extraction-fields.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit",
-    "test:int": "vitest run --root ../.. --project int packages/core/"
+    "build": "bun check",
+    "typecheck": "bun check",
+    "test:int": "vitest run --root ../.. --project int packages/core/",
+    "backup:run": "bun src/backups/cli.ts"
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/exporter-logs-otlp-http": "0.300.0",
-    "@opentelemetry/exporter-logs-otlp-proto": "0.300.0",
-    "@opentelemetry/resources": "3.0.0",
-    "@opentelemetry/sdk-logs": "3.0.0",
+    "@opentelemetry/exporter-logs-otlp-http": "0.301.2",
+    "@opentelemetry/exporter-logs-otlp-proto": "0.301.2",
+    "@opentelemetry/resources": "3.1.1",
+    "@opentelemetry/sdk-logs": "3.1.1",
     "@receipt-ocr/ai": "workspace:0.0.0",
     "@receipt-ocr/calendar": "workspace:0.0.0",
     "@receipt-ocr/db": "workspace:0.0.0",
     "@receipt-ocr/email": "workspace:0.0.0",
     "@receipt-ocr/storage": "workspace:0.0.0",
+    "age-encryption": "0.3.1",
     "effect": "3.22.4",
     "zod": "4.6.7"
   },

@@ -110,9 +110,11 @@ the description. The repository is public, so use test data only: no real receip
 
 Until launch, Vercel previews deploy only for PRs labelled `preview` (the free plan's 100 deployments a day are shared
 with production). When a PR with a visible change (UI, copy, flows) is ready for review and CI is green, add the label
-once: `gh pr edit <number> --add-label preview`. It deploys once; later pushes don't. After a fix round the owner needs
+once: `gh pr edit <number> --add-label preview`. It deploys once; later pushes don't. When the bot comments the
+URL, put it in the description's **Preview:** line, linked to the pages to review. After a fix round the owner needs
 to see, re-add it (`--remove-label` then `--add-label`); otherwise leave it. Don't add it to docs, CI, test or
 backend-only PRs.
+Never add the `preview` label to a Dependabot PR.
 
 ## Validation
 

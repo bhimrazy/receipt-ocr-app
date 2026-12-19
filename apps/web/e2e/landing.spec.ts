@@ -23,7 +23,9 @@ test.describe("on a phone", () => {
     const signIn = header(page).getByRole("link", { name: "Sign in", exact: true });
     await expect(signIn).toBeVisible();
     await expect(header(page).getByRole("link", { name: "Start free" })).toBeVisible();
-    expect((await signIn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const signInBox = (await signIn.boundingBox())!;
+    expect(signInBox.height).toBeGreaterThanOrEqual(44);
+    expect(signInBox.width).toBeGreaterThanOrEqual(44);
     // The header is fixed, so an overflow wouldn't scroll the page: check the last control instead.
     const bar = (await header(page).locator("> div").boundingBox())!;
     const menu = (await page.getByRole("button", { name: "Open menu" }).boundingBox())!;
@@ -37,23 +39,100 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(/\/sign-in/);
   });
 
-  test("the product preview is a phone screen with no web address", async ({ page }) => {
+  test("the chat launcher stays off the hero's example and returns past it", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("Whole Foods Market").first()).toBeVisible();
-    await expect(page.getByText(/receiptocr\.app|\.com\//)).toHaveCount(0);
+    const launcher = page.locator('button[aria-label="Contact support"]');
+    // The wrapper fades; the button itself keeps opacity 1.
+    const corner = launcher.locator("..");
+    await expect(launcher).toHaveAttribute("inert");
+    await expect(corner).toHaveCSS("opacity", "0");
+
+    await page.locator("#how").scrollIntoViewIfNeeded();
+    await expect(launcher).not.toHaveAttribute("inert");
+    await expect(corner).toHaveCSS("opacity", "1");
+    await launcher.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+
+    // An open panel stays put when the hero comes back into view.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.locator('button[aria-label="Close support"]')).not.toHaveAttribute("inert");
   });
 
   for (const width of [375, 390, 430]) {
-    test(`at ${width} px the preview is large and centred`, async ({ page }) => {
+    test(`at ${width} px the hero fits, with full-width buttons and the example below`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
-      const phone = page.locator("[data-preview='phone'] > div");
-      await phone.scrollIntoViewIfNeeded();
-      const frame = (await phone.boundingBox())!;
-      expect(frame.width).toBeGreaterThanOrEqual(Math.min(320, width * 0.8));
-      expect(Math.abs(frame.x - (width - frame.x - frame.width))).toBeLessThanOrEqual(1);
+      const start = page.locator("main").getByRole("link", { name: "Start free" }).first();
+      const box = (await start.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(width - 2 * 20 - 1);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBe(0);
     });
   }
+});
+
+test("the hero names the job and reads its example as one caption, with invented merchants", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Receipts in. Spreadsheet out.");
+  await expect(
+    page.locator("main").getByRole("link", { name: "Start free" }).first(),
+  ).toHaveAttribute("href", "/sign-up");
+  const example = page.getByRole("figure", { name: /Example: a receipt photo/ });
+  await expect(example).toBeVisible();
+  // The example's fields are not announced or focusable as if they were the visitor's data.
+  await expect(example.locator("> [aria-hidden=true]")).toHaveCount(1);
+  await expect(example.locator("a, button, [tabindex]")).toHaveCount(0);
+  await expect(page.getByText("Blue Door Bistro", { exact: true }).first()).toBeVisible();
+  expect(await page.locator("body").innerText()).not.toMatch(/Whole Foods|Starbucks|Shell/);
+
+  const checked = page.getByRole("region", { name: /second look/ });
+  await expect(
+    checked.getByText(/The amounts add up to \$23\.60, but the total says \$26\.30/),
+  ).toBeVisible();
+  await expect(checked.getByRole("link", { name: "Source on GitHub" })).toHaveAttribute(
+    "href",
+    /^https:\/\/github\.com\//,
+  );
+  await expect(checked).not.toContainText(/open source/i);
+});
+
+test("on a wide screen the chat launcher shows beside the hero", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const launcher = page.getByRole("button", { name: "Contact support" });
+  await expect(launcher).toBeVisible();
+  await expect(launcher).not.toHaveAttribute("inert");
+  await expect(launcher.locator("..")).toHaveCSS("opacity", "1");
+});
+
+test("the first Tab offers a skip link that moves focus past the header", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Skip to content" });
+  await expect(skip).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main-content")).toBeFocused();
+});
+
+test("the header links come in the order of the sections on the page", async ({ page }) => {
+  await page.goto("/");
+  const hrefs = await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link")
+    .evaluateAll((links) => links.map((link) => link.getAttribute("href")!));
+  const tops = await page.evaluate(
+    (ids) => ids.map((id) => document.querySelector(id)!.getBoundingClientRect().top),
+    hrefs,
+  );
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
 });
 
 test("a stale hint without a session lands on sign-in and is cleared", async ({

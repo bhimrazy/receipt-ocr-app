@@ -77,6 +77,8 @@ export const session = pgTable(
   (table) => [
     uniqueIndex("session_token_idx").on(table.token),
     index("session_user_id_idx").on(table.userId),
+    // The daily purge of expired sessions.
+    index("session_expires_at_idx").on(table.expiresAt),
   ],
 ).enableRLS();
 
@@ -118,7 +120,11 @@ export const verification = pgTable(
       .defaultNow()
       .$onUpdate(() => new Date()),
   },
-  (table) => [index("verification_identifier_idx").on(table.identifier)],
+  (table) => [
+    index("verification_identifier_idx").on(table.identifier),
+    // The daily purge of expired rows.
+    index("verification_expires_at_idx").on(table.expiresAt),
+  ],
 ).enableRLS();
 
 export const organization = pgTable(
@@ -175,6 +181,8 @@ export const invitation = pgTable(
     index("invitation_email_idx").on(table.email),
     // The cascade when the inviter's account is deleted.
     index("invitation_inviter_id_idx").on(table.inviterId),
+    // The daily purge, 30 days past expiry.
+    index("invitation_expires_at_idx").on(table.expiresAt),
   ],
 ).enableRLS();
 

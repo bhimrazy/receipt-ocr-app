@@ -203,7 +203,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       // different bill, so none is a possible duplicate of another.
       const extraction = {
         ...FIXTURE_RECEIPTS[0]!,
-        dates: [],
+        dates: undefined,
         receiptDate,
         currency,
         merchant: `Bill ${++bills}`,
@@ -224,7 +224,14 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       receiptDate: "2023-07-25",
       receiptDateCalendar: "bikram-sambat",
     });
-    expect((await complete(null, "US$"))?.currency).toBeNull();
+    const unread = await complete(null, "US$");
+    expect(unread?.currency).toBeNull();
+    // Listed and exported as not read, not as the column's USD default.
+    const listed = await repo((r) => r.list(c, {}, { limit: 50, offset: 0 }));
+    expect(listed.rows.find((summary) => summary.id === unread!.id)?.currency).toBeNull();
+    const pending = await run(ingestUpload({ scope: c, fileName: "p.jpg", body: JPEG, limits }));
+    await dropJob(pending.receipt.id);
+    expect(pending.receipt.currency).toBeNull();
 
     const row = await complete("2026-01-31", "USD");
     const id = row!.id;
@@ -563,6 +570,37 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     const again = await edit();
     expect(Exit.isFailure(again) && JSON.stringify(again.cause)).toContain("Conflict");
     await run(deleteReceipt({ receiptId: reading, scope: a }));
+  });
+
+  it("status: the poll's columns, scoped to the workspace, stale like get", async () => {
+    const status = (id: string, scope: typeof a) =>
+      run(Effect.flatMap(ReceiptRepo, (r) => r.status(id, scope)));
+    const full = await run(Effect.flatMap(ReceiptRepo, (r) => r.get(receiptId, a)));
+    const polled = await status(receiptId, a);
+    expect(polled).toEqual({
+      id: full!.id,
+      status: full!.status,
+      merchant: full!.merchant,
+      total: full!.total,
+      errorMessage: full!.errorMessage,
+      updatedAt: full!.updatedAt,
+    });
+    expect(await status(receiptId, b)).toBeNull();
+    expect(await status("not-a-uuid", a)).toBeNull();
+
+    const stuck = (
+      await run(ingestUpload({ scope: a, fileName: "poll-stuck.jpg", body: JPEG, limits }))
+    ).receipt.id;
+    await db((d) =>
+      d
+        .update(receipts)
+        .set({ updatedAt: new Date(Date.now() - STALE_AFTER_MS - 1000) })
+        .where(eq(receipts.id, stuck)),
+    );
+    expect((await status(stuck, a))?.status).toBe("processing");
+    await dropJob(stuck);
+    expect(await status(stuck, a)).toMatchObject({ status: "failed" });
+    await run(deleteReceipt({ receiptId: stuck, scope: a }));
   });
 
   it("L3: a non-UUID receipt id is simply not found", async () => {

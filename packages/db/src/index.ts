@@ -111,7 +111,7 @@ export const receipts = pgTable(
      */
     receiptDateCalendar: text("receipt_date_calendar"),
     category: text("category"),
-    /** ISO 4217, upper case. Null = not read; readers show it as USD. */
+    /** ISO 4217, upper case. Null = not read: amounts show without a symbol. Inserts set null, not this default. */
     currency: text("currency").default("USD"),
     subtotal: numeric("subtotal", { precision: 12, scale: 2 }),
     tax: numeric("tax", { precision: 12, scale: 2 }),
@@ -502,6 +502,73 @@ export const appSettings = pgTable("app_settings", {
   updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
 }).enableRLS();
 
+export const BACKUP_TRIGGERS = ["schedule", "manual"] as const;
+export const BACKUP_TIERS = ["daily", "weekly", "monthly", "manual"] as const;
+export const BACKUP_STATUSES = ["requested", "running", "succeeded", "failed"] as const;
+export const BACKUP_DRILL_RESULTS = ["passed", "failed"] as const;
+
+const inList = (values: readonly string[]) =>
+  sql.raw(`(${values.map((value) => `'${value}'`).join(", ")})`);
+
+/**
+ * One database backup attempt. The app inserts `requested` rows (Back up now); the backup runner
+ * (role `backup_runner`, which may write only this table) inserts scheduled runs and records each
+ * run's progress. Rows stay after the object expires or is deleted, as the history.
+ */
+export const backupRuns = pgTable(
+  "backup_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    trigger: text("trigger", { enum: BACKUP_TRIGGERS }).notNull(),
+    tier: text("tier", { enum: BACKUP_TIERS }).notNull(),
+    status: text("status", { enum: BACKUP_STATUSES }).notNull(),
+    /** The admin who pressed Back up now; null for scheduled runs. */
+    requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** The CI run that did the work, for its log. */
+    runnerUrl: text("runner_url"),
+    objectKey: text("object_key"),
+    dumpBytes: bigint("dump_bytes", { mode: "number" }),
+    encryptedBytes: bigint("encrypted_bytes", { mode: "number" }),
+    dumpSha256: text("dump_sha256"),
+    encryptedSha256: text("encrypted_sha256"),
+    tableCount: integer("table_count"),
+    migrationCount: integer("migration_count"),
+    /** `server_version_num` of the source, e.g. 170006. */
+    postgresVersion: integer("postgres_version"),
+    drillResult: text("drill_result", { enum: BACKUP_DRILL_RESULTS }),
+    /** The stage a failed run stopped at (`dump`, `upload`, `drill`), and a short code for why. */
+    failedStage: text("failed_stage"),
+    errorCode: text("error_code"),
+    /** When the bucket's lifecycle rule removes the object, and until when its lock blocks a delete. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    index("backup_runs_requested_at_idx").on(table.requestedAt),
+    // At most one run in flight, so Back up now and the schedule never overlap.
+    uniqueIndex("backup_runs_one_live_idx")
+      .on(sql`(true)`)
+      .where(sql`status in ('requested', 'running')`),
+    // The set-nulls when an admin's account is deleted.
+    index("backup_runs_requested_by_idx").on(table.requestedBy),
+    index("backup_runs_deleted_by_idx").on(table.deletedBy),
+    check("backup_runs_trigger_check", sql`trigger in ${inList(BACKUP_TRIGGERS)}`),
+    check("backup_runs_tier_check", sql`tier in ${inList(BACKUP_TIERS)}`),
+    check("backup_runs_status_check", sql`status in ${inList(BACKUP_STATUSES)}`),
+    check("backup_runs_drill_result_check", sql`drill_result in ${inList(BACKUP_DRILL_RESULTS)}`),
+    // Codes from the runner's own vocabulary, never a message (messages can carry hosts).
+    check(
+      "backup_runs_codes_check",
+      sql`failed_stage ~ '^[a-z_]{1,30}$' and error_code ~ '^[a-z0-9_.-]{1,60}$'`,
+    ),
+  ],
+).enableRLS();
+
 /**
  * A named collection of receipts in a workspace ("Berlin trip", "Taxes 2026").
  * Names are unique per workspace ignoring case; `color` is a palette key
@@ -523,6 +590,10 @@ export const receiptGroups = pgTable(
   },
   (table) => [
     uniqueIndex("receipt_groups_org_name_idx").on(table.organizationId, sql`lower(${table.name})`),
+    // The set-null when the creator's account is deleted.
+    index("receipt_groups_created_by_idx")
+      .on(table.createdBy)
+      .where(sql`created_by is not null`),
   ],
 ).enableRLS();
 
@@ -547,6 +618,10 @@ export const receiptGroupMembers = pgTable(
     primaryKey({ columns: [table.groupId, table.receiptId] }),
     // Groups of a receipt, the History filter, and the cascade on receipt delete.
     index("receipt_group_members_receipt_id_idx").on(table.receiptId),
+    // The set-null when the account that grouped the receipt is deleted.
+    index("receipt_group_members_added_by_idx")
+      .on(table.addedBy)
+      .where(sql`added_by is not null`),
   ],
 ).enableRLS();
 
@@ -611,6 +686,10 @@ export const billingSubscriptions = pgTable(
       table.providerSubscriptionId,
     ),
     index("billing_subscriptions_org_idx").on(table.organizationId),
+    // The set-null when the buyer's account is deleted.
+    index("billing_subscriptions_user_id_idx")
+      .on(table.userId)
+      .where(sql`user_id is not null`),
     check(
       "billing_subscriptions_status_check",
       sql.raw(`status in (${BILLING_STATUSES.map((s) => `'${s}'`).join(", ")})`),
@@ -775,7 +854,11 @@ export const stepUpEvents = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    sessionId: text("session_id").references(() => session.id, { onDelete: "set null" }),
+    /**
+     * The session the check ran in, as a plain audit value: no foreign key, because backups leave
+     * session data out and a restore must not trip over these rows.
+     */
+    sessionId: text("session_id"),
     /** What asked for the check, e.g. `account.delete`, `admin.user.ban`. */
     action: text("action").notNull(),
     method: text("method").notNull(), // totp | backup_code | passkey | email
@@ -787,6 +870,8 @@ export const stepUpEvents = pgTable(
   },
   (table) => [
     index("step_up_events_user_created_idx").on(table.userId, table.createdAt),
+    // The 90-day purge; the index above leads with user_id, so it can't serve this range.
+    index("step_up_events_created_at_idx").on(table.createdAt),
     check(
       "step_up_events_method_check",
       sql`method in ('totp', 'backup_code', 'passkey', 'email')`,
@@ -833,6 +918,7 @@ export const schema = {
   jobControls,
   adminAuditLog,
   appSettings,
+  backupRuns,
   receiptGroups,
   receiptGroupMembers,
   stepUpEvents,
@@ -942,11 +1028,15 @@ export function tlsOptions(connectionString: string, ca = process.env.DATABASE_S
 /** A pg pool with this app's limits and timeouts; `createDb` is the one caller outside tests. */
 export function createPool(
   connectionString: string,
-  { max = MAX_CONNECTIONS, queryTimeoutMs = QUERY_TIMEOUT_MS } = {},
+  {
+    max = MAX_CONNECTIONS,
+    queryTimeoutMs = QUERY_TIMEOUT_MS,
+    sslCa,
+  }: { max?: number; queryTimeoutMs?: number; sslCa?: string } = {},
 ) {
   const pool = new pg.Pool({
     Client: TimeoutClosingClient,
-    ...tlsOptions(connectionString),
+    ...tlsOptions(connectionString, sslCa ?? process.env.DATABASE_SSL_CA),
     max,
     idleTimeoutMillis: 20_000,
     // Also bounds the wait for a free client when all `max` are busy.
@@ -960,10 +1050,11 @@ export function createPool(
   return pool;
 }
 
-export function createDb(databaseUrl: string) {
+/** `options` apply when the pool is first made for this URL (a CLI's own limits); later calls share it. */
+export function createDb(databaseUrl: string, options?: Parameters<typeof createPool>[1]) {
   const cached = pools.get(databaseUrl);
   if (cached) return cached;
-  const db = drizzle(createPool(databaseUrl), { schema });
+  const db = drizzle(createPool(databaseUrl, options), { schema });
   pools.set(databaseUrl, db);
   return db;
 }

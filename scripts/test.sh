@@ -49,6 +49,9 @@ export BETTER_AUTH_SECRET="local-test-secret-not-for-production-000000"
 export GOOGLE_GENERATIVE_AI_API_KEY="dummy-local"
 export S3_ENDPOINT="http://localhost:$s3_port" S3_REGION=us-east-1 S3_BUCKET=receipt-ocr
 export S3_ACCESS_KEY_ID=rustfsadmin S3_SECRET_ACCESS_KEY=rustfsadmin S3_FORCE_PATH_STYLE=true
+# Match CI's e2e: the backup bucket on RustFS, no GitHub token.
+export BACKUP_S3_ENDPOINT="$S3_ENDPOINT" BACKUP_S3_REGION=us-east-1 BACKUP_S3_BUCKET=receipt-ocr
+export BACKUP_S3_ACCESS_KEY_ID=rustfsadmin BACKUP_S3_SECRET_ACCESS_KEY=rustfsadmin
 # Match CI's e2e env: no mailer locally, fixture OCR, per-client rate limits.
 export AUTH_REQUIRE_EMAIL_VERIFICATION=false OCR_PROVIDER=fixture E2E_UPLOAD=1 TRUSTED_IP_HEADERS=x-forwarded-for
 # The signed-out receipt-to-CSV page is off in production builds until launch; e2e covers it on.
@@ -82,6 +85,7 @@ if [ "$turnstile" = 1 ]; then
   export NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA
   # Shows the product-updates form; without a mailer nothing is sent.
   export RESEND_NEWSLETTER_SEGMENT_ID=e2e-segment
+  export RESEND_ON_DEVICE_SEGMENT_ID=e2e-on-device-segment
   bun run build
   trap 'stop_server; cleanup' EXIT
   # pass: Cloudflare's always-passing secret; fail: its always-rejecting one.

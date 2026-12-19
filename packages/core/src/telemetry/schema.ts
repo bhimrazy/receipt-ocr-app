@@ -159,6 +159,19 @@ export const EVENT_SCHEMA = {
       ms: "int",
     },
   },
+  /** On-device upright check from the review sheet; client-reported, checked against our own values. */
+  upright: {
+    group: {
+      /** `turned`, `upright`, `unsure` (left as taken), `late` (a turn found after the photo was edited or sent) or `failed`. */
+      decision: "token",
+      /** Clockwise quarter turn the check found: 0, 90, 180 or 270 (0 unless it was sure). */
+      turn: "int",
+      /** The photo was sent at another turn than the check left it at: the user turned it. */
+      changed: "bool",
+      /** Time the check took on the device, ms. */
+      ms: "int",
+    },
+  },
   /** A named action (admin action, auth endpoint). */
   action: "token",
   /** A short qualifier for events that need one (job kind, settings key). */
@@ -206,7 +219,17 @@ export const EVENT_SCHEMA = {
       extended_budget: "bool",
       confidence: "number",
       items_count: "int",
+      /**
+       * How many times the most repeated block of item lines repeats back to back (`repeatedItemRun`), when two or more;
+       * `repeated_items` is flagged from `REPEATED_ITEMS_LIMIT`. A count, no item text.
+       */
+      repeated_items: "int",
       failure_kind: "token",
+      /**
+       * The AI SDK finish reason of the last call that ended unfinished (`length`, `content-filter`,
+       * `error`, `other`, `interrupted`); unset when every call finished. A closed set, no PII.
+       */
+      stop_reason: "token",
     },
   },
   /** Per-step durations: `storage.put`, `db.insert`, `storage.get`, `ai.extract`, `db.complete`. */
@@ -288,6 +311,51 @@ export const EVENT_SCHEMA = {
     },
   },
 
+  /**
+   * A database backup: the runner's `backup.run`, the `backup.check` job and the admin actions. Ids,
+   * our own codes, sizes and counts of tables only; never row counts, hosts, keys or object names.
+   */
+  backup: {
+    group: {
+      run_id: "uuid",
+      /** `schedule` or `manual`. */
+      trigger: "token",
+      /** `daily`, `weekly`, `monthly` or `manual`. */
+      tier: "token",
+      /**
+       * `backup.run`: `succeeded`, `failed`, or why it made no copy (`schedule_off`, `in_flight`).
+       * `backup.check` and `backup.overdue`: the health, `off`, `never`, `ok` or `overdue`.
+       */
+      outcome: "token",
+      /** The stage a run failed at (`dump`, `upload`, `drill`). */
+      stage: "token",
+      dump_bytes: "int",
+      encrypted_bytes: "int",
+      /** Tables in the dump. */
+      tables: "int",
+      /** `backup.check`: hours since the newest good backup finished. */
+      hours_since_success: "number",
+    },
+  },
+
+  /**
+   * `interest.answer`: an anonymous answer to a product question, set only when the request
+   * succeeds. Our own codes, each checked against a closed list in `interest.ts`; never a user
+   * or workspace id, and no free text.
+   */
+  interest: {
+    group: {
+      /** Which question and copy version: `on_device_v1`. */
+      question: "token",
+      /** `required`, `pay_or_switch`, `nice` or `not_important`. */
+      answer: "token",
+      /** The optional follow-up: `offline`, `device_only`, `no_ai_provider` or `rules`. */
+      reason: "token",
+      /** The page it was answered on: `pricing`. */
+      surface: "token",
+    },
+  },
+
   error: { group: ERROR_FIELDS },
   /** Names of problems logged while this unit ran (`receipt.calls_not_recorded`). */
   notices: "tokens",
@@ -295,6 +363,8 @@ export const EVENT_SCHEMA = {
   // Event-specific
   checks: "token_map",
   counts: "number_map",
+  /** maintenance.purge: the tables whose purge failed this run (`sessions`, `verifications`). */
+  failed_tables: "tokens",
   topic: "token",
   message_length: "int",
   delivered: "bool",
@@ -309,6 +379,8 @@ export const EVENT_SCHEMA = {
   storage_keys: "tokens",
   /** Newsletter routes: the step and its result (`confirm_sent`, `confirmed`, `expired`). No address. */
   newsletter: "token",
+  /** Newsletter routes: which list, `product_updates` or `on_device`. */
+  newsletter_list: "token",
   /** CSP reports: the directive and the blocked host or keyword only. */
   violations: { list: { directive: "token", blocked: "token" } },
 } as const satisfies FieldSpec;

@@ -1,4 +1,5 @@
-import { operationsOverview, OPS_RANGES, type OpsOverview } from "@receipt-ocr/core";
+import { backupStatus, operationsOverview, OPS_RANGES, type OpsOverview } from "@receipt-ocr/core";
+import { Effect } from "effect";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cache } from "react";
@@ -27,6 +28,7 @@ import {
 } from "@/components/admin/ops/format";
 import { OTHER, SERIES, seriesColor } from "@/components/admin/ops/palette";
 import { QueueAlarms, QueuePanel } from "@/components/admin/ops/queue-panel";
+import { BackupAlarm } from "@/components/admin/backup-status";
 import { RangeSwitcher } from "@/components/admin/ops/range-switcher";
 import { TelemetryLinks } from "@/components/admin/ops/telemetry-links";
 import { AdminPageHeader, AdminSection } from "@/components/admin/page-header";
@@ -218,7 +220,11 @@ export default async function AdminOperationsPage({
     range: Array.isArray(raw.range) ? raw.range[0] : raw.range,
     compare: Array.isArray(raw.compare) ? raw.compare[0] : raw.compare,
   });
-  const data = await load(range, compare);
+  const [data, backups] = await Promise.all([
+    load(range, compare),
+    // The backup alarm is a side note here: if it can't load, the rest of the page still shows.
+    runtime.runPromise(backupStatus().pipe(Effect.orElseSucceed(() => null))),
+  ]);
   const prev = data.previous;
   const reads = data.volume.totals.ok + data.volume.totals.failed + data.volume.totals.inFlight;
   const prevReads = prev
@@ -240,6 +246,7 @@ export default async function AdminOperationsPage({
       </AdminPageHeader>
 
       <QueueAlarms queue={data.queue} />
+      {backups ? <BackupAlarm now={new Date()} status={backups} /> : null}
 
       <dl className="sr-only">
         <dt>Range</dt>

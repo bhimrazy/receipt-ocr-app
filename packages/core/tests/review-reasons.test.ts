@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   editedReasons,
   isDateReason,
+  REPEATED_ITEMS_LIMIT,
   lineNeedsCheck,
   recheckedReasons,
+  repeatedItemRun,
   reviewReasons,
   withLineChecks,
   totalsMismatch,
@@ -93,6 +95,12 @@ describe("reviewReasons", () => {
     ).toEqual(["no_merchant", "no_date", "no_total", "no_currency"]);
   });
 
+  it("flags a zero total, which a model may write for one it couldn't read", () => {
+    expect(reviewReasons(fields({ total: "0" }))).toEqual(["zero_total"]);
+    expect(reviewReasons(fields({ total: "0.00", subtotal: "0.00" }))).toEqual(["zero_total"]);
+    expect(reviewReasons(fields({ total: "0.01", subtotal: "0.01" }))).toEqual([]);
+  });
+
   it("adds a totals mismatch", () => {
     expect(reviewReasons(fields({ lines: ["10.00"], total: "12.00" }))).toEqual([
       "totals_mismatch",
@@ -145,6 +153,12 @@ describe("editedReasons", () => {
       ["no_merchant", "totals_mismatch"],
     );
     expect(editedReasons(["no_merchant"], base, new Set(["merchant"]))).toEqual([]);
+  });
+
+  it("clears zero_total once a person sets the total, and keeps it when they set it to zero", () => {
+    expect(editedReasons(["zero_total"], base, new Set(["total"]))).toEqual([]);
+    const zero = fields({ total: "0.00", subtotal: "0.00" });
+    expect(editedReasons(["zero_total"], zero, new Set(["total"]))).toEqual(["zero_total"]);
   });
 
   it("adds nothing for fields the edit didn't touch, so an old receipt isn't newly flagged", () => {
@@ -281,5 +295,53 @@ describe("recheckedReasons", () => {
         true,
       ),
     ).toEqual(once);
+  });
+
+  it("keeps repeated_items, which only a new read can change", () => {
+    expect(recheckedReasons(["repeated_items"], clean, [], false)).toEqual(["repeated_items"]);
+    expect(recheckedReasons([], clean, [], false)).toEqual([]);
+  });
+});
+
+describe("repeatedItemRun", () => {
+  const line = (name: string, totalPrice: string | null = "1.50") => ({ name, totalPrice });
+  const many = (count: number, make: (i: number) => { name: string; totalPrice: string | null }) =>
+    Array.from({ length: count }, (_, i) => make(i));
+
+  it("is 0 for a list where nothing repeats back to back", () => {
+    expect(repeatedItemRun([])).toBe(0);
+    expect(repeatedItemRun([line("Tea"), line("Coffee"), line("Tea")])).toBe(0);
+  });
+
+  it("counts a line that repeats, ignoring case, spacing and punctuation", () => {
+    const run = [line("Tea"), line("TEA "), line("tea."), line("T e a")];
+    expect(repeatedItemRun([line("Bread", "2.00"), ...run, line("Milk")])).toBe(4);
+  });
+
+  it("does not count the same name at another price, as weighed goods are", () => {
+    expect(repeatedItemRun(many(20, (i) => line("Bananas", `${i + 1}.00`)))).toBe(0);
+  });
+
+  it("counts how often a block of up to four lines repeats", () => {
+    const block = ["Momo", "Tea", "Coke"];
+    expect(repeatedItemRun(many(30, (i) => line(block[i % 3]!)))).toBe(10);
+    expect(repeatedItemRun([line("Momo"), line("Tea"), line("Momo")])).toBe(0);
+    const five = ["A", "B", "C", "D", "E"];
+    expect(repeatedItemRun(many(25, (i) => line(five[i % 5]!)))).toBe(0);
+  });
+
+  it("counts a bottle and its deposit as one repeat, so six of them stay under the limit", () => {
+    const bottles = many(12, (i) => (i % 2 ? line("Pfand", "0.25") : line("Cola", "1.50")));
+    expect(repeatedItemRun(bottles)).toBe(6);
+    expect(repeatedItemRun(bottles)).toBeLessThan(REPEATED_ITEMS_LIMIT);
+  });
+
+  it("keeps vowel signs, so Devanagari names that differ only in them are different lines", () => {
+    expect(repeatedItemRun([line("दाल"), line("दिल"), line("दाल"), line("दिल")])).toBe(2);
+    expect(repeatedItemRun([line("दाल"), line("दिल")])).toBe(0);
+  });
+
+  it("counts empty names at one price as a run", () => {
+    expect(repeatedItemRun(many(15, () => line("", null)))).toBe(15);
   });
 });

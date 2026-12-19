@@ -5,7 +5,7 @@ to "sure". Scope: `apps/web/components/capture/camera-sheet.tsx`, the hand-off t
 addition to `crop-editor.tsx`. Background: [edge detection plan](2026-11-12-edge-detection.md) ("the live outline
 flickers by construction").
 
-> **Changed after the measurement report** (`.research/receipts/benchmarks/crop/detector-improvements.md`, section 4), as built in
+> **Changed after measuring on the owner's private photo set**, as built in
 > [#345](https://github.com/bhimrazy/receipt-ocr-app/pull/345):
 >
 > - Section 3: the values are the measured ones, as durations. Corners follow an EMA with a 489 ms time constant while the new outline

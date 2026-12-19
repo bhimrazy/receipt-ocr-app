@@ -4,11 +4,10 @@ import { quadIoU } from "./quad-iou";
 
 /*
  * Turns the viewfinder's noisy per-check detections into one steady outline. The values are
- * the measured ones from the crop detector report (.research/receipts/benchmarks/crop/
- * detector-improvements.md, section 4): EMA alpha 0.4 and IoU 0.85 at 4 checks a second,
+ * the ones measured on the owner's private photo set: EMA alpha 0.4 and IoU 0.85 at 4 checks a second,
  * a different outline after 2 checks, hide after 2 misses, sure after 3 and dropped after 2.
  * Each is kept as a duration or time constant (those counts at 4 Hz), so the outline behaves
- * the same at the 6 checks a second the camera runs. The report found that keeping the 4 Hz
+ * the same at the 6 checks a second the camera runs. Measurement found that keeping the 4 Hz
  * counts at a higher rate makes the outline jumpier.
  */
 

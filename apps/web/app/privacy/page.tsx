@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
 import { gaMeasurementId, turnstileOn } from "@/lib/consent/env";
-import { newsletterEnabled } from "@/lib/env";
+import { newsletterEnabled, newsletterListEnabled } from "@/lib/env";
 import { logStorageName } from "@/lib/processors";
 import { parsePostHog } from "@/lib/telemetry/posthog-config";
 import { parseSentryDsn } from "@/lib/telemetry/sentry-config";
@@ -22,6 +22,8 @@ const logStorage = logStorageName(
 );
 // Vercel Web Analytics runs only in Vercel builds.
 const pageCounts = process.env.VERCEL === "1";
+// Said only where backups are set up (docs/production-environment.md, Database backups).
+const databaseBackups = Boolean(process.env.BACKUP_S3_BUCKET?.trim());
 
 export default function PrivacyPage() {
   return (
@@ -44,7 +46,13 @@ export default function PrivacyPage() {
                   "Product updates list: only if you ask for it, with the form on the home page or the unticked box at sign-up. Joining takes two steps: we email a link to the address you entered, and it is added to the list only when that link is used (it expires after 48 hours; until then we store nothing). The list holds your email address and whether you are subscribed, kept by our email delivery provider, and is used only to send occasional product updates (a few a year). Every email has an unsubscribe link. Unsubscribing keeps the address on the list marked as unsubscribed, so it isn't mailed again; to have it deleted, write to us through the support button. Having an account doesn't put you on the list.",
                 ]
               : []),
-            "Technical data: a session cookie that keeps you signed in and a few other necessary cookies (all listed in the cookie policy), server logs (such as which request was made, when, and any errors) that we use to run the service and investigate errors, and short-lived counters that limit how often we send account emails and contact-form replies to one address or from one IP address (each holds a one-way hash, not the address itself).",
+            ...(newsletterListEnabled("on_device")
+              ? [
+                  '"Email me if you build it" list: only if you tick that box under the question on the pricing page and enter your address. It joins the same way as the product updates list, is a separate list, and is used only to send one email if we build what the question describes. Your address is never stored or sent with your answer to the question.',
+                ]
+              : []),
+            "Answer to the pricing page question: if you answer the short question about reading receipts on your phone, we record your answer and the page you answered on, not who you are. It is kept only in our server logs, with no account, workspace or IP address.",
+            "Technical data: a session cookie that keeps you signed in and a few other necessary cookies (all listed in the cookie policy), server logs (such as which request was made, when, and any errors) that we use to run the service and investigate errors, and short-lived counters that limit how often we send account emails and contact-form replies to one address or from one IP address, and how often one network can answer the pricing page question (each holds a one-way hash, not the address itself; the pricing one also changes daily).",
           ],
         },
         {
@@ -123,6 +131,11 @@ export default function PrivacyPage() {
             "A workspace invitation is deleted 30 days after it expires, whether it was accepted, declined, cancelled or never answered.",
             "Records of our background tasks, such as sending an email, are deleted 30 days after they finish, or 90 days after they fail or are cancelled. The record that we sent your welcome email is kept while your account exists, so you get it only once. The record that a check of every receipt ran is kept so it runs once; it holds no personal data. The task that sends an automatic reply to the contact form holds your email address and name only until it ends.",
             "We keep a log of actions ReceiptOCR administrators take on accounts and workspaces (who acted, on what, why and from which IP address) for 2 years. Deleting your account doesn't remove entries that name you, either as the administrator who acted or as the account acted on: they keep the email address they were recorded with until the 2 years are up.",
+            ...(databaseBackups
+              ? [
+                  "Backups: we keep encrypted copies of the database (your account, workspaces and receipts' extracted data, not the receipt files or sign-in sessions) in separate storage, to recover from a fault. Most copies are kept for 7 days, weekly ones for 4 weeks and monthly ones for 90 days. Something you delete leaves the app at once and leaves the backups as those copies expire, within 90 days. Until then we don't use it for anything, and if we ever restore a copy we delete again whatever was deleted after it was made.",
+                ]
+              : []),
           ],
         },
         {

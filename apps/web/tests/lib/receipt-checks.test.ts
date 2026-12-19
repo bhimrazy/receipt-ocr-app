@@ -1,6 +1,6 @@
 import type { ReceiptWithItems } from "@receipt-ocr/core";
 import { describe, expect, it } from "vitest";
-import { checksFor } from "@/lib/receipt-checks";
+import { checksFor, shortReason } from "@/lib/receipt-checks";
 
 const receipt = (fields: Partial<ReceiptWithItems> & { lines?: string[] }) => {
   const { lines = [], ...rest } = fields;
@@ -53,9 +53,23 @@ describe("checksFor", () => {
     ]);
   });
 
+  it("asks for a check of a total read as zero", () => {
+    expect(checksFor(receipt({ reviewReasons: ["zero_total"], total: "0.00" }), money)).toEqual([
+      "The total was read as $0.00. Some receipts really are zero; otherwise compare the total with the photo.",
+    ]);
+    expect(shortReason(["zero_total"])).toBe("Total is zero");
+  });
+
   it("explains the legacy low-confidence flag with the score", () => {
     expect(
       checksFor(receipt({ confidence: "0.62", reviewReasons: ["low_confidence"] }), money),
     ).toEqual(["Overall confidence is 62%. Compare the merchant, date and total with the photo."]);
+  });
+
+  it("asks for a check of an item list that repeats", () => {
+    expect(checksFor(receipt({ reviewReasons: ["repeated_items"] }), money)).toEqual([
+      "The same line items are listed many times in a row, which can happen when the photo is misread. Line items can't be edited, so check that the total matches the photo.",
+    ]);
+    expect(shortReason(["repeated_items"])).toBe("Items repeat");
   });
 });

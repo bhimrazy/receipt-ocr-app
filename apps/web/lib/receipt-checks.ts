@@ -28,8 +28,10 @@ const SHORT: Partial<Record<string, string>> = {
   no_merchant: "No merchant",
   no_date: "No date found",
   no_total: "No total",
+  zero_total: "Total is zero",
   no_currency: "No currency",
   totals_mismatch: "Amounts don't add up",
+  repeated_items: "Items repeat",
   date_ambiguous: "Date unclear",
   date_conflict: "Date unclear",
   date_implausible: "Date unclear",
@@ -62,6 +64,8 @@ export function checksFor(receipt: CheckedReceipt, money: (value: string | null)
         return "No date was found.";
       case "no_total":
         return "No total was found.";
+      case "zero_total":
+        return `The total was read as ${money("0.00") ?? "0.00"}. Some receipts really are zero; otherwise compare the total with the ${noun}.`;
       case "no_currency":
         return `No currency was found. Amounts show without a currency symbol until you set it.`;
       case "totals_mismatch": {
@@ -70,6 +74,8 @@ export function checksFor(receipt: CheckedReceipt, money: (value: string | null)
           ? `The amounts don't add up to the total. Check them against the ${noun}.`
           : `The amounts add up to ${money(expected.toFixed(2))}, but the total says ${money(receipt.total)}. Rounding can explain a small gap; otherwise check the numbers against the ${noun}.`;
       }
+      case "repeated_items":
+        return `The same line items are listed many times in a row, which can happen when the ${noun} is misread. Line items can't be edited, so check that the total matches the ${noun}.`;
       case "date_ambiguous":
         return `The date could be read more than one way, or is a long time ago. Check it against the ${noun}.`;
       case "date_conflict":
