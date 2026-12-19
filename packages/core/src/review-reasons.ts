@@ -30,36 +30,37 @@ export const POSSIBLE_DUPLICATE = "possible_duplicate" satisfies ReviewReason;
 export const REPEATED_ITEMS = "repeated_items" satisfies ReviewReason;
 
 /**
- * From this many lines in one repeating run, `repeated_items` is set. A shop that prints one line per
- * item scanned can list a few identical lines; a model in a loop writes dozens or hundreds.
+ * From this many back-to-back repeats of one block, `repeated_items` is set. A shop that prints one line per
+ * item scanned can list a few identical lines (or a bottle and its deposit, six times); a model in a loop
+ * writes dozens or hundreds.
  */
 export const REPEATED_ITEMS_LIMIT = 12;
 
 /** Loops of up to this many distinct lines (A B C A B C ...) count as one run. */
 const MAX_REPEAT_PERIOD = 4;
 
-/** Lines that differ only in case, spacing or punctuation are the same line. */
+/** Lines that differ only in case, spacing or punctuation are the same line; vowel signs (`\p{M}`) still count. */
 const lineKey = (item: { name: string; totalPrice: Amount }) =>
   `${item.name
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, "")}|${cents(item.totalPrice) ?? ""}`;
+    .replace(/[^\p{L}\p{M}\p{N}]/gu, "")}|${cents(item.totalPrice) ?? ""}`;
 
 /**
- * The number of lines in the longest run where a block of 1 to `MAX_REPEAT_PERIOD` lines appears at
- * least twice back to back, compared by name and line total; 0 when there is none.
+ * How many times the most repeated block of 1 to `MAX_REPEAT_PERIOD` lines appears back to back, when it
+ * appears at least twice, compared by name and line total; 0 when there is none.
  */
 export function repeatedItemRun(items: readonly { name: string; totalPrice: Amount }[]): number {
   const keys = items.map(lineKey);
-  let longest = 0;
+  let most = 0;
   for (let period = 1; period <= MAX_REPEAT_PERIOD; period++) {
     let matched = 0;
     for (let i = period; i < keys.length; i++) {
       matched = keys[i] === keys[i - period] ? matched + 1 : 0;
-      if (matched >= period) longest = Math.max(longest, matched + period);
+      if (matched >= period) most = Math.max(most, Math.floor((matched + period) / period));
     }
   }
-  return longest;
+  return most;
 }
 
 const DATE_REASONS: readonly string[] = ["date_ambiguous", "date_conflict", "date_implausible"];

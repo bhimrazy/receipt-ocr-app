@@ -203,7 +203,7 @@ export const EVENT_SCHEMA = {
       confidence: "number",
       items_count: "int",
       /**
-       * Lines in the longest run of repeated item lines (`repeatedItemRun`), when two or more;
+       * How many times the most repeated block of item lines repeats back to back (`repeatedItemRun`), when two or more;
        * `repeated_items` is flagged from `REPEATED_ITEMS_LIMIT`. A count, no item text.
        */
       repeated_items: "int",

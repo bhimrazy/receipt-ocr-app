@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   editedReasons,
   isDateReason,
+  REPEATED_ITEMS_LIMIT,
   lineNeedsCheck,
   recheckedReasons,
   repeatedItemRun,
@@ -309,12 +310,23 @@ describe("repeatedItemRun", () => {
     expect(repeatedItemRun(many(20, (i) => line("Bananas", `${i + 1}.00`)))).toBe(0);
   });
 
-  it("counts a block of up to four lines that loops", () => {
+  it("counts how often a block of up to four lines repeats", () => {
     const block = ["Momo", "Tea", "Coke"];
-    expect(repeatedItemRun(many(30, (i) => line(block[i % 3]!)))).toBe(30);
+    expect(repeatedItemRun(many(30, (i) => line(block[i % 3]!)))).toBe(10);
     expect(repeatedItemRun([line("Momo"), line("Tea"), line("Momo")])).toBe(0);
     const five = ["A", "B", "C", "D", "E"];
     expect(repeatedItemRun(many(25, (i) => line(five[i % 5]!)))).toBe(0);
+  });
+
+  it("counts a bottle and its deposit as one repeat, so six of them stay under the limit", () => {
+    const bottles = many(12, (i) => (i % 2 ? line("Pfand", "0.25") : line("Cola", "1.50")));
+    expect(repeatedItemRun(bottles)).toBe(6);
+    expect(repeatedItemRun(bottles)).toBeLessThan(REPEATED_ITEMS_LIMIT);
+  });
+
+  it("keeps vowel signs, so Devanagari names that differ only in them are different lines", () => {
+    expect(repeatedItemRun([line("दाल"), line("दिल"), line("दाल"), line("दिल")])).toBe(2);
+    expect(repeatedItemRun([line("दाल"), line("दिल")])).toBe(0);
   });
 
   it("counts empty names at one price as a run", () => {
