@@ -1,6 +1,6 @@
 import type { ReceiptWithItems } from "@receipt-ocr/core";
 import { describe, expect, it } from "vitest";
-import { checksFor } from "@/lib/receipt-checks";
+import { checksFor, shortReason } from "@/lib/receipt-checks";
 
 const receipt = (fields: Partial<ReceiptWithItems> & { lines?: string[] }) => {
   const { lines = [], ...rest } = fields;
@@ -57,5 +57,12 @@ describe("checksFor", () => {
     expect(
       checksFor(receipt({ confidence: "0.62", reviewReasons: ["low_confidence"] }), money),
     ).toEqual(["Overall confidence is 62%. Compare the merchant, date and total with the photo."]);
+  });
+
+  it("asks for a check of an item list that repeats", () => {
+    expect(checksFor(receipt({ reviewReasons: ["repeated_items"] }), money)).toEqual([
+      "The same line items are listed many times in a row, which can happen when the photo is misread. Line items can't be edited, so check that the total matches the photo.",
+    ]);
+    expect(shortReason(["repeated_items"])).toBe("Items repeat");
   });
 });

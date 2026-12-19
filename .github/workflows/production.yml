@@ -131,7 +131,6 @@ jobs:
       contents: read
     env:
       VERCEL_BIN: ${{ github.workspace }}/.github/vercel-cli/node_modules/.bin/vercel
-      SENTRY_BIN: ${{ github.workspace }}/.github/vercel-cli/node_modules/.bin/sentry-cli
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
@@ -182,8 +181,10 @@ jobs:
       - uses: ./.github/actions/setup-bun
 
       - name: Install Vercel and Sentry CLIs (pinned, own lockfile)
+        id: cli
         run: |
           bun install --frozen-lockfile --cwd .github/vercel-cli
+          echo "manifest_sha=$(cat .github/vercel-cli/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Pull Vercel environment
         env:
@@ -202,8 +203,27 @@ jobs:
         run: |
           "$VERCEL_BIN" build --prod
 
-      # Runs no repository code: only the pinned Sentry CLI reads the build output while the token
-      # is set. Debug IDs tie each file to its map; the release (the short commit the SDK reports)
+      # The build can write anywhere in the checkout, the CLIs above included. Inline rather than a
+      # local action, whose files are read from the checkout too.
+      - name: Reinstall the CLIs outside the checkout
+        env:
+          MANIFEST_SHA: ${{ steps.cli.outputs.manifest_sha }}
+        run: |
+          src=.github/vercel-cli
+          now=$(cat "$src"/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)
+          if [ "$now" != "$MANIFEST_SHA" ]; then
+            echo "::error::$src changed during the build; not deploying."
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/vercel-cli"
+          rm -rf "$dir"
+          mkdir "$dir"
+          cp "$src"/{package.json,bun.lock,bunfig.toml} "$dir"/
+          # A fresh cache: the shared one is writable by the build.
+          BUN_INSTALL_CACHE_DIR=$(mktemp -d) bun install --frozen-lockfile --cwd "$dir"
+
+      # Runs no repository code: only the reinstalled Sentry CLI reads the build output while the
+      # token is set. Debug IDs tie each file to its map; the release (the short commit the SDK reports)
       # only groups the upload. A missing setting or a failed upload warns and the deploy goes on
       # with unreadable stack traces, never with maps. The org token carries the Sentry URL.
       - name: Upload source maps to Sentry
@@ -274,8 +294,9 @@ jobs:
             exit 0
           fi
           echo "Uploading $(( ${#files[@]} / 2 )) files with their maps."
-          "$SENTRY_BIN" sourcemaps inject --ignore '*-manifest.*' "${files[@]}"
-          "$SENTRY_BIN" sourcemaps upload --ignore '*-manifest.*' \
+          sentry="$RUNNER_TEMP/vercel-cli/node_modules/.bin/sentry-cli"
+          "$sentry" sourcemaps inject --ignore '*-manifest.*' "${files[@]}"
+          "$sentry" sourcemaps upload --ignore '*-manifest.*' \
             --release "${COMMIT_SHA:0:7}" "${files[@]}"
 
       - name: Warn if the source-map upload failed
@@ -298,7 +319,7 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          "$VERCEL_BIN" deploy --prebuilt --prod --archive=tgz
+          "$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" deploy --prebuilt --prod --archive=tgz
 
       # After a Vercel rollback, Vercel stops pointing the production domain at new deploys until a
       # deployment is promoted, and the deploy above still succeeds. Fail instead of staying green.

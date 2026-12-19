@@ -2,7 +2,22 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 // Whole words only: `Decaf 12 2024` and `Mayo 5 2024` are not dates.
 const MONTH_NAMES =
   "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const MONTH_WORD = new RegExp(`^(?:${MONTH_NAMES})$`, "i");
 const monthIndex = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
+
+/**
+ * The month a word names, or 0. OCR reads `T`, `I` or `l` as `1` and `O` as `0`, so `OC1`, `Ju1y` and `N0V` count,
+ * but only inside a word that still has letters: digits alone (an amount, a phone number) never do.
+ */
+function monthOfWord(word: string): number {
+  if (!/[a-z]/i.test(word)) return 0;
+  const options = /1/.test(word) ? ["t", "i", "l"] : [""];
+  for (const one of options) {
+    const fixed = word.replace(/0/g, "o").replace(/1/g, one);
+    if (MONTH_WORD.test(fixed)) return monthIndex(fixed);
+  }
+  return 0;
+}
 /** A two-digit year older than this many years is more likely year-first (`26/05/06`) than 2006. */
 const SHORT_YEAR_MAX_AGE = 3;
 
@@ -62,22 +77,35 @@ export function datesIn(text: string, today: Date, monthFirst: boolean): ParsedD
     }
   }
 
+  // The month word may carry OCR digits, so it is matched loosely and checked by `monthOfWord`.
+  const word = "[A-Za-z01]{3,9}";
   const dayMonthYear = new RegExp(
-    `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+\\b(${MONTH_NAMES})\\b\\.?,?[\\s-]+(\\d{4})(?!\\d)`,
+    `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+(${word})(?![A-Za-z0-9])\\.?,?[\\s-]+(\\d{4}|\\d{2})(?![\\d:]|[.,]\\d)`,
     "gi",
   );
   const monthDayYear = new RegExp(
-    `\\b(${MONTH_NAMES})\\b\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)`,
+    `(?<![A-Za-z0-9])(${word})(?![A-Za-z0-9])\\.?[\\s-]+(\\d{1,2})(?:st|nd|rd|th)?,?[\\s-]+(\\d{4})(?!\\d)`,
     "gi",
   );
-  for (const m of text.matchAll(dayMonthYear)) {
-    const iso = valid(+m[3]!, monthIndex(m[2]!), +m[1]!, today);
-    if (iso) found.push({ at: m.index, date: { iso, alternative: null, shortYear: false } });
-  }
-  for (const m of text.matchAll(monthDayYear)) {
-    const iso = valid(+m[3]!, monthIndex(m[1]!), +m[2]!, today);
-    if (iso) found.push({ at: m.index, date: { iso, alternative: null, shortYear: false } });
-  }
+  // A rejected match must not consume the text after its first character, or a real date inside it is lost.
+  const scan = (re: RegExp, accept: (m: RegExpExecArray) => ParsedDate | null) => {
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      const date = accept(m);
+      if (date) found.push({ at: m.index, date });
+      else re.lastIndex = m.index + 1;
+    }
+  };
+  scan(dayMonthYear, (m) => {
+    const shortYear = m[3]!.length === 2;
+    const year = shortYear ? 2000 + +m[3]! : +m[3]!;
+    if (shortYear && year < today.getUTCFullYear() - SHORT_YEAR_MAX_AGE) return null;
+    const iso = valid(year, monthOfWord(m[2]!), +m[1]!, today);
+    return iso ? { iso, alternative: null, shortYear } : null;
+  });
+  scan(monthDayYear, (m) => {
+    const iso = valid(+m[3]!, monthOfWord(m[1]!), +m[2]!, today);
+    return iso ? { iso, alternative: null, shortYear: false } : null;
+  });
 
   return found.sort((x, y) => x.at - y.at).map((f) => f.date);
 }

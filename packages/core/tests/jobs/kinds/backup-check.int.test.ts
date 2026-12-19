@@ -50,7 +50,7 @@ describe.skipIf(!enabled)("backup.check (integration)", () => {
     expect(row).toMatchObject({ status: "failed", failedStage: "runner", errorCode: "timed_out" });
   });
 
-  it("reports overdue when on and no good copy finished after the due slot", async () => {
+  it("reports overdue when on and the newest good copy is over 30 hours old", async () => {
     await db((d) =>
       d.insert(appSettings).values({
         key: "backups",
@@ -65,26 +65,26 @@ describe.skipIf(!enabled)("backup.check (integration)", () => {
         status: "succeeded",
         drillResult: "passed",
         objectKey: "daily/x.dump.age",
-        requestedAt: hoursAgo(30),
-        finishedAt: hoursAgo(29),
+        requestedAt: hoursAgo(50),
+        finishedAt: hoursAgo(49),
         expiresAt: new Date(Date.now() + 86_400_000),
       }),
     );
     expect(await check()).toMatchObject({ health: "overdue", overdue: true });
   });
 
-  it("reports overdue when on since before the due slot with no backup at all", async () => {
+  it("reports overdue when on for over 30 hours with no backup at all", async () => {
     await db((d) =>
       d.insert(appSettings).values({
         key: "backups",
         value: { scheduleEnabled: true },
-        updatedAt: hoursAgo(27),
+        updatedAt: hoursAgo(31),
       }),
     );
     expect(await check()).toMatchObject({ health: "overdue", overdue: true });
   });
 
-  it("counts a late run: a good copy that finished after the slot is not overdue", async () => {
+  it("a late start is not overdue: a good copy still inside the 30 hours", async () => {
     await db((d) =>
       d.insert(appSettings).values({
         key: "backups",
@@ -99,8 +99,8 @@ describe.skipIf(!enabled)("backup.check (integration)", () => {
         status: "succeeded",
         drillResult: "passed",
         objectKey: "daily/late.dump.age",
-        requestedAt: hoursAgo(1),
-        finishedAt: hoursAgo(0.5),
+        requestedAt: hoursAgo(26),
+        finishedAt: hoursAgo(25.5),
         expiresAt: new Date(Date.now() + 86_400_000),
       }),
     );

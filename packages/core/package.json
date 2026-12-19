@@ -10,6 +10,7 @@
     "./telemetry/otlp": "./src/telemetry/otlp.ts",
     "./upload-limits": "./src/upload-limits.ts",
     "./group-rules": "./src/group-rules.ts",
+    "./interest": "./src/interest.ts",
     "./receipt-fields": "./src/receipt-fields.ts",
     "./review-reasons": "./src/review-reasons.ts",
     "./extraction-fields": "./src/extraction-fields.ts"
@@ -22,10 +23,10 @@
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/exporter-logs-otlp-http": "0.300.0",
-    "@opentelemetry/exporter-logs-otlp-proto": "0.300.0",
-    "@opentelemetry/resources": "3.0.0",
-    "@opentelemetry/sdk-logs": "3.0.0",
+    "@opentelemetry/exporter-logs-otlp-http": "0.301.2",
+    "@opentelemetry/exporter-logs-otlp-proto": "0.301.2",
+    "@opentelemetry/resources": "3.1.1",
+    "@opentelemetry/sdk-logs": "3.1.1",
     "@receipt-ocr/ai": "workspace:0.0.0",
     "@receipt-ocr/calendar": "workspace:0.0.0",
     "@receipt-ocr/db": "workspace:0.0.0",
