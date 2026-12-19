@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { initialEdit, rotateClockwise, type EditState } from "@/lib/capture/edit-state";
 import {
   createUprightChecks,
+  sharedDeadline,
   turnEdit,
   turnOf,
   uprightAllowed,
@@ -174,5 +175,47 @@ describe("createUprightChecks", () => {
     });
     await expect(checks.get(new Blob(["bad"]))).resolves.toEqual({ failed: true });
     await expect(checks.get(new Blob(["good"]))).resolves.toEqual({ result: result(0) });
+  });
+  it("stop leaves queued photos failed without loading or checking them", async () => {
+    let release = () => {};
+    const load = vi.fn(async () => bitmap());
+    const check = vi.fn(
+      () => new Promise<UprightResult>((resolve) => (release = () => resolve(result(90)))),
+    );
+    const checks = createUprightChecks({ load, check });
+    const running = checks.get(new Blob(["a"]));
+    const queued = checks.get(new Blob(["b"]));
+    await vi.waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+    checks.stop();
+    release();
+    await expect(running).resolves.toEqual({ result: result(90) });
+    await expect(queued).resolves.toEqual({ failed: true });
+    await expect(checks.get(new Blob(["c"]))).resolves.toEqual({ failed: true });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sharedDeadline", () => {
+  it("makes several waits share one deadline", async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    const wait = sharedDeadline(4000);
+    const never = () => new Promise<string>(() => {});
+    const results: (string | undefined)[] = [];
+    const run = (async () => {
+      for (let i = 0; i < 3; i++) results.push(await wait(never()));
+    })();
+    await vi.advanceTimersByTimeAsync(4010);
+    await run;
+    expect(results).toEqual([undefined, undefined, undefined]);
+    expect(Date.now() - start).toBeLessThan(4100);
+  });
+
+  it("still returns an answer already in after the deadline passed", async () => {
+    vi.useFakeTimers();
+    const wait = sharedDeadline(1000);
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(wait(Promise.resolve("in"))).resolves.toBe("in");
   });
 });

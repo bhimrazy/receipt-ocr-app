@@ -60,6 +60,7 @@ import {
 } from "@/lib/capture/render";
 import {
   createUprightChecks,
+  sharedDeadline,
   turnEdit,
   turnOf,
   uprightAllowed,
@@ -143,7 +144,7 @@ function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): EditState
  * later answer still turns it, if nobody has touched it yet.
  */
 const UPRIGHT_WAIT_MS = 1500;
-/** How long Upload waits for the check of a photo nobody opened. */
+/** How long Upload waits in all for the checks of photos nobody opened. */
 const UPRIGHT_UPLOAD_WAIT_MS = 4000;
 
 /** Wait after the last edit before the full-size render, which blocks the main thread. */
@@ -376,7 +377,16 @@ export default function ReviewSheet({
     // Reruns when the photos change (a retake), not when another one is shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [images]);
-  useEffect(() => () => uprightRef.current?.dispose(), []);
+  useEffect(
+    () => () => {
+      const running = uprightRef.current;
+      uprightRef.current = null;
+      // Stop first: a queued check would otherwise open a new worker that nothing closes.
+      running?.checks.stop();
+      running?.dispose();
+    },
+    [],
+  );
 
   // Encodes the real uploads for this edit (preview step only): the chosen size first, then the
   // other options from the same render, so the picker shows real bytes. A new edit, photo or
@@ -609,6 +619,7 @@ export default function ReviewSheet({
     job.current = null;
     setUploadError(null);
     sending.current = true;
+    const waitForUpright = sharedDeadline(UPRIGHT_UPLOAD_WAIT_MS);
     try {
       for (const [i, image] of images.entries()) {
         setWorking(`Preparing ${i + 1} of ${images.length}…`);
@@ -632,7 +643,7 @@ export default function ReviewSheet({
               saved,
               async (bitmap) => {
                 const pending = uprightFor(image);
-                const answer = pending && (await within(pending, UPRIGHT_UPLOAD_WAIT_MS));
+                const answer = pending && (await waitForUpright(pending));
                 return pending
                   ? openingEdit(image, bitmap, answer)
                   : startingEdit(bitmap, image.live);

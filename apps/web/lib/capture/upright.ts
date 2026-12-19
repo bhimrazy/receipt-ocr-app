@@ -90,6 +90,12 @@ export function within<T>(promise: Promise<T>, ms: number): Promise<T | undefine
   });
 }
 
+/** Like `within`, but every call shares one deadline of `ms` from now, so a batch waits `ms` in all. */
+export function sharedDeadline(ms: number) {
+  const end = Date.now() + ms;
+  return <T>(promise: Promise<T>) => within(promise, Math.max(0, end - Date.now()));
+}
+
 type Conn = { saveData?: boolean };
 
 /**
@@ -129,13 +135,14 @@ export function createUprightChecks({
 }) {
   const answers = new WeakMap<Blob, Promise<UprightAnswer>>();
   const settled = new WeakMap<Blob, UprightAnswer>();
+  let stopped = false;
   let chain: Promise<unknown> = Promise.resolve();
   return {
     get(blob: Blob): Promise<UprightAnswer> {
       let answer = answers.get(blob);
       if (!answer) {
         answer = chain
-          .then(() => load(blob))
+          .then(() => (stopped ? Promise.reject(new Error("stopped")) : load(blob)))
           .then(check)
           .then(
             (result): UprightAnswer => ({ result }),
@@ -149,6 +156,10 @@ export function createUprightChecks({
         answers.set(blob, answer);
       }
       return answer;
+    },
+    /** Fails every check that has not started, and any asked later, without loading or checking. */
+    stop() {
+      stopped = true;
     },
     /** The answer if it is already in. */
     peek: (blob: Blob): UprightAnswer | undefined => settled.get(blob),
