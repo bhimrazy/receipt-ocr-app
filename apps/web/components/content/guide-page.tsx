@@ -2,7 +2,7 @@ import { cn } from "@receipt-ocr/ui/lib/utils";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { Breadcrumbs, Cta, focusRing, hubCta, Shell } from "@/components/content/content-page";
-import { GuideBlockView, Inline, proseLink } from "@/components/content/guide-blocks";
+import { GuideBlockView, Inline, OUTBOUND_REL, proseLink } from "@/components/content/guide-blocks";
 import {
   collectionById,
   collectionJsonLd,
@@ -203,7 +203,7 @@ export function GuidePageView({ guide }: { guide: GuidePage }) {
                 <ol className="flex flex-col gap-2 pl-[1.5em] text-sm leading-6 marker:text-muted-foreground list-decimal">
                   {guide.sources.map((source) => (
                     <li className="pl-1" key={source.url}>
-                      <a className={proseLink} href={source.url}>
+                      <a className={proseLink} href={source.url} rel={OUTBOUND_REL}>
                         {source.publisher}, {source.title}
                       </a>
                     </li>
@@ -214,7 +214,7 @@ export function GuidePageView({ guide }: { guide: GuidePage }) {
               <ArticleSection heading="How we wrote this" id="how-we-wrote-this">
                 <p>
                   Written by{" "}
-                  <a className={proseLink} href={OWNER.url}>
+                  <a className={proseLink} href={OWNER.url} rel={OUTBOUND_REL}>
                     {OWNER.name}
                   </a>
                   .

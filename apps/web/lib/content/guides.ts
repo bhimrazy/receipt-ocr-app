@@ -348,8 +348,8 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
           columns: [
             { header: "Line" },
             { header: "Printed", numeric: true },
-            { header: "Read correctly", numeric: true },
-            { header: "Read with the dot as a decimal mark", numeric: true },
+            { header: "Read right", numeric: true },
+            { header: "Dot as decimal", numeric: true },
           ],
           rows: [
             ["Subtotal", "Rp 141.000", "141000", "141"],

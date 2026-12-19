@@ -10,6 +10,23 @@ test("the guide's first tab stop skips past the header to the article", async ({
   await expect(skip).toBeVisible();
 });
 
+test("the guide's outbound links are nofollow and its internal links are followed", async ({
+  page,
+}) => {
+  await page.goto(GUIDE);
+  const links = await page.locator("main a[href]").evaluateAll((anchors) =>
+    anchors.map((a) => ({
+      href: a.getAttribute("href") ?? "",
+      rel: a.getAttribute("rel") ?? "",
+    })),
+  );
+  const outbound = links.filter((link) => /^https?:/.test(link.href));
+  expect(outbound.length).toBeGreaterThan(0);
+  expect(outbound.filter((link) => !link.rel.split(" ").includes("nofollow"))).toEqual([]);
+  const internal = links.filter((link) => /^[/#]/.test(link.href));
+  expect(internal.filter((link) => link.rel.includes("nofollow"))).toEqual([]);
+});
+
 test.describe("a guide on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

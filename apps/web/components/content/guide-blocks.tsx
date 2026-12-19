@@ -19,6 +19,9 @@ import { formatLegalDate } from "@/lib/seo";
 export const proseLink =
   "rounded-sm text-primary underline decoration-primary decoration-1 underline-offset-[3px] hover:decoration-2 visited:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
+/** Outbound links pass no ranking signal; internal links stay followed. */
+export const OUTBOUND_REL = "nofollow";
+
 /** Guide text with its marks; `/` links stay in the app, others are plain links in the same tab. */
 export function Inline({ text }: { text: string }) {
   return parseInline(text).map((node, index) => {
@@ -46,7 +49,7 @@ export function Inline({ text }: { text: string }) {
             {node.text}
           </Link>
         ) : (
-          <a className={proseLink} href={node.href} key={index}>
+          <a className={proseLink} href={node.href} key={index} rel={OUTBOUND_REL}>
             {node.text}
           </a>
         );
@@ -101,12 +104,13 @@ function DataTable({ block, id }: { block: TableBlock; id: string }) {
                   <TableCell
                     className={cn(
                       "px-3 py-2.5 align-top leading-6",
-                      block.columns[index]?.numeric && "text-right font-mono tabular-nums",
+                      block.columns[index]?.numeric &&
+                        "text-right font-mono whitespace-nowrap tabular-nums",
                       edge(index),
                       stack &&
                         (index === 0
                           ? "max-sm:block max-sm:p-0 max-sm:pb-1 max-sm:text-base max-sm:font-semibold"
-                          : "max-sm:flex max-sm:gap-3 max-sm:p-0 max-sm:text-left max-sm:before:w-28 max-sm:before:shrink-0 max-sm:before:font-sans max-sm:before:text-xs max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]"),
+                          : "max-sm:block max-sm:p-0 max-sm:pt-2 max-sm:text-left max-sm:whitespace-normal max-sm:before:mb-0.5 max-sm:before:block max-sm:before:font-sans max-sm:before:text-xs max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]"),
                     )}
                     data-label={block.columns[index]?.header}
                     key={index}
