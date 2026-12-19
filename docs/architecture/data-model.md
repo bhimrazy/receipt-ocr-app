@@ -120,7 +120,8 @@ when the session ends (`session_id` set null) and goes with the user. It holds t
 `maintenance.purge` deletes them after 90 days. `step_up_codes` holds only an HMAC of each
 emailed code; `step_up_codes_expires_idx` (`expires_at`) serves deleting expired codes.
 
-Also owned by Better Auth, with no foreign keys: `verification` (hashed email-verification and reset tokens) and
+Also owned by Better Auth, with no foreign keys: `verification` (hashed email-verification and reset tokens, deleted
+by `maintenance.purge` a day after expiry) and
 `rate_limit` (fixed-window counters for auth endpoints). The app's own limiters (`hitRateLimit`) count in
 `app_rate_limits` (`key`, `count`, `window_start` in epoch milliseconds): Better Auth deletes every `rate_limit` row
 older than its longest window (an hour), which would cut a day-long cap short. `maintenance.purge` deletes a

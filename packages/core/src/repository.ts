@@ -86,6 +86,11 @@ export const canManageAnyReceipt = (role: string | undefined) =>
 /** Receipt ids are UUIDs; anything else can't match, and Postgres would reject the cast. */
 export const isReceiptId = isUuid;
 
+export type ReceiptStatusView = Pick<
+  Receipt,
+  "id" | "status" | "merchant" | "total" | "errorMessage" | "updatedAt"
+>;
+
 export type ReceiptWithItems = Omit<Receipt, "rawJson" | "model"> & {
   /** `needsCheck`: the line's own numbers disagree; set by `get`. */
   items: (ReceiptItem & { needsCheck?: boolean })[];
@@ -570,6 +575,14 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       scope: ReceiptScope,
     ) => Effect.Effect<ReceiptWithItems | null, DbError>;
     /**
+     * What the polling client needs, without items, `raw_json` or joins. The same scope and the same
+     * stale-to-failed rule as `get`.
+     */
+    readonly status: (
+      id: string,
+      scope: ReceiptScope,
+    ) => Effect.Effect<ReceiptStatusView | null, DbError>;
+    /**
      * One page, newest upload first unless `sort` says otherwise. `total` (all matches) is
      * null when the page asks for none.
      */
@@ -914,6 +927,30 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
           return live
             ? checked
             : { ...checked, status: "failed" as const, errorMessage: STALE_MESSAGE };
+        }),
+
+      status: (id, scope) =>
+        use(async (db) => {
+          if (!isReceiptId(id)) return null;
+          const [row] = await db
+            .select({
+              id: receipts.id,
+              status: receipts.status,
+              merchant: receipts.merchant,
+              total: receipts.total,
+              errorMessage: receipts.errorMessage,
+              updatedAt: receipts.updatedAt,
+            })
+            .from(receipts)
+            .where(inScope(id, scope))
+            .limit(1);
+          if (!row || !isStaleCandidate(row)) return row ?? null;
+          const [live] = await db
+            .select({ id: jobs.id })
+            .from(jobs)
+            .where(and(eq(jobs.receiptId, id), liveReceiptJob("jobs")))
+            .limit(1);
+          return live ? row : { ...row, status: "failed" as const, errorMessage: STALE_MESSAGE };
         }),
 
       list: (scope, filters, page) =>

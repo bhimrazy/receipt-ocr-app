@@ -3,13 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 const runRoute = vi.fn();
 const after = vi.hoisted(() => vi.fn((task: () => unknown) => void task()));
 const kickJob = vi.hoisted(() => vi.fn());
+const repoStatus = vi.hoisted(() => vi.fn());
+const repoGet = vi.hoisted(() => vi.fn());
 
 vi.mock("@receipt-ocr/core", async () => ({
   deleteReceipt: vi.fn(),
   JobQueue: {},
   parseReceiptPatch: (await import("../../../../../../../packages/core/src/receipt-patch"))
     .parseReceiptPatch,
-  ReceiptRepo: {},
+  ReceiptRepo: (await import("effect")).Effect.succeed({ status: repoStatus, get: repoGet }),
 }));
 vi.mock("next/server", () => ({
   after,
@@ -30,7 +32,7 @@ vi.mock("@/lib/http", () => ({
       handler(request, context, { event: "test" }),
 }));
 
-const { DELETE, PATCH } = await import("@/app/api/receipts/[id]/route");
+const { DELETE, GET, PATCH } = await import("@/app/api/receipts/[id]/route");
 
 const patch = (body: BodyInit, headers?: HeadersInit) =>
   PATCH(new Request("http://localhost/api/receipts/r1", { method: "PATCH", body, headers }), {
@@ -114,5 +116,50 @@ describe("DELETE /api/receipts/[id]", () => {
     expect((await remove()).status).toBe(200);
     expect(after).not.toHaveBeenCalled();
     expect(kickJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/receipts/[id] (the poll)", () => {
+  const poll = () =>
+    GET(new Request("http://localhost/api/receipts/r1"), { params: Promise.resolve({ id: "r1" }) });
+  const row = {
+    id: "r1",
+    status: "completed",
+    merchant: "Cafe",
+    total: "4.00",
+    errorMessage: null,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  };
+
+  it("reads the narrow status with the caller's scope and answers the same six fields", async () => {
+    repoStatus.mockReturnValueOnce((await import("effect")).Effect.succeed(row));
+    runRoute.mockImplementationOnce(
+      async (
+        effect: import("effect").Effect.Effect<unknown>,
+        onSuccess: (v: unknown) => Response,
+      ) => onSuccess(await (await import("effect")).Effect.runPromise(effect)),
+    );
+    const res = await poll();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(row);
+    expect(repoStatus).toHaveBeenCalledWith("r1", {
+      userId: "u1",
+      organizationId: "o1",
+      role: "owner",
+    });
+    expect(repoGet).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a receipt outside the workspace, as before", async () => {
+    repoStatus.mockReturnValueOnce((await import("effect")).Effect.succeed(null));
+    runRoute.mockImplementationOnce(
+      async (
+        effect: import("effect").Effect.Effect<unknown>,
+        onSuccess: (v: unknown) => Response,
+      ) => onSuccess(await (await import("effect")).Effect.runPromise(effect)),
+    );
+    const res = await poll();
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Receipt not found" });
   });
 });

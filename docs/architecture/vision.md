@@ -10,31 +10,32 @@ worker, Node and Bun. The web app keeps the camera, canvas and DOM work and the 
 
 All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index.ts)):
 
-| Export                                                             | Does                                                                                                                                     |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `Point`, `Quad`, `Pixels`, `Homography`                            | Types. A `Quad` is top-left, top-right, bottom-right, bottom-left; `Pixels` is RGBA like `ImageData`                                     |
-| `isConvex`, `quadArea`, `cornerAngles`                             | Quad checks                                                                                                                              |
-| `homography`, `applyHomography`                                    | The projective transform between two quads; null for a folded or flat one                                                                |
-| `convexHull`, `minAreaRect`, `rectCorners`                         | Hull of a point set, its smallest rotated rectangle (rotating calipers), and that rectangle's corners; used by [ocr-local](ocr-local.md) |
-| `straightenedSize`, `warpQuad`                                     | Output size within a pixel budget, and the bilinear warp of a quad into a rectangle                                                      |
-| `detectQuad(pixels)` → `Detection`                                 | The receipt outline, normalised to 0..1, with a confidence and a level: `apply`, `suggest` or `none`                                     |
-| `DETECT_EDGE`                                                      | Long edge (256 px) the detector works at, so callers can hand it an already reduced frame                                                |
-| `checkPhoto(rgb, quad, level)` → `PhotoCheck`                      | On-device photo check: `blurry`, `dark`, `glare`, `overexposed` (and `no_outline` on request) with the measures behind them              |
-| `PHOTO_CHECK_VERSION`, `PHOTO_THRESHOLDS`                          | Version of the algorithms and thresholds, bumped when either changes so telemetry compares like with like                                |
-| `toLuma`, `toRgba`, `quadMask`, `sharpness`, `exposure`, `glare`   | The parts of the check, each pure and tested alone                                                                                       |
-| `segmentReceipt(lines, { threeDecimal })` → `ReceiptSegments`      | Header, items, totals and footer as line indices, each line's block, and the items block read as `ItemRow`s (name, lines, amount)        |
-| `LayoutLine`, `ReceiptBlock`, `RECEIPT_BLOCKS`, `ItemRow`          | Types. A `LayoutLine` is `{ text, box }`, structurally an OCR line from [ocr-local](ocr-local.md)                                        |
-| `amountsIn`, `normaliseAmount`, `isThreeDecimal`, `CURRENCY_CODES` | Printed amounts as plain decimal strings (`22800.00`): thousands, lakhs, decimal commas, three-decimal currencies                        |
-| `toMilli`, `fromMilli`                                             | Decimal strings to and from thousandths, so sums of amounts are exact                                                                    |
+| Export                                                             | Does                                                                                                                                             |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Point`, `Quad`, `Pixels`, `Homography`                            | Types. A `Quad` is top-left, top-right, bottom-right, bottom-left; `Pixels` is RGBA like `ImageData`                                             |
+| `isConvex`, `quadArea`, `cornerAngles`                             | Quad checks                                                                                                                                      |
+| `homography`, `applyHomography`                                    | The projective transform between two quads; null for a folded or flat one                                                                        |
+| `convexHull`, `minAreaRect`, `rectCorners`                         | Hull of a point set, its smallest rotated rectangle (rotating calipers), and that rectangle's corners; used by [ocr-local](ocr-local.md)         |
+| `straightenedSize`, `warpQuad`                                     | Output size within a pixel budget, and the bilinear warp of a quad into a rectangle                                                              |
+| `detectQuad(pixels)` → `Detection`                                 | The receipt outline, normalised to 0..1, with a confidence and a level: `apply`, `suggest` or `none`                                             |
+| `createStabiliser({ width, height })`, `interpolate`               | Per-check detections to one steady outline (time-based EMA, IoU match, jump and hide delays, hysteresis on `sure`); the per-frame ease toward it |
+| `DETECT_EDGE`                                                      | Long edge (256 px) the detector works at, so callers can hand it an already reduced frame                                                        |
+| `checkPhoto(rgb, quad, level)` → `PhotoCheck`                      | On-device photo check: `blurry`, `dark`, `glare`, `overexposed` (and `no_outline` on request) with the measures behind them                      |
+| `PHOTO_CHECK_VERSION`, `PHOTO_THRESHOLDS`                          | Version of the algorithms and thresholds, bumped when either changes so telemetry compares like with like                                        |
+| `toLuma`, `toRgba`, `quadMask`, `sharpness`, `exposure`, `glare`   | The parts of the check, each pure and tested alone                                                                                               |
+| `segmentReceipt(lines, { threeDecimal })` → `ReceiptSegments`      | Header, items, totals and footer as line indices, each line's block, and the items block read as `ItemRow`s (name, lines, amount)                |
+| `LayoutLine`, `ReceiptBlock`, `RECEIPT_BLOCKS`, `ItemRow`          | Types. A `LayoutLine` is `{ text, box }`, structurally an OCR line from [ocr-local](ocr-local.md)                                                |
+| `amountsIn`, `normaliseAmount`, `isThreeDecimal`, `CURRENCY_CODES` | Printed amounts as plain decimal strings (`22800.00`): thousands, lakhs, decimal commas, three-decimal currencies                                |
+| `toMilli`, `fromMilli`                                             | Decimal strings to and from thousandths, so sums of amounts are exact                                                                            |
 
 ## Key modules
 
 | File                                                                       | Holds                                                                                                                                                                         |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`geometry.ts`](../../packages/vision/src/geometry.ts)                     | Points, quads, homography, warp                                                                                                                                               |
-| [`detect/channels.ts`](../../packages/vision/src/detect/channels.ts)       | Area-averaged luma at 256 px, 3x3 blur, Otsu threshold                                                                                                                        |
-| [`detect/outline.ts`](../../packages/vision/src/detect/outline.ts)         | Largest connected component, convex hull, the four hull corners of the quad                                                                                                   |
-| [`detect/detect-quad.ts`](../../packages/vision/src/detect/detect-quad.ts) | Scoring a candidate (cover, angles, fill, share) and the `apply` evidence rules                                                                                               |
+| [`detect/channels.ts`](../../packages/vision/src/detect/channels.ts)       | Area-averaged luma and a paper channel (luma minus twice chroma) at 256 px, 3x3 blur, Otsu threshold (optionally above a floor, for a second split)                           |
+| [`detect/outline.ts`](../../packages/vision/src/detect/outline.ts)         | Largest connected components, convex hull, the four hull corners of the quad                                                                                                  |
+| [`detect/detect-quad.ts`](../../packages/vision/src/detect/detect-quad.ts) | Five masks, scoring a candidate (cover, angles, fill, share), ranking by confidence plus the weakest side's luma step, and the `apply` evidence rules (plain luma split only) |
 | [`layout/amount.ts`](../../packages/vision/src/layout/amount.ts)           | Amount parsing, shared by the segmenter and the receipt-to-csv guess, CSV and view                                                                                            |
 | [`layout/rows.ts`](../../packages/vision/src/layout/rows.ts)               | Levelling, the price column fit and grouping lines into rows                                                                                                                  |
 | [`layout/segment.ts`](../../packages/vision/src/layout/segment.ts)         | The block cuts and the item rows                                                                                                                                              |
@@ -45,16 +46,26 @@ All from `@receipt-ocr/vision` ([`src/index.ts`](../../packages/vision/src/index
 ```mermaid
 flowchart LR
   px[Pixels RGBA] --> luma[luma at 256 px + blur]
+  px --> paper[paper channel: luma minus 2x chroma, + blur]
   luma --> otsu[Otsu threshold]
   otsu --> light[lighter mask]
   otsu --> dark[darker mask]
-  light --> cand[largest component, hull, four corners, score]
+  otsu --> light2[second split inside the lighter class]
+  paper --> potsu[Otsu threshold]
+  potsu --> plight[lighter mask]
+  potsu --> plight2[second split inside the lighter class]
+  light --> cand[largest component per mask, hull, four corners, score]
   dark --> cand
-  cand --> det[Detection: quad, confidence, level]
+  light2 --> cand
+  plight --> cand
+  plight2 --> cand
+  cand --> rank[rank: confidence + weakest side's luma step]
+  rank --> det[Detection: quad, confidence, level]
 ```
 
-The camera sheet and the review sheet (`apps/web/lib/capture/render.ts`) draw the photo to a canvas, read its pixels
-and call `detectQuad`; the crop is then warped with `warpQuad` before the filters run.
+The camera sheet runs `detectQuad` in a worker (`apps/web/lib/capture/outline.worker.ts`) and steadies it with
+`createStabiliser`; the review sheet (`apps/web/lib/capture/render.ts`) draws the photo to a canvas, reads its pixels
+and calls `detectQuad`; the crop is then warped with `warpQuad` before the filters run.
 
 ### Photo check
 

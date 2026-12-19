@@ -48,6 +48,8 @@ run_dir="packages/bench/results/load-$date_tag"
 rm -rf "$run_dir"
 rm -f packages/bench/results/latest.md
 mkdir -p "$run_dir"
+# The k6 image runs as an unprivileged user that must write its summaries here (a CI runner owns the directory).
+chmod 777 "$run_dir"
 
 dc() { docker compose -p "$PROJECT" -f docker-compose.yml -f docker-compose.load.yml --profile app "$@"; }
 psql_app() { dc exec -T postgres psql -U postgres -d receipt_ocr -v ON_ERROR_STOP=1 "$@"; }

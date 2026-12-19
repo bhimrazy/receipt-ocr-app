@@ -1,6 +1,5 @@
 "use client";
 
-import { detectQuad, DETECT_EDGE, type Quad } from "@receipt-ocr/vision";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
 import { cn } from "@receipt-ocr/ui/lib/utils";
@@ -18,12 +17,14 @@ import {
   torchSupported,
   type CameraProblem,
 } from "@/lib/capture/camera";
+import type { LiveOutline } from "@/lib/capture/edit-state";
 import { FullScreen } from "./full-screen";
+import { OutlineHint, OutlineOverlay } from "./outline-overlay";
+import { useSteadyOutline } from "./use-steady-outline";
 
-type Shot = { id: string; blob: Blob; url: string };
-
-/** How often the viewfinder looks for the receipt's outline. */
-const OUTLINE_INTERVAL_MS = 250;
+/** A photo from the shutter, with the outline the viewfinder showed at that moment (null: none). */
+export type CapturedShot = { blob: Blob; live: LiveOutline | null };
+type Shot = CapturedShot & { id: string; url: string };
 
 /**
  * Full-screen camera: tap the shutter for each receipt, then Done. The stream stops when the
@@ -41,7 +42,7 @@ export default function CameraSheet({
   /** Shots still allowed in this batch. */
   room: number;
   batchMax: number;
-  onDone: (shots: Blob[]) => void;
+  onDone: (shots: CapturedShot[]) => void;
   onClose: () => void;
   /** Opens the phone's own camera app (file input with `capture`). */
   onFallback: () => void;
@@ -54,12 +55,13 @@ export default function CameraSheet({
   const [problem, setProblem] = useState<CameraProblem | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
   const [torch, setTorchState] = useState({ supported: false, on: false });
-  const [outline, setOutline] = useState<{
-    quad: Quad;
-    sure: boolean;
-    w: number;
-    h: number;
-  } | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const full = shots.length >= room;
+  const { svgRef, liveRef, view, hint, announcement } = useSteadyOutline(
+    videoRef,
+    stageRef,
+    status === "live" && !full,
+  );
   const [capturing, setCapturing] = useState(false);
   const [flash, setFlash] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -94,7 +96,6 @@ export default function CameraSheet({
         track?.addEventListener("ended", () => {
           if (stale()) return;
           stop();
-          setOutline(null);
           setProblem("ended");
           setStatus("problem");
         });
@@ -111,7 +112,6 @@ export default function CameraSheet({
 
   function restart() {
     setStatus("starting");
-    setOutline(null);
     void start();
   }
 
@@ -123,7 +123,6 @@ export default function CameraSheet({
       if (document.visibilityState === "hidden") {
         stop();
         setStatus("starting");
-        setOutline(null);
       } else void start();
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -142,38 +141,17 @@ export default function CameraSheet({
   }, [shots]);
   useEffect(() => () => shotsRef.current.forEach((s) => URL.revokeObjectURL(s.url)), []);
 
-  // Live outline on a ~256 px copy of the frame, a few times a second.
-  useEffect(() => {
-    if (status !== "live") return;
-    const canvas = document.createElement("canvas");
-    const timer = window.setInterval(() => {
-      const video = videoRef.current;
-      if (!video || !video.videoWidth || document.visibilityState !== "visible") return;
-      const scale = DETECT_EDGE / Math.max(video.videoWidth, video.videoHeight);
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const { quad, level } = detectQuad(ctx.getImageData(0, 0, canvas.width, canvas.height));
-      setOutline(
-        quad ? { quad, sure: level === "apply", w: video.videoWidth, h: video.videoHeight } : null,
-      );
-    }, OUTLINE_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [status]);
-
-  const full = shots.length >= room;
-
   async function capture() {
     const video = videoRef.current;
     if (!video || full || capturing || status !== "live") return;
     setCapturing(true);
+    // The steady outline at the tap, not whatever the next check finds.
+    const live = liveRef.current;
     try {
       const blob = await grabFrame(video);
       setShots((current) => [
         ...current,
-        { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob) },
+        { id: crypto.randomUUID(), blob, live, url: URL.createObjectURL(blob) },
       ]);
       setFlash(true);
       window.setTimeout(() => setFlash(false), 120);
@@ -194,7 +172,7 @@ export default function CameraSheet({
 
   function finish() {
     stop();
-    onDone(shots.map((s) => s.blob));
+    onDone(shots.map(({ blob, live }) => ({ blob, live })));
   }
 
   function requestClose() {
@@ -252,7 +230,7 @@ export default function CameraSheet({
         )}
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="relative min-h-0 flex-1 overflow-hidden" ref={stageRef}>
         <video
           aria-label="Camera preview"
           autoPlay
@@ -261,23 +239,11 @@ export default function CameraSheet({
           playsInline
           ref={videoRef}
         />
-        {outline ? (
-          <svg
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 size-full"
-            preserveAspectRatio="xMidYMid meet"
-            viewBox={`0 0 ${outline.w} ${outline.h}`}
-          >
-            <polygon
-              className="fill-primary/15 stroke-primary"
-              points={outline.quad.map((p) => `${p.x * outline.w},${p.y * outline.h}`).join(" ")}
-              // Dashed when the photo won't start cropped to it (a suggestion only).
-              strokeDasharray={outline.sure ? undefined : `${Math.max(outline.w, outline.h) / 50}`}
-              strokeLinejoin="round"
-              strokeWidth={Math.max(outline.w, outline.h) / 200}
-            />
-          </svg>
-        ) : null}
+        {view ? <OutlineOverlay svgRef={svgRef} view={view} /> : null}
+        <OutlineHint hint={hint} />
+        <span aria-live="polite" className="sr-only" role="status">
+          {announcement}
+        </span>
         <div
           aria-hidden="true"
           className={cn(

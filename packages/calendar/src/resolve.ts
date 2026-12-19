@@ -52,6 +52,8 @@ export type ResolvedDate = {
 const EARLIEST = "2000-01-01";
 /** A plausible date this much older than the upload is kept, but flagged. */
 const OLD_AFTER_YEARS = 3;
+/** Disagreeing readings at most this many days apart keep the bill's calendar. */
+const MAX_DAY_SHIFT = 31;
 
 type Calendar = "ad" | "bs";
 type Reading = { iso: string; calendar: Calendar };
@@ -222,9 +224,11 @@ function parsePrinted(text: string, label: string | null | undefined, bounds: Bo
         : year !== null && year >= BS_FIRST_YEAR
           ? "bs"
           : null;
+  // A label outranks an AD-looking year: a Miti whose year was misread still claims BS.
+  const adYear: Calendar | null = year !== null && year >= 2000 ? "ad" : null;
   return {
     readings,
-    claimed: readings[0]?.calendar ?? byText ?? marked,
+    claimed: readings[0]?.calendar ?? byText ?? marked ?? adYear,
     labelConflict:
       marked !== null && readings.length > 0 && readings.every((r) => r.calendar !== marked),
   };
@@ -271,9 +275,13 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
   if (parsed.some((p) => p.labelConflict)) reasons.add("date_conflict");
   const first = (calendar: Calendar) =>
     parsed.find((p) => p.readings.some((r) => r.calendar === calendar))?.readings ?? [];
+  const every = (calendar: Calendar) =>
+    parsed.flatMap((p) => p.readings).filter((r) => r.calendar === calendar);
   const ad = first("ad");
   const bs = first("bs");
-  const invalidBs = parsed.some((p) => p.readings.length === 0 && p.claimed === "bs");
+  const invalid = (calendar: Calendar) =>
+    parsed.some((p) => p.readings.length === 0 && p.claimed === calendar);
+  const invalidBs = invalid("bs");
 
   let chosen: string;
   if (ad.length === 0 && bs.length === 0) {
@@ -284,16 +292,33 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
     if (invalidBs) reasons.add("date_conflict");
   } else if (ad.length === 0) {
     chosen = bs[0]!.iso;
+    if (invalid("ad")) reasons.add("date_conflict");
   } else {
-    const agreed = ad.find((a) => bs.some((b) => b.iso === a.iso));
+    const bsDays = new Set(every("bs").map((b) => b.iso));
+    const agreed = every("ad").find((a) => bsDays.has(a.iso));
     if (agreed) {
       chosen = agreed.iso;
     } else {
       reasons.add("date_conflict");
-      chosen =
-        evidence.currency?.trim().toUpperCase() === "NPR"
-          ? bs[0]!.iso
-          : pick(ad, evidence.modelReading).iso;
+      const bsDay = isoToDayNumber(bs[0]!.iso)!;
+      const distance = (r: Reading) => Math.abs(isoToDayNumber(r.iso)! - bsDay);
+      // The model's day/month order, else the order nearer the Miti; the other order is never a candidate.
+      const adDay = isoToDayNumber(
+        (
+          ad.find((r) => r.iso === evidence.modelReading?.trim()) ??
+          ad.reduce((near, r) => (distance(r) < distance(near) ? r : near))
+        ).iso,
+      )!;
+      const [preferred, other] =
+        evidence.currency?.trim().toUpperCase() === "NPR" ? [bsDay, adDay] : [adDay, bsDay];
+      const gap = other - preferred;
+      // BS on an NPR bill, else AD, unless the other reading is more than 31 days later and the same shift forward
+      // again would pass the upload day. Then a misread that moved the date later would usually be out of bounds
+      // and dropped, so the later reading is likelier the printed one. On a late upload a later misread past the
+      // midpoint of the default and the upload day still wins: the accepted cost, flagged like every conflict.
+      chosen = dayNumberToIso(
+        gap > MAX_DAY_SHIFT && other + gap > latestDay + 1 ? other : preferred,
+      );
     }
   }
 

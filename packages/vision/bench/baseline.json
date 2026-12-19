@@ -14,36 +14,36 @@
       "id": "hand",
       "weight": 15,
       "fingerprint": "96de894a",
-      "outcomes": "lllhlhlhhlllghlhlllhllglhhllhlgglhglglll",
+      "outcomes": "gglglhghhgglghlhllghlgglgglgllgglgglggll",
       "levels": "ssssssssssssssssssssssssssssssssssssasss"
     },
     {
       "id": "thumb",
       "weight": 4,
       "fingerprint": "d82cd426",
-      "outcomes": "ggggmmghhlgghghglghgggghlhggllggghhgghhh",
-      "levels": "ssssnnssssssssssssssssssssssssssssssssss"
+      "outcomes": "ggggggghgggggghglghgggghghggllgggghgglhg",
+      "levels": "ssssssssssssssssssssssssssssssssssssssss"
     },
     {
       "id": "white",
       "weight": 10,
       "fingerprint": "7a89261a",
-      "outcomes": "mmgmmmgmlmggmmggmmglmmgmmmggmmgmmmgmmlgm",
-      "levels": "nnsnnnansnasnnasnnssnnannnasnnannnannsan"
+      "outcomes": "mmglglgmlmggmmggmmgllmgmmmggmmgmglglglgm",
+      "levels": "nnssssansnasnnasnnsssnannnasnnanssasssan"
     },
     {
       "id": "clutter",
       "weight": 7,
       "fingerprint": "c67fbb98",
-      "outcomes": "mgmhmlgmlllglhmlglhllgmlllgglmlgglllghlg",
-      "levels": "nansnsansssassnsassssanssssssnsassssasss"
+      "outcomes": "mgmgllglglgglhllgggllghghggggmlgggllghgg",
+      "levels": "nansssassssassssassssasssssssnsassssasss"
     },
     {
       "id": "patterned",
       "weight": 7,
       "fingerprint": "0e61cc0e",
-      "outcomes": "gggghgggghgggghmggghmggghgggghmggghlgggh",
-      "levels": "saasssaaassaaasnaaasnaaassaaasnasassaaas"
+      "outcomes": "ggggggggggggggggggggggggggggggggggglgggg",
+      "levels": "saasssaaassaaassaaassaaassaaassasassaaas"
     },
     {
       "id": "thermal",
@@ -70,8 +70,8 @@
       "id": "shadow",
       "weight": 5,
       "fingerprint": "3232aed9",
-      "outcomes": "gggmhgmghhggghhgggmhgghhmggghhmhghhggghm",
-      "levels": "aasnssnssssaassasanssassnaaassnsssssaasn"
+      "outcomes": "gggmhggghhggghgggghhgghhmgggggghghhggggm",
+      "levels": "aasnsssssssaassasasssassnaaassssssssaasn"
     },
     {
       "id": "lowlight",
@@ -84,14 +84,14 @@
       "id": "glare",
       "weight": 2,
       "fingerprint": "f8e08c1e",
-      "outcomes": "glhlhlggglgggghlghgghgggggglgggggghlglgl",
+      "outcomes": "glglglggglggggglggggggggggglggggggglglgl",
       "levels": "sssassaasassassaassasssssssaaaaasssasaaa"
     },
     {
       "id": "partial",
       "weight": 5,
       "fingerprint": "9e4462d3",
-      "outcomes": "gggggghggghggghgggggghghghhhghhhghghhggg",
+      "outcomes": "gggggghggghggghgggggghhhghhhghhhghghhggg",
       "levels": "ssssssssssssssssssssssssssssssssssssssss"
     },
     {
@@ -105,7 +105,7 @@
       "id": "a4",
       "weight": 4,
       "fingerprint": "24f1ff15",
-      "outcomes": "ggggggggggggggggggggggggggghgggggggggggg",
+      "outcomes": "gggggggggggggggggggggggggggggggggggggggg",
       "levels": "aaaaaaaaaaaaaaaaasaaaaaaaaasaaaaaaaaaaaa"
     },
     {

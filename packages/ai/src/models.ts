@@ -131,8 +131,8 @@ export const OCR_MODELS: readonly OcrModel[] = [
     provider: "anthropic",
     effort: CLAUDE_EFFORT,
     label: "Claude Haiku 5.5",
-    // Cache reads 0.1x input, 5-minute cache writes 1.25x input, in both tiers. No request sets
-    // cache_control today, so these stay unused until one does.
+    // Cache reads 0.1x input, 5-minute cache writes 1.25x input, in both tiers. The system prompt
+    // carries the cache breakpoint (extractWith).
     prices: [
       {
         from: "2026-11-07",

@@ -22,6 +22,8 @@ const logStorage = logStorageName(
 );
 // Vercel Web Analytics runs only in Vercel builds.
 const pageCounts = process.env.VERCEL === "1";
+// Said only where backups are set up (docs/production-environment.md, Database backups).
+const databaseBackups = Boolean(process.env.BACKUP_S3_BUCKET?.trim());
 
 export default function PrivacyPage() {
   return (
@@ -123,6 +125,11 @@ export default function PrivacyPage() {
             "A workspace invitation is deleted 30 days after it expires, whether it was accepted, declined, cancelled or never answered.",
             "Records of our background tasks, such as sending an email, are deleted 30 days after they finish, or 90 days after they fail or are cancelled. The record that we sent your welcome email is kept while your account exists, so you get it only once. The record that a check of every receipt ran is kept so it runs once; it holds no personal data. The task that sends an automatic reply to the contact form holds your email address and name only until it ends.",
             "We keep a log of actions ReceiptOCR administrators take on accounts and workspaces (who acted, on what, why and from which IP address) for 2 years. Deleting your account doesn't remove entries that name you, either as the administrator who acted or as the account acted on: they keep the email address they were recorded with until the 2 years are up.",
+            ...(databaseBackups
+              ? [
+                  "Backups: we keep encrypted copies of the database (your account, workspaces and receipts' extracted data, not the receipt files or sign-in sessions) in separate storage, to recover from a fault. Most copies are kept for 7 days, weekly ones for 4 weeks and monthly ones for 90 days. Something you delete leaves the app at once and leaves the backups as those copies expire, within 90 days. Until then we don't use it for anything, and if we ever restore a copy we delete again whatever was deleted after it was made.",
+                ]
+              : []),
           ],
         },
         {

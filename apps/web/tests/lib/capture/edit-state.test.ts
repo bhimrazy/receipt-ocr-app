@@ -1,5 +1,5 @@
-import { isConvex, type Point, type Quad } from "@receipt-ocr/vision";
-import { describe, expect, it } from "vitest";
+import { createStabiliser, isConvex, type Point, type Quad } from "@receipt-ocr/vision";
+import { describe, expect, it, vi } from "vitest";
 import {
   arrowDelta,
   dragCorner,
@@ -9,6 +9,7 @@ import {
   initialEdit,
   isDetected,
   isFullFrame,
+  liveFromSteady,
   moveCorner,
   moveEdge,
   NUDGE,
@@ -17,6 +18,7 @@ import {
   resetToDetected,
   rotateClockwise,
   rotatedSize,
+  startingDetection,
   fullImage,
 } from "@/lib/capture/edit-state";
 
@@ -241,5 +243,99 @@ describe("reset and keys", () => {
     ]);
     expect(keys.size).toBe(4);
     expect(editKey(initialEdit())).toBe(editKey(s));
+  });
+});
+
+describe("startingDetection", () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number): Quad => [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+  const live = rect(0.2, 0.1, 0.8, 0.9);
+  const same = rect(0.21, 0.11, 0.79, 0.9);
+  const moved = rect(0.05, 0.05, 0.4, 0.5);
+  const found =
+    (quad: Quad | null, level: "apply" | "suggest" | "none" = "apply") =>
+    () => ({
+      quad,
+      level,
+    });
+
+  it("leaves photos that did not come from the camera on the plain detection", () => {
+    expect(startingDetection(undefined, found(same))).toEqual({ quad: same, level: "apply" });
+  });
+
+  it("applies a sure outline only when the photo shows the same paper", () => {
+    expect(startingDetection({ quad: live, sure: true }, found(same))).toEqual({
+      quad: live,
+      level: "apply",
+    });
+  });
+
+  it("suggests a sure outline when the photo disagrees or finds nothing", () => {
+    expect(startingDetection({ quad: live, sure: true }, found(moved))).toEqual({
+      quad: live,
+      level: "suggest",
+    });
+    expect(startingDetection({ quad: live, sure: true }, found(null, "none"))).toEqual({
+      quad: live,
+      level: "suggest",
+    });
+  });
+
+  it("suggests a dashed outline without detecting again", () => {
+    const detect = vi.fn(found(same));
+    expect(startingDetection({ quad: live, sure: false }, detect)).toEqual({
+      quad: live,
+      level: "suggest",
+    });
+    expect(detect).not.toHaveBeenCalled();
+  });
+
+  it("detects on the photo when the viewfinder showed nothing, and never applies it", () => {
+    expect(startingDetection(null, found(same))).toEqual({ quad: same, level: "suggest" });
+    expect(startingDetection(null, found(null, "none"))).toEqual({ quad: null, level: "none" });
+  });
+
+  it("suggests when a sure outline was left behind by one missed check or one odd check", () => {
+    const step = 1000 / 6;
+    for (const next of [
+      { quad: null, level: "none" as const },
+      { quad: moved, level: "apply" as const },
+    ]) {
+      const s = createStabiliser({ width: 1000, height: 1000 });
+      let t = 0;
+      let steady = s.push({ quad: live, level: "apply" }, t);
+      while (!steady.sure && t < 5000) steady = s.push({ quad: live, level: "apply" }, (t += step));
+      expect(steady.sure).toBe(true);
+      steady = s.push(next, (t += step));
+      const shot = liveFromSteady({ ...steady, steadyMs: 1000 });
+      expect(shot?.sure).toBe(true);
+      expect(startingDetection(shot, found(next.quad))).toEqual({
+        quad: shot!.quad,
+        level: "suggest",
+      });
+    }
+  });
+});
+
+describe("liveFromSteady", () => {
+  const q: Quad = [
+    { x: 0.2, y: 0.1 },
+    { x: 0.8, y: 0.1 },
+    { x: 0.8, y: 0.9 },
+    { x: 0.2, y: 0.9 },
+  ];
+
+  it("has no outline when none shows", () => {
+    expect(liveFromSteady({ quad: null, sure: false, steadyMs: 0 })).toBeNull();
+  });
+
+  it("calls a sure outline sure only after it has held still for 300 ms", () => {
+    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 299 })?.sure).toBe(false);
+    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 300 })?.sure).toBe(true);
+    expect(liveFromSteady({ quad: q, sure: false, steadyMs: 5000 })?.sure).toBe(false);
   });
 });

@@ -1,7 +1,11 @@
 "use server";
 
 import {
+  backupDownloadUrl,
   cancelInvitation,
+  deleteBackup,
+  requestBackupNow,
+  setBackupSchedule,
   checkChainProviders,
   checkConnections,
   countOtherAdmins,
@@ -593,4 +597,47 @@ export async function sendTestEmailAction(): Promise<TestEmailResult> {
     });
     return { ok: false, error: GENERIC };
   }
+}
+
+function touchBackups() {
+  revalidatePath("/admin/settings", "layout");
+  revalidatePath("/admin/operations");
+}
+
+export async function setBackupScheduleAction(input: { enabled: boolean }) {
+  return run("backups.schedule", async (ctx) => {
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(input);
+    await core(setBackupSchedule(enabled, ctx.audit));
+    touchBackups();
+  });
+}
+
+export async function requestBackupNowAction() {
+  return run("backups.run", async (ctx) => {
+    await core(requestBackupNow(ctx.audit));
+    touchBackups();
+  });
+}
+
+/**
+ * A 5-minute link to one encrypted backup, made only after the step-up check, so no link sits in
+ * the page. The browser follows it at once; the response is an attachment.
+ */
+export async function downloadBackupAction(input: {
+  id: string;
+}): Promise<ActionResult | { ok: true; url: string }> {
+  let url = "";
+  const result = await run("backups.download", async (ctx) => {
+    const { id: runId } = z.object({ id: z.uuid() }).parse(input);
+    url = await core(backupDownloadUrl(runId, ctx.audit));
+  });
+  return result.ok ? { ok: true, url } : result;
+}
+
+export async function deleteBackupAction(input: { id: string }) {
+  return run("backups.delete", async (ctx) => {
+    const { id: runId } = z.object({ id: z.uuid() }).parse(input);
+    await core(deleteBackup(runId, ctx.audit));
+    touchBackups();
+  });
 }

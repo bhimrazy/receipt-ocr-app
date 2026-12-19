@@ -5,7 +5,7 @@
 create extension if not exists pg_stat_statements;
 
 insert into app_settings (key, value)
-values ('plans', '{"free":{"workspaces":5,"receiptsPerDay":100000,"receiptsPerMinute":1000},"pro":{"workspaces":5,"receiptsPerDay":100000,"receiptsPerMinute":1000}}'::jsonb)
+values ('plans', '{"free":{"workspaces":5,"receiptsPerDay":100000,"receiptsPerMonth":1000000,"poolPerDay":null,"receiptsPerMinute":1000},"pro":{"workspaces":5,"receiptsPerDay":100000,"receiptsPerMonth":1000000,"poolPerDay":null,"receiptsPerMinute":1000}}'::jsonb)
 on conflict (key) do update set value = excluded.value, updated_at = now();
 
 with owners as (
@@ -22,7 +22,7 @@ with owners as (
                         subtotal, tax, total, confidence, status, file_name)
   select ('00000000-0000-4000-8000-' || lpad(to_hex(idx * 10000 + n), 12, '0'))::uuid,
          organization_id, user_id, merchant,
-         to_char(date '2026-10-31' - (n % 120), 'YYYY-MM-DD'), category, 'USD',
+         date '2026-10-31' - (n % 120), category, 'USD',
          10 + n % 40, 0.8 + n % 3, 10.8 + n % 40 + n % 3, 0.95,
          (case when n % 10 = 0 then 'failed' else 'completed' end)::receipt_status,
          'seed-' || n || '.jpg'

@@ -18,6 +18,7 @@ const tables = [
   "admin_audit_log",
   "app_rate_limits",
   "app_settings",
+  "backup_runs",
   "billing_checkouts",
   "billing_events",
   "billing_subscriptions",
@@ -66,7 +67,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     await admin.end();
   });
 
-  it("is the baseline, billing, receipt review, receipt fields, billing checkouts, billing plan, support messages, the dropped plan default, support retention, cleared OAuth tokens, the Data API grants, the app rate-limit table, the receipt duplicates and the storage cap", () => {
+  it("is the baseline, billing, receipt review, receipt fields, billing checkouts, billing plan, support messages, the dropped plan default, support retention, cleared OAuth tokens, the Data API grants, the app rate-limit table, the receipt duplicates, the storage cap and the backup runs", () => {
     const journal = JSON.parse(readFileSync(path.join(dir, "meta", "_journal.json"), "utf8"));
     expect(journal.entries.map((e: { tag: string }) => e.tag)).toEqual([
       "0000_baseline",
@@ -83,6 +84,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "0011_app_rate_limits",
       "0012_receipt_duplicates",
       "0013_storage_cap",
+      "0014_backup_runs",
     ]);
   });
 
@@ -108,6 +110,11 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     const rows =
       await db`select conname from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace`;
     expect(rows.map((r) => r.conname).sort()).toEqual([
+      "backup_runs_codes_check",
+      "backup_runs_drill_result_check",
+      "backup_runs_status_check",
+      "backup_runs_tier_check",
+      "backup_runs_trigger_check",
       "billing_events_outcome_check",
       "billing_subscriptions_interval_check",
       "billing_subscriptions_status_check",
@@ -206,5 +213,46 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     );
     expect(def("receipts_last_attempt_at_idx")).toBe("");
     expect(def("member_organization_id_idx")).toBe("");
+  });
+});
+
+describe.skipIf(!enabled)("0014 drops the step_up_events -> session foreign key", () => {
+  const url = new URL(process.env.DATABASE_URL ?? "postgres://localhost/x");
+  const admin = postgres(url.toString(), { max: 1, onnotice: () => {} });
+  const probe = `migrations_fk_probe_${process.pid}`;
+  const probeUrl = new URL(url);
+  probeUrl.pathname = `/${probe}`;
+  const db = postgres(probeUrl.toString(), { max: 1, onnotice: () => {} });
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  const sessionForeignKeys = () =>
+    db`select conname from pg_constraint where contype = 'f'
+      and conrelid = 'public.step_up_events'::regclass and confrelid = 'public.session'::regclass`;
+
+  beforeAll(async () => {
+    await admin.unsafe(`drop database if exists ${probe} with (force)`);
+    await admin.unsafe(`create database ${probe}`);
+    for (const file of files.filter((f) => f < "0014")) {
+      await db.unsafe(readFileSync(path.join(dir, file), "utf8"));
+    }
+  });
+
+  afterAll(async () => {
+    await db.end();
+    await admin.unsafe(`drop database if exists ${probe} with (force)`);
+    await admin.end();
+  });
+
+  it("finds it by lookup, so a database where it has another name loses it too", async () => {
+    // Staging predates the baseline squash; its name may differ from drizzle's.
+    await db`alter table step_up_events rename constraint step_up_events_session_id_session_id_fk
+      to step_up_events_session_id_fkey`;
+    expect(await sessionForeignKeys()).toHaveLength(1);
+    await db.unsafe(readFileSync(path.join(dir, "0014_backup_runs.sql"), "utf8"));
+    expect(await sessionForeignKeys()).toHaveLength(0);
+    const [userFk] = await db`select count(*)::int as n from pg_constraint where contype = 'f'
+      and conrelid = 'public.step_up_events'::regclass and confrelid = 'public.user'::regclass`;
+    expect(userFk?.n).toBe(1);
   });
 });

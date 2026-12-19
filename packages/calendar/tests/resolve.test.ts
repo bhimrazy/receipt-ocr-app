@@ -188,6 +188,157 @@ describe("resolveReceiptDate", () => {
     expect(resolve(evidence)).toEqual(expected);
   });
 
+  describe("an AD date and a Miti that disagree", () => {
+    const npr = (...dates: ReturnType<typeof date>[]) => resolve({ dates, currency: "NPR" });
+
+    it("keeps the AD date when the Miti's month or year is misread", () => {
+      for (const miti of ["24/05/2083", "24/07/2080"]) {
+        expect(
+          resolve({
+            dates: [date("11/10/2026", "Date"), date(miti, "Miti")],
+            currency: "NPR",
+            modelReading: "2026-11-10",
+          }),
+        ).toEqual(result("2026-11-10", "bikram-sambat", ["date_conflict"]));
+      }
+    });
+
+    it("never takes the AD order nobody chose", () => {
+      const upload = { uploadDay: "2026-12-05" };
+      expect(
+        resolve({
+          ...upload,
+          dates: [date("05/11/2026", "Date"), date("29/01/2083", "Miti")],
+          currency: "USD",
+          modelReading: "2026-05-11",
+        }),
+      ).toEqual(result("2026-05-11", "bikram-sambat", ["date_conflict"]));
+      expect(
+        resolve({ ...upload, dates: [date("11/05/2026", "Date"), date("29/01/2083", "Miti")] }),
+      ).toEqual(result("2026-05-11", "bikram-sambat", ["date_conflict"]));
+    });
+
+    it("keeps the old rule for a receipt uploaded long after the sale", () => {
+      const late = { uploadDay: "2026-12-05" };
+      // The AD month read later on an NPR bill: the Miti stands.
+      expect(
+        resolve({
+          ...late,
+          dates: [date("05/10/2026", "Date"), date("26/11/2082", "Miti")],
+          currency: "NPR",
+          modelReading: "2026-05-10",
+        }),
+      ).toEqual(result("2026-03-10", "bikram-sambat", ["date_conflict"]));
+      // The Miti month read later on a USD bill: the AD date stands.
+      expect(
+        resolve({
+          ...late,
+          dates: [date("03/10/2026", "Date"), date("26/01/2083", "Miti")],
+          currency: "USD",
+          modelReading: "2026-03-10",
+        }),
+      ).toEqual(result("2026-03-10", "bikram-sambat", ["date_conflict"]));
+    });
+
+    // The known cost of the later-reading rule: past the midpoint of the default and the upload day, a later misread
+    // passes the guard. Still flagged.
+    it("trade-off: takes a late upload's later misread past the midpoint", () => {
+      const late = { uploadDay: "2026-12-05" };
+      expect(
+        resolve({
+          ...late,
+          dates: [date("10/08/2026", "Date"), date("26/11/2082", "Miti")],
+          currency: "NPR",
+          modelReading: "2026-08-10",
+        }),
+      ).toEqual(result("2026-08-10", "bikram-sambat", ["date_conflict"]));
+      expect(
+        resolve({
+          ...late,
+          dates: [date("10/03/2026", "Date"), date("26/04/2083", "Miti")],
+          currency: "USD",
+          modelReading: "2026-03-10",
+        }),
+      ).toEqual(result("2026-08-11", "bikram-sambat", ["date_conflict"]));
+    });
+
+    it("trade-off: with no model reading, a misread Miti can pull the AD order the wrong way", () => {
+      expect(
+        resolve({
+          uploadDay: "2026-11-10",
+          dates: [date("05/11/2026", "Date"), date("19/01/2083", "Miti")],
+          currency: "USD",
+        }),
+      ).toEqual(result("2026-05-11", "bikram-sambat", ["date_conflict"]));
+    });
+
+    it("keeps the flag and the calendar of a Miti whose year reads as AD", () => {
+      expect(
+        resolve({
+          uploadDay: "2026-12-05",
+          dates: [date("11/20/2026", "Date"), date("24/07/2033", "Miti")],
+        }),
+      ).toEqual(result("2026-11-20", "bikram-sambat", ["date_conflict"]));
+    });
+
+    it("keeps the Miti when the AD year is misread", () => {
+      expect(npr(date("11/10/2020", "Date"), date("24/07/2083", "Miti"))).toEqual(
+        result("2026-11-10", "bikram-sambat", ["date_conflict"]),
+      );
+      expect(
+        resolve({
+          dates: [date("11/10/2020", "Date"), date("24/07/2083", "Miti")],
+          currency: "USD",
+        }),
+      ).toEqual(result("2026-11-10", "bikram-sambat", ["date_conflict"]));
+    });
+
+    it("keeps the bill's calendar when they are less than a month apart", () => {
+      expect(npr(date("11/10/2026", "Date"), date("18/07/2083", "Miti"))).toEqual(
+        result("2026-11-04", "bikram-sambat", ["date_conflict"]),
+      );
+    });
+
+    it("takes the day a later Miti agrees with", () => {
+      expect(
+        npr(date("20/07/2083", "Miti"), date("11/10/2026", "Date"), date("24/07/2083", "Miti")),
+      ).toEqual(result("2026-11-10", "bikram-sambat"));
+    });
+
+    it("finds no date when neither is a valid day", () => {
+      expect(npr(date("31/02/2026", "Date"), date("32/13/2083", "Miti"))).toEqual(
+        result(null, null, ["date_implausible"]),
+      );
+    });
+
+    it("drops a reading after the upload day and flags the other", () => {
+      expect(npr(date("25/10/2026", "Date"), date("24/09/2083", "Miti"))).toEqual(
+        result("2026-10-25", "bikram-sambat", ["date_conflict"]),
+      );
+      expect(npr(date("11/30/2026", "Date"), date("24/07/2083", "Miti"))).toEqual(
+        result("2026-11-10", "bikram-sambat", ["date_conflict"]),
+      );
+    });
+
+    it("handles the Nepali new year", () => {
+      const newYear = (...dates: ReturnType<typeof date>[]) =>
+        resolve({ dates, currency: "NPR", uploadDay: "2026-04-20" });
+      expect(newYear(date("04/13/2026", "Date"), date("30/12/2082", "Miti"))).toEqual(
+        result("2026-04-13", "bikram-sambat"),
+      );
+      // The old year's last month read with the new year's number: after the upload.
+      expect(newYear(date("04/13/2026", "Date"), date("30/12/2083", "Miti"))).toEqual(
+        result("2026-04-13", "bikram-sambat", ["date_conflict"]),
+      );
+      expect(newYear(date("04/14/2026", "Date"), date("01/01/2082", "Miti"))).toEqual(
+        result("2026-04-14", "bikram-sambat", ["date_conflict"]),
+      );
+      expect(newYear(date("04/14/2025", "Date"), date("01/01/2083", "Miti"))).toEqual(
+        result("2026-04-14", "bikram-sambat", ["date_conflict"]),
+      );
+    });
+  });
+
   it("flags a date in a projected BS year", () => {
     expect(resolve({ dates: [date("2084-01-05")], uploadDay: "2027-04-20" })).toEqual(
       result("2027-04-18", "bikram-sambat", ["date_ambiguous"]),

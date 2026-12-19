@@ -7,6 +7,7 @@ import {
   sql,
   stepUpEvents,
   type SQL,
+  verification,
 } from "@receipt-ocr/db";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
@@ -19,6 +20,11 @@ const STEP_UP_EVENT_RETENTION_DAYS = 90;
 /** Counted from expiry, so an answered or lapsed invitation goes about 37 days after it was sent. */
 const INVITATION_RETENTION_DAYS = 30;
 const ADMIN_AUDIT_RETENTION_YEARS = 2;
+/**
+ * Better Auth deletes a verification row only when it reads it, so links nobody opens (sign-up,
+ * reset, email change) and lapsed trusted-device rows would stay forever. None is usable after expiry.
+ */
+const VERIFICATION_RETENTION_DAYS = 1;
 
 /**
  * Deletes up to `limit` rows matching `expired` and returns how many. The delete repeats the
@@ -52,4 +58,8 @@ export const purgeInvitations = purgeWhere(invitation, invitation.id, () =>
 
 export const purgeAdminAuditLog = purgeWhere(adminAuditLog, adminAuditLog.id, () =>
   olderThan(adminAuditLog.createdAt, sql`make_interval(years => ${ADMIN_AUDIT_RETENTION_YEARS})`),
+);
+
+export const purgeVerifications = purgeWhere(verification, verification.id, () =>
+  olderThan(verification.expiresAt, sql`make_interval(days => ${VERIFICATION_RETENTION_DAYS})`),
 );

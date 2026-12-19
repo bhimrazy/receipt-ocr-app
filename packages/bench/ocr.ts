@@ -15,7 +15,10 @@
 // requests-per-minute limit (e.g. 7000 for 10 RPM with headroom).
 // --unlisted also takes a provider model that is not in OCR_MODELS (e.g. a free-tier model being evaluated); it has
 // no price or effort entry, so its cost is n/a and --effort skips it.
+// --unlisted also takes `local:<name>`: an OpenAI-compatible server at --base-url (default http://127.0.0.1:8080/v1,
+// e.g. llama-server), which gets the receipt schema as response_format json_schema. Local calls cost $0.
 // --schema-mode overrides the registry's schema mode, e.g. for an unlisted model that refuses bounds.
+// --no-cache sends Claude requests without the prompt-cache breakpoint (the uncached arm of an A/B).
 // --out writes the results elsewhere (a private folder); --tag goes into the file names so same-day runs don't overwrite.
 // --set tune|holdout picks the frozen split in split.ts (default all). Never read holdout misses while editing the prompt.
 // --effort runs every model once per level it supports (a model without that level is skipped);
@@ -25,9 +28,11 @@
 // are skipped. Every model runs on every prep mode; images are prepared in memory, sources never change.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { createOpenAI } from "@ai-sdk/openai";
 import {
   costOf,
   extractReceipt,
+  extractWith,
   OCR_PROVIDERS,
   OcrCallError,
   ocrModel,
@@ -115,6 +120,9 @@ const providerOf = (model: string) =>
 const keyEnvOf = (model: string) =>
   OCR_PROVIDERS.find((p) => p.id === providerOf(model))?.keyEnv ?? null;
 
+const LOCAL = "local:";
+const baseUrl = () => arg("base-url", "http://127.0.0.1:8080/v1");
+
 // Scored as the app stores it: the date resolved against the fixture's upload day (`_meta.uploadDay`, else today).
 async function extract(
   model: string,
@@ -123,6 +131,18 @@ async function extract(
   effort?: string,
   ocrText?: string,
 ) {
+  if (model.startsWith(LOCAL)) {
+    const server = createOpenAI({ baseURL: baseUrl(), apiKey: "local" });
+    const { extraction, usage } = await extractWith(server.chat(model.slice(LOCAL.length)), {
+      file: { data: sent.data, mediaType: sent.mediaType },
+      promptVersion,
+      ...(timeoutMs ? { timeoutMs } : {}),
+      maxRetries: 0,
+      ...(schemaMode ? { schemaMode } : {}),
+      ...(ocrText ? { ocrText } : {}),
+    });
+    return { got: storedPrediction(extraction, uploadDay), usage };
+  }
   const keys = Object.fromEntries(
     OCR_PROVIDERS.flatMap((p) => (p.keyEnv ? [[p.id, process.env[p.keyEnv]]] : [])),
   );
@@ -135,6 +155,7 @@ async function extract(
     ...(timeoutMs ? { timeoutMs } : {}),
     ...(schemaMode ? { schemaMode } : {}),
     ...(ocrText ? { ocrText } : {}),
+    ...(noCache ? { promptCache: false } : {}),
   });
   return { got: storedPrediction(extraction, uploadDay), usage };
 }
@@ -150,6 +171,7 @@ const tag = arg("tag", "");
 const timeoutMs = Number(arg("timeout", "0")) || undefined;
 const unlisted = process.argv.includes("--unlisted");
 const ocrHint = process.argv.includes("--ocr-hint");
+const noCache = process.argv.includes("--no-cache");
 const SCHEMA_MODES = ["full", "no-array-bounds", "no-bounds"] as const;
 const schemaMode = (arg("schema-mode", "") || undefined) as
   (typeof SCHEMA_MODES)[number] | undefined;
@@ -189,7 +211,9 @@ const models = arg("models", "google:gemini-3.8-flash")
   .split(",")
   .map((spec) => {
     // Allowlisted models only (their prices cost the run), unless --unlisted names a provider we hold a key for.
-    const known = OCR_PROVIDERS.some((p) => p.keyEnv && modelId(spec).startsWith(`${p.id}:`));
+    const known =
+      spec.startsWith(LOCAL) ||
+      OCR_PROVIDERS.some((p) => p.keyEnv && modelId(spec).startsWith(`${p.id}:`));
     if (spec === "fixture" || (!ocrModel(modelId(spec)) && !(unlisted && known))) {
       throw new Error(`unknown model "${spec}" (see OCR_MODELS in packages/ai/src/models.ts)`);
     }
@@ -304,7 +328,9 @@ async function runOne(
       timeout: false,
       ms: performance.now() - started,
       usage,
-      costMicroUsd: costOf(modelId(model), usage, new Date()).microUsd,
+      costMicroUsd: model.startsWith(LOCAL)
+        ? 0
+        : costOf(modelId(model), usage, new Date()).microUsd,
       scores: scoreReceipt(truth, got),
       keyed,
       flags: valueFlags(truth, got),
@@ -320,7 +346,9 @@ async function runOne(
       timeout: error instanceof OcrCallError && error.kind === "timeout",
       ms: performance.now() - started,
       usage,
-      costMicroUsd: costOf(modelId(model), usage, new Date()).microUsd,
+      costMicroUsd: model.startsWith(LOCAL)
+        ? 0
+        : costOf(modelId(model), usage, new Date()).microUsd,
       scores: {},
       keyed,
       flags: {},

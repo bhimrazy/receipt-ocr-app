@@ -58,13 +58,19 @@ flowchart LR
   files) holds up to the plan's `batchMax` (10 by default, set in Admin → Settings); picking more keeps the first ones
   and says so. The server still applies the per-minute and daily limits to each upload.
 - **Camera.** The back camera at the highest resolution it offers, full screen, with a torch toggle when the track
-  supports one. A small copy of the frame is checked for the receipt outline four times a second and drawn over the
-  viewfinder. The stream stops on close, when the page is hidden and when the panel unmounts. Without getUserMedia
+  supports one. A small copy of the frame is checked for the receipt outline six times a second in a module worker
+  (`createImageBitmap` shrinks it, `detectQuad` runs on an `OffscreenCanvas`; one frame at a time, and the page itself
+  runs the check where the browser has no worker or `OffscreenCanvas`). `createStabiliser` smooths those checks into one
+  steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
+  it every animation frame, with a one-line hint. The shutter hands the review sheet that outline, which the photo starts
+  from as it is (solid gives a crop, dashed starts whole); the full photo is detected again only when no outline showed; see the
+  [design spec](../../plans/2026-12-06-steady-camera-outline-spec.md). The stream stops on close, when the page is hidden and when the panel unmounts. Without getUserMedia
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.
 - **Review.** Every photo opens here before upload, in two steps like a document scanner, shared by the whole batch
-  (the photo dots move between photos in either step). `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px greyscale copy
-  (Otsu threshold, largest component, convex hull, four corners) and places the corners there; when it isn't
+  (the photo dots move between photos in either step). `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px copy
+  (Otsu thresholds on luma and on a paper channel that sinks coloured tables, largest component of each mask, convex
+  hull, four corners, best-ranked candidate) and places the corners there; when it isn't
   confident, the crop is the whole image.
   - _Photo check_: once a photo is shown, and again about 300 ms after a crop or turn settles, `checkPhoto`
     ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows, in place of its usual text, one amber

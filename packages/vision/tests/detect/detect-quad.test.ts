@@ -3,7 +3,7 @@ import path from "node:path";
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { otsu } from "../../src/detect/channels";
-import { detectQuad } from "../../src/detect/detect-quad";
+import { admissible, detectQuad, grow, rank, type Candidate } from "../../src/detect/detect-quad";
 import {
   applyHomography,
   homography,
@@ -293,8 +293,10 @@ describe("detectQuad: cropping a photo nobody reviews", () => {
     expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
   });
 
-  it("returns nothing for a white receipt on a light table", () => {
-    expect(detectQuad(paint(() => 215, [{ quad: tilted, tone: printed() }])).level).toBe("none");
+  it("only suggests a white receipt on a light table, split off by the second threshold", () => {
+    const result = detectQuad(paint(() => 215, [{ quad: tilted, tone: printed() }]));
+    expect(result.level).toBe("suggest");
+    expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
   });
 
   // Each case below fails exactly one apply rule, so removing any rule fails a test.
@@ -425,6 +427,149 @@ describe("detectQuad: cropping a photo nobody reviews", () => {
   });
 });
 
+type Rgb = [number, number, number];
+
+/** Like `paint`, in colour: `background` and each layer's tone give R, G, B. */
+function paintRgb(
+  background: (x: number, y: number) => Rgb,
+  layers: { quad: Quad; tone: (u: number, v: number) => Rgb }[],
+  noise = 6,
+): Pixels {
+  const unit: Quad = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: 0, y: 1 },
+  ];
+  const maps = layers.map((l) => ({ toUnit: homography(l.quad, unit)!, tone: l.tone }));
+  const data = new Uint8ClampedArray(W * H * 4);
+  let seed = 5;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff - 0.5) * noise;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let v = background(x, y);
+      for (const { toUnit, tone } of maps) {
+        const p = applyHomography(toUnit, { x: x + 0.5, y: y + 0.5 });
+        if (p.x >= 0 && p.y >= 0 && p.x < 1 && p.y < 1) v = tone(p.x, p.y);
+      }
+      const n = rand();
+      data.set([v[0] + n, v[1] + n, v[2] + n, 255], (y * W + x) * 4);
+    }
+  }
+  return { data, width: W, height: H };
+}
+
+/** Orange-brown wood, lit on the left so that part of it is as light as the paper in luma. */
+const litWood = (x: number, y: number): Rgb => {
+  const grain = 18 * Math.sin(x / 9 + Math.sin(y / 40) * 2);
+  const k = x < 330 ? 1.35 : 0.85;
+  return [Math.min(255, (175 + grain) * k), (118 + grain * 0.6) * k, (68 + grain * 0.3) * k];
+};
+const printedRgb = (u: number, v: number): Rgb => {
+  const t = printed()(u, v);
+  return [t, t - 2, t - 6];
+};
+
+describe("detectQuad on colour photos", () => {
+  it("finds white paper on wood that a lamp lights to the paper's luma", () => {
+    const result = detectQuad(paintRgb(litWood, [{ quad: tilted, tone: printedRgb }]));
+    expect(result.quad).not.toBeNull();
+    expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
+  });
+
+  it("keeps a near-white glare patch on the table out of the paper's outline", () => {
+    const glare: Quad = [
+      { x: 330, y: 20 },
+      { x: 560, y: 40 },
+      { x: 540, y: 200 },
+      { x: 300, y: 230 },
+    ];
+    const result = detectQuad(
+      paintRgb(litWood, [
+        { quad: glare, tone: () => [212, 206, 196] },
+        { quad: tilted, tone: printedRgb },
+      ]),
+    );
+    expect(result.quad).not.toBeNull();
+    expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
+    // The glare meets the paper's top side, so that side's step is too weak to crop unseen.
+    expect(result.level).toBe("suggest");
+  });
+
+  it("still applies grey paper on a grey table, where colour says nothing", () => {
+    const result = detectQuad(paintRgb(() => [70, 70, 70], [{ quad: tilted, tone: printedRgb }]));
+    expect(result.level).toBe("apply");
+    expect(cornerError(result.quad!, norm(tilted, W, H))).toBeLessThan(0.02);
+  });
+});
+
+/** Share of `truth` inside `quad` (both normalised), sampled on a grid. */
+function kept(quad: Quad, truth: Point[]) {
+  const inside = (q: Point[], x: number, y: number) => {
+    let c = false;
+    for (let i = 0, j = 3; i < 4; j = i++) {
+      const a = q[i]!;
+      const b = q[j]!;
+      if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  };
+  let inTruth = 0;
+  let both = 0;
+  for (let gy = 0; gy < 100; gy++) {
+    for (let gx = 0; gx < 100; gx++) {
+      const x = (gx + 0.5) / 100;
+      const y = (gy + 0.5) / 100;
+      if (!inside(truth, x, y)) continue;
+      inTruth++;
+      if (inside(quad, x, y)) both++;
+    }
+  }
+  return both / inTruth;
+}
+
+/** Wood at brightness `k`; 1.35 is lit to the paper's luma. */
+const woodAt =
+  (k: number) =>
+  (x: number, y: number): Rgb => {
+    const grain = 14 * Math.sin(x / 15 + Math.sin(y / 60) * 2);
+    return [Math.min(255, (175 + grain) * k), (118 + grain * 0.6) * k, (68 + grain * 0.3) * k];
+  };
+const sheet = box(150, 120, 450, 680);
+
+describe("detectQuad: a receipt with a coloured header or footer", () => {
+  // The paper channel reads a coloured block as table, so its outline stops at the block with
+  // a strong step on every side. Applying it would drop the merchant or the total unseen.
+  const cases: [string, (x: number, y: number) => Rgb, Rgb, "header" | "footer"][] = [
+    ["orange footer on lit wood", woodAt(1.35), [245, 190, 120], "footer"],
+    ["orange header on lit wood", woodAt(1.35), [245, 190, 120], "header"],
+    ["red footer on lit wood", woodAt(1.35), [200, 40, 40], "footer"],
+    ["pink footer on beige", () => [225, 210, 185], [240, 190, 200], "footer"],
+    ["pink header on beige", () => [225, 210, 185], [240, 190, 200], "header"],
+    ["light blue header on beige", () => [225, 210, 185], [185, 215, 245], "header"],
+    ["pale green footer on beige", () => [225, 210, 185], [200, 235, 195], "footer"],
+    ["red footer on black", () => [25, 25, 25], [200, 40, 40], "footer"],
+  ];
+  for (const [name, background, block, where] of cases) {
+    it(`never applies a crop that cuts the block off: ${name}`, () => {
+      const tone = (u: number, v: number): Rgb =>
+        (where === "header" ? v < 0.2 : v > 0.75) ? block : printedRgb(u, v);
+      const result = detectQuad(paintRgb(background, [{ quad: sheet, tone }]));
+      if (result.level === "apply") {
+        expect(kept(result.quad!, norm(sheet, W, H))).toBeGreaterThan(0.97);
+      }
+    });
+  }
+
+  // Known limit, as in v1: a dark banner splits the sheet in luma itself, and the plain split's
+  // piece below it passes every apply rule. Passes, and so fails here, once that is caught.
+  it.fails("never applies a crop that cuts off a dark red header on wood", () => {
+    const tone = (u: number, v: number): Rgb => (v < 0.2 ? [200, 40, 40] : printedRgb(u, v));
+    const result = detectQuad(paintRgb(woodAt(1.2), [{ quad: sheet, tone }]));
+    expect(result.level === "apply" && kept(result.quad!, norm(sheet, W, H)) < 0.97).toBe(false);
+  });
+});
+
 describe("detectQuad on bench receipts", () => {
   const fixtures = path.join(import.meta.dirname, "../../../bench/fixtures");
   for (const name of ["npr-lakh", "long-groceries"]) {
@@ -545,5 +690,78 @@ describe("detectQuad on a crumpled receipt (known limits)", () => {
   it.fails("leaves out a lighter band of table beside the paper", () => {
     const result = detectQuad(crumpled(0, 16));
     expect(cornerError(result.quad!, norm(corners, W, H))).toBeLessThan(0.01);
+  });
+});
+
+const unitQuad = [
+  { x: 0.2, y: 0.2 },
+  { x: 0.8, y: 0.2 },
+  { x: 0.8, y: 0.8 },
+  { x: 0.2, y: 0.8 },
+] as Candidate["quad"];
+const cand = (sides: number[], first = false, confidence = 0.9): Candidate => ({
+  quad: unitQuad,
+  confidence,
+  level: "suggest",
+  sides,
+  first,
+});
+
+describe("admissible", () => {
+  it("always admits the plain split's candidates, as v1 did", () => {
+    expect(admissible(cand([-40, NaN, NaN, NaN], true))).toBe(true);
+  });
+
+  it("admits another mask's candidate with two or more measured, non-reversed sides", () => {
+    expect(admissible(cand([30, 40, NaN, NaN]))).toBe(true);
+    expect(admissible(cand([0, 10, 20, 30]))).toBe(true);
+  });
+
+  it("rejects one that is mostly frame (fewer than two measured sides)", () => {
+    expect(admissible(cand([60, NaN, NaN, NaN]))).toBe(false);
+  });
+
+  it("rejects one with a reversed side (darker inside than out)", () => {
+    expect(admissible(cand([60, 60, -5, 60]))).toBe(false);
+  });
+});
+
+describe("rank", () => {
+  it("prefers clear sides over a slightly better shape", () => {
+    expect(rank(cand([80, 80, 80, 80], false, 0.85))).toBeGreaterThan(
+      rank(cand([5, 80, 80, 80], true, 0.95)),
+    );
+  });
+
+  it("counts a side along the frame as no evidence", () => {
+    expect(rank(cand([NaN, 80, 80, 80]))).toBe(rank(cand([0, 80, 80, 80])));
+  });
+
+  it("caps the edge term once the weakest side is clear", () => {
+    expect(rank(cand([60, 60, 60, 60]))).toBe(rank(cand([200, 200, 200, 200])));
+    expect(rank(cand([200, 200, 200, 200]))).toBeCloseTo(0.9 + 0.5);
+  });
+});
+
+describe("grow", () => {
+  const grey = { data: new Uint8Array([90, 120, 200, 200, 120, 90]), width: 6, height: 1 };
+
+  it("adds each neighbour above the floor, one pixel only", () => {
+    const mask = new Uint8Array([0, 0, 1, 1, 0, 0]);
+    grow(mask, grey, 100);
+    expect([...mask]).toEqual([0, 1, 1, 1, 1, 0]);
+  });
+
+  it("leaves neighbours at or below the floor out", () => {
+    const mask = new Uint8Array([0, 0, 1, 1, 0, 0]);
+    grow(mask, grey, 120);
+    expect([...mask]).toEqual([0, 0, 1, 1, 0, 0]);
+  });
+
+  it("does not wrap from one row's end to the next row's start", () => {
+    const g = { data: new Uint8Array([200, 200, 200, 200]), width: 2, height: 2 };
+    const mask = new Uint8Array([0, 1, 0, 0]);
+    grow(mask, g, 100);
+    expect([...mask]).toEqual([1, 1, 0, 1]);
   });
 });

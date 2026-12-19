@@ -103,6 +103,7 @@ describe("the Groq request body", () => {
     const content = messages[1]!.content as Array<Record<string, unknown>>;
     expect(content.map((part) => part.type)).toEqual(["image_url", "text"]);
     expect(content[0]).toMatchObject({ image_url: { url: "data:image/jpeg;base64,/9j/4A==" } });
+    expect(JSON.stringify(body)).not.toContain("cache_control");
   });
 
   it("skips a PDF and HEIC without a call, so the chain moves on to a model that reads them", async () => {

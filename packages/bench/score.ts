@@ -33,6 +33,8 @@ export const IDENTIFIER_FIELDS = ["invoiceNumber", "merchantTaxId"] as const;
 export type Predicted = Omit<Receipt, "category" | "merchant"> & {
   category?: string | null;
   merchant?: string | null;
+  /** The model's own AD reading, kept so a resolver change can be replayed from saved answers. Not scored. */
+  modelReceiptDate?: string | null;
 };
 export const AMOUNT_FIELDS = [
   "total",
@@ -170,6 +172,7 @@ export function storedPrediction(extraction: ReceiptExtraction, uploadDay: strin
   return {
     ...extraction,
     receiptDate: stored.receiptDate,
+    modelReceiptDate: extraction.receiptDate,
     receiptDateCalendar: stored.receiptDateCalendar,
     invoiceNumber: stored.invoiceNumber,
     merchantTaxId: stored.merchantTaxId,

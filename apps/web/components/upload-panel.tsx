@@ -25,6 +25,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FREE_FAILED_ROUNDS, formatStorage } from "@receipt-ocr/core/plans";
 import type { ReviewImage } from "@/components/capture/review-sheet";
+import type { CapturedShot } from "@/components/capture/camera-sheet";
 import type { CropSource } from "@/lib/capture/crop-outcome";
 import { formatTime } from "@/lib/format";
 import {
@@ -627,20 +628,21 @@ export function UploadPanel({
     setNotice(parts.filter(Boolean).join(" ") || null);
   }
 
-  function addShots(blobs: Blob[]) {
+  function addShots(shots: CapturedShot[]) {
     setCameraOpen(false);
     const replaced = retaking;
     setRetaking(null);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
-    const fit = fitBatch(blobs, inBatchNow() - (replaced ? 1 : 0), batchMax);
+    const fit = fitBatch(shots, inBatchNow() - (replaced ? 1 : 0), batchMax);
     setNotice(fit.notice);
     setSuccess(null);
     setReviewing((all) =>
       withReplacement(
         all,
         replaced,
-        fit.kept.map((blob, i) => ({
+        fit.kept.map(({ blob, live }, i) => ({
           blob,
+          live,
           name: `photo-${stamp}-${all.length + i + 1}.jpg`,
           source: "camera" as const,
         })),

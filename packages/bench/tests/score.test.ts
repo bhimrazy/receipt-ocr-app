@@ -147,6 +147,7 @@ describe("v3 fields, scored on what the app stores", () => {
     // Off by two days, as models converting BS themselves were; the stored date ignores it.
     const got = storedPrediction(reply({ receiptDate: "2025-11-03", dates }), uploadDay);
     expect(scoreReceipt(truth, got)).toEqual({ receiptDate: 1, receiptDateCalendar: 1 });
+    expect(got.modelReceiptDate).toBe("2025-11-03");
   });
 
   it("fails a bill number that is really the PAN, and passes one that differs only in spacing", () => {
