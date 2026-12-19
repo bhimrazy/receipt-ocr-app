@@ -1,7 +1,7 @@
 # Status and handoff
 
 Where the project stands, what is in flight, and what needs a decision. Read this first when picking the work up on a
-new machine; keep it current when something merges or a decision is made. Last updated 2026-12-06.
+new machine; keep it current when something merges or a decision is made. Last updated 2026-12-19.
 
 How the system is built (every app and package, the main flows and the data model) is in
 [architecture](architecture/README.md).
@@ -243,25 +243,45 @@ Daily database backups: #349 replaces the closed #131 (`ops/db-backups`); see La
 - #341 a correctly read AD date is kept over a Miti misread by a month or more.
 - #343 the Claude system prompt is cached; the benchmark has `--no-cache` for the A/B.
 
-Pending: #349 (migration `0014`, awaiting the owner's go); #307 regenerates its migration after it.
+## Shipped 2026-12-07 to 2026-12-19
+
+- #345 steady live receipt outline in the camera (a stabiliser over the detected quad; [spec](plans/2026-12-06-steady-camera-outline-spec.md)).
+- #347 `cross-spawn` pinned to 7.1.2 through an override, which drops its audit ignores.
+- #348 the receipt poll reads fewer columns, and a signed-out request gets its 401 before the second session read.
+- #349 database backups with admin controls (migration `0014_backup_runs`; details under In flight).
+- #350 docs and a code comment stop naming the private research path.
+- #352 `maintenance.purge` goes on past a failing table and purges `verification`.
+- #353 `db:migrate` shows migration errors; `0014` drops the `step_up_events` FK by lookup, with a 10 s lock wait.
+- #355 why the 2026-12-06 load numbers dropped, and a fixed load seed.
+
+Pending: migration `0014` (in #349 and #353) is on `main` but not applied to `production-db`; applying it and the
+deploy wait for the owner's go.
 
 ## In flight
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).
 
-Open PRs (2026-12-06):
+Open PRs (2026-12-19):
 
-- #345 steady live receipt outline in the camera. CI is green and a preview is up; waiting for the owner's phone test.
-- #342 benchmark image prep steps (crop, upright, enhance) and an on-device OCR hint; #340 prompt experiments v4-short
-  and v4-nepal for the benchmark. Both are tooling for research that is paused (below).
-- #307 purge indexes (its migration is regenerated after #349's `0014`), per-table purge failures and the verification purge. Needs the owner's go to
-  roll out. The purge handling could be split out and merged first.
-- #301 Dependabot bump of Postgres 18.7 to 19.0 (compose and CI images). Needs a decision on the major version.
-- #349 database backups with admin controls: a daily GitHub Actions run (pg_dump from an exported snapshot, age
-  encryption to the owner's offline key, a separate R2 bucket with lock and lifecycle rules, a restore check every
-  run), `backup_runs` and the `step_up_events.session_id` FK dropped (migration `0014`, needs the owner's go; #307 regenerates its migration after it), Admin → Settings →
-  Database backups, an Operations banner and the `backup.overdue` alert. Off until set up. A size-drop warning is a
-  later PR.
+- Camera and capture: #351 learned corner model in the camera, gated by agreement; #354 no flash from camera to review,
+  the frame starts on the found receipt; #362 rotated photos turned upright on the phone before extraction.
+- Landing and pricing: #359 landing hero shows a receipt becoming data (redesign PR 1); #363 anonymous question about
+  reading receipts on the phone.
+- Extraction and fields: #360 never save an unfinished reply, flag looping item lists for review; #361 missing fields
+  stay empty (no guessed date or USD currency); #365 more receipt date formats in the on-device guesser.
+- Tests: #364 review, groups and admin-ops e2e specs made reliable; #366 the group picker button waits for hydration.
+- Database: #367 purge and user set-null indexes (migration `0015`; replaces #307, which stays open until #367 merges,
+  then closes).
+- Dependencies: #368 safe minor and patch bumps from #358; #358 the full Dependabot group of 38 updates, held for its
+  TypeScript 7 and effect 4 majors; #356 Postgres 18.7 to 19.0 (compose and CI images; production runs 17); #357
+  rustfs 1.0.6 to 1.0.7.
+- Benchmark tooling for paused research: #342 image prep steps (crop, upright, enhance) and an on-device OCR hint; #340
+  v4-short and v4-nepal prompt experiments.
+
+Database backups (merged, #349, 2026-12-06): a daily GitHub Actions run (pg_dump from an exported snapshot, age
+encryption to the owner's offline key, a separate R2 bucket with lock and lifecycle rules, a restore check every
+run), `backup_runs` and the `step_up_events.session_id` FK dropped (migration `0014`), Admin, Settings, Database
+backups, an Operations banner and the `backup.overdue` alert. Off until set up. A size-drop warning is a later PR.
 
 Model research is paused (2026-12-06). The work on custom and open models is kept as a private reference archive in the
 gitignored `.research/` folder; app work comes first. The benchmark tooling that merged stays.
@@ -301,8 +321,8 @@ reading low. No migration. Still open from P1-1: measure output tokens a second 
 bound the item cap to what a step can emit.
 
 `maintenance.purge` goes on past a failing table (stopping after two in a row or 30 s) and purges `verification`
-(2026-12-03 database review P3-6). The purge indexes (migration `0014`, PR #307, to be regenerated under the next free
-number) wait for the owner's go; until then the purge works without them, only slower.
+(2026-12-03 database review P3-6). The purge indexes (migration `0015`, PR #367, which replaces #307) wait for the owner's go; until
+then the purge works without them, only slower.
 
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
@@ -390,6 +410,14 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
     from 80% of today's limit or when used up, storage only from 80% and always on Billing, upgrade button only at
     100% of the month, a text link at 100% of the day, "Need more? Contact us" for a Pro owner at 100%), and its plan
     rows exactly. Storage rows go live only in the release that enforces the cap.
+16. Open 2026-12-19:
+    - Deploy go: `main` has migration `0014` and the backup set-up; applying it to `production-db` and deploying needs the owner's go.
+    - Review of #359 to #366 (landing hero, upright photos, empty fields, stop guards, on-device question, e2e fixes,
+      date formats, picker); each is green or waiting on the owner's read.
+    - #358 holds the TypeScript 7 and effect 4 majors; #368 takes the safe bumps. Take the majors now or later?
+    - #356 Postgres 19 against production on 17: move the compose and CI images only with a production upgrade plan, or close it.
+    - #307 is superseded by #367; close it once #367 merges.
+    - Migration `0015` (#367) needs a production go, after `0014`.
 
 ## Roadmap (order)
 
