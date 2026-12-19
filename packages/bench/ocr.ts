@@ -1,7 +1,7 @@
 // OCR accuracy, latency and cost benchmark.
 //   bun run bench:ocr [--models google:gemini-3.8-flash,anthropic:claude-haiku-5-5,...]
 //     [--fixtures fixtures] [--prep none,app,long:1568,short:1000] [--only id,id]
-//     [--concurrency 2] [--prompt v1|v2|v3] [--effort low,medium] [--set all|tune|holdout] [--dry-run]
+//     [--concurrency 2] [--prompt v1|v2|v3|v4-short|v4-nepal] [--effort low,medium] [--set all|tune|holdout] [--dry-run]
 //     [--repeat 1] [--out results] [--tag name] [--timeout 45000] [--interval 0] [--unlisted] [--schema-mode full|no-array-bounds|no-bounds]
 // --repeat calls every fixture N times; with N > 1 the summary adds how often the calls agree, per field.
 // --timeout is the per-call budget in ms (the library default is 45000; the app gives a chain step 50000).
@@ -339,12 +339,14 @@ const safe = (s: string) => s.replace(/[^A-Za-z0-9.-]+/g, "_");
 
 /**
  * A rough, generous estimate with no calls. Prompt + schema + structured-output overhead
- * ~2000 tokens for v1, ~3500 for v2 (its system prompt and field definitions) and ~4400 for v3 (about 3,000 more
- * characters of rules and definitions); the image per `imageTokens` on the prepared size (1600 when unknown, e.g. a
+ * ~2000 tokens for v1, ~3500 for v2 (its system prompt and field definitions), ~4400 for v3 (about 3,000 more
+ * characters of rules and definitions), and v3 less 900 characters for v4-short or plus 1,100 for v4-nepal; the image per `imageTokens` on the prepared size (1600 when unknown, e.g. a
  * PDF page); output the ground truth's JSON at ~3 characters a token plus 1000 thinking tokens.
  */
 function printEstimate() {
-  const FIXED_INPUT = { v1: 2000, v2: 3500, v3: 4400 }[promptVersion];
+  const FIXED_INPUT = { v1: 2000, v2: 3500, v3: 4400, "v4-short": 4200, "v4-nepal": 4700 }[
+    promptVersion
+  ];
   const THINKING = 1000;
   const now = new Date();
   const lines = [

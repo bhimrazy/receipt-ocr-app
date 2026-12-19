@@ -20,8 +20,12 @@ import { CATEGORY_DESCRIPTIONS, RECEIPT_CATEGORIES } from "./categories";
  * - Google, structured output (https://aistudio.google.com/docs/structured-output): define fields
  *   with `description`, allow null for fields that can be empty.
  * No example images: each would cost an image's tokens on every call.
+ *
+ * v4-short and v4-nepal are experiments for the benchmark, each one change from v3 so its effect can be
+ * attributed: v4-short is v3's rules in fewer words (length alone), v4-nepal is v3 plus one block of general
+ * South Asian bill context. Both send v3's schema. Nothing in either comes from a real receipt.
  */
-export const PROMPT_VERSIONS = ["v1", "v2", "v3"] as const;
+export const PROMPT_VERSIONS = ["v1", "v2", "v3", "v4-short", "v4-nepal"] as const;
 export type PromptVersion = (typeof PROMPT_VERSIONS)[number];
 export const PROMPT_VERSION: PromptVersion = "v3";
 
@@ -130,13 +134,69 @@ const V3_SYSTEM = `You transcribe receipts for an expense-tracking app. You get 
 </merchant>
 </rules>`;
 
+const V4_SHORT_SYSTEM = `You extract receipts, bills, invoices and payment screenshots into the given JSON schema for an expense app. Field descriptions define each field; these rules settle hard cases. A value not printed or not legible is null, never estimated.
+
+<rules>
+<general>
+- Transcribe what is printed; infer only where a rule says so. merchant, total and currency are null when not legible.
+- ${INJECTION_GUARD}
+</general>
+
+<amounts>
+- Emit amounts as plain numbers with a '.' decimal point and no grouping. Judge the decimal mark from the receipt's locale and currency: three digits after a separator are thousands (IDR "25.000" is 25000), except in KWD, BHD, OMR, JOD, TND and LYD (KD, BD, RO, JD, DT), where they are the fraction (KWD "1.250" is 1.25).
+- total is the grand total or amount due. subtotal is a printed pre-tax goods line; null when only one total is printed.
+- tax sums every tax line (CGST + SGST, VAT 13%, PB1). Service charge goes in serviceCharge and a bill-level discount in discount, as a positive amount; neither is subtotal, tax or tip. Rounding goes nowhere.
+</amounts>
+
+<items>
+- One item per purchased line, in printed order, named as printed. quantity is 1 when none is printed. totalPrice is after any discount printed under the line.
+</items>
+
+<dates>
+- Copy every printed date into dates exactly as printed, with its label; code converts calendars, day and month order and Devanagari digits.
+- Nepali receipts often print a Bikram Sambat (BS) date (Miti, मिति, B.S. or unlabelled) beside or instead of the AD one. 2081/82, 081/82 or 80/81 is a fiscal year, not a date.
+- receiptDate is your AD reading of the sale date; settle day and month order from the country and any Miti beside it (BS month m is AD month m+3 or m+4). If only a BS date is printed, receiptDate is null and the BS date still goes in dates.
+- A two-digit year is usually last and means 20YY.
+- receiptDate is never after today, nor before 2000 unless a four-digit year says so.
+</dates>
+
+<numbers-on-the-bill>
+- invoiceNumber is the bill or invoice number, never a PAN, VAT, phone, table, KOT, order or token number; null when only those are printed.
+- merchantTaxId is the seller's PAN or VAT number, not the buyer's.
+</numbers-on-the-bill>
+
+<currency>
+- Without an ISO code, infer it from the symbol and the country, not the cuisine or menu language: "Rs" is NPR in Nepal, INR in India, PKR in Pakistan, LKR in Sri Lanka. Use the currency in force on the receipt date (HRK in Croatia before 2023).
+</currency>
+
+<merchant>
+- The trading name customers know, not the legal company, branch or address; one name.
+</merchant>
+</rules>`;
+
+const SOUTH_ASIAN_BILLS = `<south-asian-bills>
+- Nepali bills often print the AD date and the Bikram Sambat date (Miti) on the same line or the next one. BS years run 56 or 57 ahead of AD (2081 BS is 2024 to 2025 AD). Copy both into dates.
+- A Nepali VAT bill usually starts with the seller's name, address and PAN or VAT No. (nine digits), then "Tax Invoice" or "Abbreviated Tax Invoice", then the bill number (Bill No., Invoice No., Inv. No. or बिल नं.) with the date and Miti. The totals end with the taxable amount, VAT 13% and the grand total, often followed by the amount in words.
+- The bill number is often alphanumeric, with a letter prefix or a fiscal year joined by dashes or slashes. A nine-digit number beside PAN or VAT is the tax id, and a ten-digit number starting 98 or 97 is a mobile phone; neither is the bill number.
+- Thermal print blurs similar characters: 8 and 9, 3 and 8, 0 and O or D, 1 and I or 7, 5 and S, N and W, M and N. Read each bill-number character on its own, keep repeated digits, and copy the number character for character; don't change it to match another number on the bill.
+</south-asian-bills>`;
+
+const V4_NEPAL_SYSTEM = V3_SYSTEM.replace("</rules>", `${SOUTH_ASIAN_BILLS}\n</rules>`);
+
+const SYSTEM: Record<Exclude<PromptVersion, "v1">, string> = {
+  v2: V2_SYSTEM,
+  v3: V3_SYSTEM,
+  "v4-short": V4_SHORT_SYSTEM,
+  "v4-nepal": V4_NEPAL_SYSTEM,
+};
+
 const isoDay = (now: Date) => now.toISOString().slice(0, 10);
 
-/** The prompt for a version. `now` gives v2 and v3 today's date for the no-future-dates rule. */
+/** The prompt for a version. `now` gives v2 and later today's date for the no-future-dates rule. */
 export function promptFor(version: PromptVersion, now: Date = new Date()): Prompt {
   if (version === "v1") return { text: V1_TEXT, fileFirst: false };
   return {
-    system: version === "v2" ? V2_SYSTEM : V3_SYSTEM,
+    system: SYSTEM[version],
     text: `Today is ${isoDay(now)}. Extract the receipt above.`,
     fileFirst: true,
   };
