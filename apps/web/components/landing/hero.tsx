@@ -101,7 +101,7 @@ function HeroExample() {
               className="block h-auto w-full rounded-xs"
               height={heroReceipt.photo.height}
               loading="eager"
-              sizes="(min-width: 640px) 216px, 100px"
+              unoptimized
               src={heroReceipt.photo.src}
               width={heroReceipt.photo.width}
             />
