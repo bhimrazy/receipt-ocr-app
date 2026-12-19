@@ -85,6 +85,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "0012_receipt_duplicates",
       "0013_storage_cap",
       "0014_backup_runs",
+      "0015_purge_indexes",
     ]);
   });
 
@@ -183,6 +184,23 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "(COALESCE(closed_at, GREATEST(created_at, updated_at)))",
     );
     expect(def("step_up_codes_expires_idx")).toMatch(/\(expires_at\)$/);
+    for (const index of [
+      "session_expires_at_idx",
+      "invitation_expires_at_idx",
+      "verification_expires_at_idx",
+    ]) {
+      expect(def(index)).toMatch(/\(expires_at\)$/);
+    }
+    expect(def("step_up_events_created_at_idx")).toMatch(/\(created_at\)$/);
+    // The set-null on the user foreign keys an account deletion walks.
+    for (const [index, column] of [
+      ["receipt_group_members_added_by_idx", "added_by"],
+      ["receipt_groups_created_by_idx", "created_by"],
+      ["billing_subscriptions_user_id_idx", "user_id"],
+    ]) {
+      expect(def(index!)).toMatch(new RegExp(`\\(${column}\\) WHERE \\(${column} IS NOT NULL\\)$`));
+    }
+    expect(def("step_up_events_session_id_idx")).toBe("");
   });
 
   it("types receipt_date as a date with a workspace index, and indexes the foreign keys deletes walk", async () => {

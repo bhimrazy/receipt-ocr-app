@@ -31,11 +31,13 @@ concurrency:
 jobs:
   changes:
     name: Needs a preview?
-    # Dependabot and fork PRs get no secrets, so a preview could only fail.
+    # Same-repo PRs only, never Dependabot's. Checked on the PR's author and head branch, not
+    # github.actor, which on a `labeled` event is whoever added the label.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'push' ||
-      (github.actor != 'dependabot[bot]' &&
+      (github.event.pull_request.user.login != 'dependabot[bot]' &&
+       !startsWith(github.event.pull_request.head.ref, 'dependabot/') &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        (github.event.action != 'labeled' || github.event.label.name == 'preview'))
     runs-on: ubuntu-26.04
@@ -87,8 +89,10 @@ jobs:
       - uses: ./.github/actions/setup-bun
 
       - name: Install Vercel CLI (pinned, own lockfile)
+        id: cli
         run: |
           bun install --frozen-lockfile --cwd .github/vercel-cli
+          echo "manifest_sha=$(cat .github/vercel-cli/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Pull Vercel environment
         env:
@@ -101,13 +105,32 @@ jobs:
         run: |
           "$VERCEL_BIN" build
 
+      # The build can write anywhere in the checkout, the CLI above included. Inline rather than a
+      # local action, whose files are read from the checkout too.
+      - name: Reinstall the Vercel CLI outside the checkout
+        env:
+          MANIFEST_SHA: ${{ steps.cli.outputs.manifest_sha }}
+        run: |
+          src=.github/vercel-cli
+          now=$(cat "$src"/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)
+          if [ "$now" != "$MANIFEST_SHA" ]; then
+            echo "::error::$src changed during the build; not deploying."
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/vercel-cli"
+          rm -rf "$dir"
+          mkdir "$dir"
+          cp "$src"/{package.json,bun.lock,bunfig.toml} "$dir"/
+          # A fresh cache: the shared one is writable by the build.
+          BUN_INSTALL_CACHE_DIR=$(mktemp -d) bun install --frozen-lockfile --cwd "$dir"
+
       - name: Deploy to Vercel
         id: deploy
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           # One archive upload instead of one request per build file (free plan: 5000 uploads/day).
-          url=$("$VERCEL_BIN" deploy --prebuilt --archive=tgz)
+          url=$("$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" deploy --prebuilt --archive=tgz)
           echo "preview_url=$url" >> "$GITHUB_OUTPUT"
 
       # Branch domains follow git metadata that a CLI deploy may not carry, so point them explicitly.
@@ -120,7 +143,7 @@ jobs:
         run: |
           for domain in preview.receipt-ocr.bhimraj.com.np preview-receipt-ocr.vercel.app; do
             # Unlike deploy, alias set doesn't read VERCEL_ORG_ID; without --scope it looks up a personal account.
-            "$VERCEL_BIN" alias set "$DEPLOYMENT_URL" "$domain" --scope "$VERCEL_ORG_ID"
+            "$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" alias set "$DEPLOYMENT_URL" "$domain" --scope "$VERCEL_ORG_ID"
           done
 
       - name: Find existing preview comment

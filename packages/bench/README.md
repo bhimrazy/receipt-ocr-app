@@ -14,6 +14,8 @@ bun run bench:ocr --dry-run --models anthropic:claude-haiku-5-5,anthropic:claude
 bun run bench:ocr --fixtures ~/receipt-ocr-real-receipts/nepal --prep none,app,long:1568,long:2400,short:1000 --dry-run
 # A/B of the extraction prompt (default: the app's PROMPT_VERSION).
 bun run bench:ocr --prompt v1 --models anthropic:claude-haiku-5-5 --prep app --concurrency 1
+# v4-short (v3 in fewer words) and v4-nepal (v3 plus South Asian bill context) are experiments: one run per version.
+bun run bench:ocr --prompt v4-short --set tune --models anthropic:claude-haiku-5-5 --prep app --dry-run
 ```
 
 Real provider calls, billed to the keys. `--models` takes any id in `OCR_MODELS`; a missing key for a chosen provider
