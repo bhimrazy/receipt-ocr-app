@@ -1,5 +1,6 @@
 "use client";
 
+import { cloneElement, useSyncExternalStore } from "react";
 import {
   Dialog,
   DialogContent,
@@ -17,14 +18,20 @@ import {
 } from "@receipt-ocr/ui/components/popover";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 
+const subscribeNever = () => () => {};
+
 /**
  * A popover beside its trigger from md up, a bottom sheet below. Both trap
  * focus, close on Escape and return focus to the trigger.
+ *
+ * The server renders the popover and a phone swaps it for the sheet once hydrated, so a tap
+ * before that lands on a button with no handler and is lost. The trigger is disabled until
+ * hydration, which is honest about it.
  */
 export function ResponsivePanel({
   open,
   onOpenChange,
-  trigger,
+  trigger: triggerProp,
   title,
   description,
   children,
@@ -37,6 +44,14 @@ export function ResponsivePanel({
   children: React.ReactNode;
 }) {
   const desktop = useIsDesktop();
+  const hydrated = useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false,
+  );
+  const trigger = hydrated
+    ? triggerProp
+    : cloneElement(triggerProp as React.ReactElement<{ disabled?: boolean }>, { disabled: true });
   if (desktop) {
     return (
       <Popover onOpenChange={onOpenChange} open={open}>
