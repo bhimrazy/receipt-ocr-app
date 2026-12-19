@@ -1,6 +1,7 @@
+import { guidesCollection } from "@/lib/content/guides";
 import { ogSize, renderOgImage } from "@/lib/og-image";
 
-export const alt = "ReceiptOCR guides";
+export const alt = guidesCollection.ogImageAlt;
 export const size = ogSize;
 export const contentType = "image/png";
 

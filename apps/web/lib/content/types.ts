@@ -37,6 +37,8 @@ export type ContentCollection = {
   intro: string;
   /** Use cases only; the guides hub is a reading index with no art. */
   heroArt?: HeroArtName;
+  /** Set when the hub has its own `opengraph-image.tsx`; the card's alt text. */
+  ogImageAlt?: string;
   /** YYYY-MM-DD the hub's visible content last changed (same rule as `UseCasePage.updated`). */
   updated: string;
 };

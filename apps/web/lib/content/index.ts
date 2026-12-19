@@ -39,6 +39,12 @@ export function contentPageAt(path: string): ContentPage | undefined {
   return contentPages.find((page) => contentPath(page) === path);
 }
 
+/** Where `app/guides/[slug]/opengraph-image.tsx` serves the guide's card (its one image id). */
+export const GUIDE_OG_IMAGE_ID = "card";
+
+const guideOgImagePath = (page: GuidePage) =>
+  `${contentPath(page)}/opengraph-image/${GUIDE_OG_IMAGE_ID}`;
+
 /** The page's whole `<title>`. */
 export function contentTitle(page: ContentPage): string {
   return page.collection === "guides" && page.absoluteTitle ? page.title : fullTitle(page.title);
@@ -52,6 +58,7 @@ export function contentMetadata(page: ContentPage): Metadata {
     path: contentPath(page),
     absoluteTitle: guide && page.absoluteTitle,
     article: guide ? { published: page.published, modified: page.updated } : undefined,
+    image: guide ? { url: guideOgImagePath(page), alt: page.h1 } : undefined,
   });
 }
 
@@ -60,6 +67,9 @@ export function collectionMetadata(collection: ContentCollection): Metadata {
     title: collection.title,
     description: collection.description,
     path: collection.path,
+    image: collection.ogImageAlt
+      ? { url: `${collection.path}/opengraph-image`, alt: collection.ogImageAlt }
+      : undefined,
   });
 }
 
@@ -137,9 +147,6 @@ export function contentJsonLd(page: UseCasePage): Record<string, unknown> {
   };
 }
 
-/** Where `app/guides/[slug]/opengraph-image.tsx` serves the guide's card (its one image id). */
-export const GUIDE_OG_IMAGE_ID = "card";
-
 /**
  * BreadcrumbList, WebPage and Article, plus the site stubs and the author and publisher, so every
  * `@id` resolves inside the page. No FAQPage: Google no longer shows FAQ rich results.
@@ -169,7 +176,7 @@ export function guideJsonLd(page: GuidePage): Record<string, unknown> {
         "@id": `${url}#article`,
         headline: page.h1,
         description: page.description,
-        image: abs(`${path}/opengraph-image/${GUIDE_OG_IMAGE_ID}`),
+        image: abs(guideOgImagePath(page)),
         datePublished: page.published,
         dateModified: page.updated,
         inLanguage: "en",

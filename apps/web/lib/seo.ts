@@ -40,6 +40,7 @@ export function pageMetadata({
   absoluteTitle = false,
   index = true,
   article,
+  image,
 }: {
   title: string;
   description: string;
@@ -50,7 +51,13 @@ export function pageMetadata({
   index?: boolean;
   /** Guides: `og:type=article` with its YYYY-MM-DD dates and the author. */
   article?: { published: string; modified: string };
+  /**
+   * The page's own 1200x630 card. Next drops a segment's `opengraph-image` file when the page
+   * sets `openGraph.images`, which this function always does, so the card is named here.
+   */
+  image?: { url: string; alt: string };
 }): Metadata {
+  const images = [image ? { ...image, width: 1200, height: 630 } : DEFAULT_IMAGE];
   const shownTitle = absoluteTitle ? title : fullTitle(title);
   const openGraphType = article
     ? {
@@ -70,13 +77,13 @@ export function pageMetadata({
       url: path,
       title: shownTitle,
       description,
-      images: [DEFAULT_IMAGE],
+      images,
     },
     twitter: {
       card: "summary_large_image",
       title: shownTitle,
       description,
-      images: [DEFAULT_IMAGE],
+      images,
     },
   };
 }

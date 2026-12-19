@@ -134,6 +134,7 @@ test("content pages carry breadcrumbs, and FAQ or Article structured data that m
       const article = graph.find((n) => n["@type"] === "Article") as { image: string } | undefined;
       expect(article, path).toBeTruthy();
       const ogImage = await meta(page, 'meta[property="og:image"]');
+      expect(new URL(ogImage!).pathname, path).toBe(`${path}/opengraph-image/card`);
       expect(new URL(article!.image).pathname, path).toBe(new URL(ogImage!).pathname);
       expect(await meta(page, 'meta[property="og:type"]'), path).toBe("article");
       continue;

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import sitemap from "@/app/sitemap";
 import {
+  collectionMetadata,
   contentMetadata,
   contentPageAt,
   contentPath,
@@ -133,6 +134,16 @@ describe("guide metadata and JSON-LD", () => {
       authors: [OWNER.url],
       title: contentTitle(guide),
     });
+    // The page names its own card; Next would otherwise keep the site default.
+    const card = `${path}/opengraph-image/card`;
+    expect(metadata.openGraph?.images).toEqual([expect.objectContaining({ url: card })]);
+    expect(metadata.twitter?.images).toEqual([expect.objectContaining({ url: card })]);
+  });
+
+  it("the hub names its own card", () => {
+    expect(collectionMetadata(guidesCollection).openGraph?.images).toEqual([
+      expect.objectContaining({ url: "/guides/opengraph-image", alt: guidesCollection.ogImageAlt }),
+    ]);
   });
 
   it.each(cases)("%s: breadcrumb, WebPage and Article, every @id resolved", (path, guide) => {

@@ -10,6 +10,7 @@ export const guidesCollection: ContentCollection = {
   h1: "Guides to receipt OCR and receipt data",
   intro:
     "How receipt readers work, how to check what they return, and how to get receipts into a spreadsheet. Each guide links its sources.",
+  ogImageAlt: "ReceiptOCR guides",
   updated: "2026-12-19",
 };
 
