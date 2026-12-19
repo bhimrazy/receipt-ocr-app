@@ -52,7 +52,7 @@ function Frame({
       <div
         className={cn(
           "relative overflow-hidden rounded-xl border border-border bg-card",
-          wide ? "p-4 sm:p-6 lg:p-8" : "p-4 sm:p-6",
+          wide ? "p-4 sm:p-6" : "p-4 sm:p-6",
         )}
       >
         {wide ? (
@@ -99,9 +99,9 @@ function Stage({
   children: ReactNode;
 }) {
   return (
-    <div className="relative grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border border-border bg-background/80 p-3.5 lg:row-start-2 lg:flex lg:flex-col lg:items-stretch lg:gap-0">
+    <div className="relative grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border border-border bg-background/80 p-3.5 lg:row-start-2 lg:p-3 xl:p-3.5 lg:flex lg:flex-col lg:items-stretch lg:gap-0">
       {first ? null : (
-        <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-primary lg:top-1/2 lg:-left-[22px] lg:translate-x-0 lg:-translate-y-1/2">
+        <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-primary lg:top-1/2 lg:-left-5 lg:translate-x-0 lg:-translate-y-1/2">
           <ArrowDown className="size-4 lg:hidden" />
           <ArrowRight className="hidden size-4 lg:block" />
         </span>
@@ -119,12 +119,12 @@ function ReceiptToRow() {
   const { photo, lines, fields, checks, row } = receiptToRow;
   const corner = "absolute size-3 border-primary";
   return (
-    <div className="grid gap-6 lg:grid-cols-[0.8fr_1.1fr_1fr_1fr_1.1fr] lg:gap-x-7 lg:gap-y-2">
+    <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr_1fr_1fr_1fr] lg:gap-x-6 lg:gap-y-2">
       <Stage first name="Photo" step="steps 1-2">
-        <div className="relative my-2 ml-2 w-32 max-w-full lg:mx-auto lg:w-full">
+        <div className="relative my-2 ml-2 w-32 max-w-full lg:mx-1.5 lg:w-auto">
           <Image
             alt=""
-            className="h-auto w-full -rotate-2 rounded-sm border border-border shadow-float"
+            className="h-auto w-full -rotate-2 rounded-sm shadow-float ring-1 ring-border"
             height={photo.height}
             sizes="160px"
             src={photo.src}
@@ -187,7 +187,7 @@ function ReceiptToRow() {
       <Stage name="Checks" step="step 5">
         <ul className="flex flex-col gap-2 font-mono text-2xs">
           {checks.map((check) => (
-            <li className="flex items-center gap-2" key={check}>
+            <li className="flex items-center gap-2 lg:gap-1.5 xl:gap-2" key={check}>
               <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
                 <Check className="size-3" strokeWidth={3} />
               </span>
@@ -201,19 +201,19 @@ function ReceiptToRow() {
       <Stage name="CSV row" step="step 6">
         <p className="font-mono text-2xs text-muted-foreground">receipts.csv</p>
         <div className="mt-1.5 overflow-hidden rounded-md border border-border font-mono text-2xs tabular-nums">
-          <div className="grid grid-cols-[1.25rem_auto_1fr]">
+          <div className="grid grid-cols-[1.25rem_auto_1fr] lg:grid-cols-[auto_1fr]">
             {[
               { cells: row.columns, n: 1 },
               { cells: row.values, n: 2 },
             ].map(({ cells, n }) => (
               <div className="contents" key={n}>
-                <span className="border-r border-b border-border bg-muted px-1 py-1 text-center text-muted-foreground last:border-b-0">
+                <span className="border-r border-b border-border bg-muted px-1 py-1 text-center text-muted-foreground last:border-b-0 lg:hidden">
                   {n}
                 </span>
                 {cells.map((cell) => (
                   <span
                     className={cn(
-                      "border-r border-border px-1.5 py-1 whitespace-nowrap",
+                      "border-border px-1.5 py-1 whitespace-nowrap not-last:border-r",
                       n === 1 ? "border-b bg-muted text-muted-foreground" : "text-foreground",
                     )}
                     key={cell}
