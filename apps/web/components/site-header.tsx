@@ -4,15 +4,23 @@ import { SiteHeaderBar } from "@/components/site-header-bar";
 
 export type NavLink = { href: string; label: string };
 
-const defaultLinks: NavLink[] = [
-  { href: "#how", label: "How it works" },
-  { href: "#features", label: "Features" },
-  { href: "#pricing", label: "Pricing" },
-  { href: "#faq", label: "FAQ" },
-];
+/**
+ * The marketing nav. On the home page the section links scroll in place; elsewhere they go to
+ * the home page's sections, and Pricing goes to its own page.
+ */
+export function marketingLinks({ home = false }: { home?: boolean } = {}): NavLink[] {
+  const section = (id: string) => (home ? `#${id}` : `/#${id}`);
+  return [
+    { href: section("how"), label: "How it works" },
+    { href: "/use-cases", label: "Use cases" },
+    { href: "/guides", label: "Guides" },
+    { href: home ? "#pricing" : "/pricing", label: "Pricing" },
+    { href: section("faq"), label: "FAQ" },
+  ];
+}
 
 /** Marketing header. Server-side so the button classes are resolved here, not in the browser. */
-export function SiteHeader({ links = defaultLinks }: { links?: NavLink[] }) {
+export function SiteHeader({ links = marketingLinks() }: { links?: NavLink[] }) {
   return (
     <SiteHeaderBar
       ghostClass={cn(buttonVariants({ variant: "ghost" }), "h-11 min-w-11 px-2.5 sm:px-4 lg:h-10")}

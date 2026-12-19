@@ -1,7 +1,7 @@
 import type { ReceiptExtraction } from "@receipt-ocr/ai";
 
 /** Every collection id; add one here with its collection in `lib/content/index.ts`. */
-export type ContentCollectionId = "use-cases";
+export type ContentCollectionId = "use-cases" | "guides";
 
 /** Lucide icons a page may name; `components/content/content-icons.ts` maps them. */
 export type ContentIconName =
@@ -35,8 +35,11 @@ export type ContentCollection = {
   description: string;
   h1: string;
   intro: string;
-  heroArt: HeroArtName;
-  /** YYYY-MM-DD the hub's visible content last changed (same rule as `ContentPage.updated`). */
+  /** Use cases only; the guides hub is a reading index with no art. */
+  heroArt?: HeroArtName;
+  /** Set when the hub has its own `opengraph-image.tsx`; the card's alt text. */
+  ogImageAlt?: string;
+  /** YYYY-MM-DD the hub's visible content last changed (same rule as `UseCasePage.updated`). */
   updated: string;
 };
 
@@ -90,8 +93,8 @@ export type ContentExample = {
 
 export type ContentFaq = { q: string; a: string };
 
-export type ContentPage = {
-  collection: ContentCollectionId;
+export type UseCasePage = {
+  collection: "use-cases";
   /** Lowercase kebab-case; the last URL segment. */
   slug: string;
   /** Title without the "· ReceiptOCR" suffix; the full title must fit 60 characters. */
@@ -123,3 +126,103 @@ export type ContentPage = {
   related: string[];
   cta: { heading: string; body: string };
 };
+
+/**
+ * A paragraph, list item or table cell: plain text with three inline marks, `[text](href)`,
+ * `**bold**` and `` `code` `` (`lib/content/guide-text.ts`). Marks do not nest.
+ */
+type InlineText = string;
+
+export type GuideBlock =
+  | { kind: "p"; text: InlineText }
+  | { kind: "list"; ordered?: boolean; items: InlineText[] }
+  | { kind: "h3"; text: string }
+  | { kind: "callout"; tone: "note" | "caution"; title?: string; text: InlineText }
+  | {
+      kind: "table";
+      columns: Array<{ header: string; numeric?: boolean }>;
+      rows: InlineText[][];
+      /** Says what the table shows; also the table's accessible name. */
+      caption: string;
+      /** YYYY-MM-DD the figures were read at their source; appended to the caption. */
+      checked?: string;
+      /** `stack`: each row becomes a block on phones. `grid`: stays a table; must fit 350 px. */
+      mobile: "stack" | "grid";
+    }
+  | { kind: "code"; label: string; code: string }
+  | {
+      kind: "pipeline";
+      steps: Array<{ name: string; text: string }>;
+      /** 1-based number of the step drawn with the primary border. */
+      highlight: number;
+      label: string;
+    }
+  | { kind: "image"; src: string; width: number; height: number; alt: string }
+  | GuideFigureBlock;
+
+/** Drawn figures (`components/content/guide-figures.tsx`); their numbers live in `guide-figures.ts`. */
+export type GuideFigureId =
+  | "receipt-to-row"
+  | "pipeline-strip"
+  | "field-vs-receipt"
+  | "bench-results"
+  | "sample-size"
+  | "failure-map"
+  | "cost-bars";
+
+export type GuideFigureBlock = {
+  kind: "figure";
+  figure: GuideFigureId;
+  /** Short headline drawn inside the figure. */
+  title: string;
+  /** Says what the figure shows; also the figure's accessible name. */
+  caption: string;
+  /** What a screen reader hears instead of the drawing: every number the figure shows. */
+  alt: string;
+};
+
+export type GuideSection = {
+  /** Set by hand, not derived from the heading, so links to it survive a copy edit. */
+  id: string;
+  heading: string;
+  /** Shorter label for "On this page"; defaults to the heading. */
+  toc?: string;
+  blocks: GuideBlock[];
+};
+
+export type GuidePage = {
+  collection: "guides";
+  /** Lowercase kebab-case; the last URL segment. */
+  slug: string;
+  /** With `absoluteTitle`, the whole `<title>`; otherwise the suffix is added. Fits 60 either way. */
+  title: string;
+  absoluteTitle?: boolean;
+  /** Meta description, 120 to 155 characters. */
+  description: string;
+  h1: string;
+  /** Breadcrumb, footer and related rows. */
+  navLabel: string;
+  /** One or two sentences under the h1. */
+  dek: string;
+  /** Paragraphs before the first section. */
+  lead: InlineText[];
+  /** Drawn after the lead at the full page width. */
+  leadFigure?: GuideFigureBlock;
+  /** YYYY-MM-DD; never changes. */
+  published: string;
+  /** YYYY-MM-DD, bumped only when visible content changes. */
+  updated: string;
+  /** YYYY-MM-DD the sources were last read. */
+  checked: string;
+  sections: GuideSection[];
+  sources: Array<{ publisher: string; title: string; url: string }>;
+  /** Paragraphs under "How we wrote this", after the byline. */
+  howWeWrote: InlineText[];
+  /** Paths of other content pages. */
+  related: string[];
+  cta: { heading: string; body: string };
+  /** The social card; `accent` is the second line and fits 24 characters. */
+  og: { headline: string; accent: string; caption: string };
+};
+
+export type ContentPage = UseCasePage | GuidePage;

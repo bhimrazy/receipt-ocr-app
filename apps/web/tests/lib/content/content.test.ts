@@ -9,9 +9,12 @@ import {
   contentPageAt,
   contentPages,
   contentPath,
+  contentTitle,
+  hubPages,
   pagesIn,
 } from "@/lib/content";
-import type { ContentPage } from "@/lib/content/types";
+import type { UseCasePage } from "@/lib/content/types";
+import { useCasePages } from "@/lib/content/use-cases";
 import { llmsFullTxt, llmsTxt } from "@/lib/llms";
 import { fullTitle, homeTitle, siteNodeIds } from "@/lib/seo";
 import { PRODUCTION_ORIGIN } from "@/lib/seo-hosts";
@@ -19,7 +22,7 @@ import { PRODUCTION_ORIGIN } from "@/lib/seo-hosts";
 const abs = (path: string) => new URL(path, PRODUCTION_ORIGIN).toString();
 
 /** Every word a visitor reads in the page body, whatever layout carries it. */
-function prose(page: ContentPage): string {
+function prose(page: UseCasePage): string {
   return [
     page.h1,
     page.intro,
@@ -44,23 +47,27 @@ function prose(page: ContentPage): string {
 const words = (text: string) => text.toLowerCase().match(/[a-z']+/g) ?? [];
 
 const titled = [
-  ...contentCollections.map((c) => ({ path: c.path, title: c.title, description: c.description })),
+  ...contentCollections.map((c) => ({
+    path: c.path,
+    title: fullTitle(c.title),
+    description: c.description,
+  })),
   ...contentPages.map((p) => ({
     path: contentPath(p),
-    title: p.title,
+    title: contentTitle(p),
     description: p.description,
   })),
 ];
 
 describe("content metadata", () => {
   it.each(titled)("$path: title fits 60 and description 120 to 155 characters", (entry) => {
-    expect(fullTitle(entry.title).length).toBeLessThanOrEqual(60);
+    expect(entry.title.length).toBeLessThanOrEqual(60);
     expect(entry.description.length).toBeGreaterThanOrEqual(120);
     expect(entry.description.length).toBeLessThanOrEqual(155);
   });
 
   it("titles, descriptions, h1s and paths are unique across the site", () => {
-    const titles = [homeTitle, ...titled.map((e) => fullTitle(e.title))];
+    const titles = [homeTitle, ...titled.map((e) => e.title)];
     expect(new Set(titles).size).toBe(titles.length);
     const descriptions = titled.map((e) => e.description);
     expect(new Set(descriptions).size).toBe(descriptions.length);
@@ -99,7 +106,7 @@ describe("content pages", () => {
     ]);
   });
 
-  it.each(contentPages.map((p) => [contentPath(p), p] as const))(
+  it.each(useCasePages.map((p) => [contentPath(p), p] as const))(
     "%s: has substance, 3 to 5 FAQs, an example and working related links",
     (path, page) => {
       const count = words(prose(page)).length;
@@ -116,7 +123,7 @@ describe("content pages", () => {
     },
   );
 
-  it.each(contentPages.map((p) => [contentPath(p), p] as const))(
+  it.each(useCasePages.map((p) => [contentPath(p), p] as const))(
     "%s: layouts carry their content, step bodies stay short",
     (path, page) => {
       for (const section of page.sections) {
@@ -139,7 +146,7 @@ describe("content pages", () => {
   );
 
   it("the field map points each CSV column at a real receipt line", () => {
-    for (const page of contentPages) {
+    for (const page of useCasePages) {
       for (const section of page.sections) {
         const map = section.fieldmap;
         if (!map) continue;
@@ -153,20 +160,20 @@ describe("content pages", () => {
 
   // A keyword-swapped clone shares most of its vocabulary with the original.
   it("pages are distinct, not clones of each other", () => {
-    const sets = contentPages.map((p) => new Set(words(prose(p)).filter((w) => w.length > 3)));
+    const sets = useCasePages.map((p) => new Set(words(prose(p)).filter((w) => w.length > 3)));
     for (let i = 0; i < sets.length; i++) {
       for (let j = i + 1; j < sets.length; j++) {
         const a = sets[i]!;
         const b = sets[j]!;
         const shared = [...a].filter((w) => b.has(w)).length;
         const jaccard = shared / (a.size + b.size - shared);
-        expect(jaccard, `${contentPages[i]!.slug} vs ${contentPages[j]!.slug}`).toBeLessThan(0.35);
+        expect(jaccard, `${useCasePages[i]!.slug} vs ${useCasePages[j]!.slug}`).toBeLessThan(0.35);
       }
     }
   });
 
   it("claim only outputs and features the product has", () => {
-    for (const page of contentPages) {
+    for (const page of useCasePages) {
       const text = `${page.title} ${page.description} ${prose(page)}`;
       expect(text, page.slug).not.toMatch(/excel|xlsx|\bAPI\b|quickbooks|xero|integrat/i);
       // Plain copy for an international reader.
@@ -175,7 +182,7 @@ describe("content pages", () => {
   });
 
   it("examples add up the way the receipt page checks them", () => {
-    for (const page of contentPages) {
+    for (const page of useCasePages) {
       const r = page.example!.extraction;
       const base = r.subtotal ?? r.items.reduce((sum, item) => sum + item.totalPrice, 0);
       expect(Math.abs(base + (r.tax ?? 0) + (r.tip ?? 0) - r.total), page.slug).toBeLessThan(0.01);
@@ -189,7 +196,7 @@ describe("content pages", () => {
   });
 
   it("the Receipts CSV example is what the real exporter writes", () => {
-    const page = contentPages.find((p) => p.example?.historyRows)!;
+    const page = useCasePages.find((p) => p.example?.historyRows)!;
     const lines = exampleCsv(page.example!).trimEnd().split("\n");
     expect(lines[0]).toMatch(
       /^receipt_id,status,merchant,receipt_date,receipt_date_bs,category,currency,/,
@@ -201,7 +208,7 @@ describe("content pages", () => {
 });
 
 describe("content JSON-LD", () => {
-  it.each(contentPages.map((p) => [contentPath(p), p] as const))(
+  it.each(useCasePages.map((p) => [contentPath(p), p] as const))(
     "%s: breadcrumb, WebPage tied to the site, and an FAQPage matching the visible FAQ",
     (path, page) => {
       const graph = contentJsonLd(page)["@graph"] as Array<Record<string, unknown>>;
@@ -250,7 +257,7 @@ describe("content JSON-LD", () => {
         mainEntity: { itemListElement: Array<{ url: string }> };
       };
       expect(hub.mainEntity.itemListElement.map((i) => i.url)).toEqual(
-        pagesIn(collection.id).map((p) => abs(contentPath(p))),
+        hubPages(collection.id).map((p) => abs(contentPath(p))),
       );
     }
   });
@@ -279,11 +286,16 @@ describe("content pages are discoverable", () => {
     }
   });
 
-  it("the footer has a column per collection linking each of its pages", () => {
+  it("the footer has a column per collection linking each of its pages, then its hub", () => {
     const columns = contentFooterColumns();
     expect(columns.map((c) => c.title)).toEqual(contentCollections.map((c) => c.label));
-    expect(columns.flatMap((c) => c.links.map((l) => l.href))).toEqual(
-      contentPages.map(contentPath),
-    );
+    columns.forEach((column, index) => {
+      const collection = contentCollections[index]!;
+      expect(column.links.map((l) => l.href)).toEqual([
+        ...pagesIn(collection.id).map(contentPath),
+        collection.path,
+      ]);
+      expect(column.links.at(-1)!.label).toBe(`All ${collection.label.toLowerCase()}`);
+    });
   });
 });

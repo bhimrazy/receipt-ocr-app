@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ContentPageView } from "@/components/content/content-page";
-import { contentMetadata, contentPageAt, pagesIn } from "@/lib/content";
-import { useCasesCollection } from "@/lib/content/use-cases";
+import { contentMetadata } from "@/lib/content";
+import { useCasePages } from "@/lib/content/use-cases";
 
 // Only the slugs in lib/content are pages; anything else is a 404 at build time.
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return pagesIn("use-cases").map((page) => ({ slug: page.slug }));
+  return useCasePages.map((page) => ({ slug: page.slug }));
 }
 
-const pageFor = async (params: Promise<{ slug: string }>) =>
-  contentPageAt(`${useCasesCollection.path}/${(await params).slug}`);
+const pageFor = async (params: Promise<{ slug: string }>) => {
+  const { slug } = await params;
+  return useCasePages.find((page) => page.slug === slug);
+};
 
 export async function generateMetadata({
   params,

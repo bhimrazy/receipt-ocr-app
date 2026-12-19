@@ -6,7 +6,8 @@ import { HeroArt } from "@/components/content/content-art";
 import { ContentExampleView } from "@/components/content/content-example";
 import { FactTiles, IconTile, SectionBody } from "@/components/content/content-sections";
 import { SiteFooter } from "@/components/site-footer";
-import { SiteHeader, type NavLink } from "@/components/site-header";
+import { SiteHeader } from "@/components/site-header";
+import { SkipLink } from "@/components/skip-link";
 import { SupportWidget } from "@/components/support-widget";
 import {
   collectionById,
@@ -15,26 +16,20 @@ import {
   contentJsonLd,
   contentPageAt,
   contentPath,
+  isUseCase,
   pagesIn,
 } from "@/lib/content";
 import type {
   ContentCollection,
-  ContentPage,
   ContentSection,
   HeroArtName,
+  UseCasePage,
 } from "@/lib/content/types";
 import { jsonLdScript } from "@/lib/seo";
 
-const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+export const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-const navLinks = (collection: ContentCollection): NavLink[] => [
-  { href: "/#how", label: "How it works" },
-  { href: collection.path, label: collection.label },
-  { href: "/pricing", label: "Pricing" },
-  { href: "/#faq", label: "FAQ" },
-];
-
-function Breadcrumbs({ trail }: { trail: Array<{ name: string; path: string }> }) {
+export function Breadcrumbs({ trail }: { trail: Array<{ name: string; path: string }> }) {
   return (
     <nav aria-label="Breadcrumb">
       <ol className="flex flex-wrap items-center gap-1 font-mono text-xs text-muted-foreground">
@@ -75,23 +70,23 @@ function SignUpButton({ size }: { size?: "lg" }) {
   );
 }
 
-function Shell({
-  collection,
+export function Shell({
   jsonLd,
   children,
 }: {
-  collection: ContentCollection;
   jsonLd: Record<string, unknown>;
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen overflow-hidden bg-background text-foreground">
+    // clip, not hidden: hidden makes this a scroll container, and the guide rail could not stick.
+    <div className="min-h-screen overflow-clip bg-background text-foreground">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
-      <SiteHeader links={navLinks(collection)} />
-      <main>{children}</main>
+      <SkipLink />
+      <SiteHeader />
+      <main id="main-content">{children}</main>
       <SiteFooter />
       <SupportWidget />
     </div>
@@ -110,7 +105,7 @@ function Hero({
   eyebrow: string;
   h1: string;
   intro: string;
-  art: HeroArtName;
+  art?: HeroArtName;
   /** The page's own fact tile; hubs have none. */
   fact?: string;
 }) {
@@ -139,9 +134,11 @@ function Hero({
               </Button>
             </div>
           </div>
-          <div className="hidden justify-center lg:flex">
-            <HeroArt name={art} />
-          </div>
+          {art ? (
+            <div className="hidden justify-center lg:flex">
+              <HeroArt name={art} />
+            </div>
+          ) : null}
         </div>
         {fact ? (
           <div className="mt-12">
@@ -153,7 +150,7 @@ function Hero({
   );
 }
 
-function PageCards({ pages }: { pages: ContentPage[] }) {
+function PageCards({ pages }: { pages: UseCasePage[] }) {
   return (
     <ul className="grid gap-4 sm:grid-cols-2">
       {pages.map((page) => (
@@ -185,7 +182,13 @@ function PageCards({ pages }: { pages: ContentPage[] }) {
   );
 }
 
-function Cta({ heading, body }: { heading: string; body: string }) {
+/** The closing band on collection hubs. */
+export const hubCta = {
+  heading: "Try it on your own receipts",
+  body: "Free to start, no card required. Upload a receipt and see what comes out.",
+};
+
+export function Cta({ heading, body }: { heading: string; body: string }) {
   return (
     <section className="px-5 py-20 md:py-24">
       <div className="relative mx-auto max-w-4xl overflow-hidden rounded-3xl border border-primary/20 bg-primary/6 px-6 py-14 text-center">
@@ -236,12 +239,14 @@ function Section({ section }: { section: ContentSection }) {
 }
 
 /** One content page: hero, sections with the sample receipt early, FAQ, related pages and a CTA. */
-export function ContentPageView({ page }: { page: ContentPage }) {
+export function ContentPageView({ page }: { page: UseCasePage }) {
   const collection = collectionById(page.collection);
-  const related = page.related.map(contentPageAt).filter((p): p is ContentPage => Boolean(p));
+  const related = page.related
+    .map(contentPageAt)
+    .filter((p): p is UseCasePage => p !== undefined && isUseCase(p));
   const split = page.exampleAfter ?? 1;
   return (
-    <Shell collection={collection} jsonLd={contentJsonLd(page)}>
+    <Shell jsonLd={contentJsonLd(page)}>
       <Hero
         art={page.heroArt}
         eyebrow={collection.label}
@@ -285,7 +290,7 @@ export function ContentPageView({ page }: { page: ContentPage }) {
                     {faq.q}
                     <Plus
                       aria-hidden
-                      className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open/faq:rotate-45 group-open/faq:text-primary"
+                      className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open/faq:rotate-45 group-open/faq:text-primary motion-reduce:transition-none"
                     />
                   </summary>
                   <p className="pb-5 text-sm leading-7 text-muted-foreground">{faq.a}</p>
@@ -323,7 +328,7 @@ export function ContentPageView({ page }: { page: ContentPage }) {
 /** A collection's hub page: hero and a card per page. */
 export function ContentHubView({ collection }: { collection: ContentCollection }) {
   return (
-    <Shell collection={collection} jsonLd={collectionJsonLd(collection)}>
+    <Shell jsonLd={collectionJsonLd(collection)}>
       <Hero
         art={collection.heroArt}
         eyebrow={collection.label}
@@ -337,13 +342,10 @@ export function ContentHubView({ collection }: { collection: ContentCollection }
       <div className="px-5">
         <div className="mx-auto max-w-5xl border-t border-border pt-12">
           <h2 className="sr-only">All {collection.label.toLowerCase()}</h2>
-          <PageCards pages={pagesIn(collection.id)} />
+          <PageCards pages={pagesIn(collection.id).filter(isUseCase)} />
         </div>
       </div>
-      <Cta
-        body="Free to start, no card required. Upload a receipt and see what comes out."
-        heading="Try it on your own receipts"
-      />
+      <Cta body={hubCta.body} heading={hubCta.heading} />
     </Shell>
   );
 }

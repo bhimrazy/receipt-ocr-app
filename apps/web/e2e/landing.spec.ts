@@ -122,12 +122,17 @@ test("the first Tab offers a skip link that moves focus past the header", async 
   await expect(page.locator("#main-content")).toBeFocused();
 });
 
-test("the header links come in the order of the sections on the page", async ({ page }) => {
+test("the header's section links come in the order of the sections on the page", async ({
+  page,
+}) => {
   await page.goto("/");
   const hrefs = await page
     .getByRole("navigation", { name: "Main" })
     .getByRole("link")
-    .evaluateAll((links) => links.map((link) => link.getAttribute("href")!));
+    .evaluateAll((links) =>
+      links.map((link) => link.getAttribute("href")!).filter((href) => href.startsWith("#")),
+    );
+  expect(hrefs).toEqual(["#how", "#pricing", "#faq"]);
   const tops = await page.evaluate(
     (ids) => ids.map((id) => document.querySelector(id)!.getBoundingClientRect().top),
     hrefs,

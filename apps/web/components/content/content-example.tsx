@@ -1,6 +1,7 @@
 import { Card } from "@receipt-ocr/ui/components/card";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { ReceiptText, TriangleAlert } from "lucide-react";
+import { CodeBlock } from "@/components/content/code-block";
 import { ConfidenceBadge } from "@/components/receipt-status";
 import { exampleCsv } from "@/lib/content/example-csv";
 import type { ContentExample } from "@/lib/content/types";
@@ -167,19 +168,7 @@ export function ContentExampleView({ example }: { example: ContentExample }) {
         </Card>
       </div>
 
-      <Card className="overflow-hidden">
-        <p className="border-b border-border px-5 py-3 font-mono text-xs text-muted-foreground">
-          {exportLabel}
-        </p>
-        {/* Scrolls inside the card so long CSV rows never widen the page. */}
-        <pre
-          aria-label={exportLabel}
-          className="max-h-80 overflow-auto p-5 font-mono text-xs leading-6 text-foreground/85"
-          tabIndex={0}
-        >
-          {exportText}
-        </pre>
-      </Card>
+      <CodeBlock className="max-h-80" code={exportText} label={exportLabel} />
 
       <figcaption className="text-sm leading-6 text-muted-foreground">{example.caption}</figcaption>
     </figure>

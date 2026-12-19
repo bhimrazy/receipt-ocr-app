@@ -1,4 +1,4 @@
-/** First tab stop in the app shells: jumps past the sidebar and header to <main id="main-content">. */
+/** First tab stop in the app shells and content pages: jumps past the sidebar and header to <main id="main-content">. */
 export function SkipLink() {
   return (
     <a

@@ -387,3 +387,33 @@
     animation: none !important;
   }
 }
+
+/* The guide's photo-to-row figure: a read line passing down the OCR text (nine 1rem lines). */
+@media (prefers-reduced-motion: no-preference) {
+  .guide-scan {
+    animation: guide-scan 4.5s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-scan {
+    display: none;
+  }
+}
+@keyframes guide-scan {
+  0%,
+  8% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  92%,
+  100% {
+    transform: translateY(800%);
+    opacity: 0;
+  }
+}
