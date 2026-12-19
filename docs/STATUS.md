@@ -167,7 +167,8 @@ pull` can't read them back), and the repository has no outside collaborators. Th
 - Keep every new production secret Sensitive in Vercel; the build tolerates their placeholders.
 - Product updates signup: built but off until you create a Resend segment (Audiences are now "segments"), set
   `RESEND_NEWSLETTER_SEGMENT_ID`, and use a **full-access** `RESEND_API_KEY` (a sending-only key cannot add
-  contacts). Details and limits: [plan](plans/2026-11-08-newsletter.md).
+  contacts). Details and limits: [plan](plans/2026-11-08-newsletter.md). The pricing page question's "Email me if
+  you build it" opt-in also needs a second segment in `RESEND_ON_DEVICE_SEGMENT_ID`.
 - Standing decisions and dated reminders: [decisions.md](decisions.md).
 - The production Gemini key must belong to a paid Google project (free-tier content can be used by Google).
 - If an admin saved an OCR chain naming `gemini-3.7-flash`, re-save it in Admin → Settings.

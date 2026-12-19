@@ -47,6 +47,7 @@ export default defineConfig({
       "@receipt-ocr/core/telemetry/otlp": path.join(root, "packages/core/src/telemetry/otlp.ts"),
       "@receipt-ocr/core/telemetry": path.join(root, "packages/core/src/telemetry/index.ts"),
       "@receipt-ocr/core/group-rules": path.join(root, "packages/core/src/group-rules.ts"),
+      "@receipt-ocr/core/interest": path.join(root, "packages/core/src/interest.ts"),
       "@receipt-ocr/core/plans": path.join(root, "packages/core/src/plans.ts"),
       "@receipt-ocr/core/upload-limits": path.join(root, "packages/core/src/upload-limits.ts"),
       "@receipt-ocr/core/review-reasons": path.join(root, "packages/core/src/review-reasons.ts"),

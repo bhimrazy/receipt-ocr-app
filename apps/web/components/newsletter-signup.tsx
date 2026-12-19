@@ -1,5 +1,6 @@
 "use client";
 
+import type { NewsletterList } from "@receipt-ocr/core";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Input } from "@receipt-ocr/ui/components/input";
 import { Check } from "lucide-react";
@@ -10,8 +11,17 @@ type Status = "idle" | "sending" | "sent" | "error";
 
 const FAILED = "That didn't go through. Try again in a moment.";
 
-/** Product-updates signup (double opt-in): the same answer for every address. */
-export function NewsletterSignup() {
+const COPY: Record<NewsletterList, { button: string; note: string }> = {
+  product_updates: {
+    button: "Subscribe",
+    note: "A few emails a year. No spam. Unsubscribe from any email.",
+  },
+  on_device: { button: "Notify me", note: "One email if we build it, and nothing else." },
+};
+
+/** A list's signup (double opt-in): the same answer for every address. */
+export function NewsletterSignup({ list = "product_updates" }: { list?: NewsletterList }) {
+  const copy = COPY[list];
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +44,7 @@ export function NewsletterSignup() {
       const res = await fetch("/api/newsletter/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...turnstile.fetchOptions?.headers },
-        body: JSON.stringify({ email, company }),
+        body: JSON.stringify({ email, company, list }),
       });
       turnstile.reset();
       if (!res.ok) {
@@ -100,12 +110,10 @@ export function NewsletterSignup() {
           disabled={status === "sending"}
           type="submit"
         >
-          {status === "sending" ? "Sending…" : "Subscribe"}
+          {status === "sending" ? "Sending…" : copy.button}
         </Button>
       </div>
-      <p className="mt-3 text-sm text-muted-foreground">
-        A few emails a year. No spam. Unsubscribe from any email.
-      </p>
+      <p className="mt-3 text-sm text-muted-foreground">{copy.note}</p>
       <Turnstile className="mt-3" controller={turnstile} />
       {error ? (
         <p className="mt-3 text-sm leading-6 text-destructive" id={`${ids}-error`} role="alert">
