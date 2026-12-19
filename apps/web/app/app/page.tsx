@@ -5,6 +5,7 @@ import {
   PageHeaderTitle,
 } from "@/components/page-header";
 import { PanelSkeleton, RowsSkeleton } from "@/components/app-skeletons";
+import { currencyCount, NO_CURRENCY } from "@/components/dashboard/format";
 import { selectCurrency, ThisMonthCard } from "@/components/dashboard/spend-dashboard";
 import { SectionBoundary } from "@/components/section-error";
 import { ListPoller } from "@/components/processing-poller";
@@ -249,12 +250,13 @@ async function MonthSection() {
   try {
     const { dashboard } = await getSpendView({});
     spend = selectCurrency(dashboard);
-    currencies = dashboard.currencies.length;
+    currencies = currencyCount(dashboard.currencies);
   } catch (error) {
     unstable_rethrow(error);
     logger.error({ event: "home.spend_failed", unit: "log", error: errorFields(error) });
   }
-  if (!spend) return null;
+  // A no-currency total can mix currencies: not a headline number. Spending still shows it, with a note.
+  if (!spend || spend.currency === NO_CURRENCY) return null;
   return (
     <ThisMonthCard
       currency={spend.currency}

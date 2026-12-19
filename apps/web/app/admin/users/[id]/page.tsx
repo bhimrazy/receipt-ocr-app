@@ -18,7 +18,7 @@ import { Meter } from "@/components/admin/meter";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { Initial, UserBadges } from "@/components/admin/user-badges";
 import { auth } from "@/lib/auth";
-import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, formatReceiptMoney } from "@/lib/format";
 import { getPlanTable } from "@/lib/plan-limits";
 import { planLabel } from "@/lib/plans";
 import { runtime } from "@/lib/runtime";
@@ -239,11 +239,14 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
                           {r.workspace} · {formatDateTime(r.createdAt)}
+                          {r.status === "completed" && r.total && !r.currency
+                            ? " · No currency"
+                            : null}
                         </p>
                       </div>
                       {r.status === "completed" && r.total ? (
                         <span className="shrink-0 font-mono text-sm tabular-nums">
-                          {formatMoney(r.total, r.currency ?? "USD")}
+                          {formatReceiptMoney(r.total, r.currency)}
                         </span>
                       ) : (
                         <Badge variant={r.status === "failed" ? "destructive" : "secondary"}>

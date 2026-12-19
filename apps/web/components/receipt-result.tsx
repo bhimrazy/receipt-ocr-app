@@ -27,7 +27,7 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { formatAmount, formatLocalDateTime, formatMoney } from "@/lib/format";
+import { formatLocalDateTime, formatReceiptMoney } from "@/lib/format";
 import { checksFor, fileNoun } from "@/lib/receipt-checks";
 import { ReceiptDate } from "@/components/receipt-date";
 import { InstallOfferCard } from "@/components/install-offer";
@@ -95,8 +95,7 @@ export function ReceiptResult({
   const failed = receipt.status === "failed";
   const currency = receipt.currency;
   const title = receiptTitle(receipt);
-  const money = (value: string | null) =>
-    currency ? formatMoney(value, currency) : formatAmount(value);
+  const money = (value: string | null) => formatReceiptMoney(value, currency);
   const triesLeft = Math.max(0, MAX_EXTRACTION_ATTEMPTS - receipt.attempts);
   const added = [
     `Added ${formatLocalDateTime(receipt.createdAt, timeZone)}`,

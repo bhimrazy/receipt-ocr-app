@@ -83,6 +83,14 @@ export function formatAmount(value: string | number | null | undefined): string 
   return amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/** A receipt's amount: with its currency's symbol when one was read, else the bare number. */
+export function formatReceiptMoney(
+  value: string | number | null | undefined,
+  currency: string | null,
+): string | null {
+  return currency ? formatMoney(value, currency) : formatAmount(value);
+}
+
 /** Legacy: 0–1 confidence as a percentage, missing as 0%. */
 export function pct(value?: string | number | null) {
   const amount = Number(value ?? 0);

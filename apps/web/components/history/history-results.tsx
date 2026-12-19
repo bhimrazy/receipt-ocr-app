@@ -37,7 +37,7 @@ import { historyHref, isFiltered } from "@/components/history/history-href";
 import { ReceiptRowContent, receiptTitle, ReviewBadge, ROW_LINK } from "@/components/receipt-list";
 import { StatusBadge } from "@/components/receipt-status";
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
-import { formatLocalDateTime, formatMoney } from "@/lib/format";
+import { formatLocalDateTime, formatReceiptMoney } from "@/lib/format";
 import { ReceiptDate } from "@/components/receipt-date";
 import { canEditReceipt } from "@/lib/receipt-permissions";
 import type { HistoryFilters, ReceiptSummary } from "@/lib/receipts";
@@ -436,7 +436,7 @@ export function HistoryResults({
               const title = receiptTitle(receipt);
               const on = isSelected(selection, receipt.id);
               const completed = receipt.status === "completed";
-              const amount = completed ? formatMoney(receipt.total, receipt.currency) : null;
+              const amount = completed ? formatReceiptMoney(receipt.total, receipt.currency) : null;
               const target = { kind: "ids" as const, ids: new Set([receipt.id]) };
               return (
                 <TableRow
@@ -491,7 +491,12 @@ export function HistoryResults({
                   </TableCell>
                   <TableCell className="px-2 text-right lg:px-4">
                     {amount ? (
-                      <span className="font-mono tabular-nums">{amount}</span>
+                      <>
+                        <span className="font-mono tabular-nums">{amount}</span>
+                        {receipt.currency ? null : (
+                          <span className="block text-xs text-muted-foreground">No currency</span>
+                        )}
+                      </>
                     ) : (
                       <Missing />
                     )}
