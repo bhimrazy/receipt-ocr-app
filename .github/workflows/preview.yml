@@ -174,3 +174,33 @@ jobs:
             Uses the staging database. Migrations in this PR are not applied there until it merges.
 
             This comment updates with each new preview deploy (re-add the `preview` label to redeploy).
+
+      # The template's `**Preview:**` line: swap in the new URL and keep any paths the author added after
+      # an earlier one. A description without the line (opened before the template had it) gets it above
+      # the first <details>.
+      - name: Write the URL into the PR description
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          URL: ${{ steps.deploy.outputs.preview_url }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+          python3 - "$RUNNER_TEMP/body.md" <<'PY'
+          import os, re, sys
+          path, url = sys.argv[1], os.environ["URL"]
+          body = open(path).read()
+          line = re.search(r"^\*\*Preview:\*\*.*$", body, re.M)
+          if line and re.search(r"https://[\w.-]+\.vercel\.app", line[0]):
+              new = re.sub(r"https://[\w.-]+\.vercel\.app", url, line[0])
+          else:
+              new = f"**Preview:** {url}"
+          if line:
+              body = body[: line.start()] + new + body[line.end() :]
+          elif "\n<details>" in body:
+              body = body.replace("\n<details>", f"\n{new}\n\n<details>", 1)
+          else:
+              body = f"{body.rstrip()}\n\n{new}\n"
+          open(path, "w").write(body)
+          PY
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -F "body=@$RUNNER_TEMP/body.md" --silent
