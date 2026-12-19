@@ -6,12 +6,12 @@ const MONTH_WORD = new RegExp(`^(?:${MONTH_NAMES})$`, "i");
 const monthIndex = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 
 /**
- * The month a word names, or 0. OCR reads `T` or `I` as `1` and `O` as `0`, so `OC1` and `N0V` count,
+ * The month a word names, or 0. OCR reads `T`, `I` or `l` as `1` and `O` as `0`, so `OC1`, `Ju1y` and `N0V` count,
  * but only inside a word that still has letters: digits alone (an amount, a phone number) never do.
  */
 function monthOfWord(word: string): number {
   if (!/[a-z]/i.test(word)) return 0;
-  const options = /1/.test(word) ? ["t", "i"] : [""];
+  const options = /1/.test(word) ? ["t", "i", "l"] : [""];
   for (const one of options) {
     const fixed = word.replace(/0/g, "o").replace(/1/g, one);
     if (MONTH_WORD.test(fixed)) return monthIndex(fixed);

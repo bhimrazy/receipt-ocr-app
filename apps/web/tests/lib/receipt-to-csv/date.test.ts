@@ -102,6 +102,9 @@ describe("datesIn", () => {
       ["N0V 3 2026", "2026-11-03"],
       ["3 N0V 2026", "2026-11-03"],
       ["SEP1 3 2026", "2026-09-03"],
+      ["Ju1y 4, 2026", "2026-07-04"],
+      ["3 JU1 2026", "2026-07-03"],
+      ["Apri1 3 2026", "2026-04-03"],
     ])("repairs the digits OCR put in the month word of %s", (text, iso) => {
       expect(isos(text)).toEqual([iso]);
     });
