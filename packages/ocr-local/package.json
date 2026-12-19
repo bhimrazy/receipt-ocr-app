@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./node": "./bench/node.ts",
     "./runtime": "./src/runtime.ts"
   },
   "scripts": {

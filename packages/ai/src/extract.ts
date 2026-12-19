@@ -28,7 +28,7 @@ import {
   type OcrModel,
   type OcrProviderId,
 } from "./models";
-import { PROMPT_VERSION, promptFor, type PromptVersion } from "./prompt";
+import { ocrHintText, PROMPT_VERSION, promptFor, type PromptVersion } from "./prompt";
 import { receiptRequestSchema, type ReceiptExtraction } from "./schema";
 
 /** Providers reached through the AI SDK registry; `fixture` is handled locally. */
@@ -56,6 +56,8 @@ export type ExtractReceiptInput = {
   effort?: string;
   /** Overrides the model's `schemaMode`; the benchmark sets it for a model not in the registry. */
   schemaMode?: OcrModel["schemaMode"];
+  /** Another OCR engine's text for the same image, sent right after the file; benchmark only for now. */
+  ocrText?: string;
   /** Claude only: false drops the prompt-cache breakpoint, for the benchmark's A/B. Default true. */
   promptCache?: boolean;
 };
@@ -347,6 +349,9 @@ export async function extractWith(
   const prompt = promptFor(promptVersion, input.now);
   const text = { type: "text" as const, text: prompt.text };
   const file = { type: "file" as const, data: input.file.data, mediaType: input.file.mediaType };
+  const withHint = input.ocrText
+    ? [file, { type: "text" as const, text: ocrHintText(input.ocrText) }]
+    : [file];
   let usage: ExtractionUsage | null = null;
   try {
     const result = await generateText({
@@ -365,7 +370,9 @@ export async function extractWith(
               providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
             }
           : prompt.system,
-      messages: [{ role: "user", content: prompt.fileFirst ? [file, text] : [text, file] }],
+      messages: [
+        { role: "user", content: prompt.fileFirst ? [...withHint, text] : [text, ...withHint] },
+      ],
     });
     // Before `output`: reading it throws on an empty or truncated reply, which was still billed.
     usage = toUsage(result.usage);

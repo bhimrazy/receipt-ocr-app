@@ -1,7 +1,8 @@
 import sharp, { type Sharp } from "sharp";
 import { describe, expect, it } from "vitest";
 import { imageSize } from "../../ai/src/image-size";
-import { imageTokens, parsePrep, prepare, prepLabel, scaleFor } from "../prep";
+import type { Quad } from "@receipt-ocr/vision";
+import { expandQuad, imageTokens, parsePrep, prepare, prepLabel, scaleFor } from "../prep";
 
 const image = async (width: number, height: number, format: "png" | "webp" = "png") =>
   new Uint8Array(
@@ -26,6 +27,30 @@ describe("parsePrep", () => {
     expect(() => parsePrep("tiny")).toThrow(/unknown --prep/);
     expect(() => parsePrep("long:abc")).toThrow(/whole number/);
     expect(() => parsePrep("long:20")).toThrow(/whole number/);
+  });
+
+  it("composes image steps before the sizing, in a fixed order", () => {
+    for (const spec of ["crop-hand+app", "crop-detect+enhance+long:1568", "enhance-strong+app"]) {
+      expect(prepLabel(parsePrep(spec))).toBe(spec);
+    }
+    expect(parsePrep("crop-detect+enhance+app")).toEqual({
+      kind: "app",
+      crop: "detect",
+      enhance: "mild",
+    });
+    // A step alone keeps the full size.
+    expect(parsePrep("enhance")).toEqual({ kind: "none", enhance: "mild" });
+    expect(parsePrep("crop-hand+upright+enhance+long:1200")).toEqual({
+      kind: "long",
+      px: 1200,
+      crop: "hand",
+      upright: true,
+      enhance: "mild",
+    });
+    expect(() => parsePrep("enhance+upright+app")).toThrow(/unknown --prep/);
+    expect(() => parsePrep("enhance+crop-hand+app")).toThrow(/unknown --prep/);
+    expect(() => parsePrep("crop-hand+crop-detect+app")).toThrow(/unknown --prep/);
+    expect(() => parsePrep("app+enhance")).toThrow(/unknown --prep/);
   });
 });
 
@@ -75,6 +100,7 @@ describe("prepare", () => {
       width: null,
       height: null,
       applied: false,
+      steps: {},
     });
   });
 });
@@ -116,5 +142,142 @@ describe("packages/ai imageSize against real encodes", () => {
     const source = sharp({ create: { width: 321, height: 123, channels: 3, background: "#888" } });
     const data = new Uint8Array(await encode(source).toBuffer());
     expect(imageSize(data)).toEqual({ width: 321, height: 123 });
+  });
+});
+
+/** An 800 x 600 dark table with a 400 x 400 white sheet at (200, 100) and a black mark at its top left. */
+const scene = async () =>
+  new Uint8Array(
+    await sharp({ create: { width: 800, height: 600, channels: 3, background: "#303030" } })
+      .composite([
+        {
+          input: { create: { width: 400, height: 400, channels: 3, background: "#ffffff" } },
+          left: 200,
+          top: 100,
+        },
+        {
+          input: { create: { width: 40, height: 40, channels: 3, background: "#000000" } },
+          left: 220,
+          top: 120,
+        },
+      ])
+      .png()
+      .toBuffer(),
+  );
+
+const SHEET = {
+  tl: { x: 200 / 800, y: 100 / 600 },
+  tr: { x: 600 / 800, y: 100 / 600 },
+  br: { x: 600 / 800, y: 500 / 600 },
+  bl: { x: 200 / 800, y: 500 / 600 },
+};
+
+const lumaAt = async (data: Uint8Array, x: number, y: number) => {
+  const { data: px, info } = await sharp(data)
+    .greyscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return px[y * info.width + x]!;
+};
+
+describe("expandQuad", () => {
+  it("moves every side out by d, whichever way the corners wind", () => {
+    const square: Quad = [
+      { x: 10, y: 10 },
+      { x: 20, y: 10 },
+      { x: 20, y: 20 },
+      { x: 10, y: 20 },
+    ];
+    expect(expandQuad(square, 2)).toEqual([
+      { x: 8, y: 8 },
+      { x: 22, y: 8 },
+      { x: 22, y: 22 },
+      { x: 8, y: 22 },
+    ]);
+    const reversed = [...square].reverse() as Quad;
+    expect(expandQuad(reversed, 2)[0]).toEqual({ x: 8, y: 22 });
+  });
+});
+
+describe("prepare with image steps", () => {
+  it("crop-hand straightens to the corners with a small margin and records it", async () => {
+    const out = await prepare(await scene(), "image/png", parsePrep("crop-hand+none"), {
+      corners: SHEET,
+    });
+    // 400 px sides, each pushed out by 0.5% of the 800 px long edge.
+    expect(out).toMatchObject({ width: 408, height: 408, mediaType: "image/jpeg" });
+    expect(out.steps).toEqual({ crop: { by: "hand", applied: true } });
+    expect(await lumaAt(out.data, 44, 44)).toBeLessThan(60); // the mark, now at the top left
+    expect(await lumaAt(out.data, 300, 300)).toBeGreaterThan(230); // paper
+    expect(await lumaAt(out.data, 1, 200)).toBeLessThan(100); // the margin shows the table
+  });
+
+  it("crop-hand without corners sends the photo uncropped and says so", async () => {
+    const data = await scene();
+    const out = await prepare(data, "image/png", parsePrep("crop-hand+none"));
+    expect(out.data).toBe(data);
+    expect(out).toMatchObject({ width: 800, height: 600, steps: { crop: { applied: false } } });
+  });
+
+  it("upright turns the photo by the labelled quarter turn, and is a no-op after crop-hand", async () => {
+    const turned = await prepare(await scene(), "image/png", parsePrep("upright+none"), {
+      rotation: 90,
+    });
+    expect(turned).toMatchObject({ width: 600, height: 800 });
+    expect(turned.steps.upright).toEqual({ by: "label", degrees: 90 });
+    // Turned clockwise, the mark at the sheet's top left now sits at its top right.
+    expect(await lumaAt(turned.data, 600 - 140, 240)).toBeLessThan(60);
+
+    const unlabelled = await prepare(await scene(), "image/png", parsePrep("upright+app"));
+    expect(unlabelled.steps.upright).toEqual({ by: "label", degrees: null });
+
+    const cropped = await prepare(await scene(), "image/png", parsePrep("crop-hand+upright+none"), {
+      corners: SHEET,
+      rotation: 90,
+    });
+    expect(cropped.steps.upright).toEqual({ by: "corners" });
+    expect(cropped).toMatchObject({ width: 408, height: 408 });
+  });
+
+  it("crop-detect crops to the app's detected outline, then sizes as asked", async () => {
+    const out = await prepare(await scene(), "image/png", parsePrep("crop-detect+long:300"));
+    expect(out.steps.crop).toMatchObject({ by: "detect", applied: true });
+    expect(["apply", "suggest"]).toContain(out.steps.crop?.detection?.level);
+    expect(out.width).toBe(300);
+    expect(Math.abs(out.height! - 300)).toBeLessThan(15);
+  });
+
+  it("crop-detect leaves a photo with no outline whole and records the level", async () => {
+    const out = await prepare(await image(800, 600), "image/png", parsePrep("crop-detect+app"));
+    expect(out.steps.crop).toMatchObject({
+      by: "detect",
+      applied: false,
+      detection: { level: "none" },
+    });
+    expect(out).toMatchObject({ width: 800, height: 600 });
+  });
+
+  it("enhance sends greyscale with faded print pulled apart from the paper", async () => {
+    // Faded print: 4 px strokes of 205 every 8 px on 225 paper, with sensor noise. CLAHE's clip
+    // limit leaves a noiseless two-tone image almost as it is, so the noise matters.
+    const size = 400;
+    const raw = new Uint8Array(size * size * 3);
+    let seed = 1;
+    for (let i = 0; i < size * size; i++) {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      raw.fill(((i % size) % 8 < 4 ? 205 : 225) + (seed % 17) - 8, i * 3, i * 3 + 3);
+    }
+    const faded = new Uint8Array(
+      await sharp(raw, { raw: { width: size, height: size, channels: 3 } })
+        .png()
+        .toBuffer(),
+    );
+    for (const spec of ["enhance+none", "enhance-strong+none"]) {
+      const out = await prepare(faded, "image/png", parsePrep(spec));
+      expect(out.steps.enhance).toBe(spec === "enhance+none" ? "mild" : "strong");
+      expect((await sharp(out.data).metadata()).channels).toBe(1);
+      const gap = (await lumaAt(out.data, 205, 200)) - (await lumaAt(out.data, 201, 200));
+      expect(gap).toBeGreaterThan(30);
+    }
   });
 });
