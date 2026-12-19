@@ -312,7 +312,7 @@ test.describe("on a phone", () => {
 
 test("the landing hero and footer link to the page", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Try the free reader" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Try it without an account" })).toHaveAttribute(
     "href",
     "/receipt-to-csv",
   );

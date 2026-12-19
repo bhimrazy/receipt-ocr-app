@@ -4,10 +4,11 @@ const send = vi.fn();
 const create = vi.fn();
 const update = vi.fn();
 const add = vi.fn();
+const remove = vi.fn();
 vi.mock("resend", () => ({
   Resend: class {
     emails = { send };
-    contacts = { create, update, segments: { add } };
+    contacts = { create, update, segments: { add, remove } };
   },
 }));
 
@@ -156,6 +157,7 @@ describe("newsletter contacts", () => {
     create.mockReset();
     update.mockReset();
     add.mockReset();
+    remove.mockReset();
   });
 
   it("does nothing without a key and a segment", async () => {
@@ -187,6 +189,20 @@ describe("newsletter contacts", () => {
     expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: true });
     expect(update).toHaveBeenCalledWith({ email: "a@b.co", unsubscribed: false });
     expect(add).toHaveBeenCalledWith({ email: "a@b.co", segmentId: "seg" });
+  });
+
+  it("segmentOnly never touches the contact-wide unsubscribed flag", async () => {
+    const scoped = { ...config, segmentOnly: true };
+    create.mockResolvedValueOnce({ data: { id: "1" }, error: null });
+    expect(await subscribeContact(scoped, "a@b.co")).toEqual({ ok: true });
+    expect(create).toHaveBeenCalledWith({ email: "a@b.co", segments: [{ id: "seg" }] });
+    create.mockResolvedValueOnce({ data: null, error: { name: "x", statusCode: 409 } });
+    add.mockResolvedValue({ data: {}, error: null });
+    expect(await subscribeContact(scoped, "a@b.co")).toEqual({ ok: true });
+    remove.mockResolvedValue({ data: {}, error: null });
+    expect(await unsubscribeContact(scoped, "a@b.co")).toEqual({ ok: true });
+    expect(update).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith({ email: "a@b.co", segmentId: "seg" });
   });
 
   it("reports a failure without throwing or logging the address", async () => {

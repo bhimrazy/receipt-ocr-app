@@ -10,9 +10,9 @@ export const metadata: Metadata = pageMetadata({
   index: false,
 });
 
-type Props = { searchParams: Promise<{ t?: string; r?: string }> };
+type Props = { searchParams: Promise<{ t?: string; r?: string; l?: string }> };
 
 export default async function NewsletterConfirmPage({ searchParams }: Props) {
-  const { t, r } = await searchParams;
-  return <NewsletterStep action={confirmAction} result={r} step="confirm" token={t} />;
+  const { t, r, l } = await searchParams;
+  return <NewsletterStep action={confirmAction} list={l} result={r} step="confirm" token={t} />;
 }

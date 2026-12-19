@@ -184,7 +184,7 @@ describe("the OpenAI response", () => {
     });
   });
 
-  it("treats a refusal, which the SDK cannot parse, as invalid-output so the chain moves on", async () => {
+  it("treats a refusal as refused (the SDK maps it to a content-filter stop) so the chain moves on", async () => {
     mockFetch(
       json(
         response({
@@ -201,7 +201,7 @@ describe("the OpenAI response", () => {
       ),
     );
     const error = await run().catch((e: unknown) => e);
-    expect(error).toMatchObject({ kind: "invalid-output" });
+    expect(error).toMatchObject({ kind: "refused" });
   });
 });
 

@@ -167,7 +167,8 @@ pull` can't read them back), and the repository has no outside collaborators. Th
 - Keep every new production secret Sensitive in Vercel; the build tolerates their placeholders.
 - Product updates signup: built but off until you create a Resend segment (Audiences are now "segments"), set
   `RESEND_NEWSLETTER_SEGMENT_ID`, and use a **full-access** `RESEND_API_KEY` (a sending-only key cannot add
-  contacts). Details and limits: [plan](plans/2026-11-08-newsletter.md).
+  contacts). Details and limits: [plan](plans/2026-11-08-newsletter.md). The pricing page question's "Email me if
+  you build it" opt-in also needs a second segment in `RESEND_ON_DEVICE_SEGMENT_ID`.
 - Standing decisions and dated reminders: [decisions.md](decisions.md).
 - The production Gemini key must belong to a paid Google project (free-tier content can be used by Google).
 - If an admin saved an OCR chain naming `gemini-3.7-flash`, re-save it in Admin → Settings.
@@ -254,27 +255,41 @@ Daily database backups: #349 replaces the closed #131 (`ops/db-backups`); see La
 - #353 `db:migrate` shows migration errors; `0014` drops the `step_up_events` FK by lookup, with a 10 s lock wait.
 - #355 why the 2026-12-06 load numbers dropped, and a fixed load seed.
 
-Migration `0014` (in #349 and #353) is already applied to `production-db`; deploying `main` to production waits for the
-owner's go.
+Merged 2026-12-19:
+
+- #359 landing hero shows a receipt becoming data (redesign PR 1).
+- #360 never save an unfinished reply; looping item lists are flagged for review.
+- #363 anonymous question about reading receipts on the phone (pricing).
+- #364 review, groups and admin-ops e2e specs made reliable; #366 the group picker button waits for hydration.
+- #365 more receipt date formats in the on-device guesser.
+- #367 purge and user set-null indexes, migration `0015` (merged, not yet run on any database; replaces #307).
+- #368 safe minor and patch bumps from #358; #357 rustfs 1.0.6 to 1.0.7; #370 vite pinned to 8.2.6 for a critical
+  dev-server advisory.
+- #371 preview deploys gated on the PR author, with a reinstalled CLI.
+- #372 backups: overdue is judged by the newest copy's age.
+- #373 the CSV formula guard sees through leading whitespace and line breaks.
+- #375 Bun upgraded to 1.5.0. The owner waived the 7-day cooldown for the Bun binary only; packages keep it.
+- #377 the PR template asks for the preview link in the description.
+- #379 email templates regenerated after the react-email bump (main CI was red until it merged).
+
+Migration `0014` (in #349 and #353) is already applied to `production-db`; `0015` (#367) is not. Auto-deploys skip
+while `main` holds a migration newer than the last deploy, so the next production deploy is manual and needs `0015` run
+on `production-db` first, on the owner's go.
 
 ## In flight
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).
 
-Open PRs (2026-12-19):
+Open PRs (2026-12-19, evening):
 
-- Camera and capture: #351 learned corner model in the camera, gated by agreement; #354 no flash from camera to review,
-  the frame starts on the found receipt; #362 rotated photos turned upright on the phone before extraction.
-- Landing and pricing: #359 landing hero shows a receipt becoming data (redesign PR 1); #363 anonymous question about
-  reading receipts on the phone.
-- Extraction and fields: #360 never save an unfinished reply, flag looping item lists for review; #361 missing fields
-  stay empty (no guessed date or USD currency); #365 more receipt date formats in the on-device guesser.
-- Tests: #364 review, groups and admin-ops e2e specs made reliable; #366 the group picker button waits for hydration.
-- Database: #367 purge and user set-null indexes (migration `0015`; replaces #307, which stays open until #367 merges,
-  then closes).
-- Dependencies: #368 safe minor and patch bumps from #358; #358 the full Dependabot group of 38 updates, held for its
-  TypeScript 7 and effect 4 majors; #356 Postgres 18.7 to 19.0 (compose and CI images; production runs 17); #357
-  rustfs 1.0.6 to 1.0.7.
+- Camera and capture: #351 learned corner model in the camera, gated by agreement, and #354 no flash from camera to
+  review (both wait for the owner); #362 rotated photos turned upright on the phone before extraction (fix round).
+- Extraction and fields: #361 missing fields stay empty, no guessed date or USD currency (fix round).
+- Guides: #374 `/guides` section and its first guide, Receipt OCR explained (infographics in progress).
+- Tooling: #376 type check with `bun check`.
+- Dependencies: #378 the new Dependabot group of 33 updates; #356 Postgres 18.7 to 19.0 (compose and CI images;
+  production runs 17).
+- Owner to decide, close or keep: #307 (superseded by #367) and #356.
 - Benchmark tooling for paused research: #342 image prep steps (crop, upright, enhance) and an on-device OCR hint; #340
   v4-short and v4-nepal prompt experiments.
 
@@ -321,8 +336,8 @@ reading low. No migration. Still open from P1-1: measure output tokens a second 
 bound the item cap to what a step can emit.
 
 `maintenance.purge` goes on past a failing table (stopping after two in a row or 30 s) and purges `verification`
-(2026-12-03 database review P3-6). The purge indexes (migration `0015`, PR #367, which replaces #307) wait for the owner's go; until
-then the purge works without them, only slower.
+(2026-12-03 database review P3-6). The purge indexes (migration `0015`, #367, merged, not yet run on any database) wait
+for the owner's go; until then the purge works without them, only slower.
 
 Reviews from this round: [readiness audit](reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](reviews/2026-11-06-midday-study.md), [UX sweep](reviews/2026-11-06-ux-sweep.md).
@@ -411,13 +426,12 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
     100% of the month, a text link at 100% of the day, "Need more? Contact us" for a Pro owner at 100%), and its plan
     rows exactly. Storage rows go live only in the release that enforces the cap.
 16. Open 2026-12-19:
-    - Deploy go: `production-db` already has migration `0014`; deploying `main` (backups and the rest) needs the owner's go.
-    - Review of #359 to #366 (landing hero, upright photos, empty fields, stop guards, on-device question, e2e fixes,
-      date formats, picker); each is green or waiting on the owner's read.
-    - #358 holds the TypeScript 7 and effect 4 majors; #368 takes the safe bumps. Take the majors now or later?
-    - #356 Postgres 19 against production on 17: move the compose and CI images only with a production upgrade plan, or close it.
-    - #307 is superseded by #367; close it once #367 merges.
-    - Migration `0015` (#367) needs a production go, after `0014`.
+    - Deploy go: `production-db` has `0014` but not `0015` (#367). Run `0015` first, then deploy `main` by hand
+      (auto-deploys skip while `main` holds a newer migration).
+    - Fix rounds in progress: #361, #362; #374 (guides, infographics) is open.
+    - Camera: #351 and #354 wait for your phone test.
+    - Close #307 (superseded by #367)? Close #356 (Postgres 19 against production on 17) or plan the upgrade?
+    - #378 is the new Dependabot group; the TypeScript 7 and effect 4 majors are in it. Take them now or later?
 
 ## Roadmap (order)
 

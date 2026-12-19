@@ -1,6 +1,6 @@
 "use server";
 
-import { confirmNewsletter, unsubscribeNewsletter } from "@receipt-ocr/core";
+import { confirmNewsletter, newsletterTokenList, unsubscribeNewsletter } from "@receipt-ocr/core";
 import { Effect } from "effect";
 import { redirect } from "next/navigation";
 import { newsletterEnabled } from "@/lib/env";
@@ -16,11 +16,17 @@ const run = (step: "confirm" | "unsubscribe", token: unknown) => {
 
 /** Mail scanners open links without asking, so the page only acts when its button is pressed. */
 export async function confirmAction(formData: FormData) {
-  const result = await run("confirm", formData.get("t"));
-  redirect(`/newsletter/confirm?r=${result}`);
+  const token = formData.get("t");
+  const result = await run("confirm", token);
+  redirect(`/newsletter/confirm?r=${result}&l=${listOf(token)}`);
 }
 
 export async function unsubscribeAction(formData: FormData) {
-  const result = await run("unsubscribe", formData.get("t"));
-  redirect(`/newsletter/unsubscribe?r=${result}`);
+  const token = formData.get("t");
+  const result = await run("unsubscribe", token);
+  redirect(`/newsletter/unsubscribe?r=${result}&l=${listOf(token)}`);
 }
+
+/** Only picks the result page's copy; the step itself used the verified token. */
+const listOf = (token: unknown) =>
+  typeof token === "string" ? newsletterTokenList(token) : "product_updates";

@@ -1,5 +1,6 @@
 import "server-only";
 import { isIP } from "node:net";
+import type { NewsletterList } from "@receipt-ocr/core";
 import { isEmailAddress } from "@receipt-ocr/email";
 
 /**
@@ -351,6 +352,8 @@ export const authEnv = {
  */
 export const newsletterEnv = {
   segmentId: optional("RESEND_NEWSLETTER_SEGMENT_ID"),
+  /** The pricing question's "Email me if you build it" list; on only with the newsletter. */
+  onDeviceSegmentId: optional("RESEND_ON_DEVICE_SEGMENT_ID"),
 };
 
 /**
@@ -367,6 +370,10 @@ export const newsletterSecrets = (): string[] => [
 ];
 
 export const newsletterEnabled = Boolean(newsletterEnv.segmentId && newsletterSecrets().length > 0);
+
+/** Whether a list's signup, confirm and unsubscribe steps are on. */
+export const newsletterListEnabled = (list: NewsletterList): boolean =>
+  newsletterEnabled && (list === "product_updates" || Boolean(newsletterEnv.onDeviceSegmentId));
 
 /**
  * Auth requires a database and a signing secret (BETTER_AUTH_SECRET or BETTER_AUTH_SECRETS). When either is missing the

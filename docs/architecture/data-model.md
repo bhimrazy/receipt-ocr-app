@@ -245,8 +245,10 @@ before it, they stay null.
 the Home count, and every warning badge). `review_reasons` holds the codes of the deterministic checks that failed,
 decided in `packages/core/src/review-reasons.ts`: `reviewReasons()` at completion, `editedReasons()` on an edit,
 `recheckedReasons()` in the recheck job. The codes are `no_merchant`, `no_date`, `no_total`, `no_currency`,
-`totals_mismatch`, the resolver's `date_ambiguous`, `date_conflict` and `date_implausible`, and
-`possible_duplicate`. The totals check is exact to the cent, except that a whole-number total may be up to 0.99 off
+`totals_mismatch`, `repeated_items`, the resolver's `date_ambiguous`, `date_conflict` and `date_implausible`, and
+`possible_duplicate`. `repeated_items` is set when a block of one to four item lines repeats back to back across 12
+lines or more (`repeatedItemRun`, by name and line total), as a model stuck in a loop writes them; items are never
+edited, so edits and the recheck job keep it. The totals check is exact to the cent, except that a whole-number total may be up to 0.99 off
 (bills rounded to the unit). An edit rechecks only the reasons that read a changed field; a changed date or calendar
 drops the date reasons. `low_confidence` was set only by migration `0003_receipt_fields`, on receipts below 0.9
 confidence; edits keep it and the recheck job drops it. The model's `confidence` is a hint only. There is no CHECK on
@@ -601,3 +603,5 @@ Two rules sit on top of the cascades, in [packages/core](core.md):
 | `support_messages_status_created_idx` (`status, created_at desc`), `support_messages_user_created_idx` (`user_id, created_at` where not null), `support_messages_email_idx` (`lower(email)`), `support_messages_org_idx`, `support_messages_receipt_idx` | The admin list by status, the per-user cap and the cascade, deletion by address, the set-nulls on workspace and receipt delete                              |
 | `support_messages_retention_idx` (`coalesce(closed_at, greatest(created_at, updated_at))`)                                                                                                                                                               | The daily purge's scan (migration `0008_support_retention`)                                                                                                 |
 | `step_up_codes_expires_idx` (`expires_at`)                                                                                                                                                                                                               | Deleting expired step-up codes (migration `0008_support_retention`)                                                                                         |
+| `session_expires_at_idx`, `invitation_expires_at_idx`, `verification_expires_at_idx` (`expires_at`), `step_up_events_created_at_idx` (`created_at`)                                                                                                      | The daily purge's range scans (migration `0015_purge_indexes`)                                                                                              |
+| `receipt_groups_created_by_idx`, `receipt_group_members_added_by_idx`, `billing_subscriptions_user_id_idx` (partial, `where ... is not null`)                                                                                                            | The set-null when a user is deleted (migration `0015_purge_indexes`)                                                                                        |
