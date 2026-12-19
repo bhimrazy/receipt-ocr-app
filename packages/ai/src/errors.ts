@@ -285,8 +285,7 @@ export function classifyOcrError(error: unknown): OcrFailureKind {
     if (groq) return groq;
     const openai = classifyOpenai(error);
     if (openai) return openai;
-    // A 2xx the SDK could not parse (OpenAI's Responses schema has no refusal content part, so a
-    // refusal lands here): the input was accepted, so it is the reply that is unusable.
+    // A 2xx the SDK could not parse: the input was accepted, so it is the reply that is unusable.
     if (error.statusCode !== undefined && error.statusCode >= 200 && error.statusCode < 300) {
       return "invalid-output";
     }
