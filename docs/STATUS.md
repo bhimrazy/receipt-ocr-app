@@ -254,8 +254,8 @@ Daily database backups: #349 replaces the closed #131 (`ops/db-backups`); see La
 - #353 `db:migrate` shows migration errors; `0014` drops the `step_up_events` FK by lookup, with a 10 s lock wait.
 - #355 why the 2026-12-06 load numbers dropped, and a fixed load seed.
 
-Pending: migration `0014` (in #349 and #353) is on `main` but not applied to `production-db`; applying it and the
-deploy wait for the owner's go.
+Migration `0014` (in #349 and #353) is already applied to `production-db`; deploying `main` to production waits for the
+owner's go.
 
 ## In flight
 
@@ -411,7 +411,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
     100% of the month, a text link at 100% of the day, "Need more? Contact us" for a Pro owner at 100%), and its plan
     rows exactly. Storage rows go live only in the release that enforces the cap.
 16. Open 2026-12-19:
-    - Deploy go: `main` has migration `0014` and the backup set-up; applying it to `production-db` and deploying needs the owner's go.
+    - Deploy go: `production-db` already has migration `0014`; deploying `main` (backups and the rest) needs the owner's go.
     - Review of #359 to #366 (landing hero, upright photos, empty fields, stop guards, on-device question, e2e fixes,
       date formats, picker); each is green or waiting on the owner's read.
     - #358 holds the TypeScript 7 and effect 4 majors; #368 takes the safe bumps. Take the majors now or later?
