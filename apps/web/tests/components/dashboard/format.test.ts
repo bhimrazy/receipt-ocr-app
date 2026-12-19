@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { minorUnits } from "@receipt-ocr/core";
+import { minorUnits, UNKNOWN_CURRENCY } from "@receipt-ocr/core";
 import {
   change,
   currencyDigits,
+  currencyCount,
+  currencyLabel,
   formatChange,
   formatMoney,
   formatSpan,
   formatValue,
   niceTicks,
+  NO_CURRENCY,
 } from "@/components/dashboard/format";
 
 describe("formatMoney", () => {
@@ -78,5 +81,16 @@ describe("currency digits", () => {
     expect(formatMoney(1234.5, "HUF")).toMatch(/1,234\.50$/);
     expect(formatMoney(1234.5, "PKR")).toMatch(/1,234\.50$/);
     expect(formatMoney(1234, "JPY")).toMatch(/1,234$/);
+  });
+});
+
+describe("receipts with no currency read", () => {
+  it("use core's group code, show amounts with no symbol and are named in words", () => {
+    expect(NO_CURRENCY).toBe(UNKNOWN_CURRENCY);
+    expect(formatMoney(1234.5, NO_CURRENCY)).toBe("1,234.50");
+    expect(formatMoney(12_345, NO_CURRENCY, { compact: true })).toBe("12.3K");
+    expect(currencyLabel(NO_CURRENCY)).toBe("No currency");
+    expect(currencyLabel("EUR")).toBe("EUR");
+    expect(currencyCount([{ currency: "USD" }, { currency: NO_CURRENCY }])).toBe(1);
   });
 });

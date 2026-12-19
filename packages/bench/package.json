@@ -9,12 +9,13 @@
     "encode": "bun encode.mjs",
     "quality": "bun quality.ts",
     "segment": "bun segment.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.126",
     "@receipt-ocr/ai": "workspace:*",
     "@receipt-ocr/core": "workspace:*",
+    "@receipt-ocr/ocr-local": "workspace:*",
     "@receipt-ocr/vision": "workspace:*",
     "sharp": "0.35.6"
   },

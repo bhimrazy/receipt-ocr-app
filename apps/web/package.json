@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check",
     "db:migrate": "bun ../../packages/db/src/migrate.ts ./drizzle",
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",

@@ -53,6 +53,13 @@ describe("checksFor", () => {
     ]);
   });
 
+  it("asks for a check of a total read as zero", () => {
+    expect(checksFor(receipt({ reviewReasons: ["zero_total"], total: "0.00" }), money)).toEqual([
+      "The total was read as $0.00. Some receipts really are zero; otherwise compare the total with the photo.",
+    ]);
+    expect(shortReason(["zero_total"])).toBe("Total is zero");
+  });
+
   it("explains the legacy low-confidence flag with the score", () => {
     expect(
       checksFor(receipt({ confidence: "0.62", reviewReasons: ["low_confidence"] }), money),

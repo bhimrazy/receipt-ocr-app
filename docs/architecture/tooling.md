@@ -25,7 +25,7 @@ container images and GitHub workflows. Deployment as a flow is on [its own page]
 | bun fmt    | [`.prettierrc.json`](../../.prettierrc.json), [`.prettierignore`](../../.prettierignore) | Bun's built-in formatter, Prettier-compatible output; also formats Markdown                                                         |
 | knip       | [`knip.json`](../../knip.json)                                                           | Unused files and dependencies                                                                                                       |
 
-Packages have no build output: each `build` script is `tsc --noEmit`, and Next.js compiles their TypeScript source
+Packages have no build output: each `build` script is `bun check`, and Next.js compiles their TypeScript source
 directly (`transpilePackages`).
 
 ## OCR benchmark

@@ -116,7 +116,8 @@ export type ReceiptSummary = {
   /** 'gregory' | 'bikram-sambat', or null when unknown (read as 'gregory'). */
   receiptDateCalendar: string | null;
   category: string | null;
-  currency: string;
+  /** ISO 4217; null when none was read, never a guess. */
+  currency: string | null;
   total: string | null;
   confidence: number | null;
   /** Codes of the failed checks; a completed receipt with any, not yet reviewed, needs review. */
@@ -441,7 +442,6 @@ type SummaryRow = {
 
 const toSummary = (row: SummaryRow): ReceiptSummary => ({
   ...row,
-  currency: row.currency ?? "USD",
   confidence: row.confidence == null ? null : Number(row.confidence),
 });
 
@@ -697,6 +697,8 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                 imageObjectKey,
                 fileBytes,
                 fileMeta,
+                // Not the column's 'USD' default: nothing has been read yet.
+                currency: null,
               })
               .onConflictDoNothing({ target: receipts.id })
               .returning();

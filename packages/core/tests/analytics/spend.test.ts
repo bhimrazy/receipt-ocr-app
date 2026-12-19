@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSpendSearch, resolveRange } from "../../src/analytics/range";
-import { assembleDashboard, minorUnits } from "../../src/analytics/spend";
+import { assembleDashboard, minorUnits, UNKNOWN_CURRENCY } from "../../src/analytics/spend";
 
 const today = "2026-11-06";
 const range = resolveRange(parseSpendSearch({}), today);
@@ -79,5 +79,14 @@ describe("assembleDashboard", () => {
     expect(kwd!.categories.rest).toBeNull();
     const [jpy] = assembleDashboard([...rows("JPY", 12, "100.4")], [], range, today).currencies;
     expect(jpy!.categories.rest!.total).toBe(201);
+  });
+
+  it("puts receipts with no currency read last, however many there are", () => {
+    const rowsOf = [...rows(UNKNOWN_CURRENCY, 5, "1"), ...rows("USD", 1, "3")];
+    const currencies = assembleDashboard(rowsOf, [], range, today).currencies;
+    expect(currencies.map((c) => [c.currency, c.count, c.total])).toEqual([
+      ["USD", 1, 3],
+      [UNKNOWN_CURRENCY, 5, 5],
+    ]);
   });
 });

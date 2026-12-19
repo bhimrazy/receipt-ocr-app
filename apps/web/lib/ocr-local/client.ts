@@ -2,6 +2,7 @@ import {
   errorDetail,
   type ErrorKind,
   type PageResult,
+  type UprightResult,
   type WorkerReply,
   type WorkerRequest,
 } from "@receipt-ocr/ocr-local";
@@ -165,6 +166,20 @@ export function createLocalOcr({
             const reply = await send((id) => ({ type: "read", id, bitmap }), [bitmap]);
             if (reply.type !== "result") throw new LocalOcrError("runtime");
             return { result: reply.result as PageResult, decodeMs: reply.decodeMs };
+          } finally {
+            bitmap.close();
+          }
+        },
+        () => bitmap.close(),
+      ),
+    /** Which way up a page is (see `detectUpright`). Owns and closes the bitmap, like `read`. */
+    upright: (bitmap: ImageBitmap) =>
+      enqueue(
+        async () => {
+          try {
+            const reply = await send((id) => ({ type: "upright", id, bitmap }), [bitmap]);
+            if (reply.type !== "upright") throw new LocalOcrError("runtime");
+            return reply.result as UprightResult;
           } finally {
             bitmap.close();
           }

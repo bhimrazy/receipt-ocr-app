@@ -10,8 +10,8 @@
     "./models": "./src/models.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "build": "bun check",
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.112",

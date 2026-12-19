@@ -32,7 +32,10 @@ export type PrintedDate = {
 export type DateEvidence = {
   /** Every printed date; absent when the extraction carries only `modelReading`. */
   dates?: readonly PrintedDate[] | null;
-  /** The model's own AD reading, `YYYY-MM-DD`: a tie-break for day/month order, and the whole evidence before v3. */
+  /**
+   * The model's own AD reading, `YYYY-MM-DD`: a tie-break for day/month order when `dates` is given, and the whole
+   * evidence before v3 (no `dates`). With `dates` given and no transaction date in it, it is ignored.
+   */
   modelReading?: string | null;
   /** The UTC day the receipt was uploaded, `YYYY-MM-DD`. A date may be at most a day after it. */
   uploadDay: string;
@@ -263,7 +266,9 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
   const printed = (evidence.dates ?? []).filter(
     (d) => d.role !== "other" && typeof d.text === "string" && !isFiscalYearOnly(d.text),
   );
-  const fromModel = printed.length === 0;
+  // From v3 on, `dates` is always sent and the model's reading only breaks ties between printed readings. A reading
+  // with no printed date behind it is a guess (the prompt gives today's date), so it is no date.
+  const fromModel = evidence.dates == null;
   const parsed = fromModel
     ? evidence.modelReading?.trim()
       ? [parsePrinted(evidence.modelReading, null, bounds)]

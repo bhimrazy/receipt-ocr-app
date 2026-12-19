@@ -1,14 +1,19 @@
 import { zodSchema } from "ai";
 import { describe, expect, it } from "vitest";
 import { INJECTION_GUARD, PROMPT_VERSION, PROMPT_VERSIONS, promptFor } from "../src/prompt";
-import { FIELD_DESCRIPTIONS, receiptExtractionSchema, V3_FIELD_DESCRIPTIONS } from "../src/schema";
+import {
+  FIELD_DESCRIPTIONS,
+  receiptExtractionSchema,
+  receiptRequestSchema,
+  V3_FIELD_DESCRIPTIONS,
+} from "../src/schema";
 
 const NOW = new Date("2026-11-07T12:00:00Z");
 
 describe("extraction prompts", () => {
-  it("the app's default is v3, and v1 and v2 stay selectable", () => {
+  it("the app's default is v3; older versions and the v4 experiments stay selectable", () => {
     expect(PROMPT_VERSION).toBe("v3");
-    expect(PROMPT_VERSIONS).toEqual(["v1", "v2", "v3"]);
+    expect(PROMPT_VERSIONS).toEqual(["v1", "v2", "v3", "v4-short", "v4-nepal"]);
   });
 
   it("v2: rules in a system prompt, the file before a short task with today's date", () => {
@@ -47,6 +52,42 @@ describe("extraction prompts", () => {
       expect(system).toContain(`<${tag}>`);
       expect(system).toContain(`</${tag}>`);
     }
+  });
+
+  it.each(["v4-short", "v4-nepal"] as const)(
+    "%s builds like v3 and sends v3's schema",
+    async (version) => {
+      const prompt = promptFor(version, NOW);
+      expect(prompt.fileFirst).toBe(true);
+      expect(prompt.text).toBe(promptFor("v3", NOW).text);
+      const system = prompt.system!;
+      expect(system).toContain(INJECTION_GUARD);
+      expect(system).toContain('IDR "25.000" is 25000');
+      for (const tag of ["rules", "general", "amounts", "items", "dates", "numbers-on-the-bill"]) {
+        expect(system).toContain(`<${tag}>`);
+        expect(system).toContain(`</${tag}>`);
+      }
+      expect(await receiptRequestSchema(version).jsonSchema).toEqual(
+        await receiptRequestSchema("v3").jsonSchema,
+      );
+    },
+  );
+
+  it("v4-short is v3 in fewer words", () => {
+    const v3 = promptFor("v3", NOW).system!;
+    const short = promptFor("v4-short", NOW).system!;
+    expect(short.length).toBeLessThan(v3.length * 0.8);
+  });
+
+  it("v4-nepal is v3 with one added block, and v3 is unchanged inside it", () => {
+    const v3 = promptFor("v3", NOW).system!;
+    const nepal = promptFor("v4-nepal", NOW).system!;
+    const block = nepal.match(/<south-asian-bills>[\s\S]*<\/south-asian-bills>\n/)![0];
+    expect(nepal.replace(block, "")).toBe(v3);
+    expect(block).toContain("Miti");
+    expect(block).toContain("8 and 9");
+    expect(block).toContain("N and W");
+    expect(nepal.endsWith("</south-asian-bills>\n</rules>")).toBe(true);
   });
 
   it("v1 is the original single text block, before the file", () => {

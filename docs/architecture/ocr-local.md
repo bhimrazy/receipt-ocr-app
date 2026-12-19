@@ -4,6 +4,8 @@ On-device OCR: a PP-OCR-family text detector and line recogniser, run in the bro
 WebAssembly thread. It never calls our API or a server model. Today only the development harness at `/dev/ocr-local`
 uses it: it runs in development and on Vercel preview builds with `OCR_LOCAL_HARNESS=1`, and is a 404 in production. The public `/receipt-to-csv` page is its first user, behind the
 `RECEIPT_TO_CSV_PAGE` flag ([flow](flows/receipt-to-csv.md), [plan](../plans/2026-12-04-try-it-and-photo-check.md)).
+The review sheet is its second: on touch devices it asks the same worker which way up each photo is
+([upright check](#upright-check)).
 
 The first and only model is SumoOCR tiny 1.0.0 (Docsumo, Apache-2.0, fine-tuned from PaddleOCR PP-OCRv6 tiny): 758
 Latin-script classes, so no Devanagari.
@@ -12,18 +14,19 @@ Latin-script classes, so no Devanagari.
 
 From `@receipt-ocr/ocr-local` ([`src/index.ts`](../../packages/ocr-local/src/index.ts)), with no ONNX Runtime import:
 
-| Export                                      | Does                                                                                                   |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `ModelDescriptor`, `SUMOOCR_TINY`           | One model: served path, file sizes and SHA-256, licence, scripts, detector and recogniser rules        |
-| `readPage(pixels, model, decoder, engine)`  | Page RGBA to lines (text, mean and lowest confidence, box in page pixels) in reading order, plus times |
-| `inputSize`, `MAX_INPUT_PIXELS`             | The size a caller draws an image at before reading: 6.5 MP (2,560 x 2,560) at most                     |
-| `MAX_LINE_ASPECT`                           | Boxes wider than 50 times their height are not read; `PageResult.skipped` counts them                  |
-| `FIRST_VISIT_BYTES`                         | Decoded bytes of the runtime WASM and the model files: the progress bar's total                        |
-| `FIRST_VISIT_SIZE_COPY`                     | The "about N MB" the page may print; `null`, so no size is printed, until the launch gate measures it  |
-| `Engine`                                    | The two model calls; ONNX Runtime in the browser, a stub in tests                                      |
-| `CtcDecoder`                                | Greedy CTC decoding with the space bias and the case and space confidence rules of the reference       |
-| `unsupportedReason()`                       | `no-wasm`, `no-simd`, `no-offscreen-canvas`, `no-worker`, `no-module-worker`, `no-secure-context`      |
-| `WorkerRequest`, `WorkerReply`, `ErrorKind` | The worker protocol: every reply carries its request id; errors carry a kind and a detail code         |
+| Export                                          | Does                                                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `ModelDescriptor`, `SUMOOCR_TINY`               | One model: served path, file sizes and SHA-256, licence, scripts, detector and recogniser rules        |
+| `readPage(pixels, model, decoder, engine)`      | Page RGBA to lines (text, mean and lowest confidence, box in page pixels) in reading order, plus times |
+| `inputSize`, `MAX_INPUT_PIXELS`                 | The size a caller draws an image at before reading: 6.5 MP (2,560 x 2,560) at most                     |
+| `MAX_LINE_ASPECT`                               | Boxes wider than 50 times their height are not read; `PageResult.skipped` counts them                  |
+| `FIRST_VISIT_BYTES`                             | Decoded bytes of the runtime WASM and the model files: the progress bar's total                        |
+| `FIRST_VISIT_SIZE_COPY`                         | The "about N MB" the page may print; `null`, so no size is printed, until the launch gate measures it  |
+| `Engine`                                        | The two model calls; ONNX Runtime in the browser, a stub in tests                                      |
+| `CtcDecoder`                                    | Greedy CTC decoding with the space bias and the case and space confidence rules of the reference       |
+| `unsupportedReason()`                           | `no-wasm`, `no-simd`, `no-offscreen-canvas`, `no-worker`, `no-module-worker`, `no-secure-context`      |
+| `WorkerRequest`, `WorkerReply`, `ErrorKind`     | The worker protocol: every reply carries its request id; errors carry a kind and a detail code         |
+| `detectUpright(pixels, model, decoder, engine)` | The clockwise quarter turn that makes a page upright, or unsure ([upright check](#upright-check))      |
 
 From `@receipt-ocr/ocr-local/runtime` ([`src/runtime.ts`](../../packages/ocr-local/src/runtime.ts)), the only module
 that imports `onnxruntime-web/wasm`: `loadModel(descriptor, onProgress)` fetches the runtime WASM and the three model
@@ -60,6 +63,49 @@ neither. The launch gate tries detaching the buffer once both sessions exist.
   rows, is not read and is counted in `PageResult.skipped`. One bad box therefore cannot make a recogniser input
   thousands of columns wide, and the page can tell the user that some wide lines were skipped.
 
+### Upright check
+
+`detectUpright` ([`src/upright.ts`](../../packages/ocr-local/src/upright.ts)) says which clockwise quarter turn makes
+a page upright, with the two models already here and no new download:
+
+1. The detector runs once on the page (long side 960 px). Boxes at least 2.5 times longer than high are lines. Their
+   length-weighted direction, averaged as axes (doubled angles), says whether the text runs across or down the page.
+   Lines that disagree (resultant under 0.7), or a direction within 15 degrees of a diagonal, leave the page as it is.
+2. The ten longest lines along that direction are cropped to read along it and recognised twice, as cropped and turned
+   half way round. A line votes for the reading whose score (mean of the mean and the lowest character confidence) is
+   at least 0.7 and beats the other by 0.2, with three characters or more; the lowest confidence separates the two
+   readings far better than the mean, which stays around 0.85 for text upside down. Reading stops at three votes with
+   none against.
+3. Three votes and none against make it sure; anything else leaves the turn at 0. A page that gave no vote at all is
+   looked at once more turned a quarter round, because the detector breaks text running down the page into pieces.
+
+The recogniser knows Latin script only. Lines in Devanagari or Chinese read badly both ways round and cast no vote,
+so a page with no Latin line stays as taken. That is why this avoids the PP-LCNet text-line orientation classifier,
+which flips upright Devanagari lines (PaddleOCR issue #18531).
+
+Measured with [`bench/upright.ts`](../../packages/ocr-local/bench/upright.ts) (Bun, ONNX Runtime Web WASM, one
+thread, Apple silicon), each image turned 0, 90, 180 and 270 degrees and reduced to a 1,024 px long side as the review
+sheet sends it. "Clean" is the image as it is; "photo" adds a few degrees of skew, a table border, blur and JPEG.
+"Right" means turned to upright; "unchanged" means left as taken (unsure); "wrong" means turned to anything else.
+
+| set                                                       | variant | right at 0 / 90 / 180 / 270 | unchanged    | wrong | ms p50 / p90      |
+| --------------------------------------------------------- | ------- | --------------------------- | ------------ | ----- | ----------------- |
+| Repo fixtures: 14 synthetic, 4 Commons, 5 CORD (tuned on) | clean   | 100 / 100 / 100 / 100%      | 0%           | 0     | 136-165 / 283-513 |
+|                                                           | photo   | 91 / 96 / 91 / 96%          | 4-9%         | 0     | 160-194 / 406-537 |
+| 62 more CORD photos, held back until the rules were fixed | clean   | 77 / 76 / 76 / 73%          | 23-27%       | 0     | 239-262 / 336-428 |
+|                                                           | photo   | 65 / 65 / 69 / 63%          | 31-37%       | 0     | 268-296 / 478-534 |
+| Devanagari only (`bench/upright-pages.ts`)                | both    | none                        | 8 of 8 pages | 0     | 205-516           |
+| Devanagari headings with Latin items                      | both    | 8 of 8 pages                | 0            | 0     | 181-213           |
+
+Across 680 turned pages (and 61 more CORD photos used for tuning, also with none wrong) no page was turned the wrong
+way. On the held-back CORD photos the misses are pages the check could not decide: too few line-shaped boxes (38 of
+496 pages), lines that don't agree on a direction (26) or not enough clear reads (83). The held-back photos are
+dataset indices 4, 17, 30 and on in steps of 13 to 797 of the
+[Voxel51 copy of CORD](https://huggingface.co/datasets/Voxel51/consolidated_receipt_dataset) (CC BY 4.0), fetched
+for the run and not kept in the repository. On the Devanagari-only page, 2 of about 150 line reads cast a vote, both right, and no page reached the three
+needed. A phone is likely 3 to 5 times slower than these numbers, so about 0.5 to 1.5 s per photo once the worker is
+warm; the first photo also waits for the runtime and models to load.
+
 ### Errors
 
 `ErrorKind` is `model-integrity`, `oom` (only messages that say the WASM heap ran out), `image` or `runtime`. The
@@ -84,6 +130,7 @@ everything.
 | [`post/ctc.ts`](../../packages/ocr-local/src/post/ctc.ts)       | CTC decoding                                                                                |
 | [`post/resize.ts`](../../packages/ocr-local/src/post/resize.ts) | OpenCV-style bilinear and area resizes                                                      |
 | [`post/tensor.ts`](../../packages/ocr-local/src/post/tensor.ts) | Detector input size and planar float tensors                                                |
+| [`upright.ts`](../../packages/ocr-local/src/upright.ts)         | Which way up a page is, from line directions and both-way reads                             |
 | [`apps/web/lib/ocr-local`](../../apps/web/lib/ocr-local)        | The module worker, its client (timeouts: 20 s first run, 10 s warm) and the harness flag    |
 
 Geometry that is not model-specific lives in `packages/vision` (`minAreaRect`, `rectCorners`, `convexHull`,
@@ -146,3 +193,5 @@ WASM build over bench fixtures, and scores key-token recall and, given the Pytho
 parity and CER over the matched lines. `--stack` reads the images as one long receipt, through `inputSize` like the
 worker, with and without tiles; `--stack --sweep` repeats the tiled read with the tile edges at 20 places and reports
 the range of lines, of lines read twice and of key tokens found.
+[`bench/upright.ts`](../../packages/ocr-local/bench/upright.ts) measures the upright check on turned twins of any
+images; [`bench/upright-pages.ts`](../../packages/ocr-local/bench/upright-pages.ts) writes the Devanagari test pages.

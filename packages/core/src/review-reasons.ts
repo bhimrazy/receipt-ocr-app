@@ -9,6 +9,9 @@ export const REVIEW_REASONS = [
   "no_merchant",
   "no_date",
   "no_total",
+  // A total read as 0: kept, since some receipts really are zero, but a model may also write 0 for a total it
+  // couldn't read.
+  "zero_total",
   "no_currency",
   "totals_mismatch",
   // The item list repeats the same lines many times in a row, as a model stuck in a loop writes it
@@ -201,7 +204,9 @@ export function reviewReasons(
   const found = new Set<ReviewReason>(readReasons);
   if (!fields.merchant?.trim()) found.add("no_merchant");
   if (!fields.receiptDate && !found.has("date_implausible")) found.add("no_date");
-  if (cents(fields.total) === null) found.add("no_total");
+  const total = cents(fields.total);
+  if (total === null) found.add("no_total");
+  if (total === 0) found.add("zero_total");
   if (!fields.currency) found.add("no_currency");
   if (totalsMismatch(fields) !== null) found.add("totals_mismatch");
   return REVIEW_REASONS.filter((reason) => found.has(reason));
@@ -216,6 +221,7 @@ const DEPENDS_ON: Partial<Record<ReviewReason, readonly EditableField[]>> = {
   no_merchant: ["merchant"],
   no_date: ["receiptDate"],
   no_total: ["total"],
+  zero_total: ["total"],
   no_currency: ["currency"],
   totals_mismatch: AMOUNTS,
 };
