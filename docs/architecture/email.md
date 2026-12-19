@@ -65,6 +65,11 @@ with the current `BETTER_AUTH_SECRET(S)` value under a separate derived key. Uns
 token for the unsubscribe purpose and set the Resend contact to unsubscribed. The links open a page and only a button
 press acts, so mail scanners that prefetch links change nothing.
 
+There are two lists, each a Resend segment with its own confirmation mail: `product_updates`
+(`RESEND_NEWSLETTER_SEGMENT_ID`) and `on_device`, the "Email me if you build it" opt-in under the pricing page question
+(`RESEND_ON_DEVICE_SEGMENT_ID`). The list is signed into the token, so confirm and unsubscribe act on the list the mail
+was for. Product-updates tokens carry no list, so links mailed before lists existed still work.
+
 ```mermaid
 sequenceDiagram
   participant V as Visitor

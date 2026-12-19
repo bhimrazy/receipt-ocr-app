@@ -83,12 +83,16 @@ Delete in the panel is offered only for a manual copy past its lock that isn't t
 flowchart LR
   drain["/api/jobs/drain"] -- "queues tomorrow's" --> check["backup.check<br/>23:45 UTC"]
   check -- "runs in flight over 60 min" --> failed["backup_runs: failed, timed_out"]
-  check -- "on, and no good copy since today's 21:15 slot" --> overdue["backup.overdue (error)<br/>→ Axiom monitor email"]
+  check -- "on, and newest good copy over 30 h old" --> overdue["backup.overdue (error)<br/>→ Axiom monitor email"]
   runs[(backup_runs)] --> page["Database backups page"]
   runs --> ops["Operations banner"]
   runs --> summary["Settings summary"]
   gh["red workflow run"] --> email["GitHub email"]
 ```
+
+Overdue is the age of the newest good copy (`BACKUP_MAX_AGE_HOURS`, 30), not "a copy since today's slot": GitHub
+starts scheduled runs hours late, so a run that is late but still in the daily cycle doesn't alert, and a missed day
+does at the next check. A copy the check finds at most ~26 h old is normal on a day whose run hasn't finished yet.
 
 The runner logs one `backup.run` wide event per run (sizes, table count, stage timings), never row counts, hosts or
 keys: Actions logs of this repository are public.

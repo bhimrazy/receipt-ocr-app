@@ -173,6 +173,17 @@ export function newsletterConfirmEmail(
   });
 }
 
+/** Double opt-in for the "Email me if you build it" list under the pricing page's question. */
+export function onDeviceConfirmEmail(
+  ctx: EmailContext,
+  input: LinkEmailInput & { unsubscribeUrl: string },
+): EmailContent {
+  return build("onDeviceConfirm", `Confirm one email from ${BRAND}`, ctx, {
+    ...link(input),
+    unsubscribeUrl: input.unsubscribeUrl,
+  });
+}
+
 /** The admin console's delivery check. */
 export function testEmail(ctx: EmailContext): EmailContent {
   return build("test", `[${BRAND}] Test email`, ctx, {});

@@ -12,7 +12,13 @@ import {
   type LanguageModelUsage,
 } from "ai";
 import { CLIENT_CACHE_MAX, configKey, LruCache } from "./client-cache";
-import { classifyOcrError, OcrCallError, UnsupportedFileError } from "./errors";
+import {
+  classifyOcrError,
+  OcrCallError,
+  StopReasonError,
+  stopReasonKind,
+  UnsupportedFileError,
+} from "./errors";
 import { fixtureExtraction, fixtureLatencyMs } from "./fixture";
 import { imageSize } from "./image-size";
 import {
@@ -71,7 +77,10 @@ const DEFAULT_TIMEOUT_MS = 45_000;
 const DEFAULT_MAX_RETRIES = 2;
 /**
  * Caps one call's output cost. Thinking tokens count toward it, so it sits
- * well above what a long receipt's JSON needs.
+ * well above what a long receipt's JSON needs (the schema's 300 items at about
+ * 35 tokens each is about 10.5K). A reply that hits it fails as `invalid-output`
+ * (`stopReasonKind`); a model looping at 100 to 200 tokens a second reaches the
+ * step timeout before it.
  */
 const MAX_OUTPUT_TOKENS = 16_384;
 
@@ -189,11 +198,6 @@ const OPENAI_MAX_PDF_BYTES = 50_000_000;
 
 type AnthropicEffort = NonNullable<AnthropicLanguageModelOptions["effort"]>;
 type GoogleThinkingLevel = "minimal" | "low" | "medium" | "high";
-
-/** The model stopped on a safety refusal; whatever it returned is not an extraction. */
-export class RefusalError extends Error {
-  override name = "RefusalError";
-}
 
 /**
  * Provider options for a model and a chain step's effort. Where we set the effort ourselves
@@ -365,12 +369,10 @@ export async function extractWith(
     });
     // Before `output`: reading it throws on an empty or truncated reply, which was still billed.
     usage = toUsage(result.usage);
-    // Claude's `stop_reason: "refusal"` (and Gemini's safety stop) arrive as
-    // content-filter. Text that parsed is still not an extraction; text that
-    // didn't throws NoObjectGeneratedError, which classifyOcrError also reads as refused.
-    if (result.finishReason === "content-filter") {
-      throw new OcrCallError("refused", usage, new RefusalError("model refused"));
-    }
+    // Text that parsed is still not an extraction unless the model finished. Text that didn't
+    // parse threw NoObjectGeneratedError, which classifyOcrError reads by the same finish reason.
+    const stopped = stopReasonKind(result.finishReason);
+    if (stopped) throw new OcrCallError(stopped, usage, new StopReasonError(result.finishReason));
     return { extraction: result.output, usage, promptVersion };
   } catch (error) {
     if (error instanceof OcrCallError) throw error;

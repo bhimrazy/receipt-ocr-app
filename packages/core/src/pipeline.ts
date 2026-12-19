@@ -32,6 +32,7 @@ import {
 } from "./repository";
 import { Ocr, providerOf, type ProviderCooldowns } from "./ocr";
 import { quotaGate, refuseQuota, type QuotaLimits } from "./quota";
+import { repeatedItemRun } from "./review-reasons";
 import { Storage } from "./services";
 import { decideStorage, refuseStorage } from "./storage-quota";
 import { annotateEvent } from "./telemetry/current";
@@ -59,6 +60,12 @@ const annotateTimings = (timings: readonly StepTiming[]) =>
       ? Effect.void
       : annotateEvent({ timings_ms: Object.fromEntries(timings.map((t) => [t.step, t.ms])) }),
   );
+
+/** The finish reason of the last call that ended unfinished, for the wide event. */
+const annotateStopReason = (attempts: readonly OcrAttempt[]) => {
+  const stopped = [...attempts].reverse().find((attempt) => attempt.stopReason !== undefined);
+  return stopped ? annotateEvent({ ocr: { stop_reason: stopped.stopReason } }) : Effect.void;
+};
 
 /** The OCR summary of a round's calls for the wide event: models, tokens and cost, no content. */
 export function ocrFields(rows: readonly OcrCallRow[]): NonNullable<WideEventFields["ocr"]> {
@@ -441,16 +448,17 @@ export const runExtraction = (input: ExtractionInput) =>
             { cooling: input.cooling, extendFirstStep: input.extendFirstStep === true },
           )
           .pipe(
-            Effect.tapError((error) =>
-              Effect.sync(() => {
-                if (error._tag === "OcrError") calls = rowsFor(error.attempts);
-              }),
-            ),
+            Effect.tapError((error) => {
+              if (error._tag !== "OcrError") return Effect.void;
+              calls = rowsFor(error.attempts);
+              return annotateStopReason(error.attempts);
+            }),
           ),
       );
       const written = rowsFor(result.attempts);
       calls = written;
       yield* annotateEvent({ ocr: ocrFields(written) });
+      yield* annotateStopReason(result.attempts);
       const receipt = yield* timed(
         timings,
         "db.complete",
@@ -467,7 +475,14 @@ export const runExtraction = (input: ExtractionInput) =>
       recorded = true;
       if (receipt) {
         const confidence = receipt.confidence === null ? undefined : Number(receipt.confidence);
-        yield* annotateEvent({ ocr: { confidence, items_count: receipt.items.length } });
+        const repeated = repeatedItemRun(receipt.items);
+        yield* annotateEvent({
+          ocr: {
+            confidence,
+            items_count: receipt.items.length,
+            ...(repeated > 0 ? { repeated_items: repeated } : {}),
+          },
+        });
       }
       if (!receipt) {
         // Deleted or superseded while the model ran.
