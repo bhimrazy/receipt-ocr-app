@@ -270,36 +270,46 @@ page adds `FAQPage` from `lib/home-faqs.ts`; Google no longer shows FAQ rich res
 
 ### Content pages
 
-Search landing pages (use cases now; guides and comparisons next) are typed TypeScript data rendered by one layout:
-no MDX and no new dependency.
+Search landing pages (use cases and guides now; comparisons next) are typed TypeScript data, one layout per
+collection: no MDX and no new dependency.
 
-| Piece                                                                                               | What it does                                                                                                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`lib/content/types.ts`](../../apps/web/lib/content/types.ts)                                       | `ContentCollectionId` (literal union), `ContentCollection` (a hub such as `/use-cases`) and `ContentPage` (title, description, h1, icon, hero art, fact tile, sections, sample receipt, FAQs, related paths, CTA, `updated`) |
-| [`lib/content/use-cases.ts`](../../apps/web/lib/content/use-cases.ts)                               | The use-case collection and its four pages                                                                                                                                                                                   |
-| [`lib/content/index.ts`](../../apps/web/lib/content/index.ts)                                       | The registry (`contentCollections`, `contentPages`), `contentPageAt(path)`, and everything built from it: metadata through `pageMetadata`, JSON-LD, sitemap entries, llms.txt sections, footer columns                       |
-| [`components/content/content-page.tsx`](../../apps/web/components/content/content-page.tsx)         | `ContentPageView` and `ContentHubView`: the landing page's header, footer and styling, breadcrumbs, native `<details>` FAQ, related cards and a sign-up CTA                                                                  |
-| [`components/content/content-sections.tsx`](../../apps/web/components/content/content-sections.tsx) | Section layouts and the fact tiles under the hero                                                                                                                                                                            |
-| [`components/content/content-art.tsx`](../../apps/web/components/content/content-art.tsx)           | Inline SVG hero art (`pipeline`, `trip`, `client`, `tax-year`, `team`), tile diagrams and field-map connectors; decorative, `aria-hidden`, theme tokens only                                                                 |
-| [`components/content/content-example.tsx`](../../apps/web/components/content/content-example.tsx)   | A sample receipt laid out like the receipt page (its checks, Details, Line items), with the Receipts CSV from the real `receiptsToCsv`                                                                                       |
+| Piece                                                                                               | What it does                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`lib/content/types.ts`](../../apps/web/lib/content/types.ts)                                       | `ContentCollectionId` (literal union), `ContentCollection` (a hub such as `/use-cases`) and `ContentPage`, a union on `collection`: `UseCasePage` (icon, hero art, fact tile, sections, sample receipt, FAQs) or `GuidePage` (dek, lead, typed blocks, sources, method, publish and check dates) |
+| [`lib/content/use-cases.ts`](../../apps/web/lib/content/use-cases.ts)                               | The use-case collection and its four pages                                                                                                                                                                                                                                                       |
+| [`lib/content/guides.ts`](../../apps/web/lib/content/guides.ts)                                     | The guides collection and its guides                                                                                                                                                                                                                                                             |
+| [`lib/content/guide-text.ts`](../../apps/web/lib/content/guide-text.ts)                             | `parseInline` for the three inline marks (`[text](href)`, `**bold**`, `` `code` ``), and the reading time, counted from the text at 230 words a minute                                                                                                                                           |
+| [`components/content/guide-page.tsx`](../../apps/web/components/content/guide-page.tsx)             | `GuidePageView` (article header, "On this page" rail or phone `<details>`, sections, sources, how it was written, related rows) and `GuidesHubView` (a reading index, newest first)                                                                                                              |
+| [`components/content/guide-blocks.tsx`](../../apps/web/components/content/guide-blocks.tsx)         | One component per block kind: paragraph, list, h3, callout, table (stacked on phones or kept as a grid), code, the numbered pipeline, image                                                                                                                                                      |
+| [`lib/content/index.ts`](../../apps/web/lib/content/index.ts)                                       | The registry (`contentCollections`, `contentPages`), `contentPageAt(path)`, and everything built from it: metadata through `pageMetadata`, JSON-LD, sitemap entries, llms.txt sections, footer columns                                                                                           |
+| [`components/content/content-page.tsx`](../../apps/web/components/content/content-page.tsx)         | `ContentPageView` and `ContentHubView`: the landing page's header, footer and styling, breadcrumbs, native `<details>` FAQ, related cards and a sign-up CTA                                                                                                                                      |
+| [`components/content/content-sections.tsx`](../../apps/web/components/content/content-sections.tsx) | Section layouts and the fact tiles under the hero                                                                                                                                                                                                                                                |
+| [`components/content/content-art.tsx`](../../apps/web/components/content/content-art.tsx)           | Inline SVG hero art (`pipeline`, `trip`, `client`, `tax-year`, `team`), tile diagrams and field-map connectors; decorative, `aria-hidden`, theme tokens only                                                                                                                                     |
+| [`components/content/content-example.tsx`](../../apps/web/components/content/content-example.tsx)   | A sample receipt laid out like the receipt page (its checks, Details, Line items), with the Receipts CSV from the real `receiptsToCsv`                                                                                                                                                           |
 
 A section's `paragraphs` render at reading width; its `layout` then adds `steps` (numbered icon cards), `tiles` (icon
 cards with an optional chip and three-node diagram), `does-doesnt` (two lists) or `fieldmap` (printed receipt lines
 joined to CSV columns). The sample receipt comes after the first section, or after `exampleAfter` sections.
 
-Each page emits `BreadcrumbList`, `WebPage` (`isPartOf` the home page's `WebSite`, `about` its `WebApplication`, by
+Each use-case page emits `BreadcrumbList`, `WebPage` (`isPartOf` the home page's `WebSite`, `about` its `WebApplication`, by
 `@id`), `FAQPage` built from the same `faqs` array the page renders, and short `WebSite` and `WebApplication` nodes with
 those `@id`s so every reference resolves inside the page's graph. A hub emits `CollectionPage` with an `ItemList` of its
-pages. Titles go through `fullTitle` in `lib/seo.ts`, the same helper `pageMetadata` uses.
+pages. Titles go through `contentTitle`, which is `fullTitle` from `lib/seo.ts` unless a guide sets `absoluteTitle`.
 
-To add a collection, such as guides at `/guides/<slug>`:
+A guide emits `BreadcrumbList`, `WebPage`, `Article` (headline, dates, the image at
+`/guides/<slug>/opengraph-image/card`, author and publisher by `@id`) and stubs for `WebSite`, `WebApplication`,
+`Person` and `Organization`; no `FAQPage`. Its metadata sets `og:type=article` with its dates and author, and
+`app/guides/[slug]/opengraph-image.tsx` draws its card from `guide.og`. Section ids are set by hand so links to them
+survive a copy edit; tables say whether they stack on phones; [`tests/lib/content/guides.test.ts`](../../apps/web/tests/lib/content/guides.test.ts)
+checks dates, anchors, internal links against the sitemap, table shapes, the image's real size and the claims rules.
 
-1. Add the id to `ContentCollectionId`, write `lib/content/guides.ts` with a `ContentCollection` and its
-   `ContentPage[]`, and add both to the registry in `lib/content/index.ts`. The sitemap, llms.txt and a footer column
-   pick them up; bump the footer grid's column count in `components/site-footer.tsx`.
-2. Add `app/guides/page.tsx` (`ContentHubView`, `collectionMetadata`) and `app/guides/[slug]/page.tsx`
-   (`generateStaticParams` from `pagesIn("guides")`, `dynamicParams = false`, `contentPageAt`, `contentMetadata`,
-   `ContentPageView`). Copy the use-case routes.
+To add a collection, such as comparisons at `/compare/<slug>`:
+
+1. Add the id to `ContentCollectionId`, write `lib/content/<collection>.ts` with a `ContentCollection` and its pages,
+   and add both to the registry in `lib/content/index.ts`. The sitemap, llms.txt and a footer column pick them up;
+   bump the footer grid's column count in `components/site-footer.tsx`.
+2. Add the hub and `[slug]` routes (`generateStaticParams`, `dynamicParams = false`, `contentMetadata`). Copy the
+   use-case or guide routes, and add the paths to `lib/consent/config.ts` so page counts run there.
 3. Add the paths to `CONTENT` in `e2e/seo.spec.ts` and to the sitemap list in `tests/lib/seo-routes.test.ts`.
 
 Rules, checked by [`tests/lib/content/content.test.ts`](../../apps/web/tests/lib/content/content.test.ts):
@@ -308,10 +318,11 @@ Rules, checked by [`tests/lib/content/content.test.ts`](../../apps/web/tests/lib
 - `updated` is the page's own `YYYY-MM-DD` date (no time), used for the sitemap's `lastModified` and the
   `WebPage`'s `dateModified`. It is never the build time or a shared constant; bump it only when that page's visible
   content changes. The test rejects invalid dates and dates in the future.
-- 500 to 900 words of visible copy (prose, steps, tiles, lists and FAQs), 3 to 5 FAQs, step bodies of at most 25
+- Use cases: 500 to 900 words of visible copy (prose, steps, tiles, lists and FAQs), 3 to 5 FAQs, step bodies of at most 25
   words, 3 to 5 items in each does / doesn't list, related links that resolve, and low word overlap between pages, so a
   page can't be a keyword-swapped copy of another.
-- Only what the product does: no Excel or .xlsx, no API, no integrations. "Needs review" means the receipt has
+- Only what the product does: no Excel or .xlsx export, and on use-case pages no API and no integrations (a guide may
+  name other services and say a CSV opens in Excel). "Needs review" means the receipt has
   review reasons (missing fields, totals that don't add up, an unclear date) and is not yet marked reviewed; line and totals checks are on the receipt page. Sample receipts must add up the way
   the receipt page checks them.
 
