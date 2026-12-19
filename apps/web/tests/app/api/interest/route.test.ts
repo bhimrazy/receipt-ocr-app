@@ -8,6 +8,7 @@ const events = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock("@receipt-ocr/core", () => ({
   hitRateLimit: (key: string) => ({ key }),
 }));
+vi.mock("@/lib/env", () => ({ newsletterSecrets: () => ["test-secret"] }));
 vi.mock("@/lib/runtime", () => ({
   runtime: {
     runPromise: async ({ key }: { key: string }) => {
@@ -72,7 +73,9 @@ describe("POST /api/interest", () => {
       outcome: "success",
       interest: { ...answer, answer: "required", reason: "offline" },
     });
-    expect(limiter.keys).toEqual(["interest:ip:1.1.1.1"]);
+    expect(limiter.keys).toHaveLength(1);
+    expect(limiter.keys[0]).toMatch(/^interest:[0-9a-f]{64}$/);
+    expect(limiter.keys[0]).not.toContain("1.1.1.1");
   });
 
   it("answers 400 to codes outside the closed lists, and logs none of them", async () => {

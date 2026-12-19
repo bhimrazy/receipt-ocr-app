@@ -52,7 +52,7 @@ export default function PrivacyPage() {
                 ]
               : []),
             "Answer to the pricing page question: if you answer the short question about reading receipts on your phone, we record your answer and the page you answered on, not who you are. It is kept only in our server logs, with no account, workspace or IP address.",
-            "Technical data: a session cookie that keeps you signed in and a few other necessary cookies (all listed in the cookie policy), server logs (such as which request was made, when, and any errors) that we use to run the service and investigate errors, and short-lived counters that limit how often we send account emails and contact-form replies to one address or from one IP address (each holds a one-way hash, not the address itself).",
+            "Technical data: a session cookie that keeps you signed in and a few other necessary cookies (all listed in the cookie policy), server logs (such as which request was made, when, and any errors) that we use to run the service and investigate errors, and short-lived counters that limit how often we send account emails and contact-form replies to one address or from one IP address, and how often one network can answer the pricing page question (each holds a one-way hash, not the address itself; the pricing one also changes daily).",
           ],
         },
         {

@@ -18,6 +18,8 @@ import { runtime } from "./runtime";
 const contactList = (list: NewsletterList) => ({
   apiKey: emailEnv.resendApiKey,
   segmentId: list === "on_device" ? newsletterEnv.onDeviceSegmentId : newsletterEnv.segmentId,
+  // The on-device list must not flip the contact-wide flag that product updates rely on.
+  segmentOnly: list === "on_device",
 });
 
 const confirmEmail = { product_updates: newsletterConfirmEmail, on_device: onDeviceConfirmEmail };
