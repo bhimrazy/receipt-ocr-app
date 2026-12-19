@@ -157,7 +157,29 @@ export type GuideBlock =
       highlight: number;
       label: string;
     }
-  | { kind: "image"; src: string; width: number; height: number; alt: string };
+  | { kind: "image"; src: string; width: number; height: number; alt: string }
+  | GuideFigureBlock;
+
+/** Drawn figures (`components/content/guide-figures.tsx`); their numbers live in `guide-figures.ts`. */
+export type GuideFigureId =
+  | "receipt-to-row"
+  | "pipeline-strip"
+  | "field-vs-receipt"
+  | "bench-results"
+  | "sample-size"
+  | "failure-map"
+  | "cost-bars";
+
+export type GuideFigureBlock = {
+  kind: "figure";
+  figure: GuideFigureId;
+  /** Short headline drawn inside the figure. */
+  title: string;
+  /** Says what the figure shows; also the figure's accessible name. */
+  caption: string;
+  /** What a screen reader hears instead of the drawing: every number the figure shows. */
+  alt: string;
+};
 
 export type GuideSection = {
   /** Set by hand, not derived from the heading, so links to it survive a copy edit. */
@@ -184,6 +206,8 @@ export type GuidePage = {
   dek: string;
   /** Paragraphs before the first section. */
   lead: InlineText[];
+  /** Drawn after the lead at the full page width. */
+  leadFigure?: GuideFigureBlock;
   /** YYYY-MM-DD; never changes. */
   published: string;
   /** YYYY-MM-DD, bumped only when visible content changes. */

@@ -10,6 +10,7 @@ import { Info, TriangleAlert } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { CodeBlock } from "@/components/content/code-block";
+import { GuideFigure } from "@/components/content/guide-figures";
 import { ScrollRegion } from "@/components/content/scroll-region";
 import { parseInline } from "@/lib/content/guide-text";
 import type { GuideBlock } from "@/lib/content/types";
@@ -227,6 +228,8 @@ export function GuideBlockView({ block, id }: { block: GuideBlock; id: string })
       return <CodeBlock code={block.code} label={block.label} />;
     case "pipeline":
       return <PipelineSteps block={block} />;
+    case "figure":
+      return <GuideFigure block={block} caption={<Inline text={block.caption} />} />;
     case "image":
       return (
         <Image

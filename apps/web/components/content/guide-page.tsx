@@ -3,6 +3,7 @@ import { ArrowRight, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { Breadcrumbs, Cta, focusRing, hubCta, Shell } from "@/components/content/content-page";
 import { GuideBlockView, Inline, OUTBOUND_REL, proseLink } from "@/components/content/guide-blocks";
+import { GuideFigure } from "@/components/content/guide-figures";
 import {
   collectionById,
   collectionJsonLd,
@@ -142,8 +143,26 @@ export function GuidePageView({ guide }: { guide: GuidePage }) {
             </p>
           </header>
 
-          <div className="mt-8 border-t border-border pt-8 lg:grid lg:grid-cols-[minmax(0,680px)_240px] lg:justify-between lg:gap-x-16">
-            <details className="group/toc mb-8 rounded-lg border border-border lg:hidden">
+          <div className="mt-8 border-t border-border pt-8">
+            <div className="flex max-w-[680px] flex-col gap-5 text-base leading-7 md:text-lg md:leading-[30px]">
+              {guide.lead.map((paragraph) => (
+                <p key={paragraph}>
+                  <Inline text={paragraph} />
+                </p>
+              ))}
+            </div>
+            {guide.leadFigure ? (
+              <div className="mt-10 md:mt-12">
+                <GuideFigure
+                  block={guide.leadFigure}
+                  caption={<Inline text={guide.leadFigure.caption} />}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          <div className="lg:grid lg:grid-cols-[minmax(0,680px)_240px] lg:justify-between lg:gap-x-16">
+            <details className="group/toc mt-10 rounded-lg border border-border lg:hidden">
               <summary
                 className={`flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 text-sm font-medium [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
@@ -163,7 +182,7 @@ export function GuidePageView({ guide }: { guide: GuidePage }) {
 
             <nav
               aria-label="On this page"
-              className="hidden lg:col-start-2 lg:row-start-1 lg:block"
+              className="hidden lg:col-start-2 lg:row-start-1 lg:block lg:pt-14"
             >
               <div className="sticky top-24">
                 <p className="font-mono text-xs uppercase tracking-[0.22em] text-muted-foreground">
@@ -176,14 +195,6 @@ export function GuidePageView({ guide }: { guide: GuidePage }) {
             </nav>
 
             <div className="min-w-0 text-base leading-7 text-foreground md:text-lg md:leading-[30px] lg:col-start-1 lg:row-start-1">
-              <div className="flex flex-col gap-5">
-                {guide.lead.map((paragraph) => (
-                  <p key={paragraph}>
-                    <Inline text={paragraph} />
-                  </p>
-                ))}
-              </div>
-
               {guide.sections.map((section) => (
                 <ArticleSection heading={section.heading} id={section.id} key={section.id}>
                   {section.blocks.map((block, index) => (

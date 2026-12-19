@@ -28,6 +28,14 @@ const receiptOcr: GuidePage = {
     "Receipt OCR is software that reads a photo or PDF of a receipt and returns its contents as named fields: merchant, date, line items, tax and total. You get rows for a spreadsheet instead of a block of text.",
     "Most of the work, and most of the errors, come after the characters are read. This guide follows one receipt through the whole process, shows what public tests measured, and spends most of its time on the errors that no automatic check reports, because those are the ones that reach your books.",
   ],
+  leadFigure: {
+    kind: "figure",
+    figure: "receipt-to-row",
+    title: "One receipt, from photo to spreadsheet row",
+    caption:
+      "The synthetic `eur-comma` receipt from the worked example below. The tool decides three values that the paper does not spell out: the date order, the currency and the decimal mark.",
+    alt: "Diagram of the synthetic bakery receipt at five stages. A photo of the receipt. Lines of text: Bäckerei Sonnenschein, 04.11.2026, four items, Subtotal 23,50 €, Tax 1,65 €, TOTAL 25,15 €. Labelled fields: merchant Bäckerei Sonnenschein, receiptDate 2026-11-04, currency EUR, total 25.15. Four checks, all passing. One CSV row with receipt_date 2026-11-04, currency EUR and total 25.15. A marker over the last three stages says most errors happen after the text is read.",
+  },
   published: "2026-12-19",
   updated: "2026-12-19",
   checked: "2026-12-19",
@@ -40,6 +48,14 @@ const receiptOcr: GuidePage = {
         {
           kind: "p",
           text: "OCR stands for optical character recognition: turning the pixels of an image into text. On a receipt that is only step three of six.",
+        },
+        {
+          kind: "figure",
+          figure: "pipeline-strip",
+          title: "OCR is one step of six",
+          caption:
+            "Step 3 reads the text. Steps 4 to 6 decide what reaches your spreadsheet, and each is described below.",
+          alt: "Six steps in a row: 1 Photo, 2 Prep, 3 Read, 4 Structure, 5 Check, 6 Export. Step 3, Read, is the OCR. A bracket over steps 4 to 6 says most errors happen there.",
         },
         {
           kind: "pipeline",
@@ -225,6 +241,14 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
           text: 'When a tool claims "98% accurate", it usually means 98% of fields are correct. What you care about is receipts with no wrong field, and that number is always lower.',
         },
         {
+          kind: "figure",
+          figure: "field-vs-receipt",
+          title: "98% right for each field is 66.8% of receipts right at 20 fields",
+          caption:
+            "Accuracy for each field multiplied by itself once for each field, the same arithmetic as the table below.",
+          alt: "At 98% accuracy for each field, 66.8% of receipts with 20 fields have every field correct. Line chart from 1 to 20 fields. At 99% for each field: 95.1% of receipts at 5 fields, 90.4% at 10, 81.8% at 20. At 98%: 90.4%, 81.7% and 66.8%. At 95%: 77.4%, 59.9% and 35.8%.",
+        },
+        {
           kind: "table",
           caption: "Share of receipts with every field correct, by accuracy for each field.",
           mobile: "grid",
@@ -248,6 +272,14 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
         {
           kind: "p",
           text: "[receipt-bench](https://github.com/grkapoor17/receipt-bench) is an open-source benchmark that published its first full results in November 2026. Its author ran ten pipelines on 148 receipts: 80 private receipts from the US, Mexico and India, and 68 from CORD, a public Indonesian set. A receipt counts as correct only when every line item has the right name and price and the grand total is right.",
+        },
+        {
+          kind: "figure",
+          figure: "bench-results",
+          title: "Every pipeline let wrong receipts through the totals check",
+          caption:
+            "receipt-bench, ten pipelines on 148 receipts, November 2026. The eight vision models are drawn as a range from the weakest to the strongest.",
+          alt: "Two bar charts. Line items and total all correct: eight vision models 89.9% to 96.6%, AWS Textract then a vision model repairs failures 81.1%, AWS Textract only 66.9%. Wrong, but passed the totals check: eight vision models 4 to 13 receipts, Textract then a vision model 25 receipts, AWS Textract only 21 receipts.",
         },
         {
           kind: "table",
@@ -289,6 +321,14 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
           kind: "p",
           text: "An accuracy claim means little without a method and a sample size. Mindee's guide to [OCR benchmarks](https://www.mindee.com/blog/how-to-perform-a-meaningful-ocr-benchmark-a-receipt-ocr-case-study) works through the reason: test 11 receipts, measure 64%, and the true accuracy lies somewhere between 33.9% and 94.1% at 95% confidence. Mindee suggests at least 1,000 receipts to get within about 3 points of the truth.",
         },
+        {
+          kind: "figure",
+          figure: "sample-size",
+          title: "The same 64%, measured on 11 receipts and on about 1,000",
+          caption:
+            "Mindee's example, at 95% confidence. The lower bar is drawn around the same 64% to show how narrow about 3 points is.",
+          alt: "Range chart. 64% measured on 11 receipts: the true accuracy lies between 33.9% and 94.1%. 64% measured on about 1,000 receipts: within about 3 points either side.",
+        },
         { kind: "h3", text: "Test a tool on your own receipts" },
         {
           kind: "p",
@@ -315,6 +355,13 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
       id: "where-it-fails",
       heading: "Where receipt OCR fails",
       blocks: [
+        {
+          kind: "figure",
+          figure: "failure-map",
+          title: "Five places a receipt goes wrong",
+          caption: "A drawn receipt, not a real one. The numbers follow the paragraphs below.",
+          alt: "A drawn receipt with five numbered marks. 1, faded print at the top. 2, a fold across the item lines. 3, a block of subtotal, tax, total, cash and change. 4, the date 03/08/2026. 5, the total Rp 155.100. Folds are caught only when the subtotal is in the photo, and several totals only when a subtotal is printed. Day and month order and decimal marks fail no check.",
+        },
         {
           kind: "p",
           text: "**Faded thermal paper.** Many till receipts are thermal prints. POS Supply, a paper supplier, [says](https://www.possupply.com/blog-archivability-of-thermal-paper) UV light and plasticisers damage the image, and expects a print to stay legible for at least five to seven years if it is stored in the dark, at 45% to 65% humidity, below 25°C (77°F). A car dashboard offers none of that. If you cannot read the total yourself, software cannot either, and a tool that returns one anyway has guessed.",
@@ -440,6 +487,14 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
         {
           kind: "p",
           text: "List prices as published on December 19, 2026, for 1,000 one-page receipts, each in its own file.",
+        },
+        {
+          kind: "figure",
+          figure: "cost-bars",
+          title: "List price for 1,000 receipts",
+          caption:
+            "The prices in the table below. The vision model is drawn as the range receipt-bench measured, token cost only.",
+          alt: "Bar chart of list price for 1,000 receipts: AWS Textract $10, Google Document AI $100, Veryfi Starter $80, a vision model $0.70 to $30.60 in tokens, an open-source engine on your own computer $0.",
         },
         {
           kind: "table",

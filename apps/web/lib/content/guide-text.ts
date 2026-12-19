@@ -48,6 +48,8 @@ function blockText(block: GuideBlock): string[] {
       return block.rows.flat();
     case "pipeline":
       return block.steps.flatMap((step) => [step.name, step.text]);
+    case "figure":
+      return [block.title, block.caption];
     case "code":
     case "image":
       return [];
@@ -58,6 +60,7 @@ function blockText(block: GuideBlock): string[] {
 export function guideTexts(guide: GuidePage): string[] {
   return [
     ...guide.lead,
+    ...(guide.leadFigure ? blockText(guide.leadFigure) : []),
     ...guide.sections.flatMap((section) => section.blocks.flatMap(blockText)),
     ...guide.howWeWrote,
   ];
