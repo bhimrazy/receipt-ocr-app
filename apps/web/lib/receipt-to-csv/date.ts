@@ -87,17 +87,25 @@ export function datesIn(text: string, today: Date, monthFirst: boolean): ParsedD
     `(?<![A-Za-z0-9])(${word})(?![A-Za-z0-9])\\.?[\\s-]+(\\d{1,2})(?:st|nd|rd|th)?,?[\\s-]+(\\d{4})(?!\\d)`,
     "gi",
   );
-  for (const m of text.matchAll(dayMonthYear)) {
+  // A rejected match must not consume the text after its first character, or a real date inside it is lost.
+  const scan = (re: RegExp, accept: (m: RegExpExecArray) => ParsedDate | null) => {
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      const date = accept(m);
+      if (date) found.push({ at: m.index, date });
+      else re.lastIndex = m.index + 1;
+    }
+  };
+  scan(dayMonthYear, (m) => {
     const shortYear = m[3]!.length === 2;
     const year = shortYear ? 2000 + +m[3]! : +m[3]!;
-    if (shortYear && year < today.getUTCFullYear() - SHORT_YEAR_MAX_AGE) continue;
+    if (shortYear && year < today.getUTCFullYear() - SHORT_YEAR_MAX_AGE) return null;
     const iso = valid(year, monthOfWord(m[2]!), +m[1]!, today);
-    if (iso) found.push({ at: m.index, date: { iso, alternative: null, shortYear } });
-  }
-  for (const m of text.matchAll(monthDayYear)) {
+    return iso ? { iso, alternative: null, shortYear } : null;
+  });
+  scan(monthDayYear, (m) => {
     const iso = valid(+m[3]!, monthOfWord(m[1]!), +m[2]!, today);
-    if (iso) found.push({ at: m.index, date: { iso, alternative: null, shortYear: false } });
-  }
+    return iso ? { iso, alternative: null, shortYear: false } : null;
+  });
 
   return found.sort((x, y) => x.at - y.at).map((f) => f.date);
 }

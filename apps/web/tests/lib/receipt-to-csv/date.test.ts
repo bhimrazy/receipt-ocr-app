@@ -80,6 +80,16 @@ describe("datesIn", () => {
       expect(isos(text)).toEqual([iso]);
     });
 
+    it.each([
+      ["Table 5 Date 17 Oct 2026", ["2026-10-17"]],
+      ["Bill 12 Date 17 Oct 2026", ["2026-10-17"]],
+      ["2 pcs 17-OCT-2026", ["2026-10-17"]],
+      ["Oct 17 2026 and 20 Nov 2026", ["2026-10-17", "2026-11-20"]],
+      ["Order 7 Oct 17, 2026", ["2026-10-17"]],
+    ])("keeps a real date after a rejected word: %s", (text, expected) => {
+      expect(isos(text)).toEqual(expected);
+    });
+
     it("marks a two-digit year so it is only trusted next to a label", () => {
       expect(datesIn("17-OCT-26", today, false)[0]?.shortYear).toBe(true);
       expect(datesIn("17-OCT-2026", today, false)[0]?.shortYear).toBe(false);
