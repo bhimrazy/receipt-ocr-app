@@ -68,6 +68,8 @@ describe("sitemap", () => {
         "/use-cases/bookkeeping",
         "/use-cases/freelancers-taxes",
         "/use-cases/small-businesses",
+        "/guides",
+        "/guides/receipt-ocr",
       ].map((p) => new URL(p, PRODUCTION_ORIGIN).toString()),
     );
     for (const entry of entries) expect(entry.lastModified, entry.url).toBeTruthy();

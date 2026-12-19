@@ -10,6 +10,8 @@ const CONTENT = [
   "/use-cases/bookkeeping",
   "/use-cases/freelancers-taxes",
   "/use-cases/small-businesses",
+  "/guides",
+  "/guides/receipt-ocr",
 ];
 // Behind RECEIPT_TO_CSV_PAGE; CI's e2e build sets it.
 const FLAGGED = process.env.RECEIPT_TO_CSV_PAGE === "1" ? ["/receipt-to-csv"] : [];
@@ -100,7 +102,7 @@ test("the home page's structured data is valid and makes no rating or review cla
   await expect(page.locator("#faq details")).not.toHaveCount(0);
 });
 
-test("content pages carry breadcrumbs and FAQ structured data that match what is on the page", async ({
+test("content pages carry breadcrumbs, and FAQ or Article structured data that match the page", async ({
   page,
 }) => {
   for (const path of CONTENT) {
@@ -117,11 +119,23 @@ test("content pages carry breadcrumbs and FAQ structured data that match what is
 
     const faq = graph.find((n) => n["@type"] === "FAQPage") as
       { mainEntity: Array<{ name: string }> } | undefined;
-    if (path === "/use-cases") {
-      // The hub links every use case.
-      for (const other of CONTENT.slice(1)) {
+    const children = CONTENT.filter((other) => other.startsWith(`${path}/`));
+    if (children.length > 0) {
+      // A hub links every page in its collection.
+      for (const other of children) {
         await expect(page.locator(`main a[href="${other}"]`), other).not.toHaveCount(0);
       }
+      continue;
+    }
+    await expect(page.locator(`footer a[href="${path}"]`), path).toHaveCount(1);
+    if (path.startsWith("/guides/")) {
+      // Guides are articles; Google no longer shows FAQ results, so they carry no FAQPage.
+      expect(faq, path).toBeUndefined();
+      const article = graph.find((n) => n["@type"] === "Article") as { image: string } | undefined;
+      expect(article, path).toBeTruthy();
+      const ogImage = await meta(page, 'meta[property="og:image"]');
+      expect(new URL(article!.image).pathname, path).toBe(new URL(ogImage!).pathname);
+      expect(await meta(page, 'meta[property="og:type"]'), path).toBe("article");
       continue;
     }
     expect(faq, path).toBeTruthy();
@@ -130,9 +144,9 @@ test("content pages carry breadcrumbs and FAQ structured data that match what is
       questions.map((q) => q.trim()),
       path,
     ).toEqual(faq!.mainEntity.map((q) => q.name));
-    await expect(page.locator(`footer a[href="${path}"]`), path).toHaveCount(1);
   }
   expect(await page.request.get("/use-cases/no-such-page").then((r) => r.status())).toBe(404);
+  expect(await page.request.get("/guides/no-such-page").then((r) => r.status())).toBe(404);
 });
 
 test("auth pages are noindex but still describe themselves", async ({ page }) => {

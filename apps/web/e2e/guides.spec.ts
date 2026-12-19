@@ -1,0 +1,45 @@
+import { expect, test } from "@playwright/test";
+
+const GUIDE = "/guides/receipt-ocr";
+
+test("the guide's first tab stop skips past the header to the article", async ({ page }) => {
+  await page.goto(GUIDE);
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Skip to content" });
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeVisible();
+});
+
+test.describe("a guide on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("only code blocks are wider than the screen, and On this page opens in place", async ({
+    page,
+  }) => {
+    await page.goto(GUIDE);
+    // The page shell clips overflow, so look for any element that runs off screen unclipped.
+    const wide = await page.evaluate(() => {
+      const main = document.querySelector("main")!;
+      const clipped = (el: Element) => {
+        for (let a = el.parentElement; a && a !== main; a = a.parentElement) {
+          if (getComputedStyle(a).overflowX !== "visible") return true;
+        }
+        return false;
+      };
+      return [...main.querySelectorAll("*")]
+        .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1 && !clipped(el))
+        .map((el) => el.outerHTML.slice(0, 80));
+    });
+    expect(wide).toEqual([]);
+
+    const toc = page.locator("details").filter({ hasText: "On this page" });
+    await toc.locator("summary").click();
+    const nav = toc.getByRole("navigation", { name: "On this page" });
+    await expect(nav.getByRole("link")).toHaveCount(12);
+    await nav.getByRole("link", { name: "Costs" }).click();
+    await expect(page).toHaveURL(/#costs$/);
+    await expect(
+      page.getByRole("heading", { name: "What receipt OCR costs for 1,000 receipts" }),
+    ).toBeInViewport();
+  });
+});

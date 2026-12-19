@@ -39,6 +39,7 @@ export function pageMetadata({
   path,
   absoluteTitle = false,
   index = true,
+  article,
 }: {
   title: string;
   description: string;
@@ -47,14 +48,24 @@ export function pageMetadata({
   absoluteTitle?: boolean;
   /** False for pages that must stay out of search results (auth flows). */
   index?: boolean;
+  /** Guides: `og:type=article` with its YYYY-MM-DD dates and the author. */
+  article?: { published: string; modified: string };
 }): Metadata {
   const shownTitle = absoluteTitle ? title : fullTitle(title);
+  const openGraphType = article
+    ? {
+        type: "article" as const,
+        publishedTime: article.published,
+        modifiedTime: article.modified,
+        authors: [OWNER.url],
+      }
+    : { type: "website" as const };
   return {
     title: absoluteTitle ? { absolute: title } : title,
     description,
     ...(index ? { alternates: { canonical: path } } : { robots: { index: false, follow: true } }),
     openGraph: {
-      type: "website",
+      ...openGraphType,
       siteName: SITE_NAME,
       url: path,
       title: shownTitle,
