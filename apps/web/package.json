@@ -15,7 +15,7 @@
     "start": "next start --port ${PORT:-3004}"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.29",
+    "@better-auth/passkey": "1.7.30",
     "@receipt-ocr/ai": "workspace:*",
     "@receipt-ocr/calendar": "workspace:0.0.0",
     "@receipt-ocr/core": "workspace:0.0.0",
@@ -24,14 +24,14 @@
     "@receipt-ocr/ocr-local": "workspace:*",
     "@receipt-ocr/ui": "workspace:0.0.0",
     "@receipt-ocr/vision": "workspace:*",
-    "@sentry/browser": "11.20.0",
-    "@sentry/node": "11.20.0",
+    "@sentry/browser": "11.27.0",
+    "@sentry/node": "11.27.0",
     "@vercel/analytics": "2.0.1",
-    "better-auth": "1.7.29",
-    "effect": "3.22.4",
-    "lucide-react": "1.84.0",
-    "next": "16.4.6",
-    "posthog-node": "5.61.1",
+    "better-auth": "1.7.30",
+    "effect": "4.2.1",
+    "lucide-react": "1.91.0",
+    "next": "16.5.1",
+    "posthog-node": "6.9.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "3.11.3",
@@ -42,9 +42,9 @@
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
     "drizzle-kit": "0.31.11",
-    "postcss": "8.5.34",
-    "postgres": "3.4.9",
+    "postcss": "8.5.35",
+    "postgres": "4.3.0",
     "tailwindcss": "4.3.5",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   }
 }
