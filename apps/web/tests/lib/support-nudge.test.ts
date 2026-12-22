@@ -47,15 +47,15 @@ const now = Date.UTC(2026, 11, 22, 12);
 describe("nudgeFor", () => {
   it("gives each public marketing page its line and topic", () => {
     expect(nudgeFor("/")).toEqual({
-      line: "Questions before you start? Ask us.",
+      question: "Questions before you start?",
       topic: "getting-started",
     });
     expect(nudgeFor("/pricing")).toEqual({
-      line: "Questions about plans? Ask us.",
+      question: "Questions about plans?",
       topic: "use-case",
     });
     for (const path of ["/use-cases", "/use-cases/freelancers", "/guides", "/guides/x/"]) {
-      expect(nudgeFor(path)?.line).toBe("Not sure it fits your receipts? Ask us.");
+      expect(nudgeFor(path)?.question).toBe("Not sure it fits your receipts?");
     }
   });
 
@@ -164,7 +164,7 @@ describe("nudgeStep", () => {
     expect(nudgeStep({ ...due, visible: false })).toBe("wait");
   });
 
-  it("tries again later while typing, the panel is open, the launcher is hidden or the bottom is held", () => {
+  it("tries again later while typing, the panel or menu is open, the launcher is hidden or the bottom is held", () => {
     expect(nudgeStep({ ...due, busy: true })).toBe("retry");
     expect(nudgeStep({ ...due, crowded: true })).toBe("retry");
   });

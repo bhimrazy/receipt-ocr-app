@@ -22,25 +22,28 @@ it is added.
 
 - **On a page:** after 30 s of the tab being visible (time in a background tab doesn't count), or once the visitor has
   scrolled 85% of a page that is taller than one and a half windows, and at least 15 s have passed.
-- **Waits, rather than shows:** while text entry has focus, while the panel is open, while the launcher is hidden (the
-  home hero on phones), and while the cookie banner or the install sheet holds the bottom of the screen. It tries
-  again 10 s later.
+- **Waits, rather than shows:** while text entry has focus, while the panel or the header's phone menu is open, while
+  the launcher is hidden (the home hero on phones), and while the cookie banner or the install sheet holds the bottom
+  of the screen. It tries again 10 s later.
 - **Once per visit** (the tab's `sessionStorage`), whichever page it shows on.
 - **Rest:** dismissing it or opening the panel (from the line, the launcher or any Contact us button) keeps it away for
   7 days (`localStorage`). A note that leaves on its own rests one day, so a daily visitor doesn't see it every day.
 - **Leaves on its own** after 8 s, unless the pointer or focus is on it; then it checks again every 2 s.
+- Opening the panel or the phone menu while it shows takes it away.
 - Storage blocked (Safari private mode, site data off): no note at all.
 
 ## Look
 
 - A small card above the launcher, right-aligned with it, in the launcher's column: `card` surface, `hairline` ring,
-  the panel's shadow, 14 px text, max width `min(16rem, 100vw - 2rem)`. A 12 px pointer under it aims at the
+  the panel's shadow, 14 px text, max width `min(18rem, 100vw - 2rem)`. A 12 px pointer under it aims at the
   launcher's centre.
-- Two real buttons: the line (opens the panel) and an X labelled "Dismiss" (32 px square, so above the 24 px minimum
-  at every width). The line button is at least 40 px tall.
-- Enters with the existing `fade-up` only under `prefers-reduced-motion: no-preference`; no motion otherwise. No
-  looping, no bounce, no badge dot.
-- Theme tokens only, so light and dark both meet AA (foreground on card).
+- Two real buttons: the line (opens the panel) and an X labelled "Dismiss". Both have hit areas at least
+  44 px tall, our bar for touch; the X looks 32 px inside its 44 px square. They sit side by side inside the card, so
+  they overlap neither each other nor the launcher 12 px below.
+- "Ask us." is `primary` so the line reads as tappable without hover; the question stays `card-foreground`.
+- Enters with a 200 ms fade and 4 px rise and leaves with a 150 ms fade, only under
+  `prefers-reduced-motion: no-preference`; no motion otherwise. No looping, no bounce, no badge dot.
+- Theme tokens only, so light and dark both meet AA on `card` ("Ask us.": 6.4:1 light, 9.6:1 dark).
 
 ## Accessibility
 

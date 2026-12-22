@@ -13,6 +13,8 @@ export const NUDGE_TIMING = {
   /** A note that can't show yet (typing, panel open, launcher hidden) tries again. */
   retryMs: 10_000,
   showMs: 8_000,
+  /** The fade out; matches `duration-150` on the note. */
+  fadeMs: 150,
   /** While hovered or focused, how often it checks whether it may leave. */
   holdMs: 2_000,
 };
@@ -21,14 +23,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const REST_AFTER_CLOSE_MS = 7 * DAY_MS;
 export const REST_AFTER_SHOW_MS = DAY_MS;
 
-export type Nudge = { line: string; topic: SupportTopic };
+export type Nudge = { question: string; topic: SupportTopic };
+/** Ends every line; coloured as the action, since phones have no hover to show it. */
+export const NUDGE_ACTION = "Ask us.";
 
-const FITS: Nudge = { line: "Not sure it fits your receipts? Ask us.", topic: "getting-started" };
+const FITS: Nudge = { question: "Not sure it fits your receipts?", topic: "getting-started" };
 
 // An allow-list: any other page (app, auth, legal, checkout) never gets a note.
 const PAGES: Array<[RegExp, Nudge]> = [
-  [/^\/$/, { line: "Questions before you start? Ask us.", topic: "getting-started" }],
-  [/^\/pricing\/?$/, { line: "Questions about plans? Ask us.", topic: "use-case" }],
+  [/^\/$/, { question: "Questions before you start?", topic: "getting-started" }],
+  [/^\/pricing\/?$/, { question: "Questions about plans?", topic: "use-case" }],
   [/^\/(use-cases|guides)(\/[^/]+)?\/?$/, FITS],
 ];
 
@@ -92,7 +96,7 @@ export type NudgeMoment = {
   /** `mayNudge` now; another tab or an open panel may have used up the visit's note. */
   allowed: boolean;
   visible: boolean;
-  /** The panel is open or the launcher is hidden. */
+  /** The panel or the header's phone menu is open, or the launcher is hidden. */
   busy: boolean;
   /** Text entry has focus, or the cookie banner or install sheet holds the bottom slot. */
   crowded: boolean;

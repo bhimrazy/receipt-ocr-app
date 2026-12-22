@@ -22,15 +22,22 @@ const isTyping = () =>
 
 /**
  * Schedules the page's note (rules in lib/support-nudge.ts). `busy` says whether it must wait: the
- * panel is open or the launcher is hidden. `hide` takes the note away without resting it.
+ * panel or the phone menu is open, or the launcher is hidden. `hide` fades the note out without
+ * resting it; `leaving` is true during the fade.
  */
 export function useSupportNudge(pathname: string, enabled: boolean, busy: () => boolean) {
-  const [nudge, setNudge] = useState<Nudge | null>(null);
+  const [note, setNote] = useState<{ nudge: Nudge; leaving: boolean } | null>(null);
   const noteRef = useRef<HTMLDivElement>(null);
+
+  const hide = useCallback(() => {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setNote((now) => (now && !still ? { ...now, leaving: true } : null));
+  }, []);
 
   useEffect(() => {
     const page = enabled ? nudgeFor(pathname) : null;
     if (!page) return;
+    const pageNote = { nudge: page, leaving: false };
     // A preview shows half a second after load, whatever the timing and memory say.
     const preview = previewNudge(window.location);
     if (!preview && !mayNudge(browserStores())) return;
@@ -62,7 +69,7 @@ export function useSupportNudge(pathname: string, enabled: boolean, busy: () => 
     // A note doesn't follow the visitor to the next page.
     const leave = () => {
       stop();
-      setNudge(null);
+      setNote(null);
     };
     function fire() {
       const step = nudgeStep({
@@ -77,7 +84,7 @@ export function useSupportNudge(pathname: string, enabled: boolean, busy: () => 
       if (step === "wait") return;
       stop();
       if (!preview) recordShown();
-      setNudge(page);
+      setNote(pageNote);
     }
 
     if (document.visibilityState === "visible") arm(preview ? 500 : NUDGE_TIMING.afterMs);
@@ -88,19 +95,25 @@ export function useSupportNudge(pathname: string, enabled: boolean, busy: () => 
   }, [pathname, enabled, busy]);
 
   // It leaves on its own; while the pointer or focus is on it, it checks again later.
-  const showing = nudge !== null;
+  const leaving = note?.leaving ?? false;
+  const showing = note !== null && !leaving;
   useEffect(() => {
     if (!showing) return;
     let timer = 0;
     const check = () => {
       if (noteRef.current?.matches(":hover, :focus-within"))
         timer = window.setTimeout(check, NUDGE_TIMING.holdMs);
-      else setNudge(null);
+      else hide();
     };
     timer = window.setTimeout(check, NUDGE_TIMING.showMs);
     return () => window.clearTimeout(timer);
-  }, [showing]);
+  }, [showing, hide]);
 
-  const hide = useCallback(() => setNudge(null), []);
-  return { nudge, noteRef, hide };
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => setNote(null), NUDGE_TIMING.fadeMs);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+
+  return { nudge: note?.nudge ?? null, leaving, noteRef, hide };
 }
