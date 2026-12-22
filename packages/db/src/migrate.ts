@@ -8,8 +8,8 @@
  *
  * Connects with DIRECT_URL, else DATABASE_URL, verified against DATABASE_SSL_CA when set, as
  * drizzle.config.ts does. The log of db-migrate.yml is public: it prints migration tags and the
- * Postgres error's code, message and object names, never the URL, the SQL's parameters or the
- * error's DETAIL (which can quote row values).
+ * Postgres error's code and object names, and its message only for the error classes below; never
+ * the URL, the SQL's parameters or the error's DETAIL (which can quote row values).
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -19,6 +19,13 @@ import pg from "pg";
 import { tlsOptions } from "./index";
 
 type Journal = { entries: { tag: string; when: number }[] };
+
+/**
+ * SQLSTATE classes whose message names only objects from the migration's own SQL: constraints (23),
+ * transaction state (25, 40), dependent objects (2B), syntax and names (42), limits (54) and locks
+ * or cancellation (55, 57). Others can quote a row value (22) or the connection's user (28, XX).
+ */
+const PUBLIC_MESSAGE_CLASSES = new Set(["23", "25", "2B", "40", "42", "54", "55", "57"]);
 
 /** The Postgres error inside drizzle's wrapper, as fields that are safe in a public log. */
 export function migrationErrorSummary(error: unknown): Record<string, string> {
@@ -48,6 +55,7 @@ export function migrationErrorSummary(error: unknown): Record<string, string> {
       const summary: Record<string, string> = { code: current.code };
       if (statement) summary.statement = statement;
       for (const key of ["message", "schema", "table", "column", "constraint"] as const) {
+        if (key === "message" && !PUBLIC_MESSAGE_CLASSES.has(current.code.slice(0, 2))) continue;
         const value = current[key];
         if (typeof value === "string" && value) summary[key] = value.slice(0, 300);
       }

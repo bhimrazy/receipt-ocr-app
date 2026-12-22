@@ -142,6 +142,8 @@ export function formatDateTime(value: string | Date | null | undefined): string 
 }
 
 const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
+/** Above the number of real zones: the key comes from a cookie, and Intl accepts any letter case. */
+const MAX_ZONED_FORMATTERS = 700;
 
 /**
  * "14 Nov 2026, 17:45" in `timeZone` (the viewer's, from the time-zone cookie), without a zone
@@ -169,6 +171,7 @@ export function formatLocalDateTime(
     } catch {
       formatter = dateTimeFormatter;
     }
+    if (zonedFormatters.size >= MAX_ZONED_FORMATTERS) zonedFormatters.clear();
     zonedFormatters.set(timeZone, formatter);
   }
   return threeLetterMonth(formatter.format(date));
