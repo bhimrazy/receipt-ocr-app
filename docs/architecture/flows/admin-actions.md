@@ -150,7 +150,8 @@ or whose admin is gone, banned or no longer an admin (`impersonationAllowed` in
 Better Auth ends sessions by `user_id`, which for this session is the customer's. So every path that ends the admin's
 access or credentials also deletes the rows with `impersonated_by` = that admin (`endImpersonationsBy`): ban, removal,
 revoking their sessions, an admin-set password, demotion (or `/admin/update-user` leaving them no longer an unbanned
-admin), their own sign-out everywhere, password change or reset, account deletion, and a second-factor reset.
+admin), their own sign-out everywhere, password change or reset, account deletion, and a second-factor reset. It runs after the
+change itself; a failure is logged as `auth.impersonations_end_failed` and doesn't undo or fail the change.
 
 ## Add an admin action
 
