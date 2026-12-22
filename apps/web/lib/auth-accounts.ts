@@ -36,14 +36,17 @@ export const configuredProviders = (): SocialProviderId[] =>
   SOCIAL_PROVIDERS.filter((id) => Boolean(authEnv[id]));
 
 /**
- * Linking stays on Better Auth's defaults, written out so they are a decision: the provider must
- * report the same address as the account, verified (no trusted providers). A stolen session can't
- * attach the thief's Google or GitHub, and connecting adds no step-up because owning that address
- * already allows a password reset. Unlinking everything is allowed here only because
- * `guardUnlink` counts passkeys, which Better Auth's own last-account check ignores.
+ * Google or GitHub is connected only from Settings → Security, by a signed-in user
+ * (/link-social). A sign-in with a provider whose address matches an existing account is refused
+ * (`?error=account_not_linked`) instead of linked: an implicit link would create a session that
+ * skips the account's second factor. The provider must still report the same address, verified
+ * (no trusted providers), so a stolen session can't attach the thief's Google or GitHub.
+ * Unlinking everything is allowed here only because `guardUnlink` counts passkeys, which Better
+ * Auth's own last-account check ignores.
  */
 export const accountLinking = {
   enabled: true,
+  disableImplicitLinking: true,
   allowDifferentEmails: false,
   trustedProviders: [] as SocialProviderId[],
   allowUnlinkingAll: true,
@@ -128,8 +131,7 @@ type AccountRow = { userId: string; providerId: string };
 
 /**
  * For `databaseHooks.account.create.after`. A provider account added to a user who already had
- * one is a link (from Settings, or Better Auth linking the same verified address at sign-in); a
- * user's first account is their sign-up and gets no notice.
+ * one is a link from Settings; a user's first account is their sign-up and gets no notice.
  */
 export const accountCreated = (deliver: Deliver) => async (account: AccountRow) => {
   if (!isSocialProvider(account.providerId)) return;
