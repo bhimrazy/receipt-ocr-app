@@ -45,6 +45,9 @@ const hour = 3600;
 const hostile =
   'Acme</strong></a><script>alert(1)</script><h1 style="color:red">Locked</h1><a href="https://evil.example/login">Verify</a>\r\nBcc: x@evil.example {{url}}';
 
+/** Without a slash or a dotted name, which would replace it: this one has to reach the mail. */
+const hostileName = 'Acme<script>alert(1)<h1 style="color:red">Locked\r\n{{url}}';
+
 /** Each template with its slot inputs, so runtime output can be compared with a direct React render. */
 const cases: Record<
   TemplateName,
@@ -64,13 +67,13 @@ const cases: Record<
   invitation: {
     make: (ctx) =>
       invitationEmail(ctx, {
-        organizationName: hostile,
+        organizationName: hostileName,
         inviterEmail: 'b"<script>@example.com',
         url: "https://app.example/accept-invitation/abc",
         expiresInSeconds: 7 * 24 * hour,
       }),
     input: {
-      organizationName: hostile,
+      organizationName: hostileName,
       inviterEmail: 'b"<script>@example.com',
       url: "https://app.example/accept-invitation/abc",
       expiry: "7 days",
@@ -351,7 +354,7 @@ describe("invitationEmail", () => {
   const mail = cases.invitation.make(withSupport);
 
   it("escapes the workspace name and inviter", () => {
-    expect(mail.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(mail.html).toContain("Acme&lt;script&gt;alert(1)&lt;h1");
     expect(mail.html).toContain("b&quot;&lt;script&gt;@example.com");
     expect(mail.html.match(/<h1/g)).toHaveLength(1);
   });
@@ -368,7 +371,7 @@ describe("invitationEmail", () => {
       url: "https://app.example/x",
       expiresInSeconds: 604800,
     });
-    expect(text).toContain('"Acme Your account is locked"');
+    expect(text).toContain("the Acme Your account is locked workspace");
   });
 
   it("wraps a very long workspace name instead of overflowing", () => {
@@ -401,6 +404,50 @@ describe("supportMessageEmail", () => {
         url: "https://evil.example/admin/support",
       }),
     ).toThrow(/must be on/);
+  });
+});
+
+describe("invitationEmail workspace name", () => {
+  const invite = (organizationName: string) =>
+    invitationEmail(withSupport, {
+      url,
+      expiresInSeconds: hour,
+      organizationName,
+      inviterEmail: "owner@app.example",
+    });
+
+  it.each([
+    "St. Mary's",
+    "Acme Inc.",
+    "Smith & Sons Ltd.",
+    "J. R. Books",
+    "No. 5 Café",
+    "नेपाल ट्रेडर्स प्रा.लि.",
+    "山田商店",
+  ])("shows %j as it is", (name) => {
+    const mail = invite(name);
+    expect(mail.text).toContain(`join the ${name} workspace on`);
+    expect(mail.html).toContain(escapeHtml(name));
+  });
+
+  it.each([
+    "evil.example",
+    "Action needed: evil.example/verify",
+    "https://evil.example",
+    "www.evil",
+    "help@evil.example",
+    "ｅｖｉｌ．ｅｘａｍｐｌｅ",
+    "evil.\u200bexample",
+    "evil\u3002example",
+    "evil\uff61example",
+    "evil.\u0308example",
+  ])("replaces link-like %j", (name) => {
+    const mail = invite(name);
+    expect(mail.text).toContain("join the shared workspace on");
+    for (const part of [mail.html, mail.text]) {
+      expect(part).not.toContain(name);
+      expect(part).not.toContain("evil");
+    }
   });
 });
 

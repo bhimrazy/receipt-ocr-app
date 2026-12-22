@@ -4,14 +4,19 @@ import { hitRateLimit } from "./workspace";
 
 /**
  * Product-updates signup with double opt-in and no table of our own. A signed, expiring token in
- * the confirmation mail carries the address; nothing is stored until the link is used, and then
- * only in the Resend contact list. Unsubscribe links carry a signed token with no expiry, so old
- * mail keeps working.
+ * the confirmation mail carries the address; it is stored nowhere until a link in it is used, and
+ * then only in the Resend contact list. Unsubscribe links carry a signed token with no expiry, so
+ * old mail keeps working.
  */
 
 export const CONFIRM_TTL_SECONDS = 48 * 60 * 60;
 /** Confirmation mails one address may be sent per hour, however many IPs ask. */
 export const CONFIRM_MAILS_PER_HOUR = 2;
+/**
+ * A public signup request takes at least this long: longer than an opt-out lookup and a send usually
+ * take, so the response time doesn't show whether a mail went out.
+ */
+export const REQUEST_FLOOR_MS = 1_500;
 
 export type GatewayOutcome = "ok" | "not_configured" | "failed";
 
@@ -32,7 +37,10 @@ const isNewsletterList = (value: unknown): value is NewsletterList =>
 export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/NewsletterGateway")<
   NewsletterGateway,
   {
-    /** Signing secrets, current first: new tokens use the first, any one verifies (rotation). */
+    /**
+     * Signing secrets, current first: new tokens use the first, and only it verifies a confirm
+     * link; any of them verifies an unsubscribe link, which must outlive a rotation.
+     */
     readonly secrets: readonly string[];
     readonly appUrl: string;
     readonly sendConfirmation: (input: {
@@ -42,9 +50,17 @@ export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/Newsletter
       unsubscribeUrl: string;
       expiresInSeconds: number;
     }) => Effect.Effect<GatewayOutcome>;
-    /** Adds the contact to the list, or re-subscribes one who had left. */
-    readonly subscribe: (email: string, list: NewsletterList) => Effect.Effect<GatewayOutcome>;
-    /** Marks the contact unsubscribed; a contact that does not exist counts as done. */
+    /** `ok` when the address may be mailed a confirmation. */
+    readonly checkOptOut: (
+      email: string,
+      list: NewsletterList,
+    ) => Effect.Effect<GatewayOutcome | "opted_out">;
+    /** Adds the contact to the list, unless the address opted out. */
+    readonly subscribe: (
+      email: string,
+      list: NewsletterList,
+    ) => Effect.Effect<GatewayOutcome | "opted_out">;
+    /** Records the opt-out, also for an address that never joined. */
     readonly unsubscribe: (email: string, list: NewsletterList) => Effect.Effect<GatewayOutcome>;
   }
 >() {}
@@ -86,7 +102,10 @@ export function signNewsletterToken(
 export type VerifiedToken =
   { ok: true; email: string; list: NewsletterList } | { ok: false; reason: "invalid" | "expired" };
 
-/** Checks signature, purpose and expiry. A token for one purpose never works for the other. */
+/**
+ * Checks signature, purpose and expiry. A token for one purpose never works for the other.
+ * `secrets` is current first; a confirm token must be signed with the current one.
+ */
 export function verifyNewsletterToken(
   secrets: string | readonly string[],
   purpose: Purpose,
@@ -98,7 +117,9 @@ export function verifyNewsletterToken(
     return { ok: false, reason: "invalid" };
   }
   const given = Buffer.from(mac, "base64url");
-  const signed = [secrets].flat().some((secret) => {
+  const configured = [secrets].flat();
+  const accepted = purpose === "confirm" ? configured.slice(0, 1) : configured;
+  const signed = accepted.some((secret) => {
     if (!secret) return false;
     const expected = sign(secret, body);
     return given.length === expected.length && timingSafeEqual(given, expected);
@@ -111,8 +132,11 @@ export function verifyNewsletterToken(
       return { ok: false, reason: "invalid" };
     }
     if (!isNewsletterList(list)) return { ok: false, reason: "invalid" };
-    // A confirm token always expires; one without an expiry was not minted by us.
-    if (purpose === "confirm" && typeof payload.x !== "number") {
+    // Every confirm token we mint expires within CONFIRM_TTL_SECONDS.
+    if (
+      purpose === "confirm" &&
+      (typeof payload.x !== "number" || payload.x * 1000 > now + CONFIRM_TTL_SECONDS * 1000)
+    ) {
       return { ok: false, reason: "invalid" };
     }
     if (typeof payload.x === "number" && payload.x * 1000 < now) {
@@ -151,16 +175,15 @@ const ADDR_SPEC =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 export const isNewsletterEmail = (email: string) => email.length <= 254 && ADDR_SPEC.test(email);
 
-export type RequestOutcome = "sent" | "rate_limited" | "not_configured" | "failed" | "invalid";
+export type RequestOutcome =
+  "sent" | "opted_out" | "rate_limited" | "not_configured" | "failed" | "invalid";
 
 /**
- * Mails a confirmation link to the address. Callers answer the visitor identically whatever this
- * returns, so a new, pending or already subscribed address looks the same from outside.
+ * Mails a confirmation link to the address, unless it opted out or the opt-out can't be checked.
+ * For a caller that already knows whose address it is, such as account sign-up; the public form
+ * uses `requestNewsletterSubscription`.
  */
-export const requestNewsletterSubscription = (
-  rawEmail: string,
-  list: NewsletterList = "product_updates",
-) =>
+export const startNewsletterOptIn = (rawEmail: string, list: NewsletterList = "product_updates") =>
   Effect.gen(function* () {
     const gateway = yield* NewsletterGateway;
     const email = normalizeEmail(rawEmail);
@@ -174,6 +197,11 @@ export const requestNewsletterSubscription = (
       CONFIRM_MAILS_PER_HOUR,
     );
     if (!limit.allowed) return "rate_limited" as const satisfies RequestOutcome;
+    const standing = yield* gateway.checkOptOut(email, list);
+    // Without a mail provider, go on: `sendConfirmation` logs the link in development.
+    if (standing === "opted_out" || standing === "failed") {
+      return standing satisfies RequestOutcome;
+    }
     const confirm = signNewsletterToken(current, "confirm", email, {
       ttlSeconds: CONFIRM_TTL_SECONDS,
       list,
@@ -189,19 +217,30 @@ export const requestNewsletterSubscription = (
     return (outcome === "ok" ? "sent" : outcome) satisfies RequestOutcome;
   }).pipe(Effect.catchAll(() => Effect.succeed("failed" as const)));
 
-export type TokenOutcome = "done" | "invalid" | "expired" | "unavailable";
+/**
+ * `startNewsletterOptIn` for the public form, where anyone can enter any address. Callers answer
+ * the visitor identically whatever this returns, and it takes `REQUEST_FLOOR_MS` either way, so
+ * every address looks the same from outside.
+ */
+export const requestNewsletterSubscription = (email: string, list?: NewsletterList) =>
+  startNewsletterOptIn(email, list).pipe(
+    Effect.zipLeft(Effect.sleep(REQUEST_FLOOR_MS), { concurrent: true }),
+  );
 
-/** Adds the contact to the list once the emailed link is used. */
+export type TokenOutcome = "done" | "invalid" | "expired" | "opted_out" | "unavailable";
+
+/** Adds the contact to the list once the emailed link is used, unless the address opted out since. */
 export const confirmNewsletter = (token: string) =>
   Effect.gen(function* () {
     const gateway = yield* NewsletterGateway;
     const verified = verifyNewsletterToken(gateway.secrets, "confirm", token);
     if (!verified.ok) return verified.reason satisfies TokenOutcome;
     const outcome = yield* gateway.subscribe(verified.email, verified.list);
+    if (outcome === "opted_out") return outcome satisfies TokenOutcome;
     return (outcome === "ok" ? "done" : "unavailable") satisfies TokenOutcome;
   });
 
-/** Takes the contact off the list. Safe to repeat. */
+/** Opts the address out of the list. Safe to repeat. */
 export const unsubscribeNewsletter = (token: string) =>
   Effect.gen(function* () {
     const gateway = yield* NewsletterGateway;
