@@ -312,6 +312,15 @@ get the emailed code. An admin can reset another user's two-step sign-in (Admin 
 transaction removes the authenticator, trusted devices and every session and writes `user.two_factor_reset` to the
 audit log; the user is emailed.
 
+Over HTTP, only the admin plugin's reads (`list-users`, `get-user`, `list-user-sessions`, `has-permission`) answer.
+Every other `/api/auth/admin/*` endpoint, a new one included, is refused with `ADMIN_PANEL_ONLY` (403) by
+[`admin-http.ts`](../../../apps/web/lib/admin-http.ts), so role changes, bans, removals, edits, password sets, account
+creation and impersonation go through the panel's server actions, which require a reason, write `admin_audit_log`
+and run `prepareUserDeletion`. The hook tells the two apart by `ctx.request`: Better Auth's router passes the incoming
+request, an `auth.api.*` call given only `headers` has none. Those in-process calls still meet the peer-admin guard
+in `lib/auth.ts` (no self-changes, no banning, removing or editing an admin, never demoting the last one; a `userId`
+that isn't a string is refused).
+
 ## Invitations
 
 Owners and admins of a workspace invite people from **Settings → Members**
@@ -378,7 +387,7 @@ the password unnoticed.
 | Delete account  | A step-up to ask; then the emailed link (1 hour, once)        | Better Auth `user.deleteUser.sendDeleteAccountVerification`, `deleteTokenExpiresIn`; the shared step-up gate in `hooks.before` |
 | Change email    | A step-up; the current address approves; the new one confirms | Better Auth `user.changeEmail.sendChangeEmailConfirmation`; the shared step-up gate                                            |
 | Change password | A step-up and the current password                            | Better Auth `changePassword`; the shared step-up gate; a notice to the account address from our `hooks.after`                  |
-| Admin sets one  | The admin role and an admin step-up (a factor)                | Admin plugin `setUserPassword`; the same notice from our `hooks.after`                                                         |
+| Admin sets one  | The admin role and an admin step-up (a factor)                | Admin plugin `setUserPassword`, in-process only (never over HTTP); the same notice from our `hooks.after`                      |
 | Reset password  | The emailed reset link                                        | A notice from `emailAndPassword.onPasswordReset`                                                                               |
 | Set a password  | A step-up (Google/GitHub-only accounts)                       | Server action → `auth.api.setPassword` after `requireStepUp`; a notice                                                         |
 | Disconnect      | A step-up; never the last way to sign in                      | The shared step-up gate, then `guardUnlink` in `hooks.before`; a notice from `account.delete.after`                            |
