@@ -41,7 +41,7 @@ test.describe("on a phone", () => {
 
   test("the chat launcher stays off the hero's example and returns past it", async ({ page }) => {
     await page.goto("/");
-    const launcher = page.locator('button[aria-label="Contact support"]');
+    const launcher = page.locator('button[aria-label="Help and feedback"]');
     // The wrapper fades; the button itself keeps opacity 1.
     const corner = launcher.locator("..");
     await expect(launcher).toHaveAttribute("inert");
@@ -56,7 +56,9 @@ test.describe("on a phone", () => {
     // An open panel stays put when the hero comes back into view.
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.locator('button[aria-label="Close support"]')).not.toHaveAttribute("inert");
+    await expect(page.locator('button[aria-label="Close help and feedback"]')).not.toHaveAttribute(
+      "inert",
+    );
   });
 
   for (const width of [375, 390, 430]) {
@@ -107,7 +109,7 @@ test("the hero names the job and reads its example as one caption, with invented
 test("on a wide screen the chat launcher shows beside the hero", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const launcher = page.getByRole("button", { name: "Contact support" });
+  const launcher = page.getByRole("button", { name: "Help and feedback" });
   await expect(launcher).toBeVisible();
   await expect(launcher).not.toHaveAttribute("inert");
   await expect(launcher.locator("..")).toHaveCSS("opacity", "1");
@@ -155,7 +157,7 @@ test("the support form starts from a signed-in visitor's name and email, both ed
   const email = uniqueEmail("support-prefill");
   await signUp(page, email);
   await page.goto("/");
-  await page.getByRole("button", { name: "Contact support" }).click();
+  await page.getByRole("button", { name: "Help and feedback" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("E2E User");
   await expect(dialog.getByLabel("Email", { exact: true })).toHaveValue(email);
@@ -173,7 +175,7 @@ test("a failed support panel chunk shows a fallback with retry instead of breaki
   await page.route(/\/_next\/static\/.*\.js/, (route) =>
     failing ? route.abort() : route.continue(),
   );
-  await page.getByRole("button", { name: "Contact support" }).click();
+  await page.getByRole("button", { name: "Help and feedback" }).click();
   await expect(page.getByText("Couldn't load the form")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 

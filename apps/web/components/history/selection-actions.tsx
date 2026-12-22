@@ -258,6 +258,7 @@ export function SelectionBars({
       {none ? null : (
         <div
           aria-label="Selected receipts"
+          data-slot="selection-bar"
           className="sticky bottom-4 z-30 mt-4 hidden items-center gap-2 rounded-xl border border-border bg-popover/95 py-2 pr-2 pl-4 shadow-2xl backdrop-blur md:flex"
           role="toolbar"
         >
@@ -289,6 +290,7 @@ export function SelectionBars({
       {selecting ? (
         <div
           aria-label="Selected receipts"
+          data-slot="selection-bar"
           className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden"
           role="toolbar"
         >

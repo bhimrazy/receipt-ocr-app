@@ -9,6 +9,7 @@ import { Check, Send, X } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 import { hasSignedInHint } from "@/lib/signed-in-hint";
+import { BrandMark } from "@/components/brand";
 import type { SupportTopic } from "@/lib/support-widget";
 
 const TOPICS: Array<{ id: SupportTopic; label: string; prompt: string }> = [
@@ -18,7 +19,11 @@ const TOPICS: Array<{ id: SupportTopic; label: string; prompt: string }> = [
     label: "Plans & limits",
     prompt: "How many receipts a month, and what do you need?",
   },
-  { id: "feature", label: "Feature request", prompt: "What would you like us to build?" },
+  {
+    id: "feature",
+    label: "Feedback or idea",
+    prompt: "What works, what doesn't, or what should we build?",
+  },
   { id: "problem", label: "Problem", prompt: "What went wrong?" },
 ];
 
@@ -164,12 +169,21 @@ export default function SupportPanel({
     <div
       role="dialog"
       aria-labelledby={`${ids}-title`}
+      aria-describedby={`${ids}-greeting`}
       className="flex max-h-[calc(100dvh-5.5rem-var(--app-bottom-inset,0px))] w-[min(360px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-card/95 shadow-2xl shadow-black/50 light:shadow-float ring-1 ring-hairline backdrop-blur-xl motion-safe:animate-fade-up"
     >
-      <div className="relative shrink-0 border-b border-border bg-secondary/30 p-4 pr-14">
-        <p className="text-sm font-semibold" id={`${ids}-title`}>
-          How can we help?
-        </p>
+      <div className="relative flex shrink-0 items-center gap-3 border-b border-border bg-secondary/30 p-4 pr-14">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <BrandMark small className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold" id={`${ids}-title`}>
+            Help and feedback
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground" id={`${ids}-greeting`}>
+            Questions, bugs or ideas? We read every message.
+          </p>
+        </div>
         <button
           type="button"
           onClick={onClose}

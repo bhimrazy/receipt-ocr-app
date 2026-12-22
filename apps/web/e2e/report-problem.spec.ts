@@ -1,15 +1,25 @@
 import { expect, test } from "@playwright/test";
 import { seedReceipts, signUp, uniqueEmail } from "./helpers";
 
-test("Help and feedback opens the support form from Settings and the account menu, with no bubble", async ({
+test("Help and feedback opens the support form from the launcher, Settings and the account menu", async ({
   page,
 }) => {
   await signUp(page, uniqueEmail("help"));
-  const dialog = page.getByRole("dialog", { name: "How can we help?" });
+  const dialog = page.getByRole("dialog", { name: "Help and feedback" });
+  const launcher = page.locator('[data-slot="support-launcher"]');
 
   await page.goto("/app/settings");
-  await expect(page.getByRole("button", { name: "Contact support" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Help and feedback" }).click();
+  await expect(launcher).toHaveAccessibleName("Help and feedback");
+  await launcher.click();
+  await expect(dialog).toHaveAccessibleDescription(
+    "Questions, bugs or ideas? We read every message.",
+  );
+  await expect(launcher).toHaveAccessibleName("Close help and feedback");
+  await launcher.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+
+  await page.getByRole("main").getByRole("button", { name: "Help and feedback" }).click();
   await expect(dialog.getByRole("button", { name: "Question" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -45,12 +55,10 @@ test("Report a problem opens the support form about that receipt, from the menu 
 
   await page.goto(`/app/receipts/${id}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Report Test Shop");
-  // No floating bubble inside the app.
-  await expect(page.getByRole("button", { name: "Contact support" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Report a problem" }).click();
-  const dialog = page.getByRole("dialog", { name: "How can we help?" });
+  const dialog = page.getByRole("dialog", { name: "Help and feedback" });
   await expect(dialog.getByRole("button", { name: "Problem" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -77,7 +85,49 @@ test("Report a problem opens the support form about that receipt, from the menu 
   await page.getByRole("button", { name: "Report a problem" }).click();
   await expect(
     page
-      .getByRole("dialog", { name: "How can we help?" })
+      .getByRole("dialog", { name: "Help and feedback" })
       .getByText("We'll see which receipt this is about."),
   ).toBeVisible();
+});
+
+test("on phones the launcher sits above the tab bar, and stays off the Scan page and selection", async ({
+  page,
+}) => {
+  const email = uniqueEmail("launcher");
+  await signUp(page, email);
+  await seedReceipts(email, ["Launcher Test Shop"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const launcher = page.locator('[data-slot="support-launcher"]');
+
+  await page.goto("/app");
+  await expect(launcher).toBeVisible();
+  const box = (await launcher.boundingBox())!;
+  const bar = (await page.getByRole("navigation", { name: "Main" }).boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+
+  await page.goto("/app/upload");
+  await expect(page.getByRole("heading", { name: "Add receipts" })).toBeVisible();
+  await expect(launcher).toBeHidden();
+
+  await page.goto("/app/receipts");
+  await expect(launcher).toBeVisible();
+  await page.getByRole("button", { name: "Select" }).click();
+  await expect(page.getByRole("toolbar", { name: "Selected receipts" })).toBeVisible();
+  await expect(launcher).toBeHidden();
+});
+
+test("on a wide screen the launcher stays off the selection bar", async ({ page }) => {
+  const email = uniqueEmail("launcher-wide");
+  await signUp(page, email);
+  await seedReceipts(email, ["Wide Shop 01", "Wide Shop 02"]);
+  const launcher = page.locator('[data-slot="support-launcher"]');
+
+  await page.goto("/app/receipts");
+  await expect(launcher).toBeVisible();
+  await page.getByRole("checkbox", { name: "Select Wide Shop 01" }).check();
+  await expect(page.getByRole("toolbar", { name: "Selected receipts" })).toBeVisible();
+  await expect(launcher).toBeHidden();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(launcher).toBeVisible();
 });

@@ -1,8 +1,11 @@
 "use client";
 
+import { cn } from "@receipt-ocr/ui/lib/utils";
 import { MessageCircle, X } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
+import { BrandMark } from "@/components/brand";
 import { useHoldBottom } from "@/lib/bottom-slot";
 import {
   SUPPORT_OPEN_EVENT,
@@ -19,20 +22,26 @@ type PanelComponent = ComponentType<
 /** Below Tailwind's `lg`, where the launcher sits over page content rather than in the margin. */
 const NARROW = "(width < 64rem)";
 
+/** Focused phone flows in the app where the launcher would sit on the task. */
+const QUIET_IN_APP = new Set(["/app/upload"]);
+
 /**
- * Opens only when the visitor asks (the launcher or `openSupportWidget`); it never opens itself.
- * Without `launcher`, only `openSupportWidget` opens it, from the page's own Help rows.
- * With `hideOver`, the closed launcher hides below `lg` while the element with that id is on screen.
+ * Opens only when the visitor asks (the launcher, the menus' Help and feedback, Report a problem);
+ * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on the Scan
+ * page, and at every width while a receipt selection bar shows. With `hideOver`, the closed launcher hides below `lg`
+ * while the element with that id is on screen.
  */
 export function SupportWidgetClient({
   email,
-  launcher = true,
+  inApp = false,
   hideOver,
 }: {
   email?: string;
-  launcher?: boolean;
+  inApp?: boolean;
   hideOver?: string;
 }) {
+  const pathname = usePathname();
+  const quiet = inApp && QUIET_IN_APP.has(pathname);
   const [Panel, setPanel] = useState<PanelComponent | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -134,26 +143,54 @@ export function SupportWidgetClient({
         ) : null
       ) : null}
 
-      {launcher ? (
-        <button
-          ref={launcherRef}
-          inert={hidden}
-          type="button"
-          onClick={() => (open ? close() : openWidget())}
-          onFocus={() => void loadPanel().catch(() => {})}
-          onPointerEnter={() => void loadPanel().catch(() => {})}
-          aria-label={open ? "Close support" : "Contact support"}
-          aria-expanded={open}
-          // The cta tokens keep white text legible over any page background.
-          className="flex size-11 items-center justify-center rounded-full bg-cta text-cta-foreground shadow-lg shadow-black/40 light:shadow-float ring-2 ring-cta-foreground/80 transition hover:bg-cta-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring sm:size-12 motion-safe:hover:-translate-y-0.5"
-        >
-          {open ? (
+      <button
+        ref={launcherRef}
+        inert={hidden}
+        type="button"
+        data-slot="support-launcher"
+        data-quiet={(quiet && !open) || undefined}
+        onClick={() => (open ? close() : openWidget())}
+        onFocus={() => void loadPanel().catch(() => {})}
+        onPointerEnter={() => void loadPanel().catch(() => {})}
+        aria-label={open ? "Close help and feedback" : "Help and feedback"}
+        aria-expanded={open}
+        className={cn(
+          "group flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground motion-safe:animate-fade-up",
+          inApp
+            ? "max-md:data-[quiet]:hidden [:root:has([data-slot=selection-bar])_&]:hidden"
+            : "sm:size-12",
+        )}
+      >
+        {open ? (
+          <span className="flex size-full items-center justify-center rounded-full bg-secondary text-secondary-foreground shadow-lg shadow-black/40 light:shadow-float ring-1 ring-border transition hover:bg-muted">
             <X aria-hidden className="size-5" />
-          ) : (
-            <MessageCircle aria-hidden className="size-5" />
-          )}
-        </button>
-      ) : null}
+          </span>
+        ) : (
+          <span
+            className={cn(
+              "relative block transition motion-safe:group-hover:-translate-y-0.5",
+              inApp ? "size-10" : "size-full",
+            )}
+          >
+            <span className="flex size-full items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-black/40 light:shadow-float ring-2 ring-background">
+              <BrandMark small className={inApp ? "size-5" : "size-5 sm:size-6"} />
+            </span>
+            {/* The chat badge says what the mark opens. */}
+            <span
+              className={cn(
+                "absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-background",
+                inApp ? "size-4" : "size-5",
+              )}
+            >
+              <MessageCircle
+                aria-hidden
+                className={inApp ? "size-2.5" : "size-3"}
+                strokeWidth={2.75}
+              />
+            </span>
+          </span>
+        )}
+      </button>
     </div>
   );
 }
