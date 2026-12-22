@@ -445,6 +445,11 @@ export const auth = betterAuth({
         return;
       }
       if (ctx.path === "/delete-user" && hasDeleteToken(ctx.body)) {
+        // The confirm page posts only the token. Better Auth checks a password before the token,
+        // so a made-up token with a password would answer whether the password is right.
+        if ((ctx.body as { password?: unknown }).password !== undefined) {
+          throw new APIError("BAD_REQUEST");
+        }
         // Better Auth spends the token before beforeDelete can refuse; check first so it survives.
         const current = await getSessionFromCtx(ctx);
         if (!current) return;

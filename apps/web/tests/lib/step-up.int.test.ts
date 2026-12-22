@@ -374,6 +374,17 @@ describe.skipIf(!enabled)(
       expect(bootstrapped?.role).toBe("admin");
     });
 
+    it("a deletion link's token can't be paired with a password to test it", async () => {
+      const a = await newUser("delete-oracle");
+      // This file's HTTP deletes share one client IP and its hourly limit.
+      await db.delete(rateLimit).where(sql`${rateLimit.key} like ${"%|/delete-user"}`);
+      for (const guess of [password, "wrong-password"]) {
+        const res = await post("/delete-user", a.cookie, { token: "x", password: guess });
+        expect(res.status).toBe(400);
+      }
+      expect(await exists(a.id)).toBe(true);
+    });
+
     it("caps email-change attempts per address the same whether the new address is taken or free", async () => {
       const a = await newUser("oracle");
       const taken = await newUser("taken");
