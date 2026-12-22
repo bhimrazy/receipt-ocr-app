@@ -170,6 +170,21 @@ so a finished or dead one is never repeated. An undelivered send is retried (up 
 with no mailer configured the job succeeds without sending. It logs `email.welcome_sent` (user id, plan, `delivered`;
 never the address or content).
 
+`email.newsletter-opt-in` ([`kinds/newsletter-opt-in.ts`](../../../packages/core/src/jobs/kinds/newsletter-opt-in.ts))
+sends the [product-updates](../email.md#product-updates-signup) confirmation mail to someone who ticked the box at
+sign-up. `requestProductUpdates` (`lib/newsletter.ts`) queues it with `enqueueNewsletterOptIn`, keyed
+`newsletter-opt-in:<userId>`; the next drain runs it through the `NewsletterGateway` service.
+
+- **Payload:** the user id, plus the time the mail was first made. The address is read when the job runs, so a changed
+  address gets the mail (its owner still has to confirm) and a deleted account gets none.
+- **Retried** (up to 5 attempts, 30 s backoff doubling): a failed opt-out lookup, a failed or timed-out send, a database
+  error. **Final without a mail:** the address opted out, is over its hourly cap or can't be mailed, or no provider is
+  configured. The job succeeds and `newsletter.sign_up_opt_in` logs which.
+- **One mail per job:** the link's expiry is in the mail, and Resend matches a repeated `job:<id>` key only with the same
+  content. So the job saves the time just before its first send, and retries in the next 24 hours (Resend's memory of a
+  key) rebuild the same mail. The link's 48 hours count from that time. A conflict goes dead, as for the welcome.
+- **Hourly cap:** only the first attempt counts, since all attempts make one mail.
+
 `billing.apply_event` ([`kinds/billing-apply.ts`](../../../packages/core/src/jobs/kinds/billing-apply.ts)) applies one
 stored Paddle webhook (`billing_events` row) to `billing_subscriptions`. The payload is the event row id only. It is
 enqueued in the same transaction that stores the event, with the idempotency key `billing:event:<id>`, and started with

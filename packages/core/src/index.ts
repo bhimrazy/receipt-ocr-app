@@ -6,6 +6,7 @@ import { ContactReplyMailer } from "./jobs/kinds/contact-reply";
 import { SupportNotifyMailer } from "./jobs/kinds/support-notify";
 import { WelcomeMailer } from "./jobs/kinds/welcome-email";
 import { JobQueue } from "./jobs/queue";
+import { NewsletterGateway } from "./newsletter";
 import { ReceiptRepo } from "./repository";
 import { Ocr } from "./ocr";
 import { Db, Storage } from "./services";
@@ -44,7 +45,9 @@ export * from "./workspace-name";
 
 /** Everything the web app (and a future worker) needs; build it once into a ManagedRuntime. */
 export const makeAppLayer = (
-  mailers: Layer.Layer<WelcomeMailer | ContactReplyMailer | SupportNotifyMailer>,
+  mailers: Layer.Layer<
+    WelcomeMailer | ContactReplyMailer | SupportNotifyMailer | NewsletterGateway
+  >,
 ) =>
   Layer.mergeAll(
     ReceiptRepo.Live,
@@ -60,7 +63,12 @@ export const makeAppLayer = (
 
 /** For tests only: mailers that send nothing; the web app passes the real ones to `makeAppLayer`. */
 export const AppLayer = makeAppLayer(
-  Layer.mergeAll(WelcomeMailer.Disabled, ContactReplyMailer.Disabled, SupportNotifyMailer.Disabled),
+  Layer.mergeAll(
+    WelcomeMailer.Disabled,
+    ContactReplyMailer.Disabled,
+    SupportNotifyMailer.Disabled,
+    NewsletterGateway.Disabled,
+  ),
 );
 
 export type AppServices = Layer.Layer.Success<typeof AppLayer>;

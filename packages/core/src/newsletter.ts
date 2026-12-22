@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { Context, Effect } from "effect";
+import { Context, Effect, Layer } from "effect";
+import type { Db } from "./services";
 import { hitRateLimit } from "./workspace";
 
 /**
@@ -49,7 +50,9 @@ export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/Newsletter
       confirmUrl: string;
       unsubscribeUrl: string;
       expiresInSeconds: number;
-    }) => Effect.Effect<GatewayOutcome>;
+      /** From a retried job: a repeat with the same content isn't mailed twice. */
+      idempotencyKey?: string;
+    }) => Effect.Effect<GatewayOutcome | "conflict">;
     /** `ok` when the address may be mailed a confirmation. */
     readonly checkOptOut: (
       email: string,
@@ -63,7 +66,16 @@ export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/Newsletter
     /** Records the opt-out, also for an address that never joined. */
     readonly unsubscribe: (email: string, list: NewsletterList) => Effect.Effect<GatewayOutcome>;
   }
->() {}
+>() {
+  static readonly Disabled = Layer.succeed(NewsletterGateway, {
+    secrets: [],
+    appUrl: "",
+    sendConfirmation: () => Effect.succeed("not_configured" as const),
+    checkOptOut: () => Effect.succeed("not_configured" as const),
+    subscribe: () => Effect.succeed("not_configured" as const),
+    unsubscribe: () => Effect.succeed("not_configured" as const),
+  });
+}
 
 type Purpose = "confirm" | "unsubscribe";
 
@@ -176,33 +188,57 @@ const ADDR_SPEC =
 export const isNewsletterEmail = (email: string) => email.length <= 254 && ADDR_SPEC.test(email);
 
 export type RequestOutcome =
-  "sent" | "opted_out" | "rate_limited" | "not_configured" | "failed" | "invalid";
+  | "sent"
+  | "opted_out"
+  | "rate_limited"
+  | "not_configured"
+  | "failed"
+  | "invalid"
+  /** The idempotency key was used for a mail with other content. */
+  | "conflict";
+
+/** What a job passes so its attempts make one mail. */
+export type OptInAttempt = {
+  idempotencyKey: string;
+  /** Epoch ms the link's lifetime counts from; run only once the mail is about to go out. */
+  madeAt: Effect.Effect<number, unknown, Db>;
+  /** Whether this attempt counts against the address's hourly cap. */
+  capped: boolean;
+};
 
 /**
  * Mails a confirmation link to the address, unless it opted out or the opt-out can't be checked.
  * For a caller that already knows whose address it is, such as account sign-up; the public form
  * uses `requestNewsletterSubscription`.
  */
-export const startNewsletterOptIn = (rawEmail: string, list: NewsletterList = "product_updates") =>
+export const startNewsletterOptIn = (
+  rawEmail: string,
+  list: NewsletterList = "product_updates",
+  attempt?: OptInAttempt,
+) =>
   Effect.gen(function* () {
     const gateway = yield* NewsletterGateway;
     const email = normalizeEmail(rawEmail);
     if (!isNewsletterEmail(email)) return "invalid" as const satisfies RequestOutcome;
     const current = gateway.secrets[0];
     if (!current) return "not_configured" as const satisfies RequestOutcome;
-    const digest = createHash("sha256").update(email).digest("hex");
-    const limit = yield* hitRateLimit(
-      `newsletter:to:${digest}`,
-      60 * 60_000,
-      CONFIRM_MAILS_PER_HOUR,
-    );
-    if (!limit.allowed) return "rate_limited" as const satisfies RequestOutcome;
+    if (attempt?.capped !== false) {
+      const digest = createHash("sha256").update(email).digest("hex");
+      const limit = yield* hitRateLimit(
+        `newsletter:to:${digest}`,
+        60 * 60_000,
+        CONFIRM_MAILS_PER_HOUR,
+      );
+      if (!limit.allowed) return "rate_limited" as const satisfies RequestOutcome;
+    }
     const standing = yield* gateway.checkOptOut(email, list);
     // Without a mail provider, go on: `sendConfirmation` logs the link in development.
     if (standing === "opted_out" || standing === "failed") {
       return standing satisfies RequestOutcome;
     }
+    const now = attempt ? yield* attempt.madeAt : Date.now();
     const confirm = signNewsletterToken(current, "confirm", email, {
+      now,
       ttlSeconds: CONFIRM_TTL_SECONDS,
       list,
     });
@@ -213,6 +249,7 @@ export const startNewsletterOptIn = (rawEmail: string, list: NewsletterList = "p
       confirmUrl: `${gateway.appUrl}/newsletter/confirm?t=${confirm}`,
       unsubscribeUrl: `${gateway.appUrl}/newsletter/unsubscribe?t=${leave}`,
       expiresInSeconds: CONFIRM_TTL_SECONDS,
+      ...(attempt ? { idempotencyKey: attempt.idempotencyKey } : {}),
     });
     return (outcome === "ok" ? "sent" : outcome) satisfies RequestOutcome;
   }).pipe(Effect.catchAll(() => Effect.succeed("failed" as const)));

@@ -1,51 +1,64 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const sendEmail = vi.hoisted(() => vi.fn());
+const mocks = vi.hoisted(() => ({
+  enqueue: vi.fn(),
+  runPromise: vi.fn(),
+  sendEmail: vi.fn(),
+  contactOptedOut: vi.fn(),
+  env: { newsletterEnabled: true },
+  logger: { info: vi.fn(), error: vi.fn() },
+}));
 
-vi.mock("@receipt-ocr/core", async () => {
-  const { Context, Effect } = await import("effect");
-  const NewsletterGateway = Context.GenericTag<{
-    sendConfirmation: (input: object) => import("effect").Effect.Effect<string>;
-  }>("gateway");
-  return {
-    NewsletterGateway,
-    // Stands in for the service: sends through whichever gateway it is given.
-    startNewsletterOptIn: (to: string) =>
-      Effect.flatMap(NewsletterGateway, (gateway) =>
-        gateway.sendConfirmation({ list: "product_updates", to }),
-      ),
-    requestNewsletterSubscription: () => Effect.die("only for the public form"),
-  };
-});
+vi.mock("server-only", () => ({}));
+vi.mock("@receipt-ocr/core", async () => ({
+  NewsletterGateway: (await import("effect")).Context.GenericTag("gateway"),
+  enqueueNewsletterOptIn: (email: string) => mocks.enqueue(email),
+}));
 vi.mock("@receipt-ocr/email", () => ({
+  contactOptedOut: mocks.contactOptedOut,
   newsletterConfirmEmail: () => ({ subject: "s" }),
   onDeviceConfirmEmail: () => ({ subject: "s" }),
-  sendEmail,
+  sendEmail: mocks.sendEmail,
 }));
 vi.mock("@/lib/env", () => ({
-  emailContext: { appUrl: "https://app.example" },
-  emailEnv: {},
-  newsletterEnabled: true,
-  newsletterEnv: {},
-  newsletterSecrets: () => ["secret"],
+  get newsletterEnabled() {
+    return mocks.env.newsletterEnabled;
+  },
 }));
-vi.mock("@/lib/mailer", () => ({ mailer: {} }));
-vi.mock("@/lib/runtime", async () => {
-  const { Effect } = await import("effect");
-  return { runtime: { runPromise: Effect.runPromise } };
-});
-const logger = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }));
-vi.mock("@/lib/log", () => ({ logger, errorFields: () => ({}) }));
+vi.mock("@/lib/runtime", () => ({ runtime: { runPromise: mocks.runPromise } }));
+vi.mock("@/lib/log", () => ({
+  logger: mocks.logger,
+  errorFields: (error: Error) => ({ type: error.name }),
+}));
 
 const { requestProductUpdates } = await import("@/lib/newsletter");
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.env.newsletterEnabled = true;
+});
 
 describe("requestProductUpdates", () => {
-  it("starts the opt-in without the public form's minimum time, and limits the send", async () => {
-    sendEmail.mockResolvedValue({ delivered: true });
+  it("only queues the opt-in: the email provider isn't called during sign-up", async () => {
+    mocks.enqueue.mockReturnValue("effect");
+    mocks.runPromise.mockResolvedValue(true);
     await requestProductUpdates("a@b.co");
-    expect(sendEmail.mock.lastCall?.[1]).toMatchObject({ to: "a@b.co", timeoutMs: 5_000 });
-    expect(logger.error).not.toHaveBeenCalled();
+    expect(mocks.enqueue).toHaveBeenCalledWith("a@b.co");
+    expect(mocks.runPromise.mock.calls).toEqual([["effect"]]);
+    expect(mocks.contactOptedOut).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("logs a queueing failure without the address, and never fails the sign-up", async () => {
+    mocks.runPromise.mockRejectedValue(new Error("a@b.co"));
+    await expect(requestProductUpdates("a@b.co")).resolves.toBeUndefined();
+    expect(mocks.logger.error).toHaveBeenCalledOnce();
+    expect(JSON.stringify(mocks.logger.error.mock.calls)).not.toContain("a@b.co");
+  });
+
+  it("queues nothing while the newsletter is off", async () => {
+    mocks.env.newsletterEnabled = false;
+    await requestProductUpdates("a@b.co");
+    expect(mocks.runPromise).not.toHaveBeenCalled();
   });
 });
