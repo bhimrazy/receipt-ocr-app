@@ -52,24 +52,53 @@ export const accountLinking = {
   allowUnlinkingAll: true,
 };
 
+export const PROVIDER_EMAIL_NOT_VERIFIED = "email_not_verified";
+
 /**
- * Better Auth's `socialProviders`. `requireEmailVerification` is per provider: without it, an
- * address Google or GitHub reports as unconfirmed gets a session at once, which
- * `emailAndPassword.requireEmailVerification` does not cover.
+ * Better Auth's `socialProviders`. While confirmation is required:
+ *
+ * - An address the provider reports as unconfirmed is refused before any account is looked up,
+ *   so nothing is created, no email is sent, and the answer is the same whether or not the
+ *   address has an account here. `requireEmailVerification` stays on as a second check.
+ * - A provider-confirmed address replaces an unconfirmed account nobody has used
+ *   (`replaceUnverified`), so Better Auth registers a fresh, confirmed one instead of refusing.
+ *
+ * `getAccountFields` is the hook Better Auth runs after reading the profile and before matching it.
  */
 export function socialProviderOptions(
   providers: Partial<Record<SocialProviderId, { clientId: string; clientSecret: string }>>,
-  requireEmailVerification: boolean,
+  deps: { required: boolean; replaceUnverified: (email: string) => Promise<void> },
 ) {
+  const getAccountFields = async (
+    _tokens: unknown,
+    info: { email?: string | null; emailVerified: boolean },
+  ) => {
+    if (!deps.required) return undefined;
+    if (!info.emailVerified) {
+      throw new APIError("FORBIDDEN", {
+        code: PROVIDER_EMAIL_NOT_VERIFIED,
+        message: "The provider has not confirmed this email address.",
+      });
+    }
+    if (info.email) await deps.replaceUnverified(info.email.trim().toLowerCase());
+    return undefined;
+  };
   return Object.fromEntries(
     SOCIAL_PROVIDERS.flatMap((id) => {
       const credentials = providers[id];
-      return credentials ? [[id, { ...credentials, requireEmailVerification }]] : [];
+      return credentials
+        ? [[id, { ...credentials, requireEmailVerification: deps.required, getAccountFields }]]
+        : [];
     }),
   ) as Partial<
     Record<
       SocialProviderId,
-      { clientId: string; clientSecret: string; requireEmailVerification: boolean }
+      {
+        clientId: string;
+        clientSecret: string;
+        requireEmailVerification: boolean;
+        getAccountFields: typeof getAccountFields;
+      }
     >
   >;
 }
