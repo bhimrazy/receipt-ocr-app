@@ -117,7 +117,7 @@ describe("POST /api/receipts before the body is read (audit L1)", () => {
   });
 });
 
-describe("POST /api/receipts per-user limit (L-2)", () => {
+describe("POST /api/receipts per-user limit", () => {
   beforeEach(() => {
     state.session = { user: { id: "u1" }, session: {} };
     state.scope = { organizationId: "o1", userId: "u1", role: "owner" };
