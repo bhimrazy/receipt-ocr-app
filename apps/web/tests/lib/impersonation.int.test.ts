@@ -117,12 +117,12 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
       .where(sql`${session.impersonatedBy} = ${actor.id} and ${session.userId} = ${customer.id}`);
     expect(row!.expiresAt.getTime()).toBeLessThanOrEqual(row!.createdAt.getTime() + HOUR + 1000);
 
-    // A row from before the cap: two hours old and already slid to a week.
+    // A row from before the cap, slid two days ago: due for Better Auth's daily refresh.
     await db
       .update(session)
       .set({
-        createdAt: new Date(Date.now() - 2 * HOUR),
-        expiresAt: new Date(Date.now() + 7 * 24 * HOUR),
+        createdAt: new Date(Date.now() - 2 * 24 * HOUR),
+        expiresAt: new Date(Date.now() + 5 * 24 * HOUR),
       })
       .where(eq(session.id, row!.id));
     await call(cookie, "/get-session");
