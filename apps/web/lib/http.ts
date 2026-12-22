@@ -7,7 +7,9 @@ import { authEnv } from "./env";
 import { errorFields, logger, type ErrorFields, type WideEvent } from "./log";
 import { REQUEST_ID_HEADER } from "./request-id";
 import { runtime } from "./runtime";
+import { noteLocation } from "./telemetry/analytics";
 import { reportError } from "./telemetry/errors";
+import { requestLocation } from "./telemetry/geo";
 
 const STATUS: Record<AppError["_tag"], number> = {
   InvalidInput: 400,
@@ -248,6 +250,8 @@ export function withRequestEvent<C = unknown>(
         event.outcome ??= status >= 500 ? "error" : status >= 400 ? "rejected" : "ok";
         const keptQuotaRejection = await keepQuotaRejection(event);
         logger.emit(event, { routine: isRoutine(spec, request, event, keptQuotaRejection) });
+        // Not while an admin is signed in as the user for support.
+        if (!event.impersonated_by) noteLocation(event.user_id, requestLocation(request.headers));
       }
     }
   };

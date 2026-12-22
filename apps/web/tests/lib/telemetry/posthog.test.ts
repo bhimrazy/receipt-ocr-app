@@ -1,6 +1,11 @@
 import { flushEventSinks, logger, shutdownEventSinks } from "@receipt-ocr/core/telemetry";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { setProductEventSender, track } from "@/lib/telemetry/analytics";
+import {
+  noteLocation,
+  setLocationSender,
+  setProductEventSender,
+  track,
+} from "@/lib/telemetry/analytics";
 import { parsePostHog } from "@/lib/telemetry/posthog-config";
 import { notePostHogFailure, startPostHog } from "@/lib/telemetry/posthog";
 
@@ -24,6 +29,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   setProductEventSender(undefined);
+  setLocationSender(undefined);
   await shutdownEventSinks();
   vi.restoreAllMocks();
 });
@@ -116,6 +122,38 @@ describe("PostHog send failures", () => {
     notePostHogFailure(new Error("later"), Date.now() + 61_000);
     expect(emit).toHaveBeenCalledTimes(2);
     emit.mockRestore();
+  });
+
+  it("sets a signed-in user's location as person properties, once per change", () => {
+    client.capture.mockClear();
+    noteLocation("u_loc", { country: "NP", region: "BA", city: "Kathmandu" });
+    noteLocation("u_loc", { country: "NP", region: "BA", city: "Kathmandu" });
+    expect(client.capture).toHaveBeenCalledTimes(1);
+    expect(client.capture).toHaveBeenCalledWith({
+      distinctId: "u_loc",
+      event: "$set",
+      properties: {
+        $set: {
+          $geoip_country_code: "NP",
+          $geoip_subdivision_1_code: "BA",
+          $geoip_city_name: "Kathmandu",
+        },
+        $geoip_disable: true,
+      },
+    });
+    noteLocation("u_loc", { country: "IN" });
+    expect(client.capture).toHaveBeenCalledTimes(2);
+    expect(client.capture.mock.calls[1]?.[0].properties.$set).toEqual({
+      $geoip_country_code: "IN",
+    });
+  });
+
+  it("sends no location without a user or a location", () => {
+    client.capture.mockClear();
+    noteLocation(undefined, { country: "NP" });
+    noteLocation("u_loc2", null);
+    noteLocation("not an id!", { country: "NP" });
+    expect(client.capture).not.toHaveBeenCalled();
   });
 });
 

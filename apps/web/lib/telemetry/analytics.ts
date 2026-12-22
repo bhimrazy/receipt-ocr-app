@@ -1,4 +1,5 @@
 import { scheduleFlush, type EventRecord } from "@receipt-ocr/core/telemetry";
+import type { RequestLocation } from "./geo";
 
 /**
  * Product analytics events: a closed set, keyed by an opaque user id, with
@@ -181,6 +182,41 @@ export function track(event: ProductEvent): void {
     send(checked);
     // Outside a request's wide event nothing else would schedule the send.
     scheduleFlush();
+  } catch {
+    // Analytics never fails the work it describes.
+  }
+}
+
+type LocationSender = (userId: string, location: RequestLocation) => void;
+
+const locationSlot = globalThis as {
+  __receiptOcrLocation?: LocationSender;
+  __receiptOcrLastLocation?: Map<string, string>;
+};
+
+export function setLocationSender(sender: LocationSender | undefined): void {
+  locationSlot.__receiptOcrLocation = sender;
+  locationSlot.__receiptOcrLastLocation = undefined;
+}
+
+// Bounds the per-instance memory of what was last sent; a reset only means one repeat send.
+const MAX_REMEMBERED = 10_000;
+
+/**
+ * Records where a signed-in user was when they used the app, as person
+ * properties, when PostHog is configured. Sent only when it changed since
+ * this server instance last sent it. Never throws.
+ */
+export function noteLocation(userId: string | undefined, location: RequestLocation | null): void {
+  const send = locationSlot.__receiptOcrLocation;
+  if (!send || !userId || !location || !ID.test(userId)) return;
+  try {
+    const seen = (locationSlot.__receiptOcrLastLocation ??= new Map());
+    const key = `${location.country}|${location.region ?? ""}|${location.city ?? ""}`;
+    if (seen.get(userId) === key) return;
+    if (seen.size >= MAX_REMEMBERED) seen.clear();
+    seen.set(userId, key);
+    send(userId, location);
   } catch {
     // Analytics never fails the work it describes.
   }

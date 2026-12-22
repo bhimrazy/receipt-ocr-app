@@ -4,6 +4,8 @@ const ipAddress = vi.hoisted(
   () => ({}) as { ipAddressHeaders?: string[]; trustedProxies?: string[] },
 );
 const runtime = vi.hoisted(() => ({ runPromise: vi.fn() }));
+const noteLocation = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/telemetry/analytics", () => ({ noteLocation }));
 vi.mock("@/lib/runtime", () => ({ runtime }));
 vi.mock("@/lib/log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/log")>()),
@@ -154,6 +156,25 @@ describe("failureResponse for QuotaExceeded", () => {
 });
 
 describe("withRequestEvent", () => {
+  it("notes the caller's location, but not while an admin impersonates them", async () => {
+    vi.stubEnv("VERCEL", "1");
+    noteLocation.mockClear();
+    const located = { "x-vercel-ip-country": "NP", "x-vercel-ip-city": "Pokhara" };
+    const as = (who: { user_id: string; impersonated_by?: string }) =>
+      withRequestEvent({ event: "x.y", route: "/api/x" }, (_request, _context, event) => {
+        Object.assign(event, who);
+        return new Response(null, { status: 204 });
+      });
+    await as({ user_id: "u_1" })(new Request("https://app.example/api/x", { headers: located }));
+    expect(noteLocation).toHaveBeenCalledWith("u_1", { country: "NP", city: "Pokhara" });
+    noteLocation.mockClear();
+    await as({ user_id: "u_1", impersonated_by: "admin_1" })(
+      new Request("https://app.example/api/x", { headers: located }),
+    );
+    expect(noteLocation).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+
   it("writes one event with route, method, status, duration and outcome", async () => {
     vi.mocked(logger.emit).mockClear();
     const handler = withRequestEvent(
