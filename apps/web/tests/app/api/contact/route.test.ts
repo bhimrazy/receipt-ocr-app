@@ -20,9 +20,13 @@ const store = vi.hoisted(() => ({
   fail: false,
 }));
 const enqueued = vi.hoisted(() => [] as unknown[]);
+const limiterKeys = vi.hoisted(() => [] as string[]);
 const allowContactReply = vi.fn<(email: string, ip: string | null) => Promise<boolean>>();
 vi.mock("@receipt-ocr/core", () => ({
-  hitRateLimit: () => ({ limit: true }),
+  hitRateLimit: (key: string) => {
+    limiterKeys.push(key);
+    return { limit: true };
+  },
   enqueueContactReply: (payload: unknown) => ({ enqueue: payload }),
   submitSupportMessage: (input: Submission) => ({ submit: input }),
 }));
@@ -47,6 +51,7 @@ vi.mock("@/lib/runtime", () => ({
   },
 }));
 vi.mock("@/lib/email-limits", () => ({ allowContactReply }));
+vi.mock("@/lib/env", () => ({ newsletterSecrets: () => ["test-secret"] }));
 const RECEIPT = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const SUBMISSION = "6f1c2b9e-1d1a-4c7e-9a43-1b2f0a7c5d10";
 const sender = vi.hoisted(() => ({
@@ -273,5 +278,13 @@ describe("POST /api/contact", () => {
     expect(res.status).toBe(200);
     expect(submitted).toEqual([]);
     expect(enqueued).toEqual([]);
+  });
+});
+
+describe("POST /api/contact rate-limit key", () => {
+  it("stores a keyed hash of the IP, never the address", async () => {
+    limiterKeys.length = 0;
+    await POST(new Request("https://app.example/api/contact", { method: "POST", body: "{}" }));
+    expect(limiterKeys).toEqual([expect.stringMatching(/^contact:[0-9a-f]{64}$/)]);
   });
 });
