@@ -4,7 +4,7 @@
  */
 import { account, and, createDb, eq, session, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -238,6 +238,13 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
   it("refuses a cross-site sign-up and sign-in, so a hostile page can't plant a proof", async () => {
     const email = `${tag}-csrf@example.com`;
     const crossSite = { from: "https://evil.example", site: "cross-site" };
+    // Better Auth skips its origin check under test by default; production runs it.
+    const context = await auth.$context;
+    const skipped = context.skipOriginCheck;
+    context.skipOriginCheck = false;
+    onTestFinished(() => {
+      context.skipOriginCheck = skipped;
+    });
     const up = await post(
       "/sign-up/email",
       { email, password: strangerPassword, name: "X", callbackURL: "/sign-in" },
@@ -257,7 +264,11 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     const email = `${tag}-signin@example.com`;
     await signUp(email, ownerPassword);
     const jar: Jar = {};
-    const res = await post("/sign-in/email", { email, password: ownerPassword });
+    const res = await post("/sign-in/email", {
+      email,
+      password: ownerPassword,
+      callbackURL: "/sign-in",
+    });
     expect(res.status).toBe(403);
     jarFrom(res, jar);
     expect(jar[proof.SIGNUP_PROOF_COOKIE]).toBeTruthy();
