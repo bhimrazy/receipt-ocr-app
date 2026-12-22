@@ -1,11 +1,13 @@
 import { createHmac } from "node:crypto";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer, Option, TestClock, TestContext } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  CONFIRM_TTL_SECONDS,
   confirmNewsletter,
   isNewsletterEmail,
   NewsletterGateway,
   newsletterTokenList,
+  REQUEST_FLOOR_MS,
   requestNewsletterSubscription,
   signNewsletterToken,
   unsubscribeNewsletter,
@@ -91,8 +93,16 @@ describe("newsletter tokens", () => {
   });
 });
 
-function setup(options: { allowed?: boolean; gateway?: GatewayOutcome } = {}) {
+function setup(
+  options: {
+    allowed?: boolean;
+    gateway?: GatewayOutcome;
+    /** The opt-out lookup's answer when it isn't `gateway`'s. */
+    lookup?: GatewayOutcome;
+  } = {},
+) {
   secrets = [secret];
+  const optedOut = new Set<string>();
   const calls: Record<string, unknown[]> = { mail: [], subscribe: [], unsubscribe: [] };
   const gateway = Layer.succeed(NewsletterGateway, {
     get secrets() {
@@ -103,11 +113,19 @@ function setup(options: { allowed?: boolean; gateway?: GatewayOutcome } = {}) {
       calls.mail!.push(input);
       return Effect.succeed(options.gateway ?? "ok");
     },
+    checkOptOut: (email, list) =>
+      Effect.succeed(
+        optedOut.has(`${list}:${email}`)
+          ? "opted_out"
+          : (options.lookup ?? options.gateway ?? "ok"),
+      ),
     subscribe: (email, list) => {
+      if (optedOut.has(`${list}:${email}`)) return Effect.succeed("opted_out");
       calls.subscribe!.push(list === "product_updates" ? email : `${list}:${email}`);
       return Effect.succeed(options.gateway ?? "ok");
     },
     unsubscribe: (email, list) => {
+      optedOut.add(`${list}:${email}`);
       calls.unsubscribe!.push(list === "product_updates" ? email : `${list}:${email}`);
       return Effect.succeed(options.gateway ?? "ok");
     },
@@ -122,9 +140,31 @@ function setup(options: { allowed?: boolean; gateway?: GatewayOutcome } = {}) {
     client: chain as never,
     use: (query) => Effect.promise(() => query(chain as never)),
   });
+  const provided = <A>(effect: Effect.Effect<A, unknown, NewsletterGateway | Db>) =>
+    effect.pipe(Effect.provide(Layer.merge(gateway, db)));
+  // On a test clock, so a signup request's minimum time costs the suite nothing.
   const run = <A>(effect: Effect.Effect<A, unknown, NewsletterGateway | Db>) =>
-    Effect.runPromise(effect.pipe(Effect.provide(Layer.merge(gateway, db))));
-  return { calls, run };
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.fork(provided(effect));
+        yield* TestClock.adjust(REQUEST_FLOOR_MS);
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(TestContext.TestContext)),
+    );
+  /** Whether the request has answered just before the floor, and at it. */
+  const answeredAround = (effect: Effect.Effect<unknown, unknown, NewsletterGateway | Db>) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.fork(provided(effect));
+        const settle = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 5)));
+        const answered = settle.pipe(Effect.zipRight(Fiber.poll(fiber)), Effect.map(Option.isSome));
+        yield* TestClock.adjust(REQUEST_FLOOR_MS - 1);
+        const before = yield* answered;
+        yield* TestClock.adjust(1);
+        return [before, yield* answered];
+      }).pipe(Effect.provide(TestContext.TestContext)),
+    );
+  return { calls, run, answeredAround, optedOut };
 }
 
 describe("newsletter token hardening", () => {
@@ -164,7 +204,29 @@ describe("newsletter token hardening", () => {
     });
   });
 
-  it("keeps old links working after the secret rotates, and signs new ones with the new secret", async () => {
+  it("rejects a confirm token that expires later than the confirm lifetime allows", () => {
+    const token = (ttlSeconds: number) =>
+      signNewsletterToken(secret, "confirm", "a@b.co", { now, ttlSeconds });
+    expect(verifyNewsletterToken(secret, "confirm", token(CONFIRM_TTL_SECONDS), now).ok).toBe(true);
+    for (const late of [CONFIRM_TTL_SECONDS + 60, 10 * 365 * 86_400]) {
+      expect(verifyNewsletterToken(secret, "confirm", token(late), now)).toEqual({
+        ok: false,
+        reason: "invalid",
+      });
+    }
+  });
+
+  it("verifies a confirm link with the current secret only", async () => {
+    const { calls, run } = setup();
+    const inFlight = signNewsletterToken(secret, "confirm", "a@b.co", { ttlSeconds: 60 });
+    secrets = ["new-secret-new-secret-new-secret-00", secret];
+    expect(await run(confirmNewsletter(inFlight))).toBe("invalid");
+    const fresh = signNewsletterToken(secrets[0]!, "confirm", "a@b.co", { ttlSeconds: 60 });
+    expect(await run(confirmNewsletter(fresh))).toBe("done");
+    expect(calls.subscribe).toEqual(["a@b.co"]);
+  });
+
+  it("keeps old unsubscribe links working after the secret rotates, and signs new ones with the new secret", () => {
     const old = signNewsletterToken(secret, "unsubscribe", "a@b.co");
     const rotated = ["new-secret-new-secret-new-secret-00", secret];
     expect(verifyNewsletterToken(rotated, "unsubscribe", old).ok).toBe(true);
@@ -210,6 +272,38 @@ describe("newsletter service", () => {
     expect(await run(unsubscribeNewsletter(leave))).toBe("done");
     expect(calls.subscribe).toEqual(["on_device:a@b.co"]);
     expect(calls.unsubscribe).toEqual(["on_device:a@b.co"]);
+  });
+
+  it("mails and subscribes nobody at an address that unsubscribed from a confirmation mail", async () => {
+    const { calls, run } = setup();
+    await run(requestNewsletterSubscription("a@b.co"));
+    const mail = calls.mail![0] as { confirmUrl: string; unsubscribeUrl: string };
+    const token = (link: string) => new URL(link).searchParams.get("t")!;
+    expect(await run(unsubscribeNewsletter(token(mail.unsubscribeUrl)))).toBe("done");
+
+    expect(await run(requestNewsletterSubscription(" A@B.co"))).toBe("opted_out");
+    expect(calls.mail).toHaveLength(1);
+    expect(await run(confirmNewsletter(token(mail.confirmUrl)))).toBe("opted_out");
+    expect(calls.subscribe).toHaveLength(0);
+    // Another address is unaffected.
+    expect(await run(requestNewsletterSubscription("c@b.co"))).toBe("sent");
+  });
+
+  it("sends nothing while the opt-out can't be checked", async () => {
+    const { calls, run } = setup({ lookup: "failed" });
+    expect(await run(requestNewsletterSubscription("a@b.co"))).toBe("failed");
+    expect(calls.mail).toHaveLength(0);
+  });
+
+  it("answers after the same time whether or not it mailed", async () => {
+    const plain = setup();
+    const over = setup({ allowed: false });
+    const out = setup();
+    out.optedOut.add("product_updates:a@b.co");
+    for (const { answeredAround } of [plain, over, out]) {
+      expect(await answeredAround(requestNewsletterSubscription("a@b.co"))).toEqual([false, true]);
+    }
+    expect([plain, over, out].map(({ calls }) => calls.mail!.length)).toEqual([1, 0, 0]);
   });
 
   it("sends nothing once the address is over its hourly cap", async () => {

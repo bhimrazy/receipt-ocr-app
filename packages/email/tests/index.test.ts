@@ -1,18 +1,22 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const send = vi.fn();
+const get = vi.fn();
 const create = vi.fn();
 const update = vi.fn();
 const add = vi.fn();
 const remove = vi.fn();
+const createProperty = vi.fn();
 vi.mock("resend", () => ({
   Resend: class {
     emails = { send };
-    contacts = { create, update, segments: { add, remove } };
+    contacts = { get, create, update, segments: { add, remove } };
+    contactProperties = { create: createProperty };
   },
 }));
 
-const { sendEmail, subscribeContact, unsubscribeContact } = await import("../src/index");
+const { contactOptedOut, sendEmail, subscribeContact, unsubscribeContact } =
+  await import("../src/index");
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -153,27 +157,49 @@ describe("sendEmail reply-to", () => {
 
 describe("newsletter contacts", () => {
   const config = { apiKey: "key", segmentId: "seg", log: vi.fn() };
-  afterEach(() => {
-    create.mockReset();
-    update.mockReset();
-    add.mockReset();
-    remove.mockReset();
+  const onDevice = { ...config, optOutProperty: "left_it" };
+  const done = { data: {}, error: null };
+  const fails = (statusCode: number) => ({ data: null, error: { name: "x", statusCode } });
+  const contact = (fields: object = {}) => ({
+    data: { unsubscribed: false, properties: {}, ...fields },
+    error: null,
+  });
+  const left = contact({ properties: { left_it: { type: "string", value: "yes" } } });
+
+  beforeEach(() => {
+    for (const mock of [get, create, update, add, remove, createProperty]) {
+      mock.mockReset().mockResolvedValue(done);
+    }
   });
 
   it("does nothing without a key and a segment", async () => {
-    expect(await subscribeContact({ apiKey: "key" }, "a@b.co")).toEqual({
-      ok: false,
-      reason: "not_configured",
-    });
-    expect(await unsubscribeContact({ segmentId: "seg" }, "a@b.co")).toEqual({
-      ok: false,
-      reason: "not_configured",
-    });
-    expect(create).not.toHaveBeenCalled();
+    const notConfigured = { ok: false, reason: "not_configured" };
+    expect(await subscribeContact({ apiKey: "key" }, "a@b.co")).toEqual(notConfigured);
+    expect(await unsubscribeContact({ segmentId: "seg" }, "a@b.co")).toEqual(notConfigured);
+    expect(await contactOptedOut({ segmentId: "seg" }, "a@b.co")).toEqual(notConfigured);
+    expect(get).not.toHaveBeenCalled();
   });
 
-  it("creates a subscribed contact in the segment", async () => {
-    create.mockResolvedValue({ data: { id: "1" }, error: null });
+  it("reads the opt-out: the contact-wide flag for every list, the property for its own", async () => {
+    const optedOut = async (cfg: object, found: object) => {
+      get.mockResolvedValueOnce(found);
+      return contactOptedOut({ ...config, ...cfg }, "a@b.co");
+    };
+    expect(await optedOut({}, fails(404))).toEqual({ ok: true, optedOut: false });
+    expect(await optedOut({}, contact())).toEqual({ ok: true, optedOut: false });
+    expect(await optedOut({}, left)).toEqual({ ok: true, optedOut: false });
+    expect(await optedOut(onDevice, left)).toEqual({ ok: true, optedOut: true });
+    for (const cfg of [{}, onDevice]) {
+      expect(await optedOut(cfg, contact({ unsubscribed: true }))).toEqual({
+        ok: true,
+        optedOut: true,
+      });
+    }
+    expect(await optedOut({}, fails(429))).toEqual({ ok: false, reason: "failed" });
+  });
+
+  it("creates a new contact, subscribed, in the segment", async () => {
+    get.mockResolvedValue(fails(404));
     expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: true });
     expect(create).toHaveBeenCalledWith({
       email: "a@b.co",
@@ -182,47 +208,68 @@ describe("newsletter contacts", () => {
     });
   });
 
-  it("re-subscribes a contact that already exists", async () => {
-    create.mockResolvedValue({ data: null, error: { name: "validation_error", statusCode: 409 } });
-    update.mockResolvedValue({ data: {}, error: null });
-    add.mockResolvedValue({ data: {}, error: null });
+  it("adds an existing contact to the segment and changes nothing else about it", async () => {
+    get.mockResolvedValue(contact());
     expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: true });
-    expect(update).toHaveBeenCalledWith({ email: "a@b.co", unsubscribed: false });
+    add.mockResolvedValueOnce(fails(409));
+    expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: true });
     expect(add).toHaveBeenCalledWith({ email: "a@b.co", segmentId: "seg" });
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 
-  it("segmentOnly never touches the contact-wide unsubscribed flag", async () => {
-    const scoped = { ...config, segmentOnly: true };
-    create.mockResolvedValueOnce({ data: { id: "1" }, error: null });
-    expect(await subscribeContact(scoped, "a@b.co")).toEqual({ ok: true });
-    expect(create).toHaveBeenCalledWith({ email: "a@b.co", segments: [{ id: "seg" }] });
-    create.mockResolvedValueOnce({ data: null, error: { name: "x", statusCode: 409 } });
-    add.mockResolvedValue({ data: {}, error: null });
-    expect(await subscribeContact(scoped, "a@b.co")).toEqual({ ok: true });
-    remove.mockResolvedValue({ data: {}, error: null });
-    expect(await unsubscribeContact(scoped, "a@b.co")).toEqual({ ok: true });
-    expect(update).not.toHaveBeenCalled();
+  it("never subscribes an address that opted out", async () => {
+    get.mockResolvedValueOnce(contact({ unsubscribed: true })).mockResolvedValueOnce(left);
+    expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: false, reason: "opted_out" });
+    expect(await subscribeContact(onDevice, "a@b.co")).toEqual({ ok: false, reason: "opted_out" });
+    for (const write of [create, update, add]) expect(write).not.toHaveBeenCalled();
+  });
+
+  it("records the opt-out of an address that never joined", async () => {
+    get.mockResolvedValue(fails(404));
+    for (const cfg of [config, onDevice]) {
+      expect(await unsubscribeContact(cfg, "a@b.co")).toEqual({ ok: true });
+      expect(create).toHaveBeenLastCalledWith({ email: "a@b.co", unsubscribed: true });
+    }
+  });
+
+  it("marks an existing contact unsubscribed", async () => {
+    get.mockResolvedValue(contact());
+    expect(await unsubscribeContact(config, "a@b.co")).toEqual({ ok: true });
+    expect(update).toHaveBeenCalledWith({ email: "a@b.co", unsubscribed: true });
+    update.mockResolvedValueOnce(fails(500));
+    expect(await unsubscribeContact(config, "a@b.co")).toEqual({ ok: false, reason: "failed" });
+  });
+
+  it("leaves a property-scoped list without touching the contact-wide flag", async () => {
+    get.mockResolvedValue(contact());
+    // The first write is refused until the property is defined.
+    update.mockResolvedValueOnce(fails(422));
+    expect(await unsubscribeContact(onDevice, "a@b.co")).toEqual({ ok: true });
     expect(remove).toHaveBeenCalledWith({ email: "a@b.co", segmentId: "seg" });
+    expect(createProperty).toHaveBeenCalledWith({ key: "left_it", type: "string" });
+    expect(update.mock.calls).toEqual(
+      Array(2).fill([{ email: "a@b.co", properties: { left_it: "yes" } }]),
+    );
+    update.mockResolvedValue(fails(422));
+    expect(await unsubscribeContact(onDevice, "a@b.co")).toEqual({ ok: false, reason: "failed" });
+  });
+
+  it("escapes an address that would change the request path", async () => {
+    get.mockResolvedValue(contact());
+    await unsubscribeContact(config, "a?b/c#d+e@f.co");
+    expect(get).toHaveBeenCalledWith({ email: "a%3Fb%2Fc%23d+e@f.co" });
+    expect(update).toHaveBeenCalledWith({ email: "a%3Fb%2Fc%23d+e@f.co", unsubscribed: true });
   });
 
   it("reports a failure without throwing or logging the address", async () => {
-    create.mockRejectedValue(new Error("boom for a@b.co"));
+    get.mockRejectedValue(new Error("boom for a@b.co"));
     const log = vi.fn();
-    expect(await subscribeContact({ ...config, log }, "a@b.co")).toEqual({
-      ok: false,
-      reason: "failed",
-    });
+    const failed = { ok: false, reason: "failed" };
+    expect(await subscribeContact({ ...config, log }, "a@b.co")).toEqual(failed);
+    expect(await unsubscribeContact({ ...config, log }, "a@b.co")).toEqual(failed);
+    for (const write of [create, update, add]) expect(write).not.toHaveBeenCalled();
     expect(JSON.stringify(log.mock.calls)).not.toContain("b.co");
     expect(log.mock.calls[0]?.[0]).toMatchObject({ event: "email.contact_failed" });
-  });
-
-  it("unsubscribes by address and treats a missing contact as done", async () => {
-    update.mockResolvedValueOnce({ data: {}, error: null });
-    expect(await unsubscribeContact(config, "a@b.co")).toEqual({ ok: true });
-    expect(update).toHaveBeenCalledWith({ email: "a@b.co", unsubscribed: true });
-    update.mockResolvedValueOnce({ data: null, error: { name: "not_found", statusCode: 404 } });
-    expect(await unsubscribeContact(config, "a@b.co")).toEqual({ ok: true });
-    update.mockResolvedValueOnce({ data: null, error: { name: "x", statusCode: 500 } });
-    expect(await unsubscribeContact(config, "a@b.co")).toEqual({ ok: false, reason: "failed" });
   });
 });

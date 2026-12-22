@@ -1,6 +1,7 @@
 import "server-only";
 import { NewsletterGateway, type NewsletterList } from "@receipt-ocr/core";
 import {
+  contactOptedOut,
   newsletterConfirmEmail,
   onDeviceConfirmEmail,
   sendEmail,
@@ -19,13 +20,12 @@ const contactList = (list: NewsletterList) => ({
   apiKey: emailEnv.resendApiKey,
   segmentId: list === "on_device" ? newsletterEnv.onDeviceSegmentId : newsletterEnv.segmentId,
   // The on-device list must not flip the contact-wide flag that product updates rely on.
-  segmentOnly: list === "on_device",
+  optOutProperty: list === "on_device" ? "on_device_opt_out" : undefined,
 });
 
 const confirmEmail = { product_updates: newsletterConfirmEmail, on_device: onDeviceConfirmEmail };
 
-const outcome = (result: ContactResult) =>
-  result.ok ? ("ok" as const) : (result.reason as "not_configured" | "failed");
+const outcome = (result: ContactResult) => (result.ok ? ("ok" as const) : result.reason);
 
 /**
  * Wires the newsletter service to Resend: the confirmation mail goes through the shared mailer,
@@ -50,8 +50,16 @@ export const NewsletterGatewayLive = Layer.succeed(NewsletterGateway, {
       if (result.delivered) return "ok" as const;
       return result.reason;
     }),
+  checkOptOut: (email, list) =>
+    Effect.promise(async () => {
+      const result = await contactOptedOut(contactList(list), email);
+      return result.ok && result.optedOut ? ("opted_out" as const) : outcome(result);
+    }),
   subscribe: (email, list) =>
-    Effect.promise(async () => outcome(await subscribeContact(contactList(list), email))),
+    Effect.promise(async () => {
+      const result = await subscribeContact(contactList(list), email);
+      return result.ok ? ("ok" as const) : result.reason;
+    }),
   unsubscribe: (email, list) =>
     Effect.promise(async () => outcome(await unsubscribeContact(contactList(list), email))),
 });
