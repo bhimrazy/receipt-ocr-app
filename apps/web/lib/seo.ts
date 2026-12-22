@@ -80,7 +80,7 @@ export const LEGAL_UPDATED = {
 } as const;
 
 /** Home page copy last changed; the sitemap's lastModified for "/". */
-export const HOME_UPDATED = "2026-11-08";
+export const HOME_UPDATED = "2026-12-22";
 
 /** The receipt-to-CSV page last changed; its sitemap lastModified. */
 export const RECEIPT_TO_CSV_UPDATED = "2026-12-04";
