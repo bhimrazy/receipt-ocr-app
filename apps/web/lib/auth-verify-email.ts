@@ -153,7 +153,8 @@ export async function proveSignUpBrowser(
     if (confirmed && ctx.getCookie(cookie)) ctx.setCookie(cookie, "", { ...options, maxAge: 0 });
     return;
   }
-  const body = ctx.body as { email?: unknown; password?: unknown; name?: unknown } | undefined;
+  const body = ctx.body as
+    { email?: unknown; password?: unknown; name?: unknown; callbackURL?: unknown } | undefined;
   if (typeof body?.email !== "string" || typeof body.password !== "string") return;
   let name: string | undefined;
   if (ctx.path === "/sign-up/email" && !isAPIError(returned)) {
@@ -175,6 +176,7 @@ export async function proveSignUpBrowser(
     email: body.email,
     name,
     passwordHash: await deps.hash(body.password),
+    returnTo: typeof body.callbackURL === "string" ? body.callbackURL : "/sign-in",
   });
   ctx.setCookie(cookie, sealed, options);
 }

@@ -7,7 +7,12 @@ import {
 } from "@/lib/signup-proof";
 
 const key = "unit-test-secret-0123456789abcdef0123456789";
-const proof = { email: " Owner@Example.com ", name: "Owner", passwordHash: "scrypt$abc" };
+const proof = {
+  email: " Owner@Example.com ",
+  name: "Owner",
+  passwordHash: "scrypt$abc",
+  returnTo: "/sign-in?redirect=%2Fapp%2Fhistory",
+};
 const cookie = (value: string) => `other=1; ${SIGNUP_PROOF_COOKIE}=${value}`;
 
 describe("sign-up proof", () => {
@@ -18,7 +23,17 @@ describe("sign-up proof", () => {
       email: "owner@example.com",
       name: "Owner",
       passwordHash: "scrypt$abc",
+      returnTo: "/sign-in?redirect=%2Fapp%2Fhistory",
     });
+  });
+
+  it("keeps only a same-origin return page, and a short one", async () => {
+    const open = async (returnTo: string) =>
+      (await openSignUpProof(cookie(await sealSignUpProof(key, { ...proof, returnTo })), key))
+        ?.returnTo;
+    expect(await open("https://evil.example.com/")).toBe("/app");
+    expect(await open("//evil.example.com")).toBe("/app");
+    expect(await open(`/app?q=${"x".repeat(600)}`)).toBe("/app");
   });
 
   it("counts a missing, expired, tampered or foreign-key proof as none", async () => {
