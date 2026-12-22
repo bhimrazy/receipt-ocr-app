@@ -70,8 +70,8 @@ export type ReceiptScope = {
   organizationId: string;
   userId: string;
   /**
-   * Workspace role. Without owner or admin, only the uploader may edit or
-   * delete; a receipt whose uploader was deleted (null `userId`) only an owner
+   * Workspace role. Without owner or admin, only the uploader may edit, retry
+   * or delete; a receipt whose uploader was deleted (null `userId`) only an owner
    * or admin can.
    */
   role?: string;
@@ -309,7 +309,7 @@ const currentAttempt = (id: string, scope: ReceiptScope, attempt: number) =>
 const inScope = (id: string, scope: ReceiptScope) =>
   and(eq(receipts.id, id), eq(receipts.organizationId, scope.organizationId));
 
-/** What the caller may edit or delete within the workspace: their own uploads unless owner or admin. */
+/** What the caller may edit, retry or delete within the workspace: their own uploads unless owner or admin. */
 const ownUnlessManager = (scope: ReceiptScope) =>
   canManageAnyReceipt(scope.role) ? undefined : eq(receipts.userId, scope.userId);
 
@@ -837,7 +837,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
               })
               .where(
                 and(
-                  inScope(id, scope),
+                  writable(id, scope),
                   or(eq(receipts.status, "failed"), isStale),
                   lt(receipts.attempts, MAX_EXTRACTION_ATTEMPTS),
                 ),
@@ -890,7 +890,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
             const [existing] = await tx
               .select({ attempts: receipts.attempts })
               .from(receipts)
-              .where(inScope(id, scope));
+              .where(writable(id, scope));
             if (!existing) return { kind: "not-found" };
             return existing.attempts >= MAX_EXTRACTION_ATTEMPTS
               ? { kind: "attempts-exhausted" }

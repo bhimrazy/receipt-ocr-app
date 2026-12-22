@@ -47,11 +47,12 @@ sequenceDiagram
 | -------------------- | ---- | ------------------------------------------------------------------ |
 | `claimed`            | 202  | The receipt is `processing` under the new round                    |
 | `quota`              | 429  | A retry counts like an upload for the burst and daily windows      |
-| `not-found`          | 404  | Not in the caller's workspace, or not a UUID                       |
+| `not-found`          | 404  | Not in the caller's workspace, not theirs to retry, or not a UUID  |
 | `not-retryable`      | 409  | Not failed and not stale (for example completed, or still running) |
 | `attempts-exhausted` | 409  | Three rounds used; the message asks for a clearer photo            |
 
-Any workspace member may retry any receipt in the workspace; the quota is charged to the member who retries.
+The same rule as editing and deleting: a member may retry the receipts they uploaded, and a workspace owner or admin
+any receipt in the workspace. The quota is charged to whoever retries. The app hides the button from everyone else.
 
 ## The attempt guard
 
