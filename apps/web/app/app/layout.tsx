@@ -242,7 +242,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <main
               id="main-content"
               tabIndex={-1}
-              className="min-w-0 flex-1 px-4 pt-5 pb-[calc(2rem+var(--app-bottom-inset,0px))] md:px-10 md:py-10"
+              // The bottom padding clears the support launcher at the end of a page.
+              className="min-w-0 flex-1 px-4 pt-5 pb-[calc(5rem+var(--app-bottom-inset,0px))] md:px-10 md:pt-10 md:pb-24"
             >
               {nudge && !blocked ? (
                 <SecurityNudge />
@@ -259,8 +260,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
       <StepUpProvider />
       <RefreshOnReturn />
-      {/* Opened by Help and feedback and Report a problem; no floating launcher in the app. */}
-      <SupportWidget launcher={false} />
+      <SupportWidget inApp />
       <UpgradeModal offer={ownerOffer} plan={plan} />
     </Toaster>
   );

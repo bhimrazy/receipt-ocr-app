@@ -6,19 +6,21 @@ import { Field, FieldLabel } from "@receipt-ocr/ui/components/field";
 import { Input } from "@receipt-ocr/ui/components/input";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Check, Send, X } from "lucide-react";
+import Image from "next/image";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 import { hasSignedInHint } from "@/lib/signed-in-hint";
+import { AUTHOR_AVATAR } from "@/lib/site";
 import type { SupportTopic } from "@/lib/support-widget";
 
 const TOPICS: Array<{ id: SupportTopic; label: string; prompt: string }> = [
-  { id: "getting-started", label: "Question", prompt: "Ask us anything" },
+  { id: "getting-started", label: "Question", prompt: "Ask me anything" },
   {
     id: "use-case",
     label: "Plans & limits",
     prompt: "How many receipts a month, and what do you need?",
   },
-  { id: "feature", label: "Feature request", prompt: "What would you like us to build?" },
+  { id: "feature", label: "Feature request", prompt: "What would you like me to build?" },
   { id: "problem", label: "Problem", prompt: "What went wrong?" },
 ];
 
@@ -163,13 +165,24 @@ export default function SupportPanel({
   return (
     <div
       role="dialog"
-      aria-labelledby={`${ids}-title`}
+      aria-label="Help and feedback"
+      aria-describedby={`${ids}-greeting`}
       className="flex max-h-[calc(100dvh-5.5rem-var(--app-bottom-inset,0px))] w-[min(360px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-card/95 shadow-2xl shadow-black/50 light:shadow-float ring-1 ring-hairline backdrop-blur-xl motion-safe:animate-fade-up"
     >
-      <div className="relative shrink-0 border-b border-border bg-secondary/30 p-4 pr-14">
-        <p className="text-sm font-semibold" id={`${ids}-title`}>
-          How can we help?
-        </p>
+      <div className="relative flex shrink-0 items-center gap-3 border-b border-border bg-secondary/30 p-4 pr-14">
+        <Image
+          alt=""
+          className="size-10 shrink-0 rounded-full object-cover ring-2 ring-primary"
+          height={40}
+          src={AUTHOR_AVATAR}
+          width={40}
+        />
+        <div className="min-w-0" id={`${ids}-greeting`}>
+          <p className="text-sm font-semibold">Hi, I&apos;m Bhimraj</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            I build ReceiptOCR. Ask me anything, or tell me what to fix.
+          </p>
+        </div>
         <button
           type="button"
           onClick={onClose}
@@ -191,7 +204,7 @@ export default function SupportPanel({
                 {firstName ? `Thanks, ${firstName}!` : "Message sent"}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Your message is on its way. We&apos;ll reply to {email.trim()}.
+                Your message is on its way. I&apos;ll reply to {email.trim()}.
               </p>
             </div>
             <Button onClick={sendAnother} size="sm" variant="ghost">
@@ -222,7 +235,7 @@ export default function SupportPanel({
               </div>
               {aboutReceipt ? (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  We&apos;ll see which receipt this is about.
+                  I&apos;ll see which receipt this is about.
                 </p>
               ) : null}
             </fieldset>

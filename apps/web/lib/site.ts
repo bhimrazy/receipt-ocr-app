@@ -9,5 +9,7 @@ export const SITE_NAME = "ReceiptOCR";
 
 export const authorName = "Bhimraj Yadav";
 export const authorUrl = "https://bhimraj.com.np";
+// 96 px source for the support launcher and panel (48 px at 2x).
+export const AUTHOR_AVATAR = "/bhimraj-yadav-avatar.webp";
 // Published for viewing only (see LICENSE), so it is "source", never "open source".
 export const repoUrl = "https://github.com/bhimrazy/receipt-ocr-app";
