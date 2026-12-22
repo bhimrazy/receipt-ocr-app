@@ -27,13 +27,15 @@ export type Nudge = { question: string; topic: SupportTopic };
 /** Ends every line; coloured as the action, since phones have no hover to show it. */
 export const NUDGE_ACTION = "Ask us.";
 
-const FITS: Nudge = { question: "Not sure it fits your receipts?", topic: "getting-started" };
-
 // An allow-list: any other page (app, auth, legal, checkout) never gets a note.
 const PAGES: Array<[RegExp, Nudge]> = [
   [/^\/$/, { question: "Questions before you start?", topic: "getting-started" }],
   [/^\/pricing\/?$/, { question: "Questions about plans?", topic: "use-case" }],
-  [/^\/(use-cases|guides)(\/[^/]+)?\/?$/, FITS],
+  [
+    /^\/use-cases(\/[^/]+)?\/?$/,
+    { question: "Not sure it fits your receipts?", topic: "getting-started" },
+  ],
+  [/^\/guides(\/[^/]+)?\/?$/, { question: "Stuck on a step?", topic: "getting-started" }],
 ];
 
 export function nudgeFor(pathname: string): Nudge | null {

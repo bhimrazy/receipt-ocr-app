@@ -54,8 +54,11 @@ describe("nudgeFor", () => {
       question: "Questions about plans?",
       topic: "use-case",
     });
-    for (const path of ["/use-cases", "/use-cases/freelancers", "/guides", "/guides/x/"]) {
+    for (const path of ["/use-cases", "/use-cases/freelancers/"]) {
       expect(nudgeFor(path)?.question).toBe("Not sure it fits your receipts?");
+    }
+    for (const path of ["/guides", "/guides/x/"]) {
+      expect(nudgeFor(path)?.question).toBe("Stuck on a step?");
     }
   });
 

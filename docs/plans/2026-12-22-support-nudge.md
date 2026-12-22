@@ -12,7 +12,7 @@ behaviour is ported from the owner's personal site, simplified: one line per pag
 | `/`                          | Questions before you start? Ask us.     | Question       |
 | `/pricing`                   | Questions about plans? Ask us.          | Plans & limits |
 | `/use-cases`, `/use-cases/*` | Not sure it fits your receipts? Ask us. | Question       |
-| `/guides`, `/guides/*`       | Not sure it fits your receipts? Ask us. | Question       |
+| `/guides`, `/guides/*`       | Stuck on a step? Ask us.                | Question       |
 
 Nowhere else: not under `/app` or `/admin`, not on sign-in, sign-up, password or invitation pages, not on legal pages,
 `/pay` or `/receipt-to-csv`. The page list is an allow-list in `lib/support-nudge.ts`, so a new page stays quiet until
