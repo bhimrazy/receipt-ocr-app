@@ -185,6 +185,24 @@ export const storageEntries: StorageEntry[] = [
     duration: "Until you clear site data",
   },
   {
+    name: "support-nudge-until",
+    kind: "localStorage",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Remembers when the short help message beside the support button may show again: a day after it was shown, or 7 days after you closed it or opened the support form. It holds only that time.",
+    duration: "Until you clear site data",
+  },
+  {
+    name: "support-nudge-shown",
+    kind: "sessionStorage",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Notes that you have seen that help message or opened the support form in this tab, so the message doesn't show again during your visit.",
+    duration: "Until you close the tab",
+  },
+  {
     name: "receipt-ocr.capture.filter",
     kind: "sessionStorage",
     setBy: "ReceiptOCR",

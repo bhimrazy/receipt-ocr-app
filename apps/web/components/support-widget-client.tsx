@@ -6,7 +6,9 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { BrandMark } from "@/components/brand";
-import { useHoldBottom } from "@/lib/bottom-slot";
+import { useSupportNudge } from "@/components/use-support-nudge";
+import { useBottomHeld, useHoldBottom } from "@/lib/bottom-slot";
+import { NUDGE_ACTION, recordClosed } from "@/lib/support-nudge";
 import {
   SUPPORT_OPEN_EVENT,
   type SupportOpenDetail,
@@ -29,7 +31,7 @@ const QUIET_IN_APP = new Set(["/app/upload"]);
  * Opens only when the visitor asks (the launcher, the menus' Help and feedback, Report a problem);
  * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on the Scan
  * page, and at every width while a receipt selection bar shows. With `hideOver`, the closed launcher hides below `lg`
- * while the element with that id is on screen.
+ * while the element with that id is on screen. Off the app, a few public pages get a rare nudge line beside it.
  */
 export function SupportWidgetClient({
   email,
@@ -57,6 +59,7 @@ export function SupportWidgetClient({
   useHoldBottom("support", open);
 
   const openWidget = useCallback((detail: SupportOpenDetail = {}) => {
+    recordClosed();
     if (detail.topic) setTopic(detail.topic);
     setReceiptId(detail.receiptId);
     returnFocusRef.current =
@@ -102,6 +105,37 @@ export function SupportWidgetClient({
   }, [hideOver]);
   const hidden = over && !open;
 
+  const menuOpen = useBottomHeld("site-menu");
+  const installUp = useBottomHeld("install-sheet");
+  const nudgeBusy = open || hidden || menuOpen || installUp;
+  const busyRef = useRef(true);
+  useEffect(() => {
+    busyRef.current = nudgeBusy;
+  }, [nudgeBusy]);
+  const busy = useCallback(() => busyRef.current, []);
+  const { nudge, leaving, noteRef, hide: hideNudge } = useSupportNudge(pathname, !inApp, busy);
+  useEffect(() => {
+    if (nudgeBusy) hideNudge();
+  }, [nudgeBusy, hideNudge]);
+
+  const dismissNudge = useCallback(() => {
+    // Focus was on the note's X; put it somewhere that still exists.
+    if (noteRef.current?.contains(document.activeElement)) launcherRef.current?.focus();
+    recordClosed();
+    hideNudge();
+  }, [noteRef, hideNudge]);
+
+  useEffect(() => {
+    if (!nudge || leaving) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (noteRef.current?.contains(document.activeElement)) dismissNudge();
+      else hideNudge();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [nudge, leaving, noteRef, dismissNudge, hideNudge]);
+
   useEffect(() => {
     const onOpen = (event: Event) => openWidget((event as CustomEvent<SupportOpenDetail>).detail);
     window.addEventListener(SUPPORT_OPEN_EVENT, onOpen);
@@ -111,7 +145,11 @@ export function SupportWidgetClient({
   return (
     <div
       data-over-hero={hidden || undefined}
-      className="fixed right-[max(0.5rem,env(safe-area-inset-right))] bottom-[calc(var(--site-bottom-inset,0px)+max(0.5rem+var(--app-bottom-inset,0px),env(safe-area-inset-bottom)))] z-40 flex flex-col items-end gap-3 transition motion-reduce:transition-none sm:right-5 sm:bottom-[calc(var(--site-bottom-inset,0px)+1.25rem)] max-lg:data-[over-hero]:pointer-events-none max-lg:data-[over-hero]:translate-y-2 max-lg:data-[over-hero]:opacity-0"
+      className={cn(
+        "fixed right-[max(0.5rem,env(safe-area-inset-right))] bottom-[calc(var(--site-bottom-inset,0px)+max(0.5rem+var(--app-bottom-inset,0px),env(safe-area-inset-bottom)))] z-40 flex flex-col items-end gap-3 transition motion-reduce:transition-none sm:right-5 sm:bottom-[calc(var(--site-bottom-inset,0px)+1.25rem)] max-lg:data-[over-hero]:pointer-events-none max-lg:data-[over-hero]:translate-y-2 max-lg:data-[over-hero]:opacity-0",
+        // The note widens this column; the page beside the launcher stays tappable.
+        nudge && !open && "pointer-events-none *:pointer-events-auto",
+      )}
     >
       {opened ? (
         failed ? (
@@ -141,6 +179,54 @@ export function SupportWidgetClient({
             topic={topic}
           />
         ) : null
+      ) : null}
+
+      {inApp ? null : (
+        // Announces only the line, once; the note's buttons stay out of it.
+        <p aria-live="polite" className="sr-only">
+          {nudge && !leaving ? `${nudge.question} ${NUDGE_ACTION}` : ""}
+        </p>
+      )}
+      {/* The panel takes the note's place at once, so the fade doesn't push it up. */}
+      {nudge && !open ? (
+        <div
+          ref={noteRef}
+          inert={leaving}
+          data-slot="support-nudge"
+          className={cn(
+            "relative flex w-max max-w-[min(18rem,calc(100vw-2rem))] items-start rounded-xl bg-card text-card-foreground shadow-2xl shadow-black/50 light:shadow-float ring-1 ring-hairline",
+            leaving
+              ? "motion-safe:animate-out motion-safe:fade-out-0 motion-safe:fill-mode-forwards motion-safe:duration-150"
+              : "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200",
+          )}
+        >
+          {/* Points at the launcher's centre; before the X, so it never covers the X's target or ring. */}
+          <span
+            aria-hidden
+            className="absolute right-4 -bottom-1.5 size-3 rotate-45 bg-card shadow-[1px_1px_0_0_var(--hairline)] sm:right-[1.125rem]"
+          />
+          <button
+            type="button"
+            onClick={() => openWidget({ topic: nudge.topic, returnFocus: launcherRef.current })}
+            className="group/line min-h-11 min-w-0 rounded-xl py-2.5 pl-3.5 text-left text-sm leading-snug text-pretty focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+          >
+            {nudge.question}{" "}
+            <span className="whitespace-nowrap text-primary underline-offset-2 group-hover/line:underline">
+              {NUDGE_ACTION}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={dismissNudge}
+            aria-label="Dismiss"
+            // A 44 px target around a 32 px square.
+            className="group/x relative flex size-11 shrink-0 items-center justify-center outline-none"
+          >
+            <span className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors group-hover/x:bg-muted group-hover/x:text-foreground group-focus-visible/x:outline-2 group-focus-visible/x:outline-foreground">
+              <X aria-hidden className="size-4" />
+            </span>
+          </button>
+        </div>
       ) : null}
 
       <button

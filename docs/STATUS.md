@@ -275,6 +275,13 @@ Migration `0014` (in [#349](https://github.com/bhimrazy/receipt-ocr-app/pull/349
 while `main` holds a migration newer than the last deploy, so the next production deploy is manual and needs `0015` run
 on `production-db` first, on the owner's go.
 
+## Shipped 2026-12-22
+
+- [#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381) a signed-in user's approximate location (country, region, city) goes to PostHog, sent by the server.
+- [#382](https://github.com/bhimrazy/receipt-ocr-app/pull/382) support launcher with the ReceiptOCR mark on the site and in the app, and a "Feedback or idea" topic.
+- [#383](https://github.com/bhimrazy/receipt-ocr-app/pull/383) a rare one-line nudge beside the launcher on the public pages ([spec](plans/2026-12-22-support-nudge.md)).
+- Migration `0015` ran on `staging-db` and `production-db`, so production deploys are automatic again.
+
 ## In flight
 
 Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](plans/2026-11-14-handoff.md).

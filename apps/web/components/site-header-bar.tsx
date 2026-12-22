@@ -7,6 +7,7 @@ import { Brand } from "@/components/brand";
 import { useSiteInstall } from "@/components/landing-install";
 import { StandaloneBack } from "@/components/standalone";
 import type { NavLink } from "@/components/site-header";
+import { useHoldBottom } from "@/lib/bottom-slot";
 import { hasSignedInHint } from "@/lib/signed-in-hint";
 
 const focusRing =
@@ -35,6 +36,7 @@ export function SiteHeaderBar({
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const install = useSiteInstall();
+  useHoldBottom("site-menu", menuOpen);
 
   const closeMenu = useCallback((restoreFocus: boolean) => {
     setMenuOpen(false);
@@ -53,8 +55,17 @@ export function SiteHeaderBar({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeMenu(true);
     };
+    // CSS hides the menu from `lg`; close it too, so it isn't still counted as open.
+    const wide = window.matchMedia("(width >= 64rem)");
+    const onWide = () => {
+      if (wide.matches) closeMenu(false);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    wide.addEventListener("change", onWide);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      wide.removeEventListener("change", onWide);
+    };
   }, [menuOpen, closeMenu]);
 
   const solid = scrolled || menuOpen;

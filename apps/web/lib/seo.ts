@@ -76,7 +76,7 @@ export const LEGAL_UPDATED = {
   terms: "2026-11-17",
   refunds: "2026-11-08",
   pricing: "2026-11-17",
-  cookies: "2026-12-04",
+  cookies: "2026-12-22",
 } as const;
 
 /** Home page copy last changed; the sitemap's lastModified for "/". */

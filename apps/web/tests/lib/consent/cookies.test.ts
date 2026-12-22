@@ -35,7 +35,8 @@ function resolve(arg: string): string | null {
 
 const setters = [
   /(?:cookies|cookieStore)(?:\(\)\))?\.set\(\s*([^,)]+)/g,
-  /(?:localStorage|sessionStorage)\.setItem\(\s*([^,)]+)/g,
+  // Any receiver: storage is sometimes passed in rather than named.
+  /\.setItem\(\s*([^,)]+)/g,
   /caches\.open\(\s*([^,)]+)/g,
   /indexedDB\.open\(\s*([^,)]+)/g,
 ];
