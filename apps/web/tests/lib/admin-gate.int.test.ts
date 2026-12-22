@@ -4,6 +4,7 @@
  */
 import { createDb, eq, session, sql, user } from "@receipt-ocr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ADMIN_PANEL_ONLY } from "@/lib/admin-http";
 
 const enabled = process.env.INTEGRATION === "1";
 const tag = `int-admingate-${Date.now()}`;
@@ -117,18 +118,15 @@ describe.skipIf(!enabled)("admin endpoints need a proved second factor", () => {
     expect(direct.sessions[0]?.token).toBeTruthy();
   });
 
-  it("leaves ending an impersonation and non-admin users to the endpoint itself", async () => {
+  it("leaves non-admin users to the endpoint itself", async () => {
     const member = await newUser("member");
     const res = await call(member.cookie, "/admin/list-users");
     expect(res.status).toBe(403);
     expect(((await res.json()) as { code?: string }).code).not.toBe("ADMIN_VERIFY_REQUIRED");
-    const stop = await call(member.cookie, "/admin/stop-impersonating", {});
-    expect(((await stop.json()) as { code?: string }).code).not.toBe("ADMIN_VERIFY_REQUIRED");
   });
 
-  it("lets a real impersonation session end itself", async () => {
-    const admin = await newUser("admin-impersonate");
-    const target = await newUser("target-impersonate");
+  async function provedAdmin(name: string) {
+    const admin = await newUser(name);
     await db
       .update(user)
       .set({ role: "admin", twoFactorEnabled: true })
@@ -137,17 +135,86 @@ describe.skipIf(!enabled)("admin endpoints need a proved second factor", () => {
       .update(session)
       .set({ stepUpAt: new Date(), stepUpMethod: "totp" })
       .where(eq(session.userId, admin.id));
+    return admin;
+  }
 
-    const started = await call(admin.cookie, "/admin/impersonate-user", { userId: target.id });
-    expect(started.status).toBe(200);
+  it("refuses admin writes over HTTP even with a proved factor, so only the panel can make them", async () => {
+    const admin = await provedAdmin("admin-http");
+    const target = await newUser("target-http");
+    const writes = [
+      ["/admin/set-role", { userId: target.id, role: "admin" }],
+      ["/admin/ban-user", { userId: target.id }],
+      ["/admin/remove-user", { userId: target.id }],
+      ["/admin/update-user", { userId: target.id, data: { name: "changed" } }],
+      ["/admin/set-user-password", { userId: target.id, newPassword: `${password}-x` }],
+      ["/admin/create-user", { email: `${tag}-made@example.com`, password, name: "Made" }],
+      ["/admin/impersonate-user", { userId: target.id }],
+      ["/admin/stop-impersonating", {}],
+    ] as const;
+    for (const [path, body] of writes) {
+      const res = await call(admin.cookie, path, body);
+      expect(res.status, path).toBe(403);
+      expect(((await res.json()) as { code?: string }).code, path).toBe(ADMIN_PANEL_ONLY);
+    }
+    const [row] = await db
+      .select({ role: user.role, banned: user.banned, name: user.name })
+      .from(user)
+      .where(eq(user.id, target.id));
+    expect(row).toEqual({ role: "user", banned: false, name: "target-http" });
+    expect(
+      await db
+        .select()
+        .from(user)
+        .where(eq(user.email, `${tag}-made@example.com`)),
+    ).toEqual([]);
+  });
+
+  it("lets the panel's in-process calls start and end an impersonation", async () => {
+    const admin = await provedAdmin("admin-impersonate");
+    const target = await newUser("target-impersonate");
+    const started = await auth.api.impersonateUser({
+      body: { userId: target.id },
+      headers: new Headers({ cookie: admin.cookie }),
+      returnHeaders: true,
+    });
+    expect(started.response.user.id).toBe(target.id);
     // The impersonation session plus the signed cookie that remembers the admin's own session.
     const cookies = started.headers
       .getSetCookie()
       .map((c) => c.split(";")[0]!)
       .filter((c) => !c.endsWith("="))
       .join("; ");
-    const stopped = await call(cookies, "/admin/stop-impersonating", {});
-    expect(stopped.status).toBe(200);
+    const stopped = await auth.api.stopImpersonating({ headers: new Headers({ cookie: cookies }) });
+    expect(stopped.user.id).toBe(admin.id);
+  });
+
+  it("refuses an in-process admin call whose userId is not a string", async () => {
+    const admin = await provedAdmin("admin-array");
+    const target = await newUser("target-array");
+    const headers = new Headers({ cookie: admin.cookie });
+    for (const userId of [[target.id], { id: target.id }]) {
+      const banned = await auth.api
+        .banUser({ body: { userId: userId as unknown as string }, headers })
+        .catch((error: unknown) => error);
+      expect(banned).toMatchObject({ statusCode: 400 });
+    }
+    const [row] = await db.select({ banned: user.banned }).from(user).where(eq(user.id, target.id));
+    expect(row?.banned).toBe(false);
+  });
+
+  it("refuses an in-process edit or password change aimed at another admin", async () => {
+    const admin = await provedAdmin("admin-peer-a");
+    const peer = await newUser("admin-peer-b");
+    await db.update(user).set({ role: "admin" }).where(eq(user.id, peer.id));
+    const headers = new Headers({ cookie: admin.cookie });
+    const edit = await auth.api
+      .adminUpdateUser({ body: { userId: peer.id, data: { role: "user" } }, headers })
+      .catch((error: unknown) => error);
+    expect(edit).toMatchObject({ statusCode: 403 });
+    const reset = await auth.api
+      .setUserPassword({ body: { userId: peer.id, newPassword: `${password}-x` }, headers })
+      .catch((error: unknown) => error);
+    expect(reset).toMatchObject({ statusCode: 403 });
   });
 
   it("gates the same roles the admin plugin treats as admin", async () => {
