@@ -30,8 +30,8 @@ export const getSession = cache(async (): Promise<Session | null> => {
     query: { disableCookieCache: true },
   });
   if (!session?.session.impersonatedBy) return session;
-  // Also refuses rows from before the cap in auth.ts, and an impersonator demoted or banned
-  // by a path that didn't end their sessions.
+  // Holds an impersonation session to its hour and to its admin's current role, alongside
+  // the refresh cap in auth.ts.
   const allowed = await runtime.runPromise(impersonationAllowed(session.session));
   return allowed ? session : null;
 });
