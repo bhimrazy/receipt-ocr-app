@@ -623,7 +623,7 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     await db.delete(user).where(eq(user.id, owner.id));
   });
 
-  it("finding 41: a confirmation link signs in a user without a second factor, but not one with TOTP", async () => {
+  it("a confirmation link signs in a user without a second factor, but not one with TOTP", async () => {
     const { createEmailVerificationToken } = await import("better-auth/api");
     const { secret } = await auth.$context;
     const verify = async (name: string, twoFactorEnabled: boolean) => {
