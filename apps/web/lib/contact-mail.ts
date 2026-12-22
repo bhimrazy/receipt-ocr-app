@@ -14,7 +14,7 @@ type Topic = keyof typeof TOPIC_KINDS;
 const KIND_LABELS: Record<SupportKind, string> = {
   question: "Question",
   sales: "Plans & limits",
-  feedback: "Feature request",
+  feedback: "Feedback",
   problem: "Problem report",
 };
 
@@ -22,7 +22,7 @@ const KIND_LABELS: Record<SupportKind, string> = {
 const TOPIC_PHRASES: Record<Topic, string> = {
   "getting-started": "your question",
   "use-case": "your question about plans and limits",
-  feature: "your feature request",
+  feature: "your feedback",
   problem: "your problem report",
 };
 

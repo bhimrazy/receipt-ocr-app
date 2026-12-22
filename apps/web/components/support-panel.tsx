@@ -19,7 +19,11 @@ const TOPICS: Array<{ id: SupportTopic; label: string; prompt: string }> = [
     label: "Plans & limits",
     prompt: "How many receipts a month, and what do you need?",
   },
-  { id: "feature", label: "Feature request", prompt: "What would you like us to build?" },
+  {
+    id: "feature",
+    label: "Feedback or idea",
+    prompt: "What works, what doesn't, or what should we build?",
+  },
   { id: "problem", label: "Problem", prompt: "What went wrong?" },
 ];
 
