@@ -41,7 +41,7 @@ test.describe("with Turnstile on and a passing secret", () => {
 
   test("the support form's message gets past the check", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Contact support" }).click();
+    await page.getByRole("button", { name: "Help and feedback" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByLabel("Name", { exact: true })).toBeFocused();
     await dialog.getByLabel("Name", { exact: true }).fill("E2E Visitor");
@@ -169,7 +169,7 @@ test.describe("with Turnstile on and a rejecting secret", () => {
 
   test("the support form shows the same error", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Contact support" }).click();
+    await page.getByRole("button", { name: "Help and feedback" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name", { exact: true }).fill("E2E Visitor");
     await dialog.getByLabel("Email", { exact: true }).fill(uniqueEmail("turnstile-fail-contact"));
