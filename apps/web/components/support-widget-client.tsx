@@ -2,12 +2,11 @@
 
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { MessageCircle, X } from "lucide-react";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
+import { BrandMark } from "@/components/brand";
 import { useHoldBottom } from "@/lib/bottom-slot";
-import { AUTHOR_AVATAR } from "@/lib/site";
 import {
   SUPPORT_OPEN_EVENT,
   type SupportOpenDetail,
@@ -29,7 +28,7 @@ const QUIET_IN_APP = new Set(["/app/upload"]);
 /**
  * Opens only when the visitor asks (the launcher, the menus' Help and feedback, Report a problem);
  * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on the Scan
- * page and while receipts are selected. With `hideOver`, the closed launcher hides below `lg`
+ * page, and at every width while a receipt selection bar shows. With `hideOver`, the closed launcher hides below `lg`
  * while the element with that id is on screen.
  */
 export function SupportWidgetClient({
@@ -156,14 +155,14 @@ export function SupportWidgetClient({
         aria-label={open ? "Close help and feedback" : "Help and feedback"}
         aria-expanded={open}
         className={cn(
-          "group flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:animate-fade-up",
+          "group flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground motion-safe:animate-fade-up",
           inApp
-            ? "max-md:data-[quiet]:hidden max-md:[:root[data-selecting]_&]:hidden"
+            ? "max-md:data-[quiet]:hidden [:root:has([data-slot=selection-bar])_&]:hidden"
             : "sm:size-12",
         )}
       >
         {open ? (
-          <span className="flex size-full items-center justify-center rounded-full bg-secondary text-secondary-foreground shadow-lg shadow-black/40 light:shadow-float ring-1 ring-border transition hover:bg-wash">
+          <span className="flex size-full items-center justify-center rounded-full bg-secondary text-secondary-foreground shadow-lg shadow-black/40 light:shadow-float ring-1 ring-border transition hover:bg-muted">
             <X aria-hidden className="size-5" />
           </span>
         ) : (
@@ -173,16 +172,21 @@ export function SupportWidgetClient({
               inApp ? "size-10" : "size-full",
             )}
           >
-            <Image
-              alt=""
-              className="size-full rounded-full object-cover shadow-lg shadow-black/40 light:shadow-float ring-2 ring-primary"
-              height={48}
-              src={AUTHOR_AVATAR}
-              width={48}
-            />
-            {/* The chat badge says what the photo opens. */}
-            <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-background">
-              <MessageCircle aria-hidden className="size-3" strokeWidth={2.5} />
+            <span className="flex size-full items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-black/40 light:shadow-float ring-2 ring-background">
+              <BrandMark small className={inApp ? "size-5" : "size-5 sm:size-6"} />
+            </span>
+            {/* The chat badge says what the mark opens. */}
+            <span
+              className={cn(
+                "absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-background",
+                inApp ? "size-4" : "size-5",
+              )}
+            >
+              <MessageCircle
+                aria-hidden
+                className={inApp ? "size-2.5" : "size-3"}
+                strokeWidth={2.75}
+              />
             </span>
           </span>
         )}

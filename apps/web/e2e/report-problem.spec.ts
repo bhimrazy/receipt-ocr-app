@@ -11,7 +11,9 @@ test("Help and feedback opens the support form from the launcher, Settings and t
   await page.goto("/app/settings");
   await expect(launcher).toHaveAccessibleName("Help and feedback");
   await launcher.click();
-  await expect(dialog.getByText("Hi, I'm Bhimraj")).toBeVisible();
+  await expect(dialog).toHaveAccessibleDescription(
+    "Questions, bugs or ideas? We read every message.",
+  );
   await expect(launcher).toHaveAccessibleName("Close help and feedback");
   await launcher.click();
   await expect(dialog).toHaveCount(0);
@@ -22,7 +24,7 @@ test("Help and feedback opens the support form from the launcher, Settings and t
     "aria-pressed",
     "true",
   );
-  await expect(dialog.getByText("I'll see which receipt this is about.")).toHaveCount(0);
+  await expect(dialog.getByText("We'll see which receipt this is about.")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
 
   await page.getByRole("button", { name: "Account menu" }).click();
@@ -61,7 +63,7 @@ test("Report a problem opens the support form about that receipt, from the menu 
     "aria-pressed",
     "true",
   );
-  await expect(dialog.getByText("I'll see which receipt this is about.")).toBeVisible();
+  await expect(dialog.getByText("We'll see which receipt this is about.")).toBeVisible();
   await expect(dialog.getByLabel("Email", { exact: true })).toHaveValue(email);
 
   await dialog.getByLabel("Message").fill("The total on this receipt is wrong.");
@@ -84,7 +86,7 @@ test("Report a problem opens the support form about that receipt, from the menu 
   await expect(
     page
       .getByRole("dialog", { name: "Help and feedback" })
-      .getByText("I'll see which receipt this is about."),
+      .getByText("We'll see which receipt this is about."),
   ).toBeVisible();
 });
 
@@ -113,4 +115,19 @@ test("on phones the launcher sits above the tab bar, and stays off the Scan page
   await page.getByRole("button", { name: "Select" }).click();
   await expect(page.getByRole("toolbar", { name: "Selected receipts" })).toBeVisible();
   await expect(launcher).toBeHidden();
+});
+
+test("on a wide screen the launcher stays off the selection bar", async ({ page }) => {
+  const email = uniqueEmail("launcher-wide");
+  await signUp(page, email);
+  await seedReceipts(email, ["Wide Shop 01", "Wide Shop 02"]);
+  const launcher = page.locator('[data-slot="support-launcher"]');
+
+  await page.goto("/app/receipts");
+  await expect(launcher).toBeVisible();
+  await page.getByRole("checkbox", { name: "Select Wide Shop 01" }).check();
+  await expect(page.getByRole("toolbar", { name: "Selected receipts" })).toBeVisible();
+  await expect(launcher).toBeHidden();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(launcher).toBeVisible();
 });
