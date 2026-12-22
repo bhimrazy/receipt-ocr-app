@@ -207,7 +207,10 @@ const MAX_REMEMBERED = 10_000;
  * properties, when PostHog is configured. Sent only when it changed since
  * this server instance last sent it. Never throws.
  */
-export function noteLocation(userId: string | undefined, location: RequestLocation | null): void {
+export function noteLocation(
+  userId: string | null | undefined,
+  location: RequestLocation | null,
+): void {
   const send = locationSlot.__receiptOcrLocation;
   if (!send || !userId || !location || !ID.test(userId)) return;
   try {
