@@ -6,7 +6,11 @@ import { SITE_NAME } from "./site";
 import {
   countOtherAdmins,
   deleteWorkspace,
+  endImpersonationsBy,
+  endImpersonationsUnlessAdmin,
   ensurePersonalWorkspace,
+  IMPERSONATION_SECONDS,
+  impersonationEndsAt,
   prepareUserDeletion,
   workspacesBlockingDeletion,
   releaseMemberGroups,
@@ -177,6 +181,42 @@ async function guardAdminEndpoint(ctx: Parameters<typeof getSessionFromCtx>[0]) 
   }
 }
 
+/** Admin calls after which the target's impersonation sessions end, whatever their role now. */
+const ENDS_IMPERSONATIONS = new Set([
+  "/admin/ban-user",
+  "/admin/remove-user",
+  "/admin/revoke-user-sessions",
+  "/admin/set-user-password",
+]);
+/** Admin calls that end them only when the target is no longer an unbanned admin. */
+const MAY_END_IMPERSONATIONS = new Set(["/admin/set-role", "/admin/update-user"]);
+
+/**
+ * Better Auth ends sessions by user_id, and an impersonation session's user_id is the customer,
+ * so every path that ends a user's access or credentials also ends the sessions they started as
+ * someone else.
+ */
+async function endImpersonations(userId: string, onlyIfNotAdmin = false) {
+  const ended = await runtime.runPromise(
+    onlyIfNotAdmin ? endImpersonationsUnlessAdmin(userId) : endImpersonationsBy(userId),
+  );
+  if (ended > 0) {
+    logger.info({ event: "auth.impersonations_ended", unit: "log", user_id: userId, count: ended });
+  }
+}
+
+async function endImpersonationsAfter(path: string, body: unknown, returned: unknown) {
+  if (path === "/change-password") {
+    const id = (returned as { user?: { id?: unknown } }).user?.id;
+    if (typeof id === "string") await endImpersonations(id);
+    return;
+  }
+  const userId = (body as { userId?: unknown } | undefined)?.userId;
+  if (typeof userId !== "string") return;
+  if (ENDS_IMPERSONATIONS.has(path)) await endImpersonations(userId);
+  else if (MAY_END_IMPERSONATIONS.has(path)) await endImpersonations(userId, true);
+}
+
 async function limitSignedInEmail(kind: AuthEmailKind, email: string) {
   if (!(await allowAuthEmail(kind, email))) {
     throw new APIError("TOO_MANY_REQUESTS", {
@@ -340,7 +380,10 @@ export const auth = betterAuth({
       });
     },
     // Changes through Settings are noticed by the after hook below.
-    onPasswordReset: async ({ user }) => notifyPasswordChanged(user, "reset"),
+    onPasswordReset: async ({ user }) => {
+      await endImpersonations(user.id);
+      await notifyPasswordChanged(user, "reset");
+    },
   },
   emailVerification: {
     // Dev logs the link; in production a send without a mailer throws, so only send when required.
@@ -428,6 +471,12 @@ export const auth = betterAuth({
         await guardPasskeyDelete(ctx);
         return rememberRemovedPasskey(ctx);
       }
+      if (ctx.path === "/revoke-sessions" || ctx.path === "/revoke-other-sessions") {
+        // Before the endpoint, which deletes the session this hook would read the user from.
+        const current = await getSessionFromCtx(ctx);
+        if (current) await endImpersonations(current.user.id);
+        return;
+      }
       if (ADMIN_GUARDED.has(ctx.path)) {
         await guardAdminEndpoint(ctx);
         return;
@@ -491,6 +540,7 @@ export const auth = betterAuth({
       const returned = ctx.context.returned as
         { user?: { id: string; email: string }; message?: string } | undefined;
       if (!returned || isAPIError(returned)) return;
+      await endImpersonationsAfter(ctx.path, ctx.body, returned);
       if (ctx.path === "/delete-user" && returned.message === "User deleted") {
         // The token path deletes inside a nested call whose cookie changes never reach the
         // response, so the browser would keep a dead session cookie.
@@ -534,6 +584,7 @@ export const auth = betterAuth({
         await deleteOwnData(user.id);
       },
       afterDelete: async (user) => {
+        await endImpersonations(user.id);
         logger.info({ event: "user.deleted", unit: "log", user_id: user.id });
       },
     },
@@ -618,6 +669,17 @@ export const auth = betterAuth({
       delete: { after: accountDeleted(deliver) },
     },
     session: {
+      update: {
+        // get-session slides expiresAt on refresh unless the browser sends dont_remember; an
+        // impersonation session never outlives its first hour. get-session puts the row being
+        // refreshed on ctx.context.session before it writes.
+        before: async (data, ctx) => {
+          const current = ctx?.context.session?.session as
+            { impersonatedBy?: string | null; createdAt: Date; expiresAt: Date } | undefined;
+          if (!data.expiresAt || !current?.impersonatedBy) return;
+          return { data: { ...data, expiresAt: impersonationEndsAt(current) } };
+        },
+      },
       create: {
         before: async (session, ctx) => {
           // Default the active organization to the user's personal workspace
@@ -718,6 +780,7 @@ export const auth = betterAuth({
       defaultRole: "user",
       // The same list the admin second-factor gate checks (hasAdminRole).
       adminRoles: [...ADMIN_ROLES],
+      impersonationSessionDuration: IMPERSONATION_SECONDS,
     }),
     twoFactorPlugin(),
     passkeyPlugin(authEnv.betterAuthUrl),
