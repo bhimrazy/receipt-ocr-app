@@ -43,7 +43,7 @@ const features = [
   {
     icon: ScanLine,
     title: "Every line, not just the total",
-    desc: "Merchant, date, line items, tax and total in clean fields. If the merchant, date, tax or total was misread, correct it.",
+    desc: "Merchant, date, line items, tax and total in clean fields. Lines that don't add up are marked for you to check.",
   },
   {
     icon: Search,

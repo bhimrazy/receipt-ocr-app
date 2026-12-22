@@ -21,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title: "Pricing",
     description: checkoutOpenToEveryone(await getCheckoutConfig())
       ? `ReceiptOCR pricing: Free to start, Pro at ${price}, and custom plans for teams. Cancel any time; taxes handled by Paddle.`
-      : `ReceiptOCR pricing: start free with no card. Pro opens soon at ${price}. Custom plans for teams that need more.`,
+      : `ReceiptOCR pricing: start free, no card required. Pro opens soon at ${price}. Custom plans for teams that need more.`,
     path: "/pricing",
   });
 }

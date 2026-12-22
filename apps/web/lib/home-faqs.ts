@@ -8,7 +8,7 @@ export const homeFaqs = [
   },
   {
     q: "How accurate is the extraction?",
-    a: "No reader gets every receipt right, so every receipt is checked: when amounts don't add up, or the total, date or currency is missing, it goes to Needs review with the reason. You can correct any field before you export.",
+    a: "No reader gets every receipt right, so every receipt is checked: when amounts don't add up, or the total, date or currency is missing, it goes to Needs review with the reason. You can correct the merchant, date, currency, tax, total and other details before you export. Line items can't be edited yet.",
   },
   {
     q: "Where is my receipt data stored?",
