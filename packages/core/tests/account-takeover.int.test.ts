@@ -128,14 +128,20 @@ const left = (row: Unused) =>
 const everything = { users: 1, passwords: 1, members: 1, workspaces: 1, tokens: 1 };
 const nothing = { users: 0, passwords: 0, members: 0, workspaces: 0, tokens: 0 };
 
-/** Resolves once `count` backends wait on this transaction, directly or behind one that does. */
+/**
+ * Resolves once `count` backends wait on this transaction, directly or behind one that does. Reads
+ * `pg_locks`, because a transaction sees the `pg_stat_activity` of its first look, without
+ * connections opened later.
+ */
 async function untilWaiting(tx: Tx, count: number) {
   for (;;) {
     const { rows } = await tx.execute<{ n: number }>(sql`
-      with recursive waiting(pid) as (
-        select pid from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))
+      with recursive blocked as materialized (
+        select pid, pg_blocking_pids(pid) as by from (select distinct pid from pg_locks where not granted) w
+      ), waiting(pid) as (
+        select pid from blocked where pg_backend_pid() = any(by)
         union
-        select a.pid from pg_stat_activity a join waiting w on w.pid = any(pg_blocking_pids(a.pid))
+        select b.pid from blocked b join waiting w on w.pid = any(b.by)
       ) select count(*)::int as n from waiting`);
     if (Number(rows[0]?.n ?? 0) >= count) return;
     await new Promise((resolve) => setTimeout(resolve, 20));
