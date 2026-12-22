@@ -21,6 +21,9 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
 }));
 
 const tag = `int-stepup-${Date.now()}`;
+// Read when lib/auth is first imported (in beforeAll).
+const movedAdmin = `${tag}-boss-moved@example.com`;
+process.env.ADMIN_EMAILS = `${movedAdmin},${tag}-boss@example.com`;
 const password = "int-password-123";
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
@@ -342,6 +345,33 @@ describe.skipIf(!enabled)(
       expect((await open(lastLinkTo(newEmail)!)).status).toBe(302);
       const [changed] = await db.select({ email: user.email }).from(user).where(eq(user.id, a.id));
       expect(changed?.email).toBe(newEmail);
+    });
+
+    it("an email change onto an ADMIN_EMAILS address grants no admin; a sign-up verifying one does", async () => {
+      const a = await newUser("mover");
+      await db.update(user).set({ emailVerified: true }).where(eq(user.id, a.id));
+      await emailStepUp(a, "account.change_email");
+      await auth.api.changeEmail({
+        headers: new Headers({ cookie: a.cookie }),
+        body: { newEmail: movedAdmin, callbackURL: "/app/settings" },
+      });
+      const open = (link: string) =>
+        auth.handler(new Request(link, { headers: { cookie: a.cookie } }));
+      expect((await open(lastLinkTo(a.email)!)).status).toBe(302);
+      expect((await open(lastLinkTo(movedAdmin)!)).status).toBe(302);
+      const [moved] = await db
+        .select({ email: user.email, role: user.role })
+        .from(user)
+        .where(eq(user.id, a.id));
+      expect(moved).toEqual({ email: movedAdmin, role: "user" });
+
+      const boss = await newUser("boss");
+      expect((await auth.handler(new Request(lastLinkTo(boss.email)!))).status).toBeLessThan(400);
+      const [bootstrapped] = await db
+        .select({ role: user.role })
+        .from(user)
+        .where(eq(user.id, boss.id));
+      expect(bootstrapped?.role).toBe("admin");
     });
 
     it("caps email-change attempts per address the same whether the new address is taken or free", async () => {

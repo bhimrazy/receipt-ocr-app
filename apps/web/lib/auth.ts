@@ -360,9 +360,11 @@ export const auth = betterAuth({
       });
     },
     afterEmailVerification: async (user, request) => {
+      // Verifying a changed address is not a new account. Nor is it a bootstrap: the account,
+      // with its password and factors, was set up by whoever asked to move it to this address.
+      if (isEmailChangeVerification(request)) return;
       await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
-      // Verifying a changed address is not a new account.
-      if (!isEmailChangeVerification(request)) await queueWelcomeEmail(user.id);
+      await queueWelcomeEmail(user.id);
     },
   },
   socialProviders: {
