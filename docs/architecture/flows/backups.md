@@ -64,7 +64,7 @@ already in flight blocks another (`backup_runs_one_live_idx`).
   restore fails; a test checks it (`step_up_events.session_id` lost its FK for this).
 - **Connections:** a remote database is always verified (`verify-full`, against `BACKUP_DATABASE_SSL_CA` or the
   public CAs). `pg_dump` waits at most 60 s for a lock and each Docker step has a time limit. Tool errors print only
-  their first lines to the public log; the full text stays in the run's work directory, which is removed.
+  their first lines to the public log, without hosts, users or quoted values; the full text stays in the run's work directory, which is removed.
 
 ## Retention
 

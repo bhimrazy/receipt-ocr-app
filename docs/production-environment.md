@@ -203,8 +203,8 @@ More help: [Domains](https://resend.com/docs/dashboard/domains/introduction),
 | `RESEND_ON_DEVICE_SEGMENT_ID`  | a second segment id from Resend (optional)      | Config |
 
 - `RESEND_NEWSLETTER_SEGMENT_ID` turns on the product-updates signup (home page form, sign-up checkbox). It needs a
-  **full-access** `RESEND_API_KEY`: a sending-only key sends the confirmation mail but cannot add contacts. Unset, the
-  signup is hidden. See [the plan](plans/2026-11-08-newsletter.md).
+  **full-access** `RESEND_API_KEY`: opt-outs are read from the contacts before any mail, so with a sending-only key no
+  confirmation mail goes out. Unset, the signup is hidden. See [the plan](plans/2026-11-08-newsletter.md).
 - `RESEND_ON_DEVICE_SEGMENT_ID` turns on "Email me if you build it" under the pricing page question, a separate list
   with its own confirmation mail. It needs the product-updates list above to be on as well.
 - `EMAIL_FROM` must use the domain you verified (`receipt-ocr.bhimraj.com.np`).

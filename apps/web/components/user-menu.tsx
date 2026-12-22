@@ -37,6 +37,7 @@ import { useSignOut } from "@/components/use-sign-out";
 import { ThemeMenuRow, ThemeToggle } from "@/components/theme-toggle";
 import { CreateWorkspaceDialog, WorkspaceList } from "@/components/workspace-switcher";
 import { OPEN_UPGRADE } from "@/components/upgrade/upgrade-trigger";
+import { avatarUrl } from "@/lib/avatar";
 import { openConsentSettingsFrom } from "@/lib/consent/store";
 import { openSupportWidget } from "@/lib/support-widget";
 import type { WorkspaceOption } from "@/lib/workspaces";
@@ -45,6 +46,7 @@ export type MenuUser = { name: string | null; email: string; image: string | nul
 
 function Avatar({ user, className }: { user: MenuUser; className?: string }) {
   const initial = (user.name?.trim() || user.email || "?").charAt(0).toUpperCase();
+  const image = avatarUrl(user.image);
   return (
     <span
       aria-hidden="true"
@@ -53,9 +55,9 @@ function Avatar({ user, className }: { user: MenuUser; className?: string }) {
         className,
       )}
     >
-      {user.image ? (
-        // eslint-disable-next-line @next/next/no-img-element -- an OAuth avatar from arbitrary hosts
-        <img alt="" className="size-full object-cover" src={user.image} />
+      {image ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a small avatar on the provider's CDN
+        <img alt="" className="size-full object-cover" src={image} />
       ) : (
         initial
       )}
