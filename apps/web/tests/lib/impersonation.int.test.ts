@@ -46,14 +46,14 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     await db.update(user).set({ role, emailVerified: true }).where(eq(user.id, res.user.id));
     const signIn = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
     const cookie = sessionCookie(signIn.headers);
-    // A passed factor check this session: admin calls and password changes need one.
+    // A passed check this session, by a method the user has: admins never get the email one.
     await db
       .update(user)
       .set({ twoFactorEnabled: role === "admin" })
       .where(eq(user.id, res.user.id));
     await db
       .update(session)
-      .set({ stepUpAt: new Date(), stepUpMethod: "totp" })
+      .set({ stepUpAt: new Date(), stepUpMethod: role === "admin" ? "totp" : "email" })
       .where(eq(session.userId, res.user.id));
     return { id: res.user.id, email, cookie, headers: new Headers({ cookie }) };
   }
@@ -104,8 +104,11 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
   });
 
   it("never slides past an hour, even without the dont_remember cookie", async () => {
-    const started = await call(actor.cookie, "/admin/impersonate-user", { userId: customer.id });
-    expect(started.status).toBe(200);
+    const started = await auth.api.impersonateUser({
+      headers: actor.headers,
+      body: { userId: customer.id },
+      returnHeaders: true,
+    });
     const cookie = sessionCookie(started.headers);
     expect(cookie).not.toContain("dont_remember");
 
@@ -178,7 +181,7 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     ],
     [
       "admin password set",
-      "admin",
+      "user",
       (t) =>
         auth.api.setUserPassword({
           headers: actor.headers,
@@ -188,7 +191,11 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     [
       "admin revoke with an id the endpoint coerces",
       "admin",
-      (t) => call(actor.cookie, "/admin/revoke-user-sessions", { userId: [t.id] }),
+      (t) =>
+        auth.api.revokeUserSessions({
+          headers: actor.headers,
+          body: { userId: [t.id] as unknown as string },
+        }),
     ],
     [
       "account deletion",
@@ -248,6 +255,49 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     if (result instanceof Response) expect(result.status).toBe(200);
     expect(await alive(theirs)).toBe(false);
     expect(await alive(others)).toBe(true);
+  });
+
+  /** Makes Postgres refuse to delete the session `id` while `condition` holds. */
+  async function whileUndeletable(id: string, condition: string, run: () => Promise<void>) {
+    const name = `int_imp_${crypto.randomUUID().replaceAll("-", "")}`;
+    await db.execute(
+      sql.raw(`create function ${name}() returns trigger language plpgsql as $$ begin
+        if ${condition} then raise exception 'refused by test'; end if; return old; end $$`),
+    );
+    await db.execute(
+      sql.raw(`create trigger ${name} before delete on session for each row
+        when (old.id = '${id}') execute function ${name}()`),
+    );
+    try {
+      await run();
+    } finally {
+      await db.execute(sql.raw(`drop trigger ${name} on session`));
+      await db.execute(sql.raw(`drop function ${name}()`));
+    }
+  }
+
+  it("ends them after the user's own sessions, so none can start in between", async () => {
+    const target = await newUser("order", "admin");
+    const theirs = await seed(target.id);
+    const ownLeft = `exists (select 1 from session where user_id = '${target.id}')`;
+    await whileUndeletable(theirs, ownLeft, async () => {
+      expect((await call(target.cookie, "/revoke-sessions", {})).status).toBe(200);
+      expect(await alive(theirs)).toBe(false);
+    });
+  });
+
+  it("still changes the password and sends the notice when ending them fails", async () => {
+    const target = await newUser("notice", "admin");
+    const theirs = await seed(target.id);
+    sent.length = 0;
+    await whileUndeletable(theirs, "true", async () => {
+      await auth.api.changePassword({
+        headers: target.headers,
+        body: { currentPassword: password, newPassword: `${password}-new` },
+      });
+      expect(await alive(theirs)).toBe(true);
+    });
+    expect(sent.map((mail) => mail.to)).toContain(target.email);
   });
 
   it("keeps them when a role change leaves the user an admin", async () => {

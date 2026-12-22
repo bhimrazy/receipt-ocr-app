@@ -181,6 +181,12 @@ async function guardAdminEndpoint(ctx: Parameters<typeof getSessionFromCtx>[0]) 
   }
 }
 
+/** Calls after which the caller's own impersonation sessions end. */
+const ENDS_OWN_IMPERSONATIONS = new Set([
+  "/change-password",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+]);
 /** Admin calls after which the target's impersonation sessions end, whatever their role now. */
 const ENDS_IMPERSONATIONS = new Set([
   "/admin/ban-user",
@@ -194,21 +200,30 @@ const MAY_END_IMPERSONATIONS = new Set(["/admin/set-role", "/admin/update-user"]
 /**
  * Better Auth ends sessions by user_id, and an impersonation session's user_id is the customer,
  * so every path that ends a user's access or credentials also ends the sessions they started as
- * someone else.
+ * someone else. The change itself has already happened, so a failure is logged and never fails
+ * the request or skips what follows it (the password notice).
  */
 async function endImpersonations(userId: string, onlyIfNotAdmin = false) {
-  const ended = await runtime.runPromise(
-    onlyIfNotAdmin ? endImpersonationsUnlessAdmin(userId) : endImpersonationsBy(userId),
-  );
-  if (ended > 0) {
-    logger.info({ event: "auth.impersonations_ended", unit: "log", user_id: userId, count: ended });
+  try {
+    const count = await runtime.runPromise(
+      onlyIfNotAdmin ? endImpersonationsUnlessAdmin(userId) : endImpersonationsBy(userId),
+    );
+    if (count === 0) return;
+    logger.info({ event: "auth.impersonations_ended", unit: "log", user_id: userId, count });
+  } catch (error) {
+    logger.error({
+      event: "auth.impersonations_end_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
   }
 }
 
-async function endImpersonationsAfter(path: string, body: unknown, returned: unknown) {
-  if (path === "/change-password") {
-    const id = (returned as { user?: { id?: unknown } }).user?.id;
-    if (typeof id === "string") await endImpersonations(id);
+/** Runs once the endpoint has succeeded. `callerId` is the user whose session made the call. */
+async function endImpersonationsAfter(path: string, body: unknown, callerId: string | undefined) {
+  if (ENDS_OWN_IMPERSONATIONS.has(path)) {
+    if (callerId) await endImpersonations(callerId);
     return;
   }
   const raw = (body as { userId?: unknown } | undefined)?.userId;
@@ -473,12 +488,6 @@ export const auth = betterAuth({
         await guardPasskeyDelete(ctx);
         return rememberRemovedPasskey(ctx);
       }
-      if (ctx.path === "/revoke-sessions" || ctx.path === "/revoke-other-sessions") {
-        // Before the endpoint, which deletes the session this hook would read the user from.
-        const current = await getSessionFromCtx(ctx);
-        if (current) await endImpersonations(current.user.id);
-        return;
-      }
       if (ADMIN_GUARDED.has(ctx.path)) {
         await guardAdminEndpoint(ctx);
         return;
@@ -542,7 +551,8 @@ export const auth = betterAuth({
       const returned = ctx.context.returned as
         { user?: { id: string; email: string }; message?: string } | undefined;
       if (!returned || isAPIError(returned)) return;
-      await endImpersonationsAfter(ctx.path, ctx.body, returned);
+      // The endpoint's middleware left the caller here; their session row may be gone by now.
+      await endImpersonationsAfter(ctx.path, ctx.body, ctx.context.session?.user.id);
       if (ctx.path === "/delete-user" && returned.message === "User deleted") {
         // The token path deletes inside a nested call whose cookie changes never reach the
         // response, so the browser would keep a dead session cookie.
