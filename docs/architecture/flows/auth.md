@@ -76,6 +76,7 @@ sequenceDiagram
   [`lib/welcome.ts`](../../../apps/web/lib/welcome.ts): from `afterEmailVerification` for email sign-ups, and from the
   user-create hook when the account is already verified (Google, GitHub) or verification is off. Invited users take
   the same paths. Signing in again queues nothing, and the queue welcomes a user once.
+- Ticking "Send me occasional product updates" queues an `email.newsletter-opt-in` job in the user-create hook.
 
 ## Email sign-in
 

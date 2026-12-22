@@ -170,6 +170,22 @@ so a finished or dead one is never repeated. An undelivered send is retried (up 
 with no mailer configured the job succeeds without sending. It logs `email.welcome_sent` (user id, plan, `delivered`;
 never the address or content).
 
+`email.newsletter-opt-in` ([`kinds/newsletter-opt-in.ts`](../../../packages/core/src/jobs/kinds/newsletter-opt-in.ts))
+sends the [product-updates](../email.md#product-updates-signup) confirmation mail to someone who ticked the box at
+sign-up. `requestProductUpdates` (`lib/newsletter.ts`) queues it with `enqueueNewsletterOptIn`, keyed
+`newsletter-opt-in:<userId>`; the next drain runs it through the `NewsletterGateway` service.
+
+- **Payload:** the user id, plus the time the mail was first made. The address is read when the job runs, so a changed
+  address gets the mail (its owner still has to confirm) and a deleted account gets none.
+- **Retried** (up to 5 attempts, 30 s backoff doubling): a failed opt-out lookup, a failed or timed-out send, a database
+  error. **Final without a mail:** the address opted out, is over its hourly cap or can't be mailed, the newsletter was
+  switched off since, or no provider is configured. The job succeeds and `newsletter.sign_up_opt_in` logs which.
+- **One mail per job:** the link's expiry is in the mail, and Resend matches a repeated key only with the same content.
+  So the job saves the time just before its first send, and retries in the next 24 hours (Resend's memory of a key)
+  rebuild the same mail under the same key, `job:<id>:<that time>`. The link's 48 hours count from that time. A conflict
+  goes dead, as for the welcome.
+- **Hourly cap:** only the first attempt counts, since all attempts make one mail.
+
 `billing.apply_event` ([`kinds/billing-apply.ts`](../../../packages/core/src/jobs/kinds/billing-apply.ts)) applies one
 stored Paddle webhook (`billing_events` row) to `billing_subscriptions`. The payload is the event row id only. It is
 enqueued in the same transaction that stores the event, with the idempotency key `billing:event:<id>`, and started with
@@ -227,7 +243,7 @@ deletes data past its retention period, each table in turn:
 
 Each delete repeats its predicate on the locked rows, so a row changed meanwhile (a reopened message, a job an admin
 re-ran) is kept. Deleting a finished job frees no idempotency key: keys only dedupe against live jobs, and an email's
-provider key is `job:<id>`, a random id never reused. The one reader of finished jobs is `enqueueWelcomeEmail`
+provider key starts with `job:<id>`, a random id never reused. The one reader of finished jobs is `enqueueWelcomeEmail`
 (welcome a user once ever), so `email.welcome` jobs stay while their user exists; account deletion nulls `user_id` and
 they go with the rest. The run's event has `counts` per table. A table whose purge fails (a batch past the statement
 timeout) doesn't stop the others: the run goes on, names the failed ones in `failed_tables`, and then fails so the
