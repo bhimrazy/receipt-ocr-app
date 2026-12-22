@@ -56,26 +56,53 @@ sequenceDiagram
   BA->>DB: insert user, account (hashed password)
   BA->>H: user.create.after
   H->>DB: ensurePersonalWorkspace: organization + owner member, one transaction
-  H->>DB: promote to admin if in ADMIN_EMAILS and verified
-  BA->>M: verification email with a link
-  BA-->>B: no session token
+  BA->>M: confirmation email with a link
+  H-->>B: sealed sign-up cookie (__Host-signup-proof), no session token
   B->>B: show "check your email"
   B->>BA: open link /api/auth/verify-email
-  BA->>DB: email_verified = true
+  alt this browser holds a sign-up cookie for the address
+    BA->>H: beforeEmailVerification: takeOverUnverified(sealed password hash, name)
+  else another browser or device
+    BA-->>B: redirect to /confirm-email (nothing written)
+    B->>H: choose a password (POST)
+    H->>BA: verifyEmail with the chosen password
+    BA->>H: beforeEmailVerification: takeOverUnverified(chosen password)
+  end
+  H->>DB: one transaction: strip sessions, sign-in methods, passkeys, 2FA; set password; email_verified = true
   BA->>H: afterEmailVerification: promote if in ADMIN_EMAILS
   BA->>DB: create session (hook sets active workspace)
-  BA-->>B: redirect to /sign-in, which forwards to /app
+  BA-->>B: redirect to the return page
 ```
 
 - The personal workspace is named "&lt;name&gt;'s Workspace", with the user id as slug
   ([`workspace.ts`](../../../packages/core/src/workspace.ts), [`workspace-name.ts`](../../../packages/core/src/workspace-name.ts)).
   If that hook fails, the next request self-heals it (see below).
-- Admin is granted only after verification, so registering someone else's address first gains nothing.
+- **The first confirmation hands the account to whoever controls the inbox.** Until then the row belongs to nobody:
+  `takeOverUnverified` ([`account-takeover.ts`](../../../packages/core/src/account-takeover.ts)) locks the row, checks
+  it is still unconfirmed, deletes every session, sign-in method, passkey, authenticator and pending token, then
+  writes the password and name and sets `email_verified`, all in one transaction. Only its result counts as success,
+  so two confirmations racing each other leave one winner.
+- **The sign-up cookie** ([`signup-proof.ts`](../../../apps/web/lib/signup-proof.ts)) holds the address, display name,
+  password hash and return page, encrypted with the auth secret, for 24 hours. It is set after every email sign-up,
+  new address or not, and after a correct password for an unconfirmed account, so the response looks the same either
+  way. A cookie for another address, an expired one or a tampered one counts as none. The confirmation clears it.
+- **`/confirm-email`** ([`app/confirm-email`](../../../apps/web/app/confirm-email)) is where a link opened elsewhere
+  lands. Opening it (a GET, as mail scanners do) writes nothing; only the form's POST confirms. It shows separate
+  screens for a used, an expired and a broken link. The display name there is the part of the address before the @.
+- Admin is granted only after the first confirmation, to the session that confirmed, so registering someone else's
+  address first gains nothing.
 - The auto sign-in after the link is skipped for a user with an authenticator app or a passkey
   (`refuseVerifyEmailSignInWithFactor` in [`lib/auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts),
   from `session.create.before`): the address is still confirmed, and the link lands on
   `/sign-in?verified=1`, where the factor is asked for.
-- Without verification required (local dev, CI), sign-up returns a session at once.
+- **A repeat sign-up** looks the same as a new one. An unconfirmed address gets a fresh confirmation link; a confirmed
+  one gets "you already have an account" with a sign-in link, under its own per-address cap
+  (`account-exists` in [`email-limits.ts`](../../../apps/web/lib/email-limits.ts)).
+- **A password reset** on an unconfirmed account confirms it through the same `takeOverUnverified`, since the reset
+  link proves the inbox.
+- The sign-up email and the new-address email of an email change are different templates: the second says an existing
+  account asked to move to this address.
+- Without verification required (local dev, CI), sign-up returns a session at once and none of the above applies.
 - The welcome email is an `email.welcome` job ([jobs](jobs.md#other-job-kinds)), queued by `queueWelcomeEmail` in
   [`lib/welcome.ts`](../../../apps/web/lib/welcome.ts): from `afterEmailVerification` for email sign-ups, and from the
   user-create hook when the account is already verified (Google, GitHub) or verification is off. Invited users take
@@ -86,7 +113,9 @@ sequenceDiagram
 [`components/auth/credentials-form.tsx`](../../../apps/web/components/auth/credentials-form.tsx) calls
 `signIn.email`. On success Better Auth sets the session cookie and the form navigates to the `redirect` target, which
 [`lib/redirect.ts`](../../../apps/web/lib/redirect.ts) restricts to same-origin paths. If the address is not verified,
-Better Auth answers `EMAIL_NOT_VERIFIED` and sends a fresh link (`sendOnSignIn`); the form shows "check your email".
+Better Auth answers `EMAIL_NOT_VERIFIED` (only after the right password) and sends a fresh link (`sendOnSignIn`); the
+form shows "check your email" and the browser gets the sign-up cookie, so the link opened there signs in with that
+password.
 
 ## Google or GitHub sign-in
 
@@ -113,6 +142,14 @@ sequenceDiagram
 An OAuth profile can arrive already verified, so the bootstrap-admin check also runs in the create hook. A provider
 account that isn't linked yet never joins an existing user here: if the address already has an account the callback
 redirects to `/sign-in?error=account_not_linked` (see [Sign-in methods](#sign-in-methods)).
+
+With verification required, the provider must report the address as confirmed. If it doesn't, the callback creates
+nothing (no user, session or email) and lands on `/sign-in?error=email_not_verified`, with the same answer whether or
+not an account exists. If the address belongs to an email sign-up that was never confirmed and never used (only a
+password, no session, no passkey), that row is deleted and the provider sign-in registers fresh
+(`replaceUnusedUnverified` in [`lib/auth.ts`](../../../apps/web/lib/auth.ts)); any other unconfirmed row is left alone
+and the sign-in gets `account_not_linked`. Both notices are in
+[`sign-in-notices.tsx`](../../../apps/web/components/auth/sign-in-notices.tsx).
 
 ## Every request after sign-in
 
