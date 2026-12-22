@@ -110,6 +110,7 @@ function setup(
       return secrets;
     },
     appUrl: "https://app.example",
+    enabled: () => true,
     sendConfirmation: (input) => {
       calls.mail!.push(input);
       return Effect.succeed(options.gateway ?? "ok");
