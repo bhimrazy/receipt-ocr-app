@@ -71,6 +71,10 @@ sequenceDiagram
   ([`workspace.ts`](../../../packages/core/src/workspace.ts), [`workspace-name.ts`](../../../packages/core/src/workspace-name.ts)).
   If that hook fails, the next request self-heals it (see below).
 - Admin is granted only after verification, so registering someone else's address first gains nothing.
+- The auto sign-in after the link is skipped for a user with an authenticator app or a passkey
+  (`refuseVerifyEmailSignInWithFactor` in [`lib/auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts),
+  from `session.create.before`): the address is still confirmed, and the link lands on
+  `/sign-in?verified=1`, where the factor is asked for.
 - Without verification required (local dev, CI), sign-up returns a session at once.
 - The welcome email is an `email.welcome` job ([jobs](jobs.md#other-job-kinds)), queued by `queueWelcomeEmail` in
   [`lib/welcome.ts`](../../../apps/web/lib/welcome.ts): from `afterEmailVerification` for email sign-ups, and from the
@@ -106,7 +110,9 @@ sequenceDiagram
   BA-->>B: redirect to callbackURL, or /sign-in?error=CODE on failure
 ```
 
-An OAuth profile can arrive already verified, so the bootstrap-admin check also runs in the create hook.
+An OAuth profile can arrive already verified, so the bootstrap-admin check also runs in the create hook. A provider
+account that isn't linked yet never joins an existing user here: if the address already has an account the callback
+redirects to `/sign-in?error=account_not_linked` (see [Sign-in methods](#sign-in-methods)).
 
 ## Every request after sign-in
 
@@ -271,10 +277,12 @@ sequenceDiagram
   end
 ```
 
-- **Linking rules** (`accountLinking`, written out in `lib/auth-accounts.ts`): the provider must report the account's
-  own address, verified; no trusted providers; different addresses are refused (`email_does_not_match`). So a stolen
-  session can't attach the thief's Google or GitHub, and connecting needs no step-up: owning that address already
-  allows a password reset. The same rule covers Better Auth linking at sign-in, which also sends the notice.
+- **Linking rules** (`accountLinking`, written out in `lib/auth-accounts.ts`): Google or GitHub is connected only
+  here, from a signed-in session (`disableImplicitLinking`). The provider must report the account's own address,
+  verified; no trusted providers; different addresses are refused (`email_does_not_match`). So a stolen session
+  can't attach the thief's Google or GitHub. A Google or GitHub sign-in whose address already has an account is
+  refused with `?error=account_not_linked` instead of linked, because that link would sign in without the
+  account's second factor; the sign-in page says to sign in the usual way and connect the provider here.
 - **Disconnect** (`/unlink-account`) needs a step-up (`account.unlink`), then `guardUnlink` in `hooks.before`
   refuses with `400 LAST_SIGN_IN_METHOD` if nothing would be left: a password, a configured provider or a passkey.
   Better Auth's own last-account check ignores passkeys, so `allowUnlinkingAll` is on and this guard replaces it.

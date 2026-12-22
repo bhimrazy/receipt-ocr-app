@@ -61,6 +61,7 @@ import {
   twoFactorUserUpdated,
 } from "./auth-two-factor";
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
+import { refuseVerifyEmailSignInWithFactor } from "./auth-verify-email";
 import { nameOnCreate, nameOnUpdate } from "./display-name";
 import { ADMIN_ROLES } from "./step-up-paths";
 import {
@@ -620,6 +621,7 @@ export const auth = betterAuth({
     session: {
       create: {
         before: async (session, ctx) => {
+          await refuseVerifyEmailSignInWithFactor(db, session.userId, ctx);
           // Default the active organization to the user's personal workspace
           // (their first membership) so org-scoped APIs work immediately.
           const [membership] = await db

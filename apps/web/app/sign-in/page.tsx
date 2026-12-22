@@ -21,10 +21,11 @@ export default async function SignInPage({
   searchParams: Promise<{
     redirect?: string | string[];
     reset?: string | string[];
+    verified?: string | string[];
     error?: string | string[];
   }>;
 }) {
-  const { redirect, reset, error } = await searchParams;
+  const { redirect, reset, verified, error } = await searchParams;
   const redirectTo = safeRedirect(redirect);
 
   // Nothing to do here if you're already signed in.
@@ -46,13 +47,18 @@ export default async function SignInPage({
                   kind: "success",
                   message: "Password updated. Sign in with your new password.",
                 } as const)
-              : redirectTo.startsWith("/accept-invitation/")
+              : verified
                 ? ({
-                    kind: "info",
-                    message:
-                      "Sign in to accept your invitation. No account yet? Create one with the email address the invitation was sent to.",
+                    kind: "success",
+                    message: "Email confirmed. Sign in to continue.",
                   } as const)
-                : undefined
+                : redirectTo.startsWith("/accept-invitation/")
+                  ? ({
+                      kind: "info",
+                      message:
+                        "Sign in to accept your invitation. No account yet? Create one with the email address the invitation was sent to.",
+                    } as const)
+                  : undefined
           }
           providers={providers}
           redirectTo={redirectTo}
