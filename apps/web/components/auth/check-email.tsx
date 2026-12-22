@@ -2,13 +2,15 @@
 
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Loader2, MailCheck } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { isStandaloneDisplay } from "@/lib/display-mode";
-import { AuthError, AuthMessage } from "./auth-field";
+import { cn } from "@receipt-ocr/ui/lib/utils";
+import { AuthError, AuthMessage, authFooterClass, authLinkClass } from "./auth-field";
 import { FocusHeading } from "./focus-heading";
 
 const RESEND_COOLDOWN_SECONDS = 30;
@@ -22,12 +24,15 @@ export function CheckEmail({
   email,
   reason,
   callbackURL,
+  redirectTo,
   onBack,
 }: {
   email: string;
   reason: "sign-up" | "sign-in";
   /** Where the confirmation link sends the user, already signed in. */
   callbackURL: string;
+  /** Where to go if the link is opened in another tab of this browser. */
+  redirectTo: string;
   onBack: () => void;
 }) {
   const turnstile = useTurnstile();
@@ -37,6 +42,17 @@ export function CheckEmail({
   const [error, setError] = useState<string | null>(null);
   // The link opens in the browser, not in the installed app, which stays signed out.
   const standalone = useSyncExternalStore(noopSubscribe, isStandaloneDisplay, () => false);
+
+  // A link opened in another tab signs this browser in; pick that up when the user comes back.
+  useEffect(() => {
+    async function onVisible() {
+      if (document.visibilityState !== "visible") return;
+      const { data } = await settle(authClient.getSession());
+      if (data?.session) window.location.assign(redirectTo);
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [redirectTo]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -74,8 +90,9 @@ export function CheckEmail({
         actions={
           <>
             <Button
-              className="h-11 w-full"
+              className="h-11 w-full data-disabled:opacity-50"
               disabled={sending || cooldown > 0}
+              focusableWhenDisabled
               aria-busy={turnstile.pending}
               onClick={resend}
               variant="outline"
@@ -85,10 +102,10 @@ export function CheckEmail({
               ) : null}
               {cooldown > 0 ? (
                 <span>
-                  Send the link again in <span className="font-mono tabular-nums">{cooldown}s</span>
+                  Send a new email in <span className="font-mono tabular-nums">{cooldown}s</span>
                 </span>
               ) : (
-                "Send the link again"
+                "Send a new email"
               )}
             </Button>
             <Button className="h-11 w-full" onClick={onBack} variant="ghost">
@@ -100,22 +117,35 @@ export function CheckEmail({
         title={reason === "sign-up" ? "Confirm your email" : "Confirm your email first"}
       >
         <p role="status">
-          {reason === "sign-up"
-            ? "We sent a confirmation link to "
-            : "We sent a new confirmation link to "}
-          <span className="break-all font-medium text-foreground">{email}</span>. Open it to{" "}
-          {reason === "sign-up" ? "finish creating your account" : "sign in"}.
+          {reason === "sign-up" ? "We sent a link to " : "We sent a new link to "}
+          <span className="break-all font-medium text-foreground">{email}</span>.
+          {standalone
+            ? " The link opens in your browser. Finish there, then come back here and sign in."
+            : " Open it in this browser and you'll be signed in. On another device, you'll choose a password first."}
         </p>
-        <p>The link expires in 1 hour. If you can&apos;t find the email, check your spam folder.</p>
-        {standalone ? <p>After confirming, come back here and sign in.</p> : null}
+        <p>The link works for 1 hour. If you can&apos;t find the email, check your spam folder.</p>
         {resent && !error ? (
-          <p className="text-primary" role="status">
-            We sent another link.
+          <p className="text-muted-foreground" role="status">
+            If a new email doesn&apos;t arrive in a few minutes, use the last one we sent.
           </p>
         ) : null}
         <Turnstile controller={turnstile} />
         {error ? <AuthError>{error}</AuthError> : null}
       </AuthMessage>
+      {reason === "sign-up" ? (
+        <p className={authFooterClass}>
+          Already have an account?{" "}
+          <Link
+            className={cn(
+              authLinkClass,
+              "inline-flex min-h-11 min-w-11 items-center justify-center",
+            )}
+            href={callbackURL}
+          >
+            Sign in
+          </Link>
+        </p>
+      ) : null}
     </FocusHeading>
   );
 }
