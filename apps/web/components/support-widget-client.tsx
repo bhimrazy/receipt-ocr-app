@@ -6,7 +6,9 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { BrandMark } from "@/components/brand";
+import { useSupportNudge } from "@/components/use-support-nudge";
 import { useHoldBottom } from "@/lib/bottom-slot";
+import { recordClosed } from "@/lib/support-nudge";
 import {
   SUPPORT_OPEN_EVENT,
   type SupportOpenDetail,
@@ -29,7 +31,7 @@ const QUIET_IN_APP = new Set(["/app/upload"]);
  * Opens only when the visitor asks (the launcher, the menus' Help and feedback, Report a problem);
  * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on the Scan
  * page, and at every width while a receipt selection bar shows. With `hideOver`, the closed launcher hides below `lg`
- * while the element with that id is on screen.
+ * while the element with that id is on screen. Off the app, a few public pages get a rare nudge line beside it.
  */
 export function SupportWidgetClient({
   email,
@@ -57,6 +59,7 @@ export function SupportWidgetClient({
   useHoldBottom("support", open);
 
   const openWidget = useCallback((detail: SupportOpenDetail = {}) => {
+    recordClosed();
     if (detail.topic) setTopic(detail.topic);
     setReceiptId(detail.receiptId);
     returnFocusRef.current =
@@ -102,6 +105,34 @@ export function SupportWidgetClient({
   }, [hideOver]);
   const hidden = over && !open;
 
+  const busyRef = useRef(true);
+  useEffect(() => {
+    busyRef.current = open || hidden;
+  }, [open, hidden]);
+  const busy = useCallback(() => busyRef.current, []);
+  const { nudge, noteRef, hide: hideNudge } = useSupportNudge(pathname, !inApp, busy);
+  useEffect(() => {
+    if (open || hidden) hideNudge();
+  }, [open, hidden, hideNudge]);
+
+  const dismissNudge = useCallback(() => {
+    // Focus was on the note's X; put it somewhere that still exists.
+    if (noteRef.current?.contains(document.activeElement)) launcherRef.current?.focus();
+    recordClosed();
+    hideNudge();
+  }, [noteRef, hideNudge]);
+
+  useEffect(() => {
+    if (!nudge) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (noteRef.current?.contains(document.activeElement)) dismissNudge();
+      else hideNudge();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [nudge, noteRef, dismissNudge, hideNudge]);
+
   useEffect(() => {
     const onOpen = (event: Event) => openWidget((event as CustomEvent<SupportOpenDetail>).detail);
     window.addEventListener(SUPPORT_OPEN_EVENT, onOpen);
@@ -141,6 +172,41 @@ export function SupportWidgetClient({
             topic={topic}
           />
         ) : null
+      ) : null}
+
+      {inApp ? null : (
+        // Announces only the line, once; the note's buttons stay out of it.
+        <p aria-live="polite" className="sr-only">
+          {nudge?.line ?? ""}
+        </p>
+      )}
+      {nudge ? (
+        <div
+          ref={noteRef}
+          data-slot="support-nudge"
+          className="relative flex w-max max-w-[min(16rem,calc(100vw-2rem))] items-start rounded-xl bg-card text-card-foreground shadow-2xl shadow-black/50 light:shadow-float ring-1 ring-hairline motion-safe:animate-fade-up"
+        >
+          <button
+            type="button"
+            onClick={() => openWidget({ topic: nudge.topic, returnFocus: launcherRef.current })}
+            className="min-h-10 min-w-0 rounded-xl py-2.5 pl-3.5 text-left text-sm leading-snug text-pretty transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+          >
+            {nudge.line}
+          </button>
+          <button
+            type="button"
+            onClick={dismissNudge}
+            aria-label="Dismiss"
+            className="m-1 flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+          {/* Points at the launcher's centre. */}
+          <span
+            aria-hidden
+            className="absolute right-4 -bottom-1.5 size-3 rotate-45 bg-card shadow-[1px_1px_0_0_var(--hairline)] sm:right-[1.125rem]"
+          />
+        </div>
       ) : null}
 
       <button
