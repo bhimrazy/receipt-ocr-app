@@ -211,8 +211,10 @@ async function endImpersonationsAfter(path: string, body: unknown, returned: unk
     if (typeof id === "string") await endImpersonations(id);
     return;
   }
-  const userId = (body as { userId?: unknown } | undefined)?.userId;
-  if (typeof userId !== "string") return;
+  const raw = (body as { userId?: unknown } | undefined)?.userId;
+  if (raw === undefined || raw === null) return;
+  // The endpoints coerce the id to a string (z.coerce.string), and hooks see the raw body.
+  const userId = String(raw);
   if (ENDS_IMPERSONATIONS.has(path)) await endImpersonations(userId);
   else if (MAY_END_IMPERSONATIONS.has(path)) await endImpersonations(userId, true);
 }

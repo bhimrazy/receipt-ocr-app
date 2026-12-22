@@ -185,6 +185,23 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
           body: { userId: t.id, newPassword: `${password}-admin` },
         }),
     ],
+    [
+      "admin revoke with an id the endpoint coerces",
+      "admin",
+      (t) => call(actor.cookie, "/admin/revoke-user-sessions", { userId: [t.id] }),
+    ],
+    [
+      "account deletion",
+      "user",
+      async (t) => {
+        sent.length = 0;
+        expect((await call(t.cookie, "/delete-user", {})).status).toBe(200);
+        const link = sent.at(-1)?.text.match(/https?:\/\/\S+/)?.[0];
+        const token = link?.match(/token=([^&#\s]+)/)?.[1];
+        expect(token).toBeTruthy();
+        return call(t.cookie, "/delete-user", { token });
+      },
+    ],
     ["sign out everywhere", "admin", (t) => call(t.cookie, "/revoke-sessions", {})],
     ["sign out other devices", "admin", (t) => call(t.cookie, "/revoke-other-sessions", {})],
     [
