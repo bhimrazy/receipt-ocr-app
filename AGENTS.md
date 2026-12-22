@@ -13,7 +13,8 @@ This repo is a Bun/Turborepo Receipt OCR MVP.
 - `packages/core`: Effect TS services and receipt processing workflow.
 - `packages/vision`: pure capture image maths (quad geometry, warp, receipt-edge detection) and receipt layout over
   OCR lines (amount parsing, `segmentReceipt`); no DOM, no dependencies.
-- `packages/ocr-local`: on-device OCR (PP-OCR-family models on onnxruntime-web, one WASM thread, in a worker); never calls the server.
+- `packages/ocr-local`: on-device models on onnxruntime-web (one WASM thread, in workers): PP-OCR-family OCR and the
+  camera's receipt-corner model (DocCornerNet); never calls the server.
 
 Tests: in each package and in `apps/web`, `tests/` mirrors `src/` (`apps/web` has no `src`: `lib/x.ts` is tested by `tests/lib/x.test.ts`). Playwright specs stay in `apps/web/e2e`.
 

@@ -38,7 +38,7 @@ export function startBackgroundChecks<P extends { id: string }, B extends Closab
   /** Decodes a small copy; a throw leaves that photo unchecked. */
   load: (photo: P) => Promise<B>;
   /** Checks one photo's bitmap and stores the result; a throw leaves that photo unchecked. */
-  check: (photo: P, bitmap: B) => void;
+  check: (photo: P, bitmap: B) => unknown;
 }): () => void {
   let cancelled = false;
   let cancelIdle = () => {};
@@ -60,7 +60,7 @@ export function startBackgroundChecks<P extends { id: string }, B extends Closab
         bitmap = await load(photo);
         await idle();
         if (cancelled || hasCheck(photo.id)) continue;
-        check(photo, bitmap);
+        await check(photo, bitmap);
       } catch {
         // No check for this photo: it simply gets no mark.
       } finally {

@@ -136,10 +136,12 @@ describe("public/sw.js", () => {
     }
   });
 
-  it("only ever responds to the share POST, navigations and its precached files", () => {
+  it("only ever responds to the share POST, navigations, its precached files and the model files", () => {
     // Guards the privacy rule: any new respondWith or cache.put needs a deliberate test change.
-    expect(sw.match(/respondWith\(/g)).toHaveLength(3);
-    expect(sw.match(/cache\.put\(/g)).toHaveLength(1);
+    expect(sw.match(/respondWith\(/g)).toHaveLength(4);
+    expect(sw.match(/cache\.put\(/g)).toHaveLength(2);
+    // The model cache holds only listed model files and the runtime binary (sw-models.test.ts).
+    expect(sw).toContain("MODEL_FILES.includes(pathname) || ORT_WASM.test(pathname)");
     expect(sw).toContain(
       'const PRECACHE = [OFFLINE_URL, "/offline.js", "/icon.svg", "/icons/icon-192.png"];',
     );

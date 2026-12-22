@@ -1,8 +1,6 @@
-import { detectQuad, type Detection } from "@receipt-ocr/vision";
-
-/** Runs `detectQuad` on a frame the page already shrank to the detector's size. */
-export type OutlineRequest = { bitmap: ImageBitmap };
-export type OutlineReply = Detection | null;
+import type { Pixels } from "@receipt-ocr/vision";
+import type { OutlineReply, OutlineRequest } from "./outline-protocol";
+import { createOutlineWorker } from "./outline-worker-core";
 
 // The app's tsconfig has the DOM lib, not the worker one; this is the part of the worker scope used.
 const scope = self as unknown as {
@@ -10,20 +8,27 @@ const scope = self as unknown as {
   onmessage: ((event: MessageEvent<OutlineRequest>) => void) | null;
 };
 
-scope.onmessage = (event) => {
-  const { bitmap } = event.data;
-  let reply: OutlineReply = null;
-  try {
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (ctx) {
-      ctx.drawImage(bitmap, 0, 0);
-      reply = detectQuad(ctx.getImageData(0, 0, canvas.width, canvas.height));
-    }
-  } catch {
-    // No outline this check; the page asks again on the next tick.
-  } finally {
-    bitmap.close();
-  }
-  scope.postMessage(reply);
+const canvases = new Map<string, OffscreenCanvas>();
+
+function readPixels(bitmap: ImageBitmap, width: number, height: number): Pixels | null {
+  const key = `${width}x${height}`;
+  let canvas = canvases.get(key);
+  if (!canvas) canvases.set(key, (canvas = new OffscreenCanvas(width, height)));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  return ctx.getImageData(0, 0, width, height);
+}
+
+const outline = createOutlineWorker<ImageBitmap>({
+  // A separate chunk, so the classical checks never wait for ONNX Runtime to download.
+  loadModel: () =>
+    import("@receipt-ocr/ocr-local/corners-runtime").then(({ loadCornerModel }) =>
+      loadCornerModel(),
+    ),
+  readPixels,
+});
+
+scope.onmessage = async (event) => {
+  scope.postMessage(await outline.handle(event.data));
 };

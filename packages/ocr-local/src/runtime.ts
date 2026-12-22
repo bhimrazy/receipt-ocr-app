@@ -8,6 +8,7 @@ import { checkDetectorOutput, checkRecogniserOutput, fetchBytes, fetchVerified }
 import type { ModelDescriptor } from "./models";
 import { FIRST_VISIT_BYTES, ORT_WASM_BYTES } from "./payload";
 import type { Engine } from "./pipeline";
+import { ortWasmUrl } from "./wasm-url";
 import { CtcDecoder } from "./post/ctc";
 
 export type LoadedModel = { engine: Engine; decoder: CtcDecoder };
@@ -19,7 +20,7 @@ export type OnProgress = (loaded: number, total: number) => void;
  * The runtime ONNX Runtime's bundle would fetch itself, at the URL the bundler emitted for the
  * pinned package (the same file, so one copy is emitted). Fetching it here gives download progress.
  */
-const WASM_URL = new URL("onnxruntime-web/ort-wasm-simd-threaded.wasm", import.meta.url);
+const WASM_URL = ortWasmUrl();
 
 let runtimeReady = false;
 

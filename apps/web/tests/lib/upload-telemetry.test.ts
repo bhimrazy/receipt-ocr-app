@@ -109,6 +109,44 @@ describe("crop telemetry", () => {
     expect(readUploadInfo(formWith({ ...full, crop_seen: "yes" })).crop).toBeUndefined();
   });
 
+  it("carries which detector set the level, and drops one outside the list", () => {
+    const form = new FormData();
+    setUploadInfo(form, {
+      ...encoded,
+      crop: { outcome: "kept", level: "apply", seen: false, detector: "model" },
+    });
+    expect(readUploadInfo(form).crop?.detector).toBe("model");
+    expect(readUploadInfo(formWith({ ...full, crop_detector: "classical" })).crop?.detector).toBe(
+      "classical",
+    );
+    const odd = readUploadInfo(formWith({ ...full, crop_detector: "0.2,0.1" })).crop;
+    expect(odd).toBeDefined();
+    expect(odd).not.toHaveProperty("detector");
+  });
+
+  it("carries why the model had no part, from a fixed list only", () => {
+    const form = new FormData();
+    setUploadInfo(form, {
+      ...encoded,
+      crop: {
+        outcome: "kept",
+        level: "suggest",
+        seen: true,
+        detector: "classical",
+        fallback: "desktop",
+      },
+    });
+    expect(readUploadInfo(form).crop).toMatchObject({ detector: "classical", fallback: "desktop" });
+    for (const fallback of ["not_loaded", "failed", "unsupported", "save_data", "desktop"]) {
+      expect(readUploadInfo(formWith({ ...full, crop_fallback: fallback })).crop?.fallback).toBe(
+        fallback,
+      );
+    }
+    expect(
+      readUploadInfo(formWith({ ...full, crop_fallback: "oom at 0x1f" })).crop,
+    ).not.toHaveProperty("fallback");
+  });
+
   it("drops the crop when a required half is absent, as from an old client", () => {
     for (const missing of ["crop_outcome", "crop_level", "crop_seen"]) {
       const rest: Record<string, string> = { ...full };
