@@ -56,3 +56,6 @@ export function useBottomHeld(occupant: BottomOccupant): boolean {
     () => false,
   );
 }
+
+/** The same, read once outside React. */
+export const isBottomHeld = (occupant: BottomOccupant): boolean => held.has(occupant);
