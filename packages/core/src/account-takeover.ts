@@ -1,5 +1,17 @@
-import { account, and, eq, passkey, session, twoFactor, user, verification } from "@receipt-ocr/db";
+import {
+  account,
+  and,
+  eq,
+  passkey,
+  session,
+  sql,
+  twoFactor,
+  user,
+  verification,
+} from "@receipt-ocr/db";
+import { Effect } from "effect";
 import { transact } from "./audit";
+import { Db } from "./services";
 
 export interface TakeOverInput {
   userId: string;
@@ -70,3 +82,40 @@ export const takeOverUnverified = (input: TakeOverInput) =>
       .where(eq(user.id, row.id));
     return true;
   });
+
+/** The account a confirmation link names (its id and address), confirmed or not. */
+export const findAccountForLink = (userId: string, email: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use(async (db) => {
+      const [row] = await db
+        .select({ email: user.email, emailVerified: user.emailVerified })
+        .from(user)
+        .where(and(eq(user.id, userId), eq(user.email, email)))
+        .limit(1);
+      return row ?? null;
+    }),
+  );
+
+/**
+ * An unconfirmed account a provider-confirmed Google or GitHub sign-in may replace: nothing but a
+ * password on it and no session, so nobody has used it. Null otherwise.
+ */
+export const findReplaceableUnverified = (email: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use(async (db) => {
+      const [row] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(
+          and(
+            eq(user.email, email),
+            eq(user.emailVerified, false),
+            sql`not exists (select 1 from ${account} a where a.user_id = ${user.id} and a.provider_id <> 'credential')`,
+            sql`not exists (select 1 from ${session} s where s.user_id = ${user.id})`,
+            sql`not exists (select 1 from ${passkey} p where p.user_id = ${user.id})`,
+          ),
+        )
+        .limit(1);
+      return row?.id ?? null;
+    }),
+  );
