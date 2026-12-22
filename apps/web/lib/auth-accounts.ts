@@ -52,6 +52,28 @@ export const accountLinking = {
   allowUnlinkingAll: true,
 };
 
+/**
+ * Better Auth's `socialProviders`. `requireEmailVerification` is per provider: without it, an
+ * address Google or GitHub reports as unconfirmed gets a session at once, which
+ * `emailAndPassword.requireEmailVerification` does not cover.
+ */
+export function socialProviderOptions(
+  providers: Partial<Record<SocialProviderId, { clientId: string; clientSecret: string }>>,
+  requireEmailVerification: boolean,
+) {
+  return Object.fromEntries(
+    SOCIAL_PROVIDERS.flatMap((id) => {
+      const credentials = providers[id];
+      return credentials ? [[id, { ...credentials, requireEmailVerification }]] : [];
+    }),
+  ) as Partial<
+    Record<
+      SocialProviderId,
+      { clientId: string; clientSecret: string; requireEmailVerification: boolean }
+    >
+  >;
+}
+
 /** In `hooks.before` for /unlink-account, after the step-up gate: never remove the last way in. */
 export async function guardUnlink(ctx: HookContext) {
   const accountId = (ctx.body as { accountId?: unknown } | undefined)?.accountId;

@@ -44,6 +44,7 @@ import {
   guardPasskeyDelete,
   guardUnlink,
   PROVIDER_TOKEN_PATHS,
+  socialProviderOptions,
   withoutProviderTokens,
 } from "./auth-accounts";
 import {
@@ -366,10 +367,7 @@ export const auth = betterAuth({
       if (!isEmailChangeVerification(request)) await queueWelcomeEmail(user.id);
     },
   },
-  socialProviders: {
-    ...(authEnv.google ? { google: authEnv.google } : {}),
-    ...(authEnv.github ? { github: authEnv.github } : {}),
-  },
+  socialProviders: socialProviderOptions(authEnv, requireEmailVerification),
   rateLimit: {
     enabled: true,
     // Memory storage resets per serverless instance; the database keeps

@@ -623,6 +623,39 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     await db.delete(user).where(eq(user.id, owner.id));
   });
 
+  it("gives no session to a Google or GitHub address the provider reports as unconfirmed", async () => {
+    const { handleOAuthUserInfo } = await import("better-auth/oauth2");
+    const context = await auth.$context;
+    // CI configures no provider; the entry carries the flag `socialProviderOptions` sets.
+    const ctx = {
+      context: {
+        ...context,
+        socialProviders: [{ id: "github", options: { requireEmailVerification: true } }],
+      },
+    } as never;
+    const providerEmail = `${tag}-gh-unverified@example.com`;
+    const result = await handleOAuthUserInfo(ctx, {
+      userInfo: {
+        id: `${tag}-gh`,
+        email: providerEmail,
+        name: "Unconfirmed",
+        emailVerified: false,
+      },
+      account: { providerId: "github", accountId: `${tag}-gh` },
+      callbackURL: "/app",
+    });
+    const [row] = await db
+      .select({ id: user.id, emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.email, providerEmail));
+    const sessions = row ? await db.select().from(session).where(eq(session.userId, row.id)) : [];
+    if (row) await db.delete(user).where(eq(user.id, row.id));
+    expect(result.error).toBe("email_not_verified");
+    expect(result.data).toBeNull();
+    expect(row?.emailVerified).toBe(false);
+    expect(sessions).toHaveLength(0);
+  });
+
   it("a confirmation link signs in a user without a second factor, but not one with TOTP", async () => {
     const { createEmailVerificationToken } = await import("better-auth/api");
     const { secret } = await auth.$context;

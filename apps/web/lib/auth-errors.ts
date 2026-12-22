@@ -56,6 +56,9 @@ const callbackMessages: Record<string, string> = {
   INVALID_TOKEN:
     "This confirmation link is not valid or was already used. Sign in to get a new one.",
   TOKEN_EXPIRED: "This confirmation link has expired. Sign in and we'll email you a new one.",
+  // Google or GitHub reported the address as unconfirmed; Better Auth has emailed a link.
+  EMAIL_NOT_VERIFIED:
+    "Confirm your email address first. We've emailed you a link: open it, then sign in again.",
 };
 
 const RATE_LIMITED = "Too many attempts. Wait 1 minute and try again.";
