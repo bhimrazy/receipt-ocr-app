@@ -27,6 +27,8 @@ import {
   twoFactorDisabledEmail,
   twoFactorEnabledEmail,
   verificationEmail,
+  signUpConfirmationEmail,
+  accountExistsEmail,
   welcomeEmail,
   type EmailContent,
   type EmailContext,
@@ -56,6 +58,14 @@ const cases: Record<
   verification: {
     make: (ctx) => verificationEmail(ctx, { url, expiresInSeconds: hour }),
     input: { url, expiry: "1 hour" },
+  },
+  signUpConfirmation: {
+    make: (ctx) => signUpConfirmationEmail(ctx, { url, expiresInSeconds: hour }),
+    input: { url, expiry: "1 hour" },
+  },
+  accountExists: {
+    make: (ctx) => accountExistsEmail(ctx, { url: "https://app.example/sign-in" }),
+    input: { url: "https://app.example/sign-in" },
   },
   passwordReset: {
     make: (ctx) => passwordResetEmail(ctx, { url, expiresInSeconds: hour }),
