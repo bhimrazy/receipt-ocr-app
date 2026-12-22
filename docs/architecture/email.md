@@ -67,20 +67,26 @@ unsubscribe purpose, which older configured secrets still verify. Rotating the s
 are in flight (the page says to sign up again) and leaves unsubscribe links working. The links open a page and only a
 button press acts, so mail scanners that prefetch links change nothing.
 
-**Opt-outs** live on the Resend contact, not in our database. Unsubscribing marks the contact unsubscribed, and creates
-one marked unsubscribed when the address never joined. `on_device` must not end product updates, so for an existing
-contact it removes the segment and sets the contact property `on_device_opt_out` (defined in Resend on first use). A
-contact that is unsubscribed counts as opted out of both lists, because Resend would skip it in any Broadcast.
+**Opt-outs** live on the Resend contact, not in our database; an address with no contact gets one in no segment. Leaving
+product updates marks the contact unsubscribed. Leaving `on_device` must not end product updates, so it takes the contact
+out of that segment and sets the contact property `on_device_opt_out` to `yes` (defined in Resend on first use), and the
+contact stays subscribed. A contact that is unsubscribed counts as opted out of both lists, because Resend would skip it
+in any Broadcast.
 
 - **Before any confirmation mail** the service looks the contact up. An opted-out address is sent nothing, and neither is
   any address while the lookup fails, so a sending-only API key sends no confirmation mail. The lookup runs after the
-  per-address cap: at most two an hour for an address, under Resend's team-wide 10 requests a second.
+  per-address cap: at most two an hour for an address, under Resend's team-wide 10 requests a second. Each contact call
+  and the send give up after 5 seconds and count as failed.
 - **A confirm link** looks the contact up again, so one older than the opt-out adds nobody and its page says so.
-- **The answer is the same for every address**, and the request takes at least `REQUEST_FLOOR_MS`, so a skipped send
-  isn't visible as a faster reply.
+- **The public form's answer is the same for every address**, and the request takes at least `REQUEST_FLOOR_MS`, so a
+  skipped send isn't visible as a faster reply. The sign-up box uses `startNewsletterOptIn`, which has no minimum time.
 - **Joining again.** The form can't tell the owner of an address from anyone else, so it stays silent. The owner writes
   to support (the page after unsubscribing links it). The contact form doesn't prove who wrote, so reply to the address
-  and wait for an answer, then delete the contact in Resend; the form works for it again.
+  and wait for an answer. Then open the contact in Resend, and the form works for that list again:
+  - Product updates: delete the contact. That erases every opt-out it holds and takes it off every list, so if
+    `on_device_opt_out` was `yes`, add the contact back with only that property.
+  - `on_device`: clear `on_device_opt_out` and leave the contact. If the contact is also marked unsubscribed, the address
+    left product updates too, and that still blocks both lists.
 
 There are two lists, each a Resend segment with its own confirmation mail: `product_updates`
 (`RESEND_NEWSLETTER_SEGMENT_ID`) and `on_device`, the "Email me if you build it" opt-in under the pricing page question

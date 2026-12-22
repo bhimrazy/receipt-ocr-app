@@ -4,7 +4,7 @@ import { hitRateLimit } from "./workspace";
 
 /**
  * Product-updates signup with double opt-in and no table of our own. A signed, expiring token in
- * the confirmation mail carries the address; nothing is stored until a link in it is used, and
+ * the confirmation mail carries the address; it is stored nowhere until a link in it is used, and
  * then only in the Resend contact list. Unsubscribe links carry a signed token with no expiry, so
  * old mail keeps working.
  */
@@ -13,7 +13,7 @@ export const CONFIRM_TTL_SECONDS = 48 * 60 * 60;
 /** Confirmation mails one address may be sent per hour, however many IPs ask. */
 export const CONFIRM_MAILS_PER_HOUR = 2;
 /**
- * A signup request takes at least this long: longer than an opt-out lookup and a send usually
+ * A public signup request takes at least this long: longer than an opt-out lookup and a send usually
  * take, so the response time doesn't show whether a mail went out.
  */
 export const REQUEST_FLOOR_MS = 1_500;
@@ -180,13 +180,10 @@ export type RequestOutcome =
 
 /**
  * Mails a confirmation link to the address, unless it opted out or the opt-out can't be checked.
- * Callers answer the visitor identically whatever this returns, and it takes `REQUEST_FLOOR_MS`
- * either way, so every address looks the same from outside.
+ * For a caller that already knows whose address it is, such as account sign-up; the public form
+ * uses `requestNewsletterSubscription`.
  */
-export const requestNewsletterSubscription = (
-  rawEmail: string,
-  list: NewsletterList = "product_updates",
-) =>
+export const startNewsletterOptIn = (rawEmail: string, list: NewsletterList = "product_updates") =>
   Effect.gen(function* () {
     const gateway = yield* NewsletterGateway;
     const email = normalizeEmail(rawEmail);
@@ -218,8 +215,15 @@ export const requestNewsletterSubscription = (
       expiresInSeconds: CONFIRM_TTL_SECONDS,
     });
     return (outcome === "ok" ? "sent" : outcome) satisfies RequestOutcome;
-  }).pipe(
-    Effect.catchAll(() => Effect.succeed("failed" as const)),
+  }).pipe(Effect.catchAll(() => Effect.succeed("failed" as const)));
+
+/**
+ * `startNewsletterOptIn` for the public form, where anyone can enter any address. Callers answer
+ * the visitor identically whatever this returns, and it takes `REQUEST_FLOOR_MS` either way, so
+ * every address looks the same from outside.
+ */
+export const requestNewsletterSubscription = (email: string, list?: NewsletterList) =>
+  startNewsletterOptIn(email, list).pipe(
     Effect.zipLeft(Effect.sleep(REQUEST_FLOOR_MS), { concurrent: true }),
   );
 

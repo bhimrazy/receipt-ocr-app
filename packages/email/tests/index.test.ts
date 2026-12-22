@@ -124,7 +124,7 @@ describe("sendEmail idempotency", () => {
     send.mockClear();
     send.mockResolvedValue({ data: { id: "1" }, error: null });
     await sendEmail(config, input);
-    expect(send.mock.calls[0][1]).toBeUndefined();
+    expect(send.mock.calls[0][1]).toEqual({});
   });
 });
 
@@ -201,7 +201,7 @@ describe("newsletter contacts", () => {
   it("creates a new contact, subscribed, in the segment", async () => {
     get.mockResolvedValue(fails(404));
     expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: true });
-    expect(create).toHaveBeenCalledWith({
+    expect(create.mock.lastCall?.[0]).toEqual({
       email: "a@b.co",
       unsubscribed: false,
       segments: [{ id: "seg" }],
@@ -213,7 +213,7 @@ describe("newsletter contacts", () => {
     expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: true });
     add.mockResolvedValueOnce(fails(409));
     expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: true });
-    expect(add).toHaveBeenCalledWith({ email: "a@b.co", segmentId: "seg" });
+    expect(add.mock.lastCall?.[0]).toEqual({ email: "a@b.co", segmentId: "seg" });
     expect(create).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
@@ -227,16 +227,29 @@ describe("newsletter contacts", () => {
 
   it("records the opt-out of an address that never joined", async () => {
     get.mockResolvedValue(fails(404));
-    for (const cfg of [config, onDevice]) {
-      expect(await unsubscribeContact(cfg, "a@b.co")).toEqual({ ok: true });
-      expect(create).toHaveBeenLastCalledWith({ email: "a@b.co", unsubscribed: true });
-    }
+    expect(await unsubscribeContact(config, "a@b.co")).toEqual({ ok: true });
+    expect(create.mock.lastCall?.[0]).toEqual({ email: "a@b.co", unsubscribed: true });
+  });
+
+  it("records it for a property-scoped list only, so the address can still join another", async () => {
+    get.mockResolvedValue(fails(404));
+    // The first write is refused until the property is defined.
+    create.mockResolvedValueOnce(fails(422));
+    expect(await unsubscribeContact(onDevice, "a@b.co")).toEqual({ ok: true });
+    expect(createProperty.mock.lastCall?.[0]).toEqual({ key: "left_it", type: "string" });
+    expect(create.mock.calls.map(([contact]) => contact)).toEqual(
+      Array(2).fill({ email: "a@b.co", unsubscribed: false, properties: { left_it: "yes" } }),
+    );
+    expect(remove).not.toHaveBeenCalled();
+    get.mockResolvedValue(left);
+    expect(await contactOptedOut(onDevice, "a@b.co")).toEqual({ ok: true, optedOut: true });
+    expect(await subscribeContact(config, "a@b.co")).toEqual({ ok: true });
   });
 
   it("marks an existing contact unsubscribed", async () => {
     get.mockResolvedValue(contact());
     expect(await unsubscribeContact(config, "a@b.co")).toEqual({ ok: true });
-    expect(update).toHaveBeenCalledWith({ email: "a@b.co", unsubscribed: true });
+    expect(update.mock.lastCall?.[0]).toEqual({ email: "a@b.co", unsubscribed: true });
     update.mockResolvedValueOnce(fails(500));
     expect(await unsubscribeContact(config, "a@b.co")).toEqual({ ok: false, reason: "failed" });
   });
@@ -246,10 +259,10 @@ describe("newsletter contacts", () => {
     // The first write is refused until the property is defined.
     update.mockResolvedValueOnce(fails(422));
     expect(await unsubscribeContact(onDevice, "a@b.co")).toEqual({ ok: true });
-    expect(remove).toHaveBeenCalledWith({ email: "a@b.co", segmentId: "seg" });
-    expect(createProperty).toHaveBeenCalledWith({ key: "left_it", type: "string" });
-    expect(update.mock.calls).toEqual(
-      Array(2).fill([{ email: "a@b.co", properties: { left_it: "yes" } }]),
+    expect(remove.mock.lastCall?.[0]).toEqual({ email: "a@b.co", segmentId: "seg" });
+    expect(createProperty.mock.lastCall?.[0]).toEqual({ key: "left_it", type: "string" });
+    expect(update.mock.calls.map(([change]) => change)).toEqual(
+      Array(2).fill({ email: "a@b.co", properties: { left_it: "yes" } }),
     );
     update.mockResolvedValue(fails(422));
     expect(await unsubscribeContact(onDevice, "a@b.co")).toEqual({ ok: false, reason: "failed" });
@@ -258,8 +271,9 @@ describe("newsletter contacts", () => {
   it("escapes an address that would change the request path", async () => {
     get.mockResolvedValue(contact());
     await unsubscribeContact(config, "a?b/c#d+e@f.co");
-    expect(get).toHaveBeenCalledWith({ email: "a%3Fb%2Fc%23d+e@f.co" });
-    expect(update).toHaveBeenCalledWith({ email: "a%3Fb%2Fc%23d+e@f.co", unsubscribed: true });
+    const email = "a%3Fb%2Fc%23d+e@f.co";
+    expect(get.mock.lastCall?.[0]).toEqual({ email });
+    expect(update.mock.lastCall?.[0]).toEqual({ email, unsubscribed: true });
   });
 
   it("reports a failure without throwing or logging the address", async () => {

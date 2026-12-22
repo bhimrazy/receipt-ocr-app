@@ -1,5 +1,5 @@
 import "server-only";
-import { NewsletterGateway, type NewsletterList } from "@receipt-ocr/core";
+import { NewsletterGateway, startNewsletterOptIn, type NewsletterList } from "@receipt-ocr/core";
 import {
   contactOptedOut,
   newsletterConfirmEmail,
@@ -9,7 +9,6 @@ import {
   unsubscribeContact,
   type ContactResult,
 } from "@receipt-ocr/email";
-import { requestNewsletterSubscription } from "@receipt-ocr/core";
 import { Effect, Layer } from "effect";
 import { emailContext, emailEnv, newsletterEnabled, newsletterEnv, newsletterSecrets } from "./env";
 import { errorFields, logger } from "./log";
@@ -22,6 +21,9 @@ const contactList = (list: NewsletterList) => ({
   // The on-device list must not flip the contact-wide flag that product updates rely on.
   optOutProperty: list === "on_device" ? "on_device_opt_out" : undefined,
 });
+
+/** The visitor waits on this send, after the opt-out lookup. */
+const CONFIRM_SEND_TIMEOUT_MS = 5_000;
 
 const confirmEmail = { product_updates: newsletterConfirmEmail, on_device: onDeviceConfirmEmail };
 
@@ -41,6 +43,7 @@ export const NewsletterGatewayLive = Layer.succeed(NewsletterGateway, {
     Effect.promise(async () => {
       const result = await sendEmail(mailer, {
         to,
+        timeoutMs: CONFIRM_SEND_TIMEOUT_MS,
         ...confirmEmail[list](emailContext, {
           url: confirmUrl,
           unsubscribeUrl,
@@ -79,7 +82,7 @@ export async function requestProductUpdates(email: string): Promise<void> {
   if (!newsletterEnabled) return;
   try {
     const result = await runtime.runPromise(
-      requestNewsletterSubscription(email).pipe(Effect.provide(NewsletterGatewayLive)),
+      startNewsletterOptIn(email).pipe(Effect.provide(NewsletterGatewayLive)),
     );
     logger.info({
       event: "newsletter.sign_up_opt_in",

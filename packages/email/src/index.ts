@@ -20,6 +20,11 @@ export interface SendEmailInput {
    * before the response was lost.
    */
   idempotencyKey?: string;
+  /**
+   * Gives up after this long and reports "failed", for a caller someone is waiting on. Resend may
+   * still have accepted the message.
+   */
+  timeoutMs?: number;
 }
 
 /** Resend error names a caller may act on; any other name is not surfaced. */
@@ -121,6 +126,10 @@ export async function sendEmail(
   }
 
   const replyTo = input.replyTo ?? config.replyTo;
+  const options = {
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+    ...(input.timeoutMs ? { signal: AbortSignal.timeout(input.timeoutMs) } : {}),
+  };
   try {
     const { data, error } = await resend(config.apiKey).emails.send(
       {
@@ -131,7 +140,7 @@ export async function sendEmail(
         text: input.text,
         ...(replyTo ? { replyTo } : {}),
       },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
+      options,
     );
     if (error) {
       log({
@@ -189,6 +198,10 @@ export interface ContactListConfig {
 
 const OPTED_OUT = "yes";
 
+/** Each contact call's limit; past it the SDK returns an error, which reads as "failed". */
+const CONTACT_TIMEOUT_MS = 5_000;
+const limited = () => ({ signal: AbortSignal.timeout(CONTACT_TIMEOUT_MS) });
+
 /** The SDK puts the address in the URL path as is, and `%`, `/`, `?` and `#` are legal in one. */
 const inPath = (email: string) => email.replace(/[%/?#]/g, encodeURIComponent);
 
@@ -198,7 +211,7 @@ async function contactState(
   { optOutProperty }: ContactListConfig,
   email: string,
 ): Promise<"missing" | "active" | "opted_out"> {
-  const { data, error } = await api.contacts.get({ email: inPath(email) });
+  const { data, error } = await api.contacts.get({ email: inPath(email) }, limited());
   if (error) {
     if (error.statusCode === 404) return "missing";
     throw error;
@@ -243,14 +256,16 @@ export const subscribeContact = (
     const state = await contactState(api, config, email);
     if (state === "opted_out") return { ok: false, reason: "opted_out" } as const;
     if (state === "missing") {
-      const { error } = await api.contacts.create({
-        email,
-        unsubscribed: false,
-        segments: [{ id: segmentId }],
-      });
+      const { error } = await api.contacts.create(
+        { email, unsubscribed: false, segments: [{ id: segmentId }] },
+        limited(),
+      );
       if (error) throw error;
     } else {
-      const { error } = await api.contacts.segments.add({ email: inPath(email), segmentId });
+      const { error } = await api.contacts.segments.add(
+        { email: inPath(email), segmentId },
+        limited(),
+      );
       // Already in the segment is fine.
       if (error && error.statusCode !== 409 && error.statusCode !== 422) throw error;
     }
@@ -258,34 +273,50 @@ export const subscribeContact = (
   });
 
 /**
- * Records the opt-out on the contact. An address with no contact gets one marked unsubscribed, so
- * someone who never joined is remembered too. Safe to repeat.
+ * Records the opt-out on the contact, creating one for an address that never joined. Safe to
+ * repeat.
  */
 export const unsubscribeContact = (
   config: ContactListConfig,
   email: string,
 ): Promise<ContactResult> =>
   withContacts(config, async (api, segmentId) => {
-    const path = inPath(email);
-    if ((await contactState(api, config, email)) === "missing") {
-      const { error } = await api.contacts.create({ email, unsubscribed: true });
+    const { optOutProperty } = config;
+    if (optOutProperty) {
+      const write = () => leaveList(api, config, { email, segmentId, optOutProperty });
+      if (!(await write()).error) return { ok: true } as const;
+      // Resend refuses a property the account hasn't defined, so the first use defines it.
+      await api.contactProperties.create({ key: optOutProperty, type: "string" }, limited());
+      const { error } = await write();
       if (error) throw error;
-    } else if (config.optOutProperty) {
-      const removed = await api.contacts.segments.remove({ email: path, segmentId });
-      if (removed.error && removed.error.statusCode !== 404) throw removed.error;
-      await setOptOutProperty(api, path, config.optOutProperty);
-    } else {
-      const { error } = await api.contacts.update({ email: path, unsubscribed: true });
-      if (error) throw error;
+      return { ok: true } as const;
     }
+    const { error } =
+      (await contactState(api, config, email)) === "missing"
+        ? await api.contacts.create({ email, unsubscribed: true }, limited())
+        : await api.contacts.update({ email: inPath(email), unsubscribed: true }, limited());
+    if (error) throw error;
     return { ok: true } as const;
   });
 
-/** Resend refuses a property the account hasn't defined, so the first use defines it. */
-async function setOptOutProperty(api: Resend, email: string, key: string): Promise<void> {
-  const write = () => api.contacts.update({ email, properties: { [key]: OPTED_OUT } });
-  if (!(await write()).error) return;
-  await api.contactProperties.create({ key, type: "string" });
-  const { error } = await write();
-  if (error) throw error;
+/** One attempt at leaving a list with its own opt-out; the contact stays subscribed otherwise. */
+async function leaveList(
+  api: Resend,
+  config: ContactListConfig,
+  {
+    email,
+    segmentId,
+    optOutProperty,
+  }: { email: string; segmentId: string; optOutProperty: string },
+) {
+  const properties = { [optOutProperty]: OPTED_OUT };
+  if ((await contactState(api, config, email)) === "missing") {
+    return api.contacts.create({ email, unsubscribed: false, properties }, limited());
+  }
+  const removed = await api.contacts.segments.remove(
+    { email: inPath(email), segmentId },
+    limited(),
+  );
+  if (removed.error && removed.error.statusCode !== 404) throw removed.error;
+  return api.contacts.update({ email: inPath(email), properties }, limited());
 }

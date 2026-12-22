@@ -10,6 +10,7 @@ import {
   REQUEST_FLOOR_MS,
   requestNewsletterSubscription,
   signNewsletterToken,
+  startNewsletterOptIn,
   unsubscribeNewsletter,
   verifyNewsletterToken,
   type GatewayOutcome,
@@ -304,6 +305,12 @@ describe("newsletter service", () => {
       expect(await answeredAround(requestNewsletterSubscription("a@b.co"))).toEqual([false, true]);
     }
     expect([plain, over, out].map(({ calls }) => calls.mail!.length)).toEqual([1, 0, 0]);
+  });
+
+  it("doesn't hold up a caller that isn't the public form", async () => {
+    const { calls, answeredAround } = setup();
+    expect(await answeredAround(startNewsletterOptIn("a@b.co"))).toEqual([true, true]);
+    expect(calls.mail).toHaveLength(1);
   });
 
   it("sends nothing once the address is over its hourly cap", async () => {
