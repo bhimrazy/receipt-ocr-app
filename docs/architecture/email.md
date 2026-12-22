@@ -79,8 +79,8 @@ contact that is unsubscribed counts as opted out of both lists, because Resend w
 - **The answer is the same for every address**, and the request takes at least `REQUEST_FLOOR_MS`, so a skipped send
   isn't visible as a faster reply.
 - **Joining again.** The form can't tell the owner of an address from anyone else, so it stays silent. The owner writes
-  to support (the page after unsubscribing links it) from that address; delete the contact in Resend, and the form works
-  for it again.
+  to support (the page after unsubscribing links it). The contact form doesn't prove who wrote, so reply to the address
+  and wait for an answer, then delete the contact in Resend; the form works for it again.
 
 There are two lists, each a Resend segment with its own confirmation mail: `product_updates`
 (`RESEND_NEWSLETTER_SEGMENT_ID`) and `on_device`, the "Email me if you build it" opt-in under the pricing page question
