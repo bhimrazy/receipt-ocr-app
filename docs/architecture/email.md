@@ -7,24 +7,24 @@ whether an undelivered message is an error.
 
 ## Public API
 
-| Export (from [`src/index.ts`](../../packages/email/src/index.ts) and [`src/templates.ts`](../../packages/email/src/templates.ts))                                                   | Does                                                                                                                          |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `sendEmail(config, { to, subject, html, text, replyTo? })` (`config.replyTo`, set from `SUPPORT_EMAIL`, is the default Reply-To)                                                    | Returns `{ delivered: true, id }` or `{ delivered: false, reason: "not_configured" or "failed" }`                             |
-| `verificationEmail(ctx, { url, expiresInSeconds })`                                                                                                                                 | `{ subject, html, text }` for "confirm your email"                                                                            |
-| `passwordResetEmail(ctx, { url, expiresInSeconds })`                                                                                                                                | Same for a reset link                                                                                                         |
-| `invitationEmail(ctx, { organizationName, inviterEmail, url, expiresInSeconds })`                                                                                                   | Same for a workspace invitation                                                                                               |
-| `deleteAccountEmail(ctx, { url, expiresInSeconds, resetUrl })`                                                                                                                      | The account-deletion confirmation link (single use; red button)                                                               |
-| `passwordChangedEmail(ctx, { resetUrl })`                                                                                                                                           | "Your password was changed", with the reset page and support contact                                                          |
-| `emailChangeEmail(ctx, { currentEmail, newEmail, url, resetUrl, expiresInSeconds })`                                                                                                | To the current address: approve a change from `currentEmail` to `newEmail` (`url` is Better Auth's approval link)             |
-| `stepUpCodeEmail(ctx, { code, expiresInSeconds })`                                                                                                                                  | The 6-digit "Confirm it's you" code for an account with no second factor (never in the subject)                               |
-| `twoFactorEnabledEmail`, `twoFactorDisabledEmail` (`byAdmin` picks the reset copy), `backupCodesRegeneratedEmail`, `passkeyAddedEmail`, `passkeyRemovedEmail` `(ctx, { resetUrl })` | Factor-change notices, with the reset page and support contact                                                                |
-| `passwordSetEmail(ctx, { resetUrl })`, `signInConnectedEmail` / `signInDisconnectedEmail` `(ctx, { resetUrl, provider: "Google" or "GitHub" })`                                     | Sign-in method notices: a first password set, a provider connected or disconnected                                            |
-| `supportMessageEmail(ctx, { senderName, topicLabel, messageRef, url })`                                                                                                             | Notice to the support inbox: kind, sender name, short id and a link to `/admin/support`, never the message                    |
-| `contactReplyEmail(ctx, { name, topicPhrase })`, `greetingName(raw)`                                                                                                                | The auto-reply to a contact-form sender: first name (cleaned; "there" if link-like or empty) and topic, no message            |
-| `welcomeEmail(ctx, { receiptsPerDay })`                                                                                                                                             | The one-time welcome: three steps, the plan's daily limit, a "Scan a receipt" button to `/app/upload`                         |
-| `newsletterConfirmEmail(ctx, { url, unsubscribeUrl, expiresInSeconds })`, `subscribeContact` / `unsubscribeContact(config, email)`                                                  | The double opt-in mail; add a contact to the product-updates segment (re-subscribing an existing one) or mark it unsubscribed |
-| `testEmail(ctx)`                                                                                                                                                                    | The admin console's delivery check                                                                                            |
-| `escapeHtml(value)`, `absoluteUrl(value)`                                                                                                                                           | The escaping and link check the templates use                                                                                 |
+| Export (from [`src/index.ts`](../../packages/email/src/index.ts) and [`src/templates.ts`](../../packages/email/src/templates.ts))                                                   | Does                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `sendEmail(config, { to, subject, html, text, replyTo? })` (`config.replyTo`, set from `SUPPORT_EMAIL`, is the default Reply-To)                                                    | Returns `{ delivered: true, id }` or `{ delivered: false, reason: "not_configured" or "failed" }`                       |
+| `verificationEmail(ctx, { url, expiresInSeconds })`                                                                                                                                 | `{ subject, html, text }` for "confirm your email"                                                                      |
+| `passwordResetEmail(ctx, { url, expiresInSeconds })`                                                                                                                                | Same for a reset link                                                                                                   |
+| `invitationEmail(ctx, { organizationName, inviterEmail, url, expiresInSeconds })`                                                                                                   | Same for a workspace invitation                                                                                         |
+| `deleteAccountEmail(ctx, { url, expiresInSeconds, resetUrl })`                                                                                                                      | The account-deletion confirmation link (single use; red button)                                                         |
+| `passwordChangedEmail(ctx, { resetUrl })`                                                                                                                                           | "Your password was changed", with the reset page and support contact                                                    |
+| `emailChangeEmail(ctx, { currentEmail, newEmail, url, resetUrl, expiresInSeconds })`                                                                                                | To the current address: approve a change from `currentEmail` to `newEmail` (`url` is Better Auth's approval link)       |
+| `stepUpCodeEmail(ctx, { code, expiresInSeconds })`                                                                                                                                  | The 6-digit "Confirm it's you" code for an account with no second factor (never in the subject)                         |
+| `twoFactorEnabledEmail`, `twoFactorDisabledEmail` (`byAdmin` picks the reset copy), `backupCodesRegeneratedEmail`, `passkeyAddedEmail`, `passkeyRemovedEmail` `(ctx, { resetUrl })` | Factor-change notices, with the reset page and support contact                                                          |
+| `passwordSetEmail(ctx, { resetUrl })`, `signInConnectedEmail` / `signInDisconnectedEmail` `(ctx, { resetUrl, provider: "Google" or "GitHub" })`                                     | Sign-in method notices: a first password set, a provider connected or disconnected                                      |
+| `supportMessageEmail(ctx, { senderName, topicLabel, messageRef, url })`                                                                                                             | Notice to the support inbox: kind, sender name, short id and a link to `/admin/support`, never the message              |
+| `contactReplyEmail(ctx, { name, topicPhrase })`, `greetingName(raw)`                                                                                                                | The auto-reply to a contact-form sender: first name (cleaned; "there" if link-like or empty) and topic, no message      |
+| `welcomeEmail(ctx, { receiptsPerDay })`                                                                                                                                             | The one-time welcome: three steps, the plan's daily limit, a "Scan a receipt" button to `/app/upload`                   |
+| `newsletterConfirmEmail(ctx, { url, unsubscribeUrl, expiresInSeconds })`, `contactOptedOut` / `subscribeContact` / `unsubscribeContact(config, email)`                              | The double opt-in mail; read a contact's opt-out, add it to a list's segment unless it opted out, or record the opt-out |
+| `testEmail(ctx)`                                                                                                                                                                    | The admin console's delivery check                                                                                      |
+| `escapeHtml(value)`, `absoluteUrl(value)`                                                                                                                                           | The escaping and link check the templates use                                                                           |
 
 All template functions are synchronous. `ctx` is an `EmailContext`: `{ appUrl, supportEmail? }`. The package reads no
 environment; the web app builds it once as `emailContext` in [`lib/env.ts`](../../apps/web/lib/env.ts) from
@@ -61,9 +61,32 @@ Double opt-in with no table. `requestNewsletterSubscription` in
 [`packages/core/src/newsletter.ts`](../../packages/core/src/newsletter.ts) mails a link carrying an HMAC-signed token
 (address plus a 48 hour expiry); only `confirmNewsletter`, run by the button on `/newsletter/confirm`, adds the address
 to the Resend segment named by `RESEND_NEWSLETTER_SEGMENT_ID` (`subscribeContact` in this package). The token is signed
-with the current `BETTER_AUTH_SECRET(S)` value under a separate derived key. Unsubscribe links carry a non-expiring
-token for the unsubscribe purpose and set the Resend contact to unsubscribed. The links open a page and only a button
-press acts, so mail scanners that prefetch links change nothing.
+with the current `BETTER_AUTH_SECRET(S)` value under a separate derived key. A confirm token verifies with the current
+secret only, and an expiry more than 48 hours ahead is refused. Unsubscribe links carry a non-expiring token for the
+unsubscribe purpose, which older configured secrets still verify. Rotating the secret therefore ends confirm links that
+are in flight (the page says to sign up again) and leaves unsubscribe links working. The links open a page and only a
+button press acts, so mail scanners that prefetch links change nothing.
+
+**Opt-outs** live on the Resend contact, not in our database; an address with no contact gets one in no segment. Leaving
+product updates marks the contact unsubscribed. Leaving `on_device` must not end product updates, so it takes the contact
+out of that segment and sets the contact property `on_device_opt_out` to `yes` (defined in Resend on first use), and the
+contact stays subscribed. A contact that is unsubscribed counts as opted out of both lists, because Resend would skip it
+in any Broadcast.
+
+- **Before any confirmation mail** the service looks the contact up. An opted-out address is sent nothing, and neither is
+  any address while the lookup fails, so a sending-only API key sends no confirmation mail. The lookup runs after the
+  per-address cap: at most two an hour for an address, under Resend's team-wide 10 requests a second. Each contact call
+  and the send give up after 5 seconds and count as failed.
+- **A confirm link** looks the contact up again, so one older than the opt-out adds nobody and its page says so.
+- **The public form's answer is the same for every address**, and the request takes at least `REQUEST_FLOOR_MS`, so a
+  skipped send isn't visible as a faster reply. The sign-up box uses `startNewsletterOptIn`, which has no minimum time.
+- **Joining again.** The form can't tell the owner of an address from anyone else, so it stays silent. The owner writes
+  to support (the page after unsubscribing links it). The contact form doesn't prove who wrote, so reply to the address
+  and wait for an answer. Then open the contact in Resend, and the form works for that list again:
+  - Product updates: delete the contact. That erases every opt-out it holds and takes it off every list, so if
+    `on_device_opt_out` was `yes`, add the contact back with only that property.
+  - `on_device`: clear `on_device_opt_out` and leave the contact. If the contact is also marked unsubscribed, the address
+    left product updates too, and that still blocks both lists.
 
 There are two lists, each a Resend segment with its own confirmation mail: `product_updates`
 (`RESEND_NEWSLETTER_SEGMENT_ID`) and `on_device`, the "Email me if you build it" opt-in under the pricing page question
@@ -79,10 +102,15 @@ sequenceDiagram
   participant L as Resend (segment)
   V->>R: email + Turnstile token
   R->>C: IP limit, then per-address limit
-  C->>M: confirmation mail (confirm + unsubscribe links)
-  R-->>V: { ok: true } for every address
+  C->>L: opted out?
+  opt not opted out
+    C->>M: confirmation mail (confirm + unsubscribe links)
+  end
+  R-->>V: { ok: true } for every address, after the same minimum time
   V->>C: opens link, presses Confirm (server action)
-  C->>L: create or re-subscribe contact in segment
+  C->>L: add contact to segment, unless it opted out
+  V->>C: or opens the unsubscribe link, presses Unsubscribe
+  C->>L: record the opt-out (create the contact if missing)
 ```
 
 ## How templates are built
@@ -157,7 +185,8 @@ workspace names and addresses are user input, and the inbox list is where a phis
 - **Logs carry no address, subject or body.** `email.*` events carry `email_kind` (the template) and, for an accepted send, `provider_message_id` (Resend's id); a failure carries the error's name only.
 - **Job sends are idempotent.** The welcome and contact-reply jobs pass `job:{id}` as the `Idempotency-Key`, so a retry after an accepted send whose response was lost returns the first send instead of mailing again. Resend's `invalid_idempotent_request` (same key, changed content) is a permanent failure and the job goes dead without retrying; `concurrent_idempotent_requests` is retried.
 - **Interpolated values are normalized and escaped** (above). Workspace names are also restricted to plain text by
-  [`parseWorkspaceName`](../../packages/core/src/workspace-name.ts).
+  [`parseWorkspaceName`](../../packages/core/src/workspace-name.ts), and an invitation shows "shared" in place of a name
+  that looks like a link, by the check `greetingName` uses.
 - **No tracking pixels or remote fonts.** The only remote resource is the logo.
 - **No React Email at runtime.** `react-email`, `@react-email/render`, `react` and `react-dom` are dev dependencies of
   this package; the runtime imports only `generated.ts`, `render.ts` and `resend`.
