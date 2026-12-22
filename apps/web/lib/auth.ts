@@ -326,7 +326,7 @@ async function deletionRefusal(userId: string, then: string): Promise<APIError |
  * used: remove that account so Better Auth registers a fresh one. If removing fails, the row stays
  * and the sign-in is refused as `account_not_linked`.
  */
-async function replaceUnusedUnverified(email: string) {
+export async function replaceUnusedUnverified(email: string) {
   const userId = await runtime.runPromise(findReplaceableUnverified(email));
   if (!userId) return;
   try {
