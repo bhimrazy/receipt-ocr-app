@@ -1,14 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { APIError } from "better-auth/api";
+import { describe, expect, it, vi } from "vitest";
 import {
+  accountExistsPath,
   afterConfirmation,
   isEmailChangeToken,
+  proveSignUpBrowser,
+  refuseUnconfirmedMove,
   refuseVerifyEmailSignInWithFactor,
   signInAfterVerification,
   verificationGate,
 } from "@/lib/auth-verify-email";
 import { confirmClaim, sealSignUpProof, SIGNUP_PROOF_COOKIE } from "@/lib/signup-proof";
 
-const fakeDb = (row: { twoFactorEnabled: boolean; passkeyId: string | null } | undefined) => {
+const fakeDb = (row: Record<string, unknown> | undefined) => {
   const chain = {
     select: () => chain,
     from: () => chain,
@@ -18,6 +22,9 @@ const fakeDb = (row: { twoFactorEnabled: boolean; passkeyId: string | null } | u
   };
   return chain as never;
 };
+
+const token = (claims: object) =>
+  `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
 
 class Redirect extends Error {}
 const verifyCtx = (callbackURL?: string) =>
@@ -30,6 +37,12 @@ const verifyCtx = (callbackURL?: string) =>
 describe("signInAfterVerification", () => {
   it("keeps the sign-in page's own redirect and adds the notice", () => {
     expect(signInAfterVerification("/sign-in?redirect=%2Fapp%2Fhistory")).toBe(
+      "/sign-in?redirect=%2Fapp%2Fhistory&verified=1",
+    );
+  });
+
+  it("drops the marker that would explain a used link", () => {
+    expect(signInAfterVerification("/sign-in?link=1&redirect=%2Fapp%2Fhistory")).toBe(
       "/sign-in?redirect=%2Fapp%2Fhistory&verified=1",
     );
   });
@@ -176,13 +189,94 @@ describe("afterConfirmation", () => {
 });
 
 describe("isEmailChangeToken", () => {
-  const token = (claims: object) =>
-    `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
   it("tells an email-change link from a sign-up one", () => {
     expect(isEmailChangeToken(token({ email: "a@example.com", updateTo: "b@example.com" }))).toBe(
       true,
     );
     expect(isEmailChangeToken(token({ email: "a@example.com" }))).toBe(false);
     expect(isEmailChangeToken("garbage")).toBe(false);
+  });
+});
+
+describe("the sign-up proof after a confirmation link", () => {
+  const key = "unit-test-secret-0123456789abcdef0123456789";
+  const own = token({ email: "owner@example.com" });
+  const to = (Location: string) => new APIError("FOUND", undefined, { Location });
+
+  /** Whether the cookie was cleared after /verify-email answered `returned`. */
+  const cleared = async (returned: unknown, linkToken = own) => {
+    const sealed = await sealSignUpProof(key, {
+      email: "owner@example.com",
+      name: "Owner",
+      passwordHash: "h",
+    });
+    const setCookie = vi.fn();
+    await proveSignUpBrowser(
+      fakeDb(undefined),
+      {
+        path: "/verify-email",
+        query: { token: linkToken },
+        headers: new Headers({ cookie: `${SIGNUP_PROOF_COOKIE}=${sealed}` }),
+        getCookie: () => sealed,
+        setCookie,
+        context: { returned, secretConfig: key },
+      } as never,
+      { required: true, hash: async (p) => p },
+    );
+    return setCookie.mock.calls.length > 0;
+  };
+
+  it("is cleared once its own address is confirmed", async () => {
+    expect(await cleared(to("/sign-in"))).toBe(true);
+    expect(await cleared({ status: true })).toBe(true);
+  });
+
+  it("is kept after an expired or damaged link, or one that goes on to /confirm-email", async () => {
+    expect(await cleared(to("/sign-in?redirect=%2Fapp&error=TOKEN_EXPIRED"))).toBe(false);
+    expect(await cleared(to("/sign-in?error=INVALID_TOKEN"), "damaged")).toBe(false);
+    expect(await cleared(to("/confirm-email?token=t"))).toBe(false);
+    expect(await cleared(new APIError("UNAUTHORIZED", { code: "TOKEN_EXPIRED" }))).toBe(false);
+  });
+
+  it("is kept when another account's link is opened here", async () => {
+    expect(await cleared(to("/sign-in"), token({ email: "other@example.com" }))).toBe(false);
+    const change = token({ email: "owner@example.com", updateTo: "new@example.com" });
+    expect(await cleared(to("/app"), change)).toBe(false);
+  });
+});
+
+describe("refuseUnconfirmedMove", () => {
+  const change = token({ email: "a@example.com", updateTo: "b@example.com", userId: "u1" });
+  const move = (emailVerified: boolean, linkToken = change) =>
+    refuseUnconfirmedMove(fakeDb({ emailVerified }), {
+      query: { token: linkToken },
+      redirect: (url: string) => new Redirect(url),
+    } as never);
+
+  it("answers an unconfirmed account's email-change link as one that can't be used", async () => {
+    await expect(move(false)).rejects.toThrow(new Redirect("/sign-in?error=INVALID_TOKEN"));
+  });
+
+  it("leaves a confirmed account's change and every other link alone", async () => {
+    await expect(move(true)).resolves.toBeUndefined();
+    await expect(move(false, token({ email: "a@example.com" }))).resolves.toBeUndefined();
+    await expect(move(false, "damaged")).resolves.toBeUndefined();
+  });
+});
+
+describe("accountExistsPath", () => {
+  it("opens plain sign-in, keeping only an invitation", () => {
+    expect(accountExistsPath("/sign-in?link=1&redirect=%2Faccept-invitation%2Fabc")).toBe(
+      "/sign-in?redirect=%2Faccept-invitation%2Fabc",
+    );
+    for (const page of [
+      "/sign-in",
+      "/sign-in?link=1",
+      "/sign-in?redirect=%2Fapp%2Fsettings",
+      "/sign-in?redirect=%2Faccept-invitation%2F..%2Fapp%2Fsettings",
+      "https://evil.example/accept-invitation/abc",
+    ]) {
+      expect(accountExistsPath(page), page).toBe("/sign-in");
+    }
   });
 });

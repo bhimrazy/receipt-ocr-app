@@ -2,7 +2,7 @@
  * A first email confirmation hands the account to the inbox owner, through the HTTP handler against
  * real Postgres, with confirmation required as in production. Skipped unless INTEGRATION=1.
  */
-import { account, and, createDb, eq, session, sql, user } from "@receipt-ocr/db";
+import { account, createDb, eq, session, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -45,17 +45,20 @@ const cookieHeader = (jar: Jar) =>
     .map(([k, v]) => `${k}=${v}`)
     .join("; ");
 
+const hasSession = (jar: Jar) => Object.keys(jar).some((name) => name.includes("session_token"));
+
 describe.skipIf(!enabled)("first confirmation hands the account to the inbox owner", () => {
   const db = createDb(process.env.DATABASE_URL ?? "");
   let auth: typeof import("@/lib/auth").auth;
   let proof: typeof import("@/lib/signup-proof");
-  let replaceUnusedUnverified: typeof import("@/lib/auth").replaceUnusedUnverified;
 
   beforeAll(async () => {
     // Read once when lib/env.ts loads, so they are set before the first import.
     vi.stubEnv("AUTH_REQUIRE_EMAIL_VERIFICATION", "true");
     vi.stubEnv("ADMIN_EMAILS", [adminAddress, adminAddressTwo, resetAdminAddress].join(","));
-    ({ auth, replaceUnusedUnverified } = await import("@/lib/auth"));
+    vi.stubEnv("GOOGLE_CLIENT_ID", "test-client");
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", "test-secret");
+    ({ auth } = await import("@/lib/auth"));
     proof = await import("@/lib/signup-proof");
   }, 60_000);
 
@@ -80,7 +83,8 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       jar = {},
       from = origin,
       site = "same-origin",
-    }: { jar?: Jar; from?: string; site?: string } = {},
+      headers = {},
+    }: { jar?: Jar | null; from?: string; site?: string; headers?: Record<string, string> } = {},
   ) =>
     auth.handler(
       new Request(`${origin}/api/auth${path}`, {
@@ -90,7 +94,8 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
           origin: from,
           "sec-fetch-site": site,
           "x-forwarded-for": nextIp(),
-          cookie: cookieHeader(jar),
+          ...(jar ? { cookie: cookieHeader(jar) } : {}),
+          ...headers,
         },
         body: JSON.stringify(body),
       }),
@@ -101,9 +106,14 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       new Request(url, { headers: { cookie: cookieHeader(jar), "x-forwarded-for": nextIp() } }),
     );
 
-  const signUp = async (email: string, password: string, name = "Someone") => {
+  const signUp = async (
+    email: string,
+    password: string,
+    name = "Someone",
+    callbackURL = "/sign-in",
+  ) => {
     const jar: Jar = {};
-    const res = await post("/sign-up/email", { email, password, name, callbackURL: "/sign-in" });
+    const res = await post("/sign-up/email", { email, password, name, callbackURL });
     jarFrom(res, jar);
     return { res, jar };
   };
@@ -137,6 +147,16 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
   const sessionsOf = async (id: string) =>
     (await db.select({ id: session.id }).from(session).where(eq(session.userId, id))).length;
 
+  const providersOf = async (id: string) =>
+    (
+      await db
+        .select({ providerId: account.providerId })
+        .from(account)
+        .where(eq(account.userId, id))
+    )
+      .map((a) => a.providerId)
+      .sort();
+
   /** What /confirm-email's action does once its checks pass. */
   const choosePassword = async (token: string, password: string, name = "owner") => {
     const claim = { password, name, tookOver: false };
@@ -154,10 +174,54 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/sign-in");
     jarFrom(res, jar);
-    expect(Object.keys(jar).some((name) => name.includes("session_token"))).toBe(true);
+    expect(hasSession(jar)).toBe(true);
     expect(jar[proof.SIGNUP_PROOF_COOKIE]).toBeUndefined();
     expect((await row(email))?.emailVerified).toBe(true);
     expect(await signInStatus(email, ownerPassword)).toBe(200);
+  });
+
+  it("an expired or damaged link keeps the sign-up: the next link needs no password here", async () => {
+    const { createEmailVerificationToken } = await import("better-auth/api");
+    const { secret } = await auth.$context;
+    const callbackURL = "/sign-in?link=1";
+    const back = encodeURIComponent(callbackURL);
+    for (const [name, error] of [
+      ["expired", "TOKEN_EXPIRED"],
+      ["damaged", "INVALID_TOKEN"],
+    ] as const) {
+      const email = `${tag}-${name}@example.com`;
+      const { jar } = await signUp(email, ownerPassword, "Someone", callbackURL);
+      const { id } = (await row(email))!;
+      const token =
+        name === "expired"
+          ? await createEmailVerificationToken(secret, email, undefined, -60, { userId: id })
+          : tokenOf(linkFor(email)).slice(0, -6);
+      const failed = await open(
+        `${origin}/api/auth/verify-email?token=${token}&callbackURL=${back}`,
+        jar,
+      );
+      expect(failed.headers.get("location")).toContain(`error=${error}`);
+      jarFrom(failed, jar);
+      expect(jar[proof.SIGNUP_PROOF_COOKIE], name).toBeTruthy();
+      expect((await row(email))?.emailVerified).toBe(false);
+
+      sent.length = 0;
+      expect((await post("/send-verification-email", { email, callbackURL }, { jar })).status).toBe(
+        200,
+      );
+      const link = linkFor(email);
+      const res = await open(link, jar);
+      expect(res.headers.get("location")).toBe(callbackURL);
+      jarFrom(res, jar);
+      expect(hasSession(jar)).toBe(true);
+      expect(jar[proof.SIGNUP_PROOF_COOKIE]).toBeUndefined();
+      expect(await signInStatus(email, ownerPassword)).toBe(200);
+
+      // Opened once more without a session, it leads to /sign-in, which `link` lets explain it.
+      const used = await open(link);
+      expect(used.headers.get("location")).toBe(callbackURL);
+      expect(hasSession(jarFrom(used))).toBe(false);
+    }
   });
 
   it("a stranger signs up, the owner only clicks elsewhere: GET writes nothing, saving hands it over", async () => {
@@ -238,6 +302,8 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
   it("refuses a cross-site sign-up and sign-in, so a hostile page can't plant a proof", async () => {
     const email = `${tag}-csrf@example.com`;
     const crossSite = { from: "https://evil.example", site: "cross-site" };
+    // What a form on another site sends: a navigation, without this site's SameSite cookies.
+    const noCookies = { ...crossSite, jar: null, headers: { "sec-fetch-mode": "navigate" } };
     // Better Auth skips its origin check under test by default; production runs it.
     const context = await auth.$context;
     const skipped = context.skipOriginCheck;
@@ -245,19 +311,20 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     onTestFinished(() => {
       context.skipOriginCheck = skipped;
     });
-    const up = await post(
-      "/sign-up/email",
-      { email, password: strangerPassword, name: "X", callbackURL: "/sign-in" },
-      crossSite,
-    );
-    expect(up.status).toBe(403);
-    expect(up.headers.getSetCookie().join()).not.toContain(proof.SIGNUP_PROOF_COOKIE);
-    expect(await row(email)).toBeUndefined();
+    const body = { email, password: strangerPassword, name: "X", callbackURL: "/sign-in" };
+    for (const request of [crossSite, noCookies]) {
+      const up = await post("/sign-up/email", body, request);
+      expect(up.status).toBe(403);
+      expect(up.headers.getSetCookie().join()).not.toContain(proof.SIGNUP_PROOF_COOKIE);
+      expect(await row(email)).toBeUndefined();
+    }
 
     await signUp(email, strangerPassword);
-    const inn = await post("/sign-in/email", { email, password: strangerPassword }, crossSite);
-    expect(inn.status).toBe(403);
-    expect(inn.headers.getSetCookie().join()).not.toContain(proof.SIGNUP_PROOF_COOKIE);
+    for (const request of [crossSite, noCookies]) {
+      const inn = await post("/sign-in/email", { email, password: strangerPassword }, request);
+      expect(inn.status).toBe(403);
+      expect(inn.headers.getSetCookie().join()).not.toContain(proof.SIGNUP_PROOF_COOKIE);
+    }
   });
 
   it("the right password on an unconfirmed account also proves the browser", async () => {
@@ -304,10 +371,12 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     const owner = await signUp(email, ownerPassword);
     await open(linkFor(email), owner.jar);
     sent.length = 0;
-    await signUp(email, strangerPassword);
-    expect(sent.filter((m) => m.to === email).map((m) => m.subject)).toEqual([
-      "You already have a ReceiptOCR account",
-    ]);
+    await signUp(email, strangerPassword, "X", "/sign-in?link=1&redirect=%2Fapp%2Fsettings");
+    const mails = sent.filter((m) => m.to === email);
+    expect(mails.map((m) => m.subject)).toEqual(["You already have a ReceiptOCR account"]);
+    // Whoever filled in the form chose that return page, so the email doesn't carry it.
+    expect(mails[0]!.text).toContain(`${origin}/sign-in`);
+    expect(mails[0]!.text).not.toMatch(/\/sign-in\?/);
     expect(await signInStatus(email, ownerPassword)).toBe(200);
     expect(await signInStatus(email, strangerPassword)).toBe(401);
   });
@@ -358,33 +427,56 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     expect(await signInStatus(adminAddress, strangerPassword)).toBe(401);
   });
 
-  it("an unconfirmed account with a live session moved to a listed admin address keeps nothing", async () => {
-    // A provider sign-in from before unconfirmed provider addresses were refused: password,
-    // GitHub link and a session on a row whose address was never confirmed.
-    await signUp(`${tag}-moved@example.com`, strangerPassword);
-    const { id } = (await row(`${tag}-moved@example.com`))!;
-    const ctx = await auth.$context;
-    await ctx.internalAdapter.createSession(id);
-    await db.insert(account).values({
-      id: `${tag}-gh`,
-      accountId: `${tag}-gh`,
-      providerId: "github",
-      userId: id,
-    });
-    // The new-address link of an email change moves the row but leaves it unconfirmed.
+  it("an unconfirmed account keeps its address, and a reset confirms only that one", async () => {
+    const email = `${tag}-stays@example.com`;
+    await signUp(email, strangerPassword);
+    const { id } = (await row(email))!;
+    // A session from before confirmation was required.
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, id));
+    const jar = jarFrom(await post("/sign-in/email", { email, password: strangerPassword }));
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
+    await db
+      .update(session)
+      .set({ stepUpAt: new Date(), stepUpMethod: "email" })
+      .where(eq(session.userId, id));
+    await post("/request-password-reset", { email, redirectTo: "/reset-password" });
+    const reset = sent.filter((m) => m.to === email && /reset/i.test(m.subject)).at(-1);
+    const token = reset?.text?.match(/reset-password\/([^?\s]+)/)?.[1];
+    expect(token).toBeTruthy();
+
+    sent.length = 0;
+    const change = await post("/change-email", { newEmail: adminAddressTwo }, { jar });
+    expect(change.status).toBe(403);
+    expect(await change.json()).toMatchObject({ code: "CONFIRM_EMAIL_FIRST" });
+    expect(sent).toHaveLength(0);
+
+    // A new-address link that was sent earlier.
     const { createEmailVerificationToken } = await import("better-auth/api");
-    const changeToken = await createEmailVerificationToken(
-      ctx.secret,
-      `${tag}-moved@example.com`,
+    const link = await createEmailVerificationToken(
+      (await auth.$context).secret,
+      email,
       adminAddressTwo,
       3600,
       { requestType: "change-email-verification", userId: id },
     );
-    await open(`${origin}/api/auth/verify-email?token=${changeToken}`);
-    expect(await row(adminAddressTwo)).toMatchObject({ id, emailVerified: false, role: "user" });
+    const moved = await open(`${origin}/api/auth/verify-email?token=${link}`, jar);
+    expect(moved.headers.get("location")).toBe("/sign-in?error=INVALID_TOKEN");
+    expect(await row(adminAddressTwo)).toBeUndefined();
 
-    // The ordinary link, which anyone can have sent to the address.
-    await post("/send-verification-email", { email: adminAddressTwo, callbackURL: "/sign-in" });
+    expect((await post("/reset-password", { newPassword: ownerPassword, token })).status).toBe(200);
+    expect(await row(email)).toMatchObject({ id, emailVerified: true, role: "user" });
+    expect(await row(adminAddressTwo)).toBeUndefined();
+  });
+
+  it("confirming a listed admin address removes every earlier way into the account", async () => {
+    // A row from before confirmation was required: password, GitHub link and a live session.
+    await signUp(adminAddressTwo, strangerPassword);
+    const { id } = (await row(adminAddressTwo))!;
+    await (await auth.$context).internalAdapter.createSession(id);
+    await db
+      .insert(account)
+      .values({ id: `${tag}-gh`, accountId: `${tag}-gh`, providerId: "github", userId: id });
+
     const link = linkFor(adminAddressTwo);
     const scanned = await open(link);
     expect(scanned.headers.get("location")).toMatch(/^\/confirm-email\?/);
@@ -393,50 +485,138 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
 
     expect(await choosePassword(tokenOf(link), ownerPassword)).toBe(true);
     expect(await row(adminAddressTwo)).toMatchObject({ id, emailVerified: true, role: "admin" });
-    const accounts = await db
-      .select({ providerId: account.providerId })
-      .from(account)
-      .where(eq(account.userId, id));
-    expect(accounts).toEqual([{ providerId: "credential" }]);
+    expect(await providersOf(id)).toEqual(["credential"]);
     const sessions = await db.select().from(session).where(eq(session.userId, id));
     expect(sessions).toHaveLength(1);
     expect(sessions[0]!.authMethod).toBe("email_link");
     expect(await signInStatus(adminAddressTwo, strangerPassword)).toBe(401);
   });
 
-  it("a provider-confirmed Google sign-in replaces an unused unconfirmed account, not a used one", async () => {
-    const { handleOAuthUserInfo } = await import("better-auth/oauth2");
-    const ctx = { context: await auth.$context } as never;
-    const oauth = (email: string, accountId: string) =>
-      handleOAuthUserInfo(ctx, {
-        userInfo: { id: accountId, email, name: "Owner", emailVerified: true },
-        account: { providerId: "google", accountId },
-        callbackURL: "/app",
+  describe("Google", () => {
+    interface Profile {
+      sub: string;
+      email: string;
+      email_verified: boolean;
+    }
+
+    /** Google's answer to the code exchange. Only that request is replaced: the callback is real. */
+    beforeAll(async () => {
+      const { socialProviders } = await auth.$context;
+      const google = socialProviders.find((provider) => provider.id === "google")!;
+      google.validateAuthorizationCode = async ({ code }: { code: string }) => ({
+        idToken: `h.${code}.s`,
       });
+    });
 
-    const fresh = `${tag}-google@example.com`;
-    await signUp(fresh, strangerPassword);
-    const squatted = await row(fresh);
-    await replaceUnusedUnverified(fresh);
-    const result = await oauth(fresh, `${tag}-g1`);
-    expect(result.error).toBeNull();
-    const now = await row(fresh);
-    expect(now?.id).not.toBe(squatted!.id);
-    expect(now?.emailVerified).toBe(true);
-    expect(
+    /** Runs a sign-in, or a connect from Settings, up to where the callback sends the browser. */
+    async function google(profile: Profile, connectAs?: Jar) {
+      const jar = { ...connectAs };
+      const started = await post(
+        connectAs ? "/link-social" : "/sign-in/social",
+        {
+          provider: "google",
+          callbackURL: "/app",
+          errorCallbackURL: "/sign-in",
+          disableRedirect: true,
+        },
+        { jar },
+      );
+      expect(started.status).toBe(200);
+      jarFrom(started, jar);
+      const { url } = (await started.json()) as { url: string };
+      const code = Buffer.from(JSON.stringify({ name: "Owner", ...profile })).toString("base64url");
+      const state = encodeURIComponent(new URL(url).searchParams.get("state")!);
+      const res = await open(`${origin}/api/auth/callback/google?code=${code}&state=${state}`, jar);
+      const to = new URL(res.headers.get("location")!, origin);
+      return {
+        path: to.pathname,
+        error: to.searchParams.get("error"),
+        session: hasSession(jarFrom(res)),
+      };
+    }
+    const signedIn = { path: "/app", error: null, session: true };
+    const refused = (error: string) => ({ path: "/sign-in", error, session: false });
+
+    it("creates nothing for an address Google hasn't confirmed, and leaves an unused account alone", async () => {
+      const fresh = `${tag}-g-fresh@example.com`;
+      const waiting = `${tag}-g-waiting@example.com`;
+      await signUp(waiting, ownerPassword);
+      const before = await row(waiting);
+      sent.length = 0;
+      for (const email of [fresh, waiting]) {
+        expect(await google({ sub: `${email}-sub`, email, email_verified: false })).toEqual(
+          refused("email_not_verified"),
+        );
+      }
+      expect(await row(fresh)).toBeUndefined();
+      expect(await row(waiting)).toEqual(before);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("signs in a confirmed user it is connected to, whatever Google says about the address", async () => {
+      const email = `${tag}-g-linked@example.com`;
+      const { jar } = await signUp(email, ownerPassword);
+      await open(linkFor(email), jar);
+      const owner = (await row(email))!;
+      const sub = `${tag}-g-linked`;
       await db
-        .select()
-        .from(account)
-        .where(and(eq(account.userId, now!.id), eq(account.providerId, "credential"))),
-    ).toHaveLength(0);
+        .insert(account)
+        .values({ id: sub, accountId: sub, providerId: "google", userId: owner.id });
+      // The Google address changed to one with an unused account here.
+      const other = `${tag}-g-other@example.com`;
+      await signUp(other, strangerPassword);
+      const untouched = await row(other);
+      for (const profile of [
+        { sub, email, email_verified: false },
+        { sub, email: other, email_verified: true },
+      ]) {
+        expect(await google(profile)).toEqual(signedIn);
+      }
+      expect(await row(email)).toEqual(owner);
+      expect(await providersOf(owner.id)).toEqual(["credential", "google"]);
+      expect(await row(other)).toEqual(untouched);
+    });
 
-    // A row with a session has been used: it stays, and the sign-in is refused.
-    const used = `${tag}-google-used@example.com`;
-    await signUp(used, strangerPassword);
-    const usedRow = await row(used);
-    await (await auth.$context).internalAdapter.createSession(usedRow!.id);
-    await replaceUnusedUnverified(used);
-    expect((await row(used))?.id).toBe(usedRow!.id);
-    expect((await oauth(used, `${tag}-g2`)).error).toBe("account not linked");
+    it("replaces an unused unconfirmed account, not one with a session", async () => {
+      const email = `${tag}-g-replace@example.com`;
+      await signUp(email, strangerPassword);
+      const before = (await row(email))!;
+      expect(await google({ sub: `${tag}-g1`, email, email_verified: true })).toEqual(signedIn);
+      const now = (await row(email))!;
+      expect(now.id).not.toBe(before.id);
+      expect(now.emailVerified).toBe(true);
+      expect(await providersOf(now.id)).toEqual(["google"]);
+
+      const used = `${tag}-g-used@example.com`;
+      await signUp(used, strangerPassword);
+      const usedRow = (await row(used))!;
+      await (await auth.$context).internalAdapter.createSession(usedRow.id);
+      expect(await google({ sub: `${tag}-g2`, email: used, email_verified: true })).toEqual(
+        refused("account_not_linked"),
+      );
+      expect(await row(used)).toEqual(usedRow);
+    });
+
+    it("connecting from Settings never replaces an account", async () => {
+      const email = `${tag}-g-settings@example.com`;
+      const { jar } = await signUp(email, ownerPassword);
+      jarFrom(await open(linkFor(email), jar), jar);
+      const { id } = (await row(email))!;
+      await db
+        .update(session)
+        .set({ stepUpAt: new Date(), stepUpMethod: "email" })
+        .where(eq(session.userId, id));
+      const other = `${tag}-g-settings-other@example.com`;
+      await signUp(other, ownerPassword);
+      const untouched = await row(other);
+      const result = await google({ sub: `${tag}-g3`, email: other, email_verified: true }, jar);
+      expect(result.error).toBeTruthy();
+      expect(await row(other)).toEqual(untouched);
+      expect(await providersOf(id)).toEqual(["credential"]);
+
+      const own = await google({ sub: `${tag}-g3`, email, email_verified: true }, jar);
+      expect(own).toMatchObject({ path: "/app", error: null });
+      expect(await providersOf(id)).toEqual(["credential", "google"]);
+    });
   });
 });

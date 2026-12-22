@@ -1,16 +1,27 @@
 import {
   account,
   and,
+  billingCheckouts,
+  billingSubscriptions,
   eq,
+  invitation,
+  member,
+  ne,
+  ocrRounds,
+  organization,
   passkey,
+  receiptGroups,
+  receipts,
   session,
   sql,
+  supportMessages,
   twoFactor,
   user,
   verification,
+  type SQL,
 } from "@receipt-ocr/db";
 import { Effect } from "effect";
-import { transact } from "./audit";
+import { transact, type Tx } from "./audit";
 import { Db } from "./services";
 
 export interface TakeOverInput {
@@ -76,6 +87,8 @@ export const takeOverUnverified = (input: TakeOverInput) =>
       .set({
         emailVerified: true,
         twoFactorEnabled: false,
+        // A sign-up can carry an image URL; it goes with the rest of what was there before.
+        image: null,
         ...(input.name ? { name: input.name } : {}),
         updatedAt: new Date(),
       })
@@ -96,26 +109,96 @@ export const findAccountForLink = (userId: string, email: string) =>
     }),
   );
 
-/**
- * An unconfirmed account a provider-confirmed Google or GitHub sign-in may replace: nothing but a
- * password on it and no session, so nobody has used it. Null otherwise.
- */
-export const findReplaceableUnverified = (email: string) =>
+/** Whether a Google or GitHub account is linked here, and if so whether its user is confirmed. */
+export const findProviderLink = (providerId: string, accountId: string) =>
   Effect.flatMap(Db, ({ use }) =>
     use(async (db) => {
       const [row] = await db
-        .select({ id: user.id })
-        .from(user)
-        .where(
-          and(
-            eq(user.email, email),
-            eq(user.emailVerified, false),
-            sql`not exists (select 1 from ${account} a where a.user_id = ${user.id} and a.provider_id <> 'credential')`,
-            sql`not exists (select 1 from ${session} s where s.user_id = ${user.id})`,
-            sql`not exists (select 1 from ${passkey} p where p.user_id = ${user.id})`,
-          ),
-        )
+        .select({ emailVerified: user.emailVerified })
+        .from(account)
+        .innerJoin(user, eq(user.id, account.userId))
+        .where(and(eq(account.providerId, providerId), eq(account.accountId, accountId)))
         .limit(1);
-      return row?.id ?? null;
+      return row ?? null;
     }),
   );
+
+const anyOf = async (tx: Tx, checks: SQL[]) => {
+  const found = sql.join(
+    checks.map((check) => sql`exists (${check})`),
+    sql` or `,
+  );
+  const { rows } = await tx.execute<{ found: boolean }>(sql`select (${found}) as found`);
+  return rows[0]?.found !== false;
+};
+
+export type UnusedDeletion = { userId: string; deleted: boolean };
+
+/**
+ * Deletes the unconfirmed account at `email` if nobody has used it: nothing but a password, and
+ * at most the empty personal workspace sign-up made. Anything else keeps it (`deleted: false`);
+ * null when the address has no unconfirmed account. All in one transaction, so a refusal or an
+ * error leaves everything as it was.
+ *
+ * The checks are separate statements after each lock on purpose: a query that waited for a lock
+ * re-reads only the locked row, so a session committed meanwhile would be missed inside it. The
+ * locks then hold back new sessions, links, members and receipts (their foreign keys wait) and a
+ * confirmation (`takeOverUnverified` takes the same user lock). The workspace is locked with NOWAIT
+ * because other writers lock it before the user: a busy workspace is one in use.
+ */
+export const deleteUnusedUnverified = (email: string) =>
+  transact(async (tx): Promise<UnusedDeletion | null> => {
+    const [row] = await tx
+      .select({ id: user.id, role: user.role, plan: user.plan, banned: user.banned })
+      .from(user)
+      .where(and(eq(user.email, email), eq(user.emailVerified, false)))
+      .for("update")
+      .limit(1);
+    if (!row) return null;
+    const { id } = row;
+    const kept = { userId: id, deleted: false };
+    if (row.banned || row.role !== "user" || row.plan !== "free") return kept;
+
+    const memberships = await tx
+      .select({ organizationId: member.organizationId, role: member.role })
+      .from(member)
+      .where(eq(member.userId, id));
+    const [own, another] = memberships;
+    if (another || (own && own.role !== "owner")) return kept;
+    if (own) {
+      await tx
+        .select({ id: organization.id })
+        .from(organization)
+        .where(eq(organization.id, own.organizationId))
+        .for("update", { noWait: true });
+    }
+    const org = own?.organizationId ?? null;
+    const used = await anyOf(tx, [
+      sql`select 1 from ${session} where ${session.userId} = ${id}`,
+      sql`select 1 from ${account} where ${and(eq(account.userId, id), ne(account.providerId, "credential"))}`,
+      sql`select 1 from ${passkey} where ${passkey.userId} = ${id}`,
+      sql`select 1 from ${twoFactor} where ${twoFactor.userId} = ${id}`,
+      sql`select 1 from ${member} where ${and(eq(member.organizationId, org ?? ""), ne(member.userId, id))}`,
+      ...(
+        [
+          [receipts, receipts.organizationId, receipts.userId],
+          [ocrRounds, ocrRounds.organizationId, ocrRounds.userId],
+          [receiptGroups, receiptGroups.organizationId, receiptGroups.createdBy],
+          [invitation, invitation.organizationId, invitation.inviterId],
+          [billingSubscriptions, billingSubscriptions.organizationId, billingSubscriptions.userId],
+          [billingCheckouts, billingCheckouts.organizationId, billingCheckouts.userId],
+          [supportMessages, supportMessages.organizationId, supportMessages.userId],
+        ] as const
+      ).map(
+        ([table, inOrg, byUser]) =>
+          sql`select 1 from ${table} where ${inOrg} = ${org} or ${byUser} = ${id}`,
+      ),
+    ]);
+    if (used) return kept;
+
+    // Reset and other pending tokens store the user id as their value.
+    await tx.delete(verification).where(eq(verification.value, id));
+    if (org) await tx.delete(organization).where(eq(organization.id, org));
+    await tx.delete(user).where(eq(user.id, id));
+    return { userId: id, deleted: true };
+  });

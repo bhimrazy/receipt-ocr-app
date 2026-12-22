@@ -25,6 +25,7 @@ export function signInAfterVerification(callbackURL: unknown): string {
     url.pathname === "/sign-in"
       ? url.searchParams
       : new URLSearchParams({ redirect: `${url.pathname}${url.search}` });
+  params.delete("link");
   params.set("verified", "1");
   return `/sign-in?${params.toString()}`;
 }
@@ -126,6 +127,15 @@ export function afterConfirmation(callbackURL: string | null | undefined): strin
   return safeRedirect(url.searchParams.get("redirect") ?? undefined);
 }
 
+/** Whether /verify-email went through: not on to /confirm-email, and not back with an error. */
+function linkConfirmed(returned: unknown): boolean {
+  if (!isAPIError(returned)) return true;
+  const location = new Headers(returned.headers).get("location");
+  if (!location) return false;
+  const target = new URL(location, "http://local.invalid");
+  return target.pathname !== CONFIRM_EMAIL_PATH && !target.searchParams.has("error");
+}
+
 type AfterHookContext = GenericEndpointContext & {
   path: string;
   body?: unknown;
@@ -136,7 +146,8 @@ type AfterHookContext = GenericEndpointContext & {
  * In `hooks.after`, while confirmation is required. Every sign-up response, for a new address or
  * one that already has an account, seals what was typed into the proof cookie: the same work and
  * the same headers either way. The right password on an unconfirmed account does the same,
- * because that answer sends a fresh link. A used proof is cleared once the link has confirmed.
+ * because that answer sends a fresh link. The proof is cleared once its own address is confirmed;
+ * an expired or damaged link keeps it, so the next link still needs no password here.
  */
 export async function proveSignUpBrowser(
   db: DbClient,
@@ -147,10 +158,13 @@ export async function proveSignUpBrowser(
   const returned = ctx.context.returned;
   const { name: cookie, options } = signUpProofCookie;
   if (ctx.path === "/verify-email") {
-    const location = isAPIError(returned) ? new Headers(returned.headers).get("location") : null;
-    const confirmed =
-      !isAPIError(returned) || (location && !location.startsWith(CONFIRM_EMAIL_PATH));
-    if (confirmed && ctx.getCookie(cookie)) ctx.setCookie(cookie, "", { ...options, maxAge: 0 });
+    if (!ctx.getCookie(cookie) || !linkConfirmed(returned)) return;
+    // Another account's link opened in this browser leaves this sign-up's proof alone.
+    const proof = await openSignUpProof(ctx.headers?.get("cookie"), ctx.context.secretConfig);
+    const token = (ctx.query as { token?: unknown } | undefined)?.token;
+    const claims = typeof token === "string" ? unverifiedClaims(token) : null;
+    if (proof && (claims?.updateTo || claims?.email !== proof.email)) return;
+    ctx.setCookie(cookie, "", { ...options, maxAge: 0 });
     return;
   }
   const body = ctx.body as
@@ -181,18 +195,50 @@ export async function proveSignUpBrowser(
   ctx.setCookie(cookie, sealed, options);
 }
 
-/** Whether a verification token Better Auth made is for an email change (it carries `updateTo`). */
-export function isEmailChangeToken(token: string): boolean {
+/** A link token's claims without checking its signature: never enough to allow anything. */
+export function unverifiedClaims(
+  token: string,
+): { email?: unknown; userId?: unknown; updateTo?: unknown; exp?: unknown } | null {
   try {
-    const payload = token.split(".")[1];
-    if (!payload) return false;
-    return Boolean(
-      (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { updateTo?: unknown })
-        .updateTo,
-    );
+    return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Whether a verification token Better Auth made is for an email change (it carries `updateTo`). */
+export const isEmailChangeToken = (token: string): boolean =>
+  Boolean(unverifiedClaims(token)?.updateTo);
+
+/**
+ * In `hooks.before` for /verify-email, while confirmation is required: an unconfirmed account keeps
+ * its address until it is confirmed (/change-email refuses it too), so its email-change link is
+ * answered as one that can't be used.
+ */
+export async function refuseUnconfirmedMove(
+  db: DbClient,
+  ctx: GenericEndpointContext,
+): Promise<void> {
+  const token = (ctx.query as { token?: unknown } | undefined)?.token;
+  const claims = typeof token === "string" ? unverifiedClaims(token) : null;
+  if (!claims?.updateTo || typeof claims.userId !== "string") return;
+  const [row] = await db
+    .select({ emailVerified: user.emailVerified })
+    .from(user)
+    .where(eq(user.id, claims.userId))
+    .limit(1);
+  if (row && !row.emailVerified) throw ctx.redirect("/sign-in?error=INVALID_TOKEN");
+}
+
+/**
+ * The link in the "you already have an account" email. Whoever filled in the sign-up form chose
+ * its return page, so only an invitation is kept; anything else opens plain /sign-in.
+ */
+export function accountExistsPath(callbackURL: string): string {
+  const page = afterConfirmation(callbackURL);
+  return page.startsWith("/accept-invitation/")
+    ? `/sign-in?redirect=${encodeURIComponent(page)}`
+    : "/sign-in";
 }
 
 /** The return page a sign-up asked for (its `callbackURL`), from the request Better Auth cloned. */

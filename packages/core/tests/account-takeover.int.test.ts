@@ -1,12 +1,29 @@
 /**
- * `takeOverUnverified` against real Postgres. Skipped unless INTEGRATION=1.
+ * Taking over and replacing unconfirmed accounts against real Postgres. Skipped unless INTEGRATION=1.
  */
-import { account, eq, passkey, session, twoFactor, user, verification } from "@receipt-ocr/db";
-import { Effect, ManagedRuntime } from "effect";
+import {
+  account,
+  billingSubscriptions,
+  eq,
+  inArray,
+  member,
+  organization,
+  passkey,
+  receipts,
+  session,
+  sql,
+  supportMessages,
+  twoFactor,
+  user,
+  verification,
+} from "@receipt-ocr/db";
+import { Effect, Exit, ManagedRuntime } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { AppLayer, type AppServices } from "../src/index";
-import { takeOverUnverified } from "../src/account-takeover";
+import { deleteUnusedUnverified, takeOverUnverified } from "../src/account-takeover";
+import type { Tx } from "../src/audit";
 import { Db } from "../src/services";
+import { ensurePersonalWorkspace } from "../src/workspace";
 
 const enabled = process.env.INTEGRATION === "1";
 const runtime = ManagedRuntime.make(AppLayer);
@@ -25,7 +42,13 @@ async function claimedRow(name: string, emailVerified = false) {
   const now = new Date();
   const later = new Date(Date.now() + 3_600_000);
   await db(async (d) => {
-    await d.insert(user).values({ id, name: "Stranger", email, emailVerified });
+    await d.insert(user).values({
+      id,
+      name: "Stranger",
+      email,
+      emailVerified,
+      image: "https://images.example.com/a.png",
+    });
     await d.insert(account).values([
       { id: `${id}-cred`, accountId: id, providerId: "credential", userId: id, password: "old" },
       { id: `${id}-gh`, accountId: `${id}-gh`, providerId: "github", userId: id },
@@ -56,7 +79,7 @@ const state = (id: string) =>
   db(async (d) => ({
     user: (
       await d
-        .select({ name: user.name, emailVerified: user.emailVerified })
+        .select({ name: user.name, emailVerified: user.emailVerified, image: user.image })
         .from(user)
         .where(eq(user.id, id))
     )[0],
@@ -70,9 +93,73 @@ const state = (id: string) =>
     tokens: (await d.select().from(verification).where(eq(verification.value, id))).length,
   }));
 
-describe.skipIf(!enabled)("takeOverUnverified against Postgres", () => {
+/** What an email sign-up leaves until its address is confirmed: a password and a workspace. */
+async function unusedRow(name: string) {
+  const id = `${tag}-unused-${name}`;
+  const email = `${id}@example.com`;
+  created.push(id);
+  await db(async (d) => {
+    await d.insert(user).values({ id, name: "Someone", email });
+    await d
+      .insert(account)
+      .values({ id: `${id}-cred`, accountId: id, providerId: "credential", userId: id });
+    await d.insert(verification).values({
+      id: `${id}-v`,
+      identifier: `${id}-reset`,
+      value: id,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+  });
+  const organizationId = (await run(ensurePersonalWorkspace({ id, name: "Someone", email })))!;
+  return { id, email, organizationId };
+}
+
+type Unused = Awaited<ReturnType<typeof unusedRow>>;
+
+const left = (row: Unused) =>
+  db(async (d) => ({
+    users: (await d.select().from(user).where(eq(user.id, row.id))).length,
+    passwords: (await d.select().from(account).where(eq(account.userId, row.id))).length,
+    members: (await d.select().from(member).where(eq(member.userId, row.id))).length,
+    workspaces: (await d.select().from(organization).where(eq(organization.id, row.organizationId)))
+      .length,
+    tokens: (await d.select().from(verification).where(eq(verification.value, row.id))).length,
+  }));
+const everything = { users: 1, passwords: 1, members: 1, workspaces: 1, tokens: 1 };
+const nothing = { users: 0, passwords: 0, members: 0, workspaces: 0, tokens: 0 };
+
+/** Resolves once `count` backends wait on this transaction, directly or behind one that does. */
+async function untilWaiting(tx: Tx, count: number) {
+  for (;;) {
+    const { rows } = await tx.execute<{ n: number }>(sql`
+      with recursive waiting(pid) as (
+        select pid from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))
+        union
+        select a.pid from pg_stat_activity a join waiting w on w.pid = any(pg_blocking_pids(a.pid))
+      ) select count(*)::int as n from waiting`);
+    if (Number(rows[0]?.n ?? 0) >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+describe.skipIf(!enabled)("unconfirmed accounts against Postgres", () => {
   afterAll(async () => {
-    for (const id of created) await db((d) => d.delete(user).where(eq(user.id, id)));
+    if (created.length > 0) {
+      await db((d) =>
+        d
+          .delete(organization)
+          .where(
+            inArray(
+              organization.id,
+              d
+                .select({ id: member.organizationId })
+                .from(member)
+                .where(inArray(member.userId, created)),
+            ),
+          ),
+      );
+      await db((d) => d.delete(user).where(inArray(user.id, created)));
+    }
     await runtime.dispose();
   });
 
@@ -87,7 +174,7 @@ describe.skipIf(!enabled)("takeOverUnverified against Postgres", () => {
     );
     expect(took).toBe(true);
     expect(await state(row.id)).toEqual({
-      user: { name: "Owner", emailVerified: true },
+      user: { name: "Owner", emailVerified: true, image: null },
       accounts: [{ providerId: "credential", password: "new" }],
       sessions: 0,
       passkeys: 0,
@@ -103,7 +190,7 @@ describe.skipIf(!enabled)("takeOverUnverified against Postgres", () => {
     ).toBe(true);
     const after = await state(row.id);
     expect(after.accounts).toEqual([{ providerId: "credential", password: "old" }]);
-    expect(after.user).toEqual({ name: "Stranger", emailVerified: true });
+    expect(after.user).toEqual({ name: "Stranger", emailVerified: true, image: null });
   });
 
   it("changes nothing on a confirmed row or a mismatched address", async () => {
@@ -144,5 +231,191 @@ describe.skipIf(!enabled)("takeOverUnverified against Postgres", () => {
     expect(results.filter(Boolean)).toHaveLength(1);
     const after = await state(row.id);
     expect(after.accounts).toHaveLength(1);
+  });
+
+  describe("deleteUnusedUnverified", () => {
+    const remove = (row: Unused) => run(deleteUnusedUnverified(row.email));
+
+    it("removes an unused account with its empty workspace, keeping signed-out support messages", async () => {
+      const row = await unusedRow("plain");
+      const [message] = await db((d) =>
+        d
+          .insert(supportMessages)
+          .values({
+            submissionId: crypto.randomUUID(),
+            kind: "question",
+            source: "public",
+            name: "Someone",
+            email: row.email,
+            message: "A test question",
+          })
+          .returning({ id: supportMessages.id }),
+      );
+      expect(await remove(row)).toEqual({ userId: row.id, deleted: true });
+      expect(await left(row)).toEqual(nothing);
+      const kept = await db((d) =>
+        d.delete(supportMessages).where(eq(supportMessages.id, message!.id)).returning(),
+      );
+      expect(kept).toHaveLength(1);
+      expect(await remove(row)).toBeNull();
+    });
+
+    it("keeps an account that was used, shared, billed or changed by an admin", async () => {
+      const other = await unusedRow("other");
+      const uses: Record<string, (row: Unused) => Promise<unknown>> = {
+        receipt: (row) =>
+          db((d) =>
+            d.insert(receipts).values({
+              organizationId: row.organizationId,
+              userId: row.id,
+              status: "failed",
+              fileName: "a.jpg",
+            }),
+          ),
+        shared: (row) =>
+          db((d) =>
+            d.insert(member).values({
+              id: `${row.id}-m`,
+              organizationId: row.organizationId,
+              userId: other.id,
+              role: "member",
+              createdAt: new Date(),
+            }),
+          ),
+        subscription: (row) =>
+          db((d) =>
+            d.insert(billingSubscriptions).values({
+              organizationId: row.organizationId,
+              userId: row.id,
+              provider: "paddle",
+              providerSubscriptionId: `sub_${row.id}`,
+              providerCustomerId: `ctm_${row.id}`,
+              status: "canceled",
+              plan: "pro",
+              providerUpdatedAt: new Date(),
+            }),
+          ),
+        github: (row) =>
+          db((d) =>
+            d.insert(account).values({
+              id: `${row.id}-gh`,
+              accountId: row.id,
+              providerId: "github",
+              userId: row.id,
+            }),
+          ),
+        banned: (row) => db((d) => d.update(user).set({ banned: true }).where(eq(user.id, row.id))),
+        admin: (row) => db((d) => d.update(user).set({ role: "admin" }).where(eq(user.id, row.id))),
+        pro: (row) => db((d) => d.update(user).set({ plan: "pro" }).where(eq(user.id, row.id))),
+      };
+      for (const [name, use] of Object.entries(uses)) {
+        const row = await unusedRow(name);
+        await use(row);
+        expect(await remove(row), name).toEqual({ userId: row.id, deleted: false });
+        expect(await left(row), name).toMatchObject({ users: 1, workspaces: 1, tokens: 1 });
+      }
+      await db((d) =>
+        d
+          .delete(billingSubscriptions)
+          .where(eq(billingSubscriptions.providerSubscriptionId, `sub_${tag}-unused-subscription`)),
+      );
+    });
+
+    it("racing a confirmation, whoever locks the account first wins and the other does nothing", async () => {
+      for (const first of ["confirm", "replace"] as const) {
+        const row = await unusedRow(`race-${first}`);
+        const confirm = () =>
+          run(takeOverUnverified({ userId: row.id, email: row.email, password: { hash: "new" } }));
+        const { confirmed, replaced } = await db((d) =>
+          d.transaction(async (tx) => {
+            await tx.select().from(user).where(eq(user.id, row.id)).for("update");
+            if (first === "confirm") {
+              const confirmed = confirm();
+              await untilWaiting(tx, 1);
+              const replaced = remove(row);
+              await untilWaiting(tx, 2);
+              return { confirmed: { done: confirmed }, replaced: { done: replaced } };
+            }
+            const replaced = remove(row);
+            await untilWaiting(tx, 1);
+            const confirmed = confirm();
+            await untilWaiting(tx, 2);
+            return { confirmed: { done: confirmed }, replaced: { done: replaced } };
+          }),
+        );
+        if (first === "confirm") {
+          expect(await confirmed.done).toBe(true);
+          expect(await replaced.done).toBeNull();
+          expect(await left(row)).toMatchObject({ users: 1, passwords: 1, workspaces: 1 });
+          expect((await state(row.id)).user?.emailVerified).toBe(true);
+        } else {
+          expect(await replaced.done).toEqual({ userId: row.id, deleted: true });
+          expect(await confirmed.done).toBe(false);
+          expect(await left(row)).toEqual(nothing);
+        }
+      }
+    });
+
+    it("sees a session committed while it waited", async () => {
+      const row = await unusedRow("session");
+      const { done } = await db((d) =>
+        d.transaction(async (tx) => {
+          await tx.insert(session).values({
+            id: `${row.id}-s`,
+            token: `${row.id}-t`,
+            userId: row.id,
+            expiresAt: new Date(Date.now() + 3_600_000),
+            updatedAt: new Date(),
+          });
+          const done = remove(row);
+          await untilWaiting(tx, 1);
+          return { done };
+        }),
+      );
+      expect(await done).toEqual({ userId: row.id, deleted: false });
+      expect(await left(row)).toEqual(everything);
+    });
+
+    it("gives up without waiting when the workspace is in use", async () => {
+      const row = await unusedRow("busy");
+      const exit = await db((d) =>
+        d.transaction(async (tx) => {
+          await tx
+            .select()
+            .from(organization)
+            .where(eq(organization.id, row.organizationId))
+            .for("update");
+          return runtime.runPromiseExit(deleteUnusedUnverified(row.email));
+        }),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(await left(row)).toEqual(everything);
+    });
+
+    it("leaves everything in place when the last delete fails", async () => {
+      const row = await unusedRow("fails");
+      const fn = `takeover_fail_${Date.now()}`;
+      await db(async (d) => {
+        await d.execute(
+          sql.raw(`create function ${fn}() returns trigger language plpgsql as $$
+            begin if old.id = '${row.id}' then raise exception 'blocked'; end if; return old; end $$`),
+        );
+        await d.execute(
+          sql.raw(
+            `create trigger ${fn} before delete on "user" for each row execute function ${fn}()`,
+          ),
+        );
+      });
+      try {
+        const exit = await runtime.runPromiseExit(deleteUnusedUnverified(row.email));
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(await left(row)).toEqual(everything);
+      } finally {
+        await db(async (d) => {
+          await d.execute(sql.raw(`drop trigger if exists ${fn} on "user"`));
+          await d.execute(sql.raw(`drop function if exists ${fn}()`));
+        });
+      }
+    });
   });
 });

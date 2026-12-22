@@ -2,6 +2,7 @@ import "server-only";
 import { findAccountForLink } from "@receipt-ocr/core";
 import { verifyJWT } from "better-auth/crypto";
 import { auth } from "./auth";
+import { unverifiedClaims } from "./auth-verify-email";
 import { runtime } from "./runtime";
 
 export type ConfirmationLink =
@@ -9,14 +10,6 @@ export type ConfirmationLink =
   | { state: "used" }
   | { state: "expired" }
   | { state: "broken" };
-
-const unverifiedClaims = (token: string): { exp?: unknown } | null => {
-  try {
-    return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-};
 
 /**
  * What a confirmation link can still do. Reads only: opening /confirm-email changes nothing.

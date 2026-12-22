@@ -54,40 +54,77 @@ export const accountLinking = {
 
 export const PROVIDER_EMAIL_NOT_VERIFIED = "email_not_verified";
 
+type ProviderInfo = {
+  email?: string | null;
+  emailVerified: boolean;
+  providerAccountId?: string;
+};
+
+interface ProviderDeps {
+  required: boolean;
+  /** Whether this callback connects a provider from Settings instead of signing in. */
+  connecting: () => Promise<boolean>;
+  /** The confirmed state of the user this provider account is linked to, or null. */
+  findLink: (
+    providerId: SocialProviderId,
+    accountId: string,
+  ) => Promise<{ emailVerified: boolean } | null>;
+  replaceUnverified: (email: string) => Promise<void>;
+}
+
 /**
- * Better Auth's `socialProviders`. While confirmation is required:
+ * Better Auth's `socialProviders`. While confirmation is required, a sign-in:
  *
- * - An address the provider reports as unconfirmed is refused before any account is looked up,
- *   so nothing is created, no email is sent, and the answer is the same whether or not the
- *   address has an account here. `requireEmailVerification` stays on as a second check.
- * - A provider-confirmed address replaces an unconfirmed account nobody has used
+ * - goes ahead when the provider account is already linked to a confirmed user, whatever the
+ *   provider says about its address: `requireEmailVerification` reads our user, not the profile;
+ * - is refused when the provider reports the address as unconfirmed, before anything is looked up
+ *   by address, so nothing is created, no email is sent, and the answer is the same whether or
+ *   not the address has an account here;
+ * - with a confirmed address, replaces an unconfirmed account nobody has used
  *   (`replaceUnverified`), so Better Auth registers a fresh, confirmed one instead of refusing.
  *
- * `getAccountFields` is the hook Better Auth runs after reading the profile and before matching it.
+ * Connecting from Settings is left to Better Auth's own checks and never replaces an account.
+ *
+ * `getAccountFields` is the hook Better Auth runs after reading the profile and before matching
+ * it. It isn't given the provider's account id, so `mapProfileToUser` passes the id along; Better
+ * Auth stores only declared user fields, so it goes no further.
  */
 export function socialProviderOptions(
   providers: Partial<Record<SocialProviderId, { clientId: string; clientSecret: string }>>,
-  deps: { required: boolean; replaceUnverified: (email: string) => Promise<void> },
+  deps: ProviderDeps,
 ) {
-  const getAccountFields = async (
-    _tokens: unknown,
-    info: { email?: string | null; emailVerified: boolean },
-  ) => {
-    if (!deps.required) return undefined;
-    if (!info.emailVerified) {
-      throw new APIError("FORBIDDEN", {
-        code: PROVIDER_EMAIL_NOT_VERIFIED,
-        message: "The provider has not confirmed this email address.",
-      });
-    }
-    if (info.email) await deps.replaceUnverified(info.email.trim().toLowerCase());
-    return undefined;
-  };
+  const mapProfileToUser = (profile: { id?: unknown; sub?: unknown }) => ({
+    providerAccountId: String(profile.sub ?? profile.id),
+  });
+  const accountFieldsFor =
+    (id: SocialProviderId) => async (_tokens: unknown, info: ProviderInfo) => {
+      if (!deps.required || (await deps.connecting())) return undefined;
+      const link = info.providerAccountId ? await deps.findLink(id, info.providerAccountId) : null;
+      if (link?.emailVerified) return undefined;
+      if (info.emailVerified !== true) {
+        throw new APIError("FORBIDDEN", {
+          code: PROVIDER_EMAIL_NOT_VERIFIED,
+          message: "The provider has not confirmed this email address.",
+        });
+      }
+      if (!link && info.email) await deps.replaceUnverified(info.email.trim().toLowerCase());
+      return undefined;
+    };
   return Object.fromEntries(
     SOCIAL_PROVIDERS.flatMap((id) => {
       const credentials = providers[id];
       return credentials
-        ? [[id, { ...credentials, requireEmailVerification: deps.required, getAccountFields }]]
+        ? [
+            [
+              id,
+              {
+                ...credentials,
+                requireEmailVerification: deps.required,
+                mapProfileToUser,
+                getAccountFields: accountFieldsFor(id),
+              },
+            ],
+          ]
         : [];
     }),
   ) as Partial<
@@ -97,7 +134,8 @@ export function socialProviderOptions(
         clientId: string;
         clientSecret: string;
         requireEmailVerification: boolean;
-        getAccountFields: typeof getAccountFields;
+        mapProfileToUser: typeof mapProfileToUser;
+        getAccountFields: ReturnType<typeof accountFieldsFor>;
       }
     >
   >;

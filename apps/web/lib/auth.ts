@@ -5,11 +5,12 @@ import { authRateLimitRules } from "./auth-rate-limit";
 import { SITE_NAME } from "./site";
 import {
   countOtherAdmins,
+  deleteUnusedUnverified,
   deleteWorkspace,
   ensurePersonalWorkspace,
   prepareUserDeletion,
   workspacesBlockingDeletion,
-  findReplaceableUnverified,
+  findProviderLink,
   releaseMemberGroups,
   takeOverUnverified,
 } from "@receipt-ocr/core";
@@ -67,8 +68,10 @@ import {
 } from "./auth-two-factor";
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
 import {
+  accountExistsPath,
   isEmailChangeToken,
   proveSignUpBrowser,
+  refuseUnconfirmedMove,
   signUpCallbackURL,
   refuseVerifyEmailSignInWithFactor,
   verificationGate,
@@ -323,25 +326,29 @@ async function deletionRefusal(userId: string, then: string): Promise<APIError |
 
 /**
  * A Google or GitHub sign-in has confirmed an address whose account here was never confirmed or
- * used: remove that account so Better Auth registers a fresh one. If removing fails, the row stays
- * and the sign-in is refused as `account_not_linked`.
+ * used: remove that account so Better Auth registers a fresh one. If it was used, or removing it
+ * fails, it stays as it was and the sign-in is refused as `account_not_linked`.
  */
-export async function replaceUnusedUnverified(email: string) {
-  const userId = await runtime.runPromise(findReplaceableUnverified(email));
-  if (!userId) return;
+export async function replaceUnusedUnverified(email: string): Promise<void> {
   try {
-    await deleteOwnData(userId);
-    await (await auth.$context).internalAdapter.deleteUser(userId);
-    logger.info({ event: "auth.unverified_account_replaced", unit: "log", user_id: userId });
+    const result = await runtime.runPromise(deleteUnusedUnverified(email));
+    if (!result) return;
+    logger.info({
+      event: result.deleted ? "auth.unverified_account_replaced" : "auth.unverified_account_kept",
+      unit: "log",
+      user_id: result.userId,
+    });
   } catch (error) {
     logger.error({
       event: "auth.unverified_account_replace_failed",
       unit: "log",
-      user_id: userId,
       error: errorFields(error),
     });
   }
 }
+
+/** Whether this OAuth callback connects a provider from Settings; false outside a callback. */
+const connectingProvider = async () => Boolean((await getOAuthState().catch(() => null))?.link);
 
 export const auth = betterAuth({
   appName: SITE_NAME,
@@ -407,7 +414,7 @@ export const auth = betterAuth({
       await deliver({
         to: user.email,
         ...accountExistsEmail(emailContext, {
-          url: new URL(callbackURL, authEnv.betterAuthUrl).toString(),
+          url: new URL(accountExistsPath(callbackURL), authEnv.betterAuthUrl).toString(),
         }),
       });
     },
@@ -445,6 +452,9 @@ export const auth = betterAuth({
   },
   socialProviders: socialProviderOptions(authEnv, {
     required: requireEmailVerification,
+    connecting: connectingProvider,
+    findLink: (providerId, accountId) =>
+      runtime.runPromise(findProviderLink(providerId, accountId)),
     replaceUnverified: replaceUnusedUnverified,
   }),
   rateLimit: {
@@ -483,6 +493,10 @@ export const auth = betterAuth({
       // First, so nothing below (a sent email, a counted attempt) happens without a passed check.
       // New early-return branches go below it.
       const passed = await stepUpGate(ctx);
+      if (ctx.path === "/verify-email") {
+        if (requireEmailVerification) await refuseUnconfirmedMove(db, ctx);
+        return;
+      }
       if (ctx.path === "/sign-in/email") {
         // Counted here, atomically, before the password check; a correct sign-in clears it in `after`.
         const email = signInEmail(ctx.body);
@@ -544,6 +558,12 @@ export const auth = betterAuth({
       // Counts attempts, not sends: Better Auth sends nothing when the new address is taken,
       // so capping only real sends would answer 429 for a free address and 200 for a taken one.
       if (passed === "account.change_email") {
+        if (requireEmailVerification && !current.user.emailVerified) {
+          throw new APIError("FORBIDDEN", {
+            code: "CONFIRM_EMAIL_FIRST",
+            message: "Confirm your current email address first, then change it.",
+          });
+        }
         await limitSignedInEmail("change-email", current.user.email);
         return;
       }

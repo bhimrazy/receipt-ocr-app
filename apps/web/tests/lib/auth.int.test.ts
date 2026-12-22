@@ -623,7 +623,7 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     await db.delete(user).where(eq(user.id, owner.id));
   });
 
-  it("gives no session to a Google or GitHub address the provider reports as unconfirmed", async () => {
+  it("Better Auth itself gives an unconfirmed user no session through a provider", async () => {
     const { handleOAuthUserInfo } = await import("better-auth/oauth2");
     const context = await auth.$context;
     // CI configures no provider; the entry carries the flag `socialProviderOptions` sets.
