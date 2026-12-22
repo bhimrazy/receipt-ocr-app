@@ -23,7 +23,7 @@ const pages = (): PageEntry[] => [
   [
     "Pricing",
     abs("/pricing"),
-    `Free ($0) and Pro (${PRO_PRICE_LABEL.month} a month or ${PRO_PRICE_LABEL.year} a year per workspace, plus tax)`,
+    `Free ($0) and Pro (${PRO_PRICE_LABEL.month} a month or ${PRO_PRICE_LABEL.year} a year per workspace, plus tax). The page says whether Pro can be bought yet`,
   ],
   ["Refund policy", abs("/refunds"), "refunds for Pro subscriptions, handled by Paddle"],
   ["FAQ", abs("/#faq"), "file formats, accuracy, where data is stored, export"],
@@ -71,7 +71,7 @@ export function llmsFullTxt(): string {
     "## Plans",
     "",
     "- Free: $0, no credit card. Daily and monthly scan limits per workspace, shared by its members; merchant, items, tax and totals extracted; review flags; searchable receipt history; CSV export. A few members per workspace. Own 1 workspace.",
-    `- Pro: ${PRO_PRICE_LABEL.month} a month or ${PRO_PRICE_LABEL.year} a year for one workspace, plus sales tax or VAT (Paddle is the merchant of record). Everything in Free, with a larger monthly scan allowance shared by everyone in the workspace and more members. Own up to 2 workspaces, each upgraded separately. Cancel any time. Current limits: ${abs("/pricing")}.`,
+    `- Pro: ${PRO_PRICE_LABEL.month} a month or ${PRO_PRICE_LABEL.year} a year for one workspace, plus sales tax or VAT (Paddle is the merchant of record). Everything in Free, with a larger monthly scan allowance shared by everyone in the workspace and more members. Own up to 2 workspaces, each upgraded separately. Cancel any time. Current limits, and whether Pro can be bought yet: ${abs("/pricing")}.`,
     "- Custom: no public price. For higher volume, bigger teams and tailored setups: higher limits and more members or workspaces than Pro. Ask through the support form (Plans & limits).",
     "",
     "## FAQ",

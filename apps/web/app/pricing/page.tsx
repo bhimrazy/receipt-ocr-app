@@ -15,11 +15,16 @@ import { allowance, pricingHeadline } from "@/lib/plan-copy";
 import { PRO_PRICE_LABEL, REFUND_DAYS } from "@/lib/pricing";
 import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = pageMetadata({
-  title: "Pricing",
-  description: `ReceiptOCR pricing: Free to start, Pro at ${PRO_PRICE_LABEL.month} a month or ${PRO_PRICE_LABEL.year} a year per workspace, and custom plans for teams. Cancel any time; taxes handled by Paddle.`,
-  path: "/pricing",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const price = `${PRO_PRICE_LABEL.month} a month or ${PRO_PRICE_LABEL.year} a year per workspace`;
+  return pageMetadata({
+    title: "Pricing",
+    description: checkoutOpenToEveryone(await getCheckoutConfig())
+      ? `ReceiptOCR pricing: Free to start, Pro at ${price}, and custom plans for teams. Cancel any time; taxes handled by Paddle.`
+      : `ReceiptOCR pricing: start free with no card. Pro opens soon at ${price}. Custom plans for teams that need more.`,
+    path: "/pricing",
+  });
+}
 
 // Prints the plan limits; an admin save also revalidates (revalidatePlanCopy).
 export const revalidate = 3600;
