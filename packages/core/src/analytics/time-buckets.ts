@@ -21,6 +21,9 @@ function pushBucket(keys: string[], key: string) {
   keys.push(key);
 }
 
+/** Zone names match case-insensitively, so a caller can mint endless spellings of one. */
+const MAX_FORMATTERS = 500;
+
 const dayFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /** True when Intl (and so Postgres, for IANA names) knows the zone. */
@@ -44,6 +47,7 @@ export function localDate(at: Date, tz = "UTC") {
       month: "2-digit",
       day: "2-digit",
     });
+    if (dayFormatters.size >= MAX_FORMATTERS) dayFormatters.clear();
     dayFormatters.set(tz, formatter);
   }
   return formatter.format(at);
@@ -63,6 +67,7 @@ export function localHour(at: Date, tz = "UTC") {
       hour: "2-digit",
       hourCycle: "h23",
     });
+    if (hourFormatters.size >= MAX_FORMATTERS) hourFormatters.clear();
     hourFormatters.set(tz, formatter);
   }
   const part = (type: string) => formatter.formatToParts(at).find((p) => p.type === type)?.value;
