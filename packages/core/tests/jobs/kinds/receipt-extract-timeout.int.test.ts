@@ -137,8 +137,12 @@ describe.skipIf(!enabled)("receipt.extract when the model times out", () => {
         [1, "retry", "timeout"],
         [2, "dead", "timeout-repeated"],
       ]);
-      // The retry's model got the chain's whole deadline, not the step's own budget again.
-      expect(budgets).toEqual([STEP_MS, DEADLINE_MS]);
+      // The retry's model got the chain's whole deadline, not the step's own budget again. It is
+      // measured as the time left, so the milliseconds before the call come off it.
+      expect(budgets).toHaveLength(2);
+      expect(budgets[0]).toBe(STEP_MS);
+      expect(budgets[1]).toBeGreaterThan(DEADLINE_MS - 500);
+      expect(budgets[1]).toBeLessThanOrEqual(DEADLINE_MS);
       const [job] = await db((d) => d.select().from(jobs).where(eq(jobs.id, jobId)));
       // Two attempts of the four allowed: no more billed calls for this round.
       expect(job).toMatchObject({
