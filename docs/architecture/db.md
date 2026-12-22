@@ -66,7 +66,8 @@ from `bun run db:generate`.
 applied files in `drizzle.__drizzle_migrations`, so rerunning it only applies new ones. A file runs when its journal
 `when` is newer than the newest recorded one; the stored hash is never compared, so an unapplied file can still be
 edited, but one already applied anywhere must not be. On failure it prints the Postgres code, the failing statement's
-first line and the object names, never the URL or row values (the workflow's log is public).
+first line and the object names, and the message only for error classes that quote neither row values nor the
+connection's user; never the URL (the workflow's log is public).
 It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
 
 ## Design principles and invariants

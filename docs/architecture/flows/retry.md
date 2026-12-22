@@ -6,9 +6,10 @@ rounds: the upload and two retries (`MAX_EXTRACTION_ATTEMPTS` in
 
 ## When the button shows
 
-The receipt page shows **Try again** when the receipt is `failed` (or stale, see below) and rounds are left
-([`receipt-result.tsx`](../../../apps/web/components/receipt-result.tsx)). The server checks the same rules again; the
-button is only a hint.
+The receipt page shows **Try again** when the receipt is `failed` (or stale, see below), rounds are left and the viewer
+may retry it: the uploader, or a workspace owner or admin
+([`receipt-result.tsx`](../../../apps/web/components/receipt-result.tsx)). Failed rows on Home and Receipts show it to the
+same people. The server checks the rules again; the button is only a hint.
 
 A receipt is **stale** when it is still `uploaded` or `processing` 12 minutes (`STALE_AFTER_MS`) after its last update and has no live
 job (`STALE_AFTER_MS`): no job at all, or an orphaned one that nothing has run
@@ -32,7 +33,7 @@ sequenceDiagram
   R->>DB: claimRetry, one transaction
   Note over DB: lock user, count usage, decide quota
   Note over DB: set status processing, attempts + 1
-  Note over DB: only if in scope, failed or stale, attempts under 3
+  Note over DB: only if in scope and theirs to retry, failed or stale, attempts under 3
   Note over DB: INSERT ocr_rounds (round = new attempts)
   Note over DB: cancel any job left for an older round, enqueue this round's job
   R-->>B: 202 { status: processing }
@@ -47,11 +48,12 @@ sequenceDiagram
 | -------------------- | ---- | ------------------------------------------------------------------ |
 | `claimed`            | 202  | The receipt is `processing` under the new round                    |
 | `quota`              | 429  | A retry counts like an upload for the burst and daily windows      |
-| `not-found`          | 404  | Not in the caller's workspace, or not a UUID                       |
+| `not-found`          | 404  | Not in the caller's workspace, not theirs to retry, or not a UUID  |
 | `not-retryable`      | 409  | Not failed and not stale (for example completed, or still running) |
 | `attempts-exhausted` | 409  | Three rounds used; the message asks for a clearer photo            |
 
-Any workspace member may retry any receipt in the workspace; the quota is charged to the member who retries.
+The same rule as editing and deleting: a member may retry the receipts they uploaded, and a workspace owner or admin
+any receipt in the workspace. The quota is charged to whoever retries. The app hides the button from everyone else.
 
 ## The attempt guard
 

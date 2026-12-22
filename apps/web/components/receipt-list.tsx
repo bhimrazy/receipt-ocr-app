@@ -13,6 +13,7 @@ import {
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
 import { formatReceiptDate, formatReceiptMoney } from "@/lib/format";
 import { shortReason } from "@/lib/receipt-checks";
+import { canEditReceipt } from "@/lib/receipt-permissions";
 
 /** What a row is called: the merchant once read, the uploaded file name until then. */
 export function receiptTitle(receipt: Pick<ReceiptSummary, "status" | "merchant" | "fileName">) {
@@ -54,12 +55,13 @@ export const ROW_LINK =
 export function ReceiptRowContent({
   receipt,
   title,
-  retry = true,
+  retry,
   added,
 }: {
   receipt: ReceiptSummary;
   title: ReactNode;
-  retry?: boolean;
+  /** Offer Try again on a failed receipt: only to someone who may retry it. */
+  retry: boolean;
   added?: string | null;
 }) {
   const completed = receipt.status === "completed";
@@ -133,9 +135,11 @@ export function ReceiptRowContent({
  */
 export function ReceiptList({
   receipts,
+  viewer,
   className,
 }: {
   receipts: ReceiptSummary[];
+  viewer: { userId: string; role: string };
   className?: string;
 }) {
   return (
@@ -149,6 +153,7 @@ export function ReceiptList({
           >
             <ReceiptRowContent
               receipt={receipt}
+              retry={canEditReceipt(viewer, receipt)}
               title={
                 <Link
                   className={cn(ROW_LINK, title.isFile && "font-mono text-xs")}
