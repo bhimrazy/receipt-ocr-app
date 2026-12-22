@@ -85,7 +85,12 @@ sequenceDiagram
 - **The sign-up cookie** ([`signup-proof.ts`](../../../apps/web/lib/signup-proof.ts)) holds the address, display name,
   password hash and return page, encrypted with the auth secret, for 24 hours. It is set after every email sign-up,
   new address or not, and after a correct password for an unconfirmed account, so the response looks the same either
-  way. A cookie for another address, an expired one or a tampered one counts as none. The confirmation clears it.
+  way. A cookie for another address, an expired one or a tampered one counts as none. Confirming its own address
+  clears it; an expired or damaged link doesn't, so the next link opened there still needs no password.
+- **An expired, damaged or used link in the browser that signed up** goes back to `/sign-in`. With a valid sign-up
+  cookie, `?error=TOKEN_EXPIRED` or `INVALID_TOKEN` shows the check-email screen for the address in the cookie
+  ([`sign-up-browser.ts`](../../../apps/web/lib/sign-up-browser.ts)), which sends a new link without asking for the
+  password. A used link comes back with `?link=1` and no session, and the page says the address is already confirmed.
 - **`/confirm-email`** ([`app/confirm-email`](../../../apps/web/app/confirm-email)) is where a link opened elsewhere
   lands. Opening it (a GET, as mail scanners do) writes nothing; only the form's POST confirms. It shows separate
   screens for a used, an expired and a broken link. The display name there is the part of the address before the @.
@@ -96,8 +101,8 @@ sequenceDiagram
   from `session.create.before`): the address is still confirmed, and the link lands on
   `/sign-in?verified=1`, where the factor is asked for.
 - **A repeat sign-up** looks the same as a new one. An unconfirmed address gets a fresh confirmation link; a confirmed
-  one gets "you already have an account" with a sign-in link, under its own per-address cap
-  (`account-exists` in [`email-limits.ts`](../../../apps/web/lib/email-limits.ts)).
+  one gets "you already have an account" with a link to `/sign-in` (only an invitation is kept as the return page),
+  under its own per-address cap (`account-exists` in [`email-limits.ts`](../../../apps/web/lib/email-limits.ts)).
 - **A password reset** on an unconfirmed account confirms it through the same `takeOverUnverified`, since the reset
   link proves the inbox.
 - The sign-up email and the new-address email of an email change are different templates: the second says an existing
@@ -143,13 +148,22 @@ An OAuth profile can arrive already verified, so the bootstrap-admin check also 
 account that isn't linked yet never joins an existing user here: if the address already has an account the callback
 redirects to `/sign-in?error=account_not_linked` (see [Sign-in methods](#sign-in-methods)).
 
-With verification required, the provider must report the address as confirmed. If it doesn't, the callback creates
-nothing (no user, session or email) and lands on `/sign-in?error=email_not_verified`, with the same answer whether or
-not an account exists. If the address belongs to an email sign-up that was never confirmed and never used (only a
-password, no session, no passkey), that row is deleted and the provider sign-in registers fresh
-(`replaceUnusedUnverified` in [`lib/auth.ts`](../../../apps/web/lib/auth.ts)); any other unconfirmed row is left alone
-and the sign-in gets `account_not_linked`. Both notices are in
-[`sign-in-notices.tsx`](../../../apps/web/components/auth/sign-in-notices.tsx).
+With verification required, `socialProviderOptions` ([`lib/auth-accounts.ts`](../../../apps/web/lib/auth-accounts.ts))
+decides before Better Auth matches the profile:
+
+- A provider account already linked to a confirmed user signs in, whatever the provider now says about its address.
+- Otherwise the provider must report the address as confirmed. If it doesn't, the callback creates nothing (no user,
+  session or email) and lands on `/sign-in?error=email_not_verified`, with the same answer whether or not an account
+  exists.
+- If the address belongs to an email sign-up that was never confirmed and never used, `deleteUnusedUnverified`
+  ([`account-takeover.ts`](../../../packages/core/src/account-takeover.ts)) deletes that user and its empty workspace,
+  and the provider sign-in registers fresh. It locks the user and the workspace and checks both in the same
+  transaction. A session, another sign-in method, another member, an invitation, a receipt, billing, a signed-in support
+  message, a ban, a role or a paid plan each count as used: the row stays and the sign-in gets `account_not_linked`,
+  as it does when the workspace is busy or the delete fails.
+- Connecting a provider from Settings follows the [linking rules](#sign-in-methods) and never deletes an account.
+
+Both notices are in [`sign-in-notices.tsx`](../../../apps/web/components/auth/sign-in-notices.tsx).
 
 ## Every request after sign-in
 
@@ -418,15 +432,15 @@ plan's `workspaces` limit, read fresh from the database.
 A stolen or unlocked session must not be enough to delete an account, take it over by changing its email, or change
 the password unnoticed.
 
-| Change          | What it needs                                                 | Mechanism                                                                                                                      |
-| --------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Delete account  | A step-up to ask; then the emailed link (1 hour, once)        | Better Auth `user.deleteUser.sendDeleteAccountVerification`, `deleteTokenExpiresIn`; the shared step-up gate in `hooks.before` |
-| Change email    | A step-up; the current address approves; the new one confirms | Better Auth `user.changeEmail.sendChangeEmailConfirmation`; the shared step-up gate                                            |
-| Change password | A step-up and the current password                            | Better Auth `changePassword`; the shared step-up gate; a notice to the account address from our `hooks.after`                  |
-| Admin sets one  | The admin role and an admin step-up (a factor)                | Admin plugin `setUserPassword`; the same notice from our `hooks.after`                                                         |
-| Reset password  | The emailed reset link                                        | A notice from `emailAndPassword.onPasswordReset`                                                                               |
-| Set a password  | A step-up (Google/GitHub-only accounts)                       | Server action → `auth.api.setPassword` after `requireStepUp`; a notice                                                         |
-| Disconnect      | A step-up; never the last way to sign in                      | The shared step-up gate, then `guardUnlink` in `hooks.before`; a notice from `account.delete.after`                            |
+| Change          | What it needs                                                           | Mechanism                                                                                                                      |
+| --------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Delete account  | A step-up to ask; then the emailed link (1 hour, once)                  | Better Auth `user.deleteUser.sendDeleteAccountVerification`, `deleteTokenExpiresIn`; the shared step-up gate in `hooks.before` |
+| Change email    | A step-up and a confirmed address, which approves; the new one confirms | Better Auth `user.changeEmail.sendChangeEmailConfirmation`; the shared step-up gate                                            |
+| Change password | A step-up and the current password                                      | Better Auth `changePassword`; the shared step-up gate; a notice to the account address from our `hooks.after`                  |
+| Admin sets one  | The admin role and an admin step-up (a factor)                          | Admin plugin `setUserPassword`; the same notice from our `hooks.after`                                                         |
+| Reset password  | The emailed reset link                                                  | A notice from `emailAndPassword.onPasswordReset`                                                                               |
+| Set a password  | A step-up (Google/GitHub-only accounts)                                 | Server action → `auth.api.setPassword` after `requireStepUp`; a notice                                                         |
+| Disconnect      | A step-up; never the last way to sign in                                | The shared step-up gate, then `guardUnlink` in `hooks.before`; a notice from `account.delete.after`                            |
 
 These use the same ["Confirm it's you"](#confirm-its-you-step-up) gate as every other important action: the
 `hooks.before` in [`lib/auth.ts`](../../../apps/web/lib/auth.ts) calls `stepUpGate` first, answering
