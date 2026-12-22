@@ -1,5 +1,5 @@
 /**
- * Mirrors the server rule: workspace owners and admins may change any receipt, members only the
+ * Mirrors the server rule: workspace owners and admins may change or retry any receipt, members only the
  * ones they uploaded (none whose uploader was deleted). Used to hide controls; the API enforces
  * it either way.
  */
