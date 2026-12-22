@@ -430,7 +430,7 @@ export const auth = betterAuth({
         ...content(emailContext, { url, expiresInSeconds: VERIFY_LINK_SECONDS }),
       });
     },
-    beforeEmailVerification: async (user, request) =>
+    beforeEmailVerification: async (user, request): Promise<void> =>
       verificationGate(user, request, {
         key: (await auth.$context).secretConfig,
         required: requireEmailVerification,
