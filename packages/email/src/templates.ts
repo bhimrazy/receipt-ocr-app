@@ -126,8 +126,10 @@ export function supportMessageEmail(
 }
 
 const MAX_FIRST_NAME = 30;
-// Link-like: a scheme, "www.", an address, a path, or a dot followed by letters ("x.com").
-const LINK_LIKE = /:\/\/|www\.|@|\/|\\|\.\p{L}{2}/iu;
+// Link-like: a scheme, "www.", an address, a path, or a dot followed by letters ("x.com"). An
+// ideographic full stop separates domain labels too (NFKC folds U+FF61 into it), and marks may sit
+// on the dot.
+const LINK_LIKE = /:\/\/|www[.\u3002]|@|\/|\\|[.\u3002]\p{M}*\p{L}{2}/iu;
 /** Compares the text as read: full-width letters folded, invisible format characters dropped. */
 const isLinkLike = (text: string) => LINK_LIKE.test(text.normalize("NFKC").replace(/\p{Cf}/gu, ""));
 // Kept: letters, combining marks, apostrophes, hyphens and dots ("O'Neil", "Jean-Luc", "J.").

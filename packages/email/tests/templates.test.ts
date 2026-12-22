@@ -371,7 +371,7 @@ describe("invitationEmail", () => {
       url: "https://app.example/x",
       expiresInSeconds: 604800,
     });
-    expect(text).toContain('"Acme Your account is locked"');
+    expect(text).toContain("the Acme Your account is locked workspace");
   });
 
   it("wraps a very long workspace name instead of overflowing", () => {
@@ -422,10 +422,11 @@ describe("invitationEmail workspace name", () => {
     "Smith & Sons Ltd.",
     "J. R. Books",
     "No. 5 Café",
+    "नेपाल ट्रेडर्स प्रा.लि.",
     "山田商店",
   ])("shows %j as it is", (name) => {
     const mail = invite(name);
-    expect(mail.text).toContain(`the "${name}" workspace`);
+    expect(mail.text).toContain(`join the ${name} workspace on`);
     expect(mail.html).toContain(escapeHtml(name));
   });
 
@@ -437,9 +438,12 @@ describe("invitationEmail workspace name", () => {
     "help@evil.example",
     "ｅｖｉｌ．ｅｘａｍｐｌｅ",
     "evil.\u200bexample",
+    "evil\u3002example",
+    "evil\uff61example",
+    "evil.\u0308example",
   ])("replaces link-like %j", (name) => {
     const mail = invite(name);
-    expect(mail.text).toContain('the "shared" workspace');
+    expect(mail.text).toContain("join the shared workspace on");
     for (const part of [mail.html, mail.text]) {
       expect(part).not.toContain(name);
       expect(part).not.toContain("evil");
