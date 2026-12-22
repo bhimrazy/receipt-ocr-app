@@ -29,6 +29,27 @@ function files(dir: string, match: (name: string) => boolean): string[] {
 }
 
 /**
+ * The source of the top-level declaration `name` and of every other one in the file it reaches,
+ * so one guarded handler doesn't vouch for its neighbours.
+ */
+function reachable(source: string, name: string): string {
+  const declarations = new Map<string, string>();
+  for (const block of source.split(/^(?=(?:export )?(?:async function|function|const) \w)/m)) {
+    const declared = block.match(/^(?:export )?(?:async function|function|const) (\w+)/)?.[1];
+    if (declared) declarations.set(declared, block);
+  }
+  const seen = new Set<string>();
+  const visit = (current: string): string => {
+    const block = declarations.get(current);
+    if (!block || seen.has(current)) return "";
+    seen.add(current);
+    const names = [...declarations.keys()].filter((n) => new RegExp(`\\b${n}\\b`).test(block));
+    return block + names.map(visit).join("");
+  };
+  return visit(name);
+}
+
+/**
  * Every write route handler, as "METHOD /path". Each one either calls readOnlyRefusal or is
  * listed here with why it needs no check. A new write route fails this test until it is sorted.
  */
@@ -53,10 +74,13 @@ function writeRoutes() {
     const route = `/${relative(join(WEB, "app"), path).replace(/\/?route\.ts$/, "")}`;
     const methods = [
       ...source.matchAll(/^export (?:const|async function) (POST|PUT|PATCH|DELETE|GET)\b/gm),
-    ].map((m) => `${m[1]} ${route}`);
+    ].map((m) => m[1]!);
     return methods
-      .filter((key) => !key.startsWith("GET ") || READS_REFUSED.includes(key))
-      .map((key) => ({ key, guarded: source.includes("readOnlyRefusal(") }));
+      .map((method) => ({
+        key: `${method} ${route}`,
+        guarded: reachable(source, method).includes("readOnlyRefusal("),
+      }))
+      .filter(({ key }) => !key.startsWith("GET ") || READS_REFUSED.includes(key));
   });
 }
 
@@ -69,7 +93,7 @@ const ACTION_FILES_EXEMPT: Record<string, string> = {
   "app/admin/jobs/actions.ts": "requireAdmin",
   "app/newsletter/actions.ts": "a token from the email, no session",
 };
-const ACTIONS: Record<string, "checks impersonation" | string> = {
+const ACTIONS: Record<string, string> = {
   openBillingPortalAction: "checks impersonation",
   startCheckoutAction: "checks impersonation",
   setPasswordAction: "checks impersonation",
@@ -111,12 +135,19 @@ describe("an impersonation session can't write", () => {
     expect(stale).toEqual([]);
   });
 
+  it("keeps server actions in their own files, where the next test finds them", () => {
+    const inline = ["app", "lib", "components"]
+      .flatMap((dir) => files(join(WEB, dir), (name) => /\.tsx?$/.test(name)))
+      .filter((path) => /^\s+["']use server["']/m.test(readFileSync(path, "utf8")));
+    expect(inline).toEqual([]);
+  });
+
   it("has every server action refuse it, or say why not", () => {
     const actions = serverActions();
     expect(actions.map((a) => a.name).sort()).toEqual(Object.keys(ACTIONS).sort());
     for (const { file, name, source } of actions) {
       if (ACTIONS[name] === "checks impersonation") {
-        expect(source, `${file} ${name}`).toMatch(/impersonatedBy/);
+        expect(reachable(source, name), `${file} ${name}`).toMatch(/impersonatedBy/);
       }
     }
   });
