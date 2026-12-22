@@ -164,10 +164,15 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
   kind (short codes, integers, booleans). Ids must be opaque ids. Unknown props are dropped at runtime, so a cast
   can't add one.
 - **Identity:** `distinctId` is the Better Auth user id; the workspace id goes both as the plain prop `workspace_id`
-  (usable on the free plan) and as `groups.workspace` (needs the paid group-analytics add-on). No person
-  properties, no GeoIP (`$geoip_disable`), no IP (the server sends the event). Work an admin does while
+  (usable on the free plan) and as `groups.workspace` (needs the paid group-analytics add-on). No GeoIP lookup
+  (`$geoip_disable`) and no IP (the server sends the event). Work an admin does while
   impersonating is skipped: the active scope carries `impersonatedBy`, so `annotateCaller` sets `impersonated_by`
   on every scoped request, and a receipt job enqueued then carries it in its payload onto its `job.attempt` events.
+- **Location:** the only person properties. On Vercel, `withRequestEvent` reads the platform's geolocation headers
+  ([`geo.ts`](../../../apps/web/lib/telemetry/geo.ts): country, region, city, each validated) for a signed-in,
+  non-impersonated request and calls `noteLocation`, which sends a `$set` of `$geoip_country_code`,
+  `$geoip_subdivision_1_code` and `$geoip_city_name` only when it changed since that server instance last sent it.
+  PostHog's own names, so its location breakdowns and map work. Never in the logs: the wide event has no city field.
 - **Off the request path:** captures are queued in memory and sent by the same `after()` flush as OTLP. On Vercel the
   SDK's timer is off (`flushInterval: 0`); Docker keeps a 10 s timer and shuts down on `SIGTERM`. Exception
   autocapture is off (Sentry owns errors).

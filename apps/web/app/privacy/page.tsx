@@ -96,7 +96,7 @@ export default function PrivacyPage() {
               : []),
             ...(productAnalytics
               ? [
-                  "PostHog, to see which features people use: our servers (never your browser) send it a few named events, such as signing up (and, for a sign-up that began on our receipt-to-CSV page, that page's name, unless your browser sends Global Privacy Control or Do Not Track), uploading or scanning a receipt, exporting a CSV and reaching a plan limit, each with your account's random ID, your workspace's ID and details like the upload mode, plan and AI model. It never receives your name, email address, IP address, cookies, receipts or what's on them, and nothing is sent while an administrator is signed in as you for support.",
+                  "PostHog, to see which features people use: our servers (never your browser) send it a few named events, such as signing up (and, for a sign-up that began on our receipt-to-CSV page, that page's name, unless your browser sends Global Privacy Control or Do Not Track), uploading or scanning a receipt, exporting a CSV and reaching a plan limit, each with your account's random ID, your workspace's ID and details like the upload mode, plan and AI model. It also receives your approximate location (country, region and city), which our host works out from your connection. It never receives your name, email address, IP address, cookies, receipts or what's on them, and nothing is sent while an administrator is signed in as you for support.",
                 ]
               : []),
             "Google and GitHub, only if you choose to sign in with them.",
