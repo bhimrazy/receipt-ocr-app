@@ -378,10 +378,13 @@ describe.skipIf(!enabled)(
       const a = await newUser("delete-oracle");
       // This file's HTTP deletes share one client IP and its hourly limit.
       await db.delete(rateLimit).where(sql`${rateLimit.key} like ${"%|/delete-user"}`);
+      const answers: { status: number; body: string }[] = [];
       for (const guess of [password, "wrong-password"]) {
         const res = await post("/delete-user", a.cookie, { token: "x", password: guess });
-        expect(res.status).toBe(400);
+        answers.push({ status: res.status, body: await res.text() });
       }
+      expect(answers[0]?.status).toBe(400);
+      expect(answers[1]).toEqual(answers[0]);
       expect(await exists(a.id)).toBe(true);
     });
 
