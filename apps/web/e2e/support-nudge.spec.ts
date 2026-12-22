@@ -1,7 +1,37 @@
 import { expect, test } from "@playwright/test";
 
-// `?nudge` shows the page's line at once off the production host; the timing and memory rules
-// are unit-tested in tests/lib/support-nudge.test.ts.
+// `?nudge` shows the page's line at once off the production host. The first test runs the real
+// timer and memory; their rules are unit-tested in tests/lib/support-nudge.test.ts.
+
+test("the nudge shows after 30 seconds, and not again on the next load", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/pricing");
+  const note = page.locator('[data-slot="support-nudge"]');
+  await expect(page.locator('[data-slot="support-launcher"]')).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await expect(note).toHaveCount(0);
+  // Steps, because the timer starts at hydration, which may come after the first jump.
+  await expect(async () => {
+    await page.clock.fastForward(10_000);
+    await expect(note).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+
+  // The note leaves room for taps on the page beside the launcher.
+  const launcherBox = (await page.locator('[data-slot="support-launcher"]').boundingBox())!;
+  const beside = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x!, y!)?.closest(".fixed") === null,
+    [launcherBox.x - 40, launcherBox.y + launcherBox.height / 2],
+  );
+  expect(beside).toBe(true);
+
+  await page.reload();
+  await expect(page.locator('[data-slot="support-launcher"]')).toBeVisible();
+  for (let i = 0; i < 6; i++) {
+    await page.clock.fastForward(10_000);
+    await page.waitForTimeout(300);
+    await expect(note).toHaveCount(0);
+  }
+});
 
 test("the pricing nudge opens the support form on Plans & limits", async ({ page }) => {
   await page.goto("/pricing?nudge");

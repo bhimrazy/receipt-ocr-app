@@ -98,9 +98,9 @@ export type NudgeMoment = {
   /** `mayNudge` now; another tab or an open panel may have used up the visit's note. */
   allowed: boolean;
   visible: boolean;
-  /** The panel or the header's phone menu is open, or the launcher is hidden. */
+  /** The panel, the header's phone menu or the install sheet is open, or the launcher is hidden. */
   busy: boolean;
-  /** Text entry has focus, or the cookie banner or install sheet holds the bottom slot. */
+  /** Text entry has focus, or the cookie banner holds the bottom slot. */
   crowded: boolean;
 };
 

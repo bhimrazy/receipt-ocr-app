@@ -106,7 +106,8 @@ export function SupportWidgetClient({
   const hidden = over && !open;
 
   const menuOpen = useBottomHeld("site-menu");
-  const nudgeBusy = open || hidden || menuOpen;
+  const installUp = useBottomHeld("install-sheet");
+  const nudgeBusy = open || hidden || menuOpen || installUp;
   const busyRef = useRef(true);
   useEffect(() => {
     busyRef.current = nudgeBusy;
@@ -144,7 +145,11 @@ export function SupportWidgetClient({
   return (
     <div
       data-over-hero={hidden || undefined}
-      className="fixed right-[max(0.5rem,env(safe-area-inset-right))] bottom-[calc(var(--site-bottom-inset,0px)+max(0.5rem+var(--app-bottom-inset,0px),env(safe-area-inset-bottom)))] z-40 flex flex-col items-end gap-3 transition motion-reduce:transition-none sm:right-5 sm:bottom-[calc(var(--site-bottom-inset,0px)+1.25rem)] max-lg:data-[over-hero]:pointer-events-none max-lg:data-[over-hero]:translate-y-2 max-lg:data-[over-hero]:opacity-0"
+      className={cn(
+        "fixed right-[max(0.5rem,env(safe-area-inset-right))] bottom-[calc(var(--site-bottom-inset,0px)+max(0.5rem+var(--app-bottom-inset,0px),env(safe-area-inset-bottom)))] z-40 flex flex-col items-end gap-3 transition motion-reduce:transition-none sm:right-5 sm:bottom-[calc(var(--site-bottom-inset,0px)+1.25rem)] max-lg:data-[over-hero]:pointer-events-none max-lg:data-[over-hero]:translate-y-2 max-lg:data-[over-hero]:opacity-0",
+        // The note widens this column; the page beside the launcher stays tappable.
+        nudge && !open && "pointer-events-none *:pointer-events-auto",
+      )}
     >
       {opened ? (
         failed ? (

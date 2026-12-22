@@ -55,8 +55,17 @@ export function SiteHeaderBar({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeMenu(true);
     };
+    // CSS hides the menu from `lg`; close it too, so it isn't still counted as open.
+    const wide = window.matchMedia("(width >= 64rem)");
+    const onWide = () => {
+      if (wide.matches) closeMenu(false);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    wide.addEventListener("change", onWide);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      wide.removeEventListener("change", onWide);
+    };
   }, [menuOpen, closeMenu]);
 
   const solid = scrolled || menuOpen;

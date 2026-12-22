@@ -22,7 +22,7 @@ const isTyping = () =>
 
 /**
  * Schedules the page's note (rules in lib/support-nudge.ts). `busy` says whether it must wait: the
- * panel or the phone menu is open, or the launcher is hidden. `hide` fades the note out without
+ * panel, the phone menu or the install sheet is open, or the launcher is hidden. `hide` fades the note out without
  * resting it; `leaving` is true during the fade.
  */
 export function useSupportNudge(pathname: string, enabled: boolean, busy: () => boolean) {
@@ -77,7 +77,7 @@ export function useSupportNudge(pathname: string, enabled: boolean, busy: () => 
         allowed: mayNudge(browserStores()),
         visible: document.visibilityState === "visible",
         busy: busy(),
-        crowded: isTyping() || isBottomHeld("cookie-banner") || isBottomHeld("install-sheet"),
+        crowded: isTyping() || isBottomHeld("cookie-banner"),
       });
       if (step === "stop") return stop();
       if (step === "retry") return arm(preview ? 500 : NUDGE_TIMING.retryMs);
