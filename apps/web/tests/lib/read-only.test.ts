@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/http", () => ({
@@ -28,25 +29,96 @@ function files(dir: string, match: (name: string) => boolean): string[] {
   });
 }
 
+type Exported = { name: string; node: ts.Node | undefined };
+
 /**
- * The source of the top-level declaration `name` and of every other one in the file it reaches,
- * so one guarded handler doesn't vouch for its neighbours.
+ * A module's top-level declarations and its exports. An export whose code isn't in the file
+ * (destructured, or re-exported from another module) has no node, so it can't count as guarded.
  */
-function reachable(source: string, name: string): string {
-  const declarations = new Map<string, string>();
-  for (const block of source.split(/^(?=(?:export )?(?:async function|function|const) \w)/m)) {
-    const declared = block.match(/^(?:export )?(?:async function|function|const) (\w+)/)?.[1];
-    if (declared) declarations.set(declared, block);
+function parse(source: string) {
+  const file = ts.createSourceFile("m.tsx", source, ts.ScriptTarget.Latest, true);
+  const declared = new Map<string, ts.Node>();
+  const exported: Exported[] = [];
+  for (const statement of file.statements) {
+    const isExport =
+      ts.canHaveModifiers(statement) &&
+      ts.getModifiers(statement)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+    const add = (name: string, node: ts.Node | undefined) => {
+      if (node) declared.set(name, node);
+      if (isExport) exported.push({ name, node });
+    };
+    if (ts.isFunctionDeclaration(statement) && statement.name) add(statement.name.text, statement);
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name)) add(declaration.name.text, declaration);
+        else {
+          for (const element of declaration.name.elements) {
+            if (ts.isBindingElement(element)) add(element.name.getText(file), undefined);
+          }
+        }
+      }
+    }
   }
-  const seen = new Set<string>();
-  const visit = (current: string): string => {
-    const block = declarations.get(current);
-    if (!block || seen.has(current)) return "";
-    seen.add(current);
-    const names = [...declarations.keys()].filter((n) => new RegExp(`\\b${n}\\b`).test(block));
-    return block + names.map(visit).join("");
+  for (const statement of file.statements) {
+    if (!ts.isExportDeclaration(statement)) continue;
+    const clause = statement.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) {
+      exported.push({ name: "*", node: undefined });
+      continue;
+    }
+    for (const { name, propertyName } of clause.elements) {
+      const local = (propertyName ?? name).text;
+      exported.push({
+        name: name.text,
+        node: statement.moduleSpecifier ? undefined : declared.get(local),
+      });
+    }
+  }
+  return { declared, exported };
+}
+
+/**
+ * Whether `node`, or a declaration in the same file it uses, matches. Follows identifiers in the
+ * code only, so a comment never counts and one guarded handler doesn't vouch for its neighbours.
+ */
+function reaches(
+  node: ts.Node | undefined,
+  declared: Map<string, ts.Node>,
+  matches: (node: ts.Node) => boolean,
+): boolean {
+  const seen = new Set<ts.Node>();
+  const visit = (current: ts.Node): boolean => {
+    if (matches(current)) return true;
+    if (ts.isIdentifier(current)) {
+      const target = declared.get(current.text);
+      if (target && !seen.has(target)) {
+        seen.add(target);
+        if (visit(target)) return true;
+      }
+    }
+    return ts.forEachChild(current, visit) ?? false;
   };
-  return visit(name);
+  return node ? visit(node) : false;
+}
+
+const callsReadOnlyRefusal = (node: ts.Node) =>
+  ts.isCallExpression(node) &&
+  ts.isIdentifier(node.expression) &&
+  node.expression.text === "readOnlyRefusal";
+const readsImpersonatedBy = (node: ts.Node) =>
+  ts.isPropertyAccessExpression(node) && node.name.text === "impersonatedBy";
+
+const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
+
+/** The write methods (and `*`, which may hide one) a route module exports, and whether each refuses. */
+function writeHandlers(source: string, reads: string[] = []) {
+  const { declared, exported } = parse(source);
+  return exported
+    .filter(({ name }) => [...WRITE_METHODS, ...reads, "*"].includes(name))
+    .map(({ name, node }) => ({
+      method: name,
+      guarded: reaches(node, declared, callsReadOnlyRefusal),
+    }));
 }
 
 /**
@@ -69,18 +141,15 @@ const ROUTES_EXEMPT: Record<string, string> = {
 const READS_REFUSED = ["GET /api/receipts/export"];
 
 function writeRoutes() {
-  return files(join(WEB, "app"), (name) => name === "route.ts").flatMap((path) => {
-    const source = readFileSync(path, "utf8");
-    const route = `/${relative(join(WEB, "app"), path).replace(/\/?route\.ts$/, "")}`;
-    const methods = [
-      ...source.matchAll(/^export (?:const|async function) (POST|PUT|PATCH|DELETE|GET)\b/gm),
-    ].map((m) => m[1]!);
-    return methods
-      .map((method) => ({
-        key: `${method} ${route}`,
-        guarded: reachable(source, method).includes("readOnlyRefusal("),
-      }))
-      .filter(({ key }) => !key.startsWith("GET ") || READS_REFUSED.includes(key));
+  return files(join(WEB, "app"), (name) => /^route\.tsx?$/.test(name)).flatMap((path) => {
+    const route = `/${relative(join(WEB, "app"), path).replace(/\/?route\.tsx?$/, "")}`;
+    const reads = READS_REFUSED.filter((key) => key.endsWith(` ${route}`)).map(
+      (key) => key.split(" ")[0]!,
+    );
+    return writeHandlers(readFileSync(path, "utf8"), reads).map(({ method, guarded }) => ({
+      key: `${method} ${route}`,
+      guarded,
+    }));
   });
 }
 
@@ -114,14 +183,43 @@ function serverActions() {
     .filter((path) => /^["']use server["']/.test(readFileSync(path, "utf8")))
     .map((path) => ({ file: relative(WEB, path), source: readFileSync(path, "utf8") }))
     .filter(({ file }) => !(file in ACTION_FILES_EXEMPT))
-    .flatMap(({ file, source }) =>
-      [...source.matchAll(/^export (?:async function|const) (\w+)/gm)].map((m) => ({
+    .flatMap(({ file, source }) => {
+      const { declared, exported } = parse(source);
+      return exported.map(({ name, node }) => ({
         file,
-        name: m[1]!,
-        source,
-      })),
-    );
+        name,
+        guarded: reaches(node, declared, readsImpersonatedBy),
+      }));
+    });
 }
+
+describe("the inventory's own reading of a route", () => {
+  const guard = "const refused = readOnlyRefusal(scope); if (refused) return refused;";
+  it.each([
+    ["const", `export const POST = wrap(async () => { ${guard} });`, true],
+    ["async function", `export async function POST() { ${guard} }`, true],
+    ["function", `export function POST() { ${guard} }`, true],
+    ["a shared handler", `function save() { ${guard} }\nexport const POST = wrap(save);`, true],
+    ["a renamed export", `function save() { ${guard} }\nexport { save as POST };`, true],
+    ["an unguarded function", "export function POST() {}", false],
+    ["an unguarded renamed export", "function save() {}\nexport { save as POST };", false],
+    ["a destructured export", "export const { POST } = handlers;", false],
+    ["a re-export", 'export { POST } from "./other";', false],
+    ["a star export", 'export * from "./other";', false],
+    [
+      "a guard named in a comment",
+      "export function POST() { /* readOnlyRefusal(scope) */ }",
+      false,
+    ],
+    [
+      "a neighbour named in a comment",
+      `export function POST() {}\n/** See save. */\nfunction save() { ${guard} }`,
+      false,
+    ],
+  ])("reads %s", (_, source, guarded) => {
+    expect(writeHandlers(source).map((h) => h.guarded)).toEqual([guarded]);
+  });
+});
 
 describe("an impersonation session can't write", () => {
   it("has every write route refuse it, or say why not", () => {
@@ -145,10 +243,9 @@ describe("an impersonation session can't write", () => {
   it("has every server action refuse it, or say why not", () => {
     const actions = serverActions();
     expect(actions.map((a) => a.name).sort()).toEqual(Object.keys(ACTIONS).sort());
-    for (const { file, name, source } of actions) {
-      if (ACTIONS[name] === "checks impersonation") {
-        expect(reachable(source, name), `${file} ${name}`).toMatch(/impersonatedBy/);
-      }
-    }
+    const unguarded = actions
+      .filter(({ name, guarded }) => ACTIONS[name] === "checks impersonation" && !guarded)
+      .map(({ file, name }) => `${file} ${name}`);
+    expect(unguarded).toEqual([]);
   });
 });
