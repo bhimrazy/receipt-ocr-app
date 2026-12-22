@@ -69,7 +69,7 @@ function Missing() {
 }
 
 /** The status column: the review state, or Scanning or Couldn't scan (with Try again). Never blank. */
-function RowStatus({ receipt, retry = true }: { receipt: ReceiptSummary; retry?: boolean }) {
+function RowStatus({ receipt, retry }: { receipt: ReceiptSummary; retry: boolean }) {
   if (receipt.status === "completed") return <ReviewBadge receipt={receipt} />;
   return (
     <div className="flex items-center gap-2">

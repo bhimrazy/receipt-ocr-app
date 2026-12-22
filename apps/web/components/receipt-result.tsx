@@ -53,6 +53,10 @@ const FAILED_FALLBACK = {
   },
 };
 
+/** Stored messages are written for someone who can retry; drop that advice for anyone who can't. */
+const withoutRetryAdvice = (message: string) =>
+  message.replace("Try again, or upload", "You can upload").replace(/ Try again\.$/, "");
+
 function NotFound() {
   return <span className="text-muted-foreground">Not found</span>;
 }
@@ -246,7 +250,9 @@ export function ReceiptResult({
                 {/* The generic message repeats the heading, so say only the useful part. */}
                 {!receipt.errorMessage || receipt.errorMessage === EXTRACTION_FAILED_MESSAGE
                   ? `${fallback.cause} ${canRetry ? `Try again, or ${fallback.upload}` : `You can ${fallback.upload}`}`
-                  : receipt.errorMessage}
+                  : canRetry
+                    ? receipt.errorMessage
+                    : withoutRetryAdvice(receipt.errorMessage)}
               </AlertDescription>
               <p className="mt-2 text-xs text-muted-foreground">
                 {canRetry

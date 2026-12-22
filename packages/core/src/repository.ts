@@ -64,7 +64,7 @@ export type ReceiptStatus = Receipt["status"];
 /**
  * Receipts belong to a workspace: every member can read them. `userId` is
  * attribution and quota accounting; it never narrows reads, but it does
- * narrow a plain member's edits and deletes to their own uploads.
+ * narrow a plain member's edits, retries and deletes to their own uploads.
  */
 export type ReceiptScope = {
   organizationId: string;
@@ -79,7 +79,7 @@ export type ReceiptScope = {
   impersonatedBy?: string;
 };
 
-/** Owners and admins may edit or delete any receipt in the workspace. Fails closed without a role. */
+/** Owners and admins may edit, retry or delete any receipt in the workspace. Fails closed without a role. */
 export const canManageAnyReceipt = (role: string | undefined) =>
   (role ?? "").split(",").some((r) => r.trim() === "owner" || r.trim() === "admin");
 

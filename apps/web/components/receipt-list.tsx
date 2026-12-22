@@ -55,12 +55,13 @@ export const ROW_LINK =
 export function ReceiptRowContent({
   receipt,
   title,
-  retry = true,
+  retry,
   added,
 }: {
   receipt: ReceiptSummary;
   title: ReactNode;
-  retry?: boolean;
+  /** Offer Try again on a failed receipt: only to someone who may retry it. */
+  retry: boolean;
   added?: string | null;
 }) {
   const completed = receipt.status === "completed";

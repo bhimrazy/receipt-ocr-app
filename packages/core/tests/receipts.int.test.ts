@@ -810,6 +810,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     expect(reading.total).toBe(inFlight.inFlight);
     expect(reading.rows.map((row) => row.id)).toContain(fresh.receipt.id);
     const g = await gate();
+    const member = { organizationId: a.organizationId, userId: b.userId, role: "member" };
+    expect(
+      await run(Effect.flatMap(ReceiptRepo, (r) => r.claimRetry(stuck.receipt.id, member, g))),
+    ).toEqual({ kind: "not-found" });
     expect(
       await run(Effect.flatMap(ReceiptRepo, (r) => r.claimRetry(stuck.receipt.id, a, g))),
     ).toMatchObject({
@@ -865,6 +869,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     expect(await repo((r) => r.claimRetry(id, admin, g))).toMatchObject({ kind: "claimed" });
     expect(await repo((r) => r.fail(id, a, 2, "unreadable", []))).toBe(true);
     const uploader = { ...a, role: "member" };
+    // Once the uploader's account is deleted, only an owner or admin can.
+    await db((d) => d.update(receipts).set({ userId: null }).where(eq(receipts.id, id)));
+    expect(await repo((r) => r.claimRetry(id, uploader, g))).toEqual({ kind: "not-found" });
+    await db((d) => d.update(receipts).set({ userId: a.userId }).where(eq(receipts.id, id)));
     expect(await repo((r) => r.claimRetry(id, uploader, g))).toMatchObject({ kind: "claimed" });
 
     await run(deleteReceipt({ receiptId: id, scope: a }));

@@ -6,9 +6,10 @@ rounds: the upload and two retries (`MAX_EXTRACTION_ATTEMPTS` in
 
 ## When the button shows
 
-The receipt page shows **Try again** when the receipt is `failed` (or stale, see below) and rounds are left
-([`receipt-result.tsx`](../../../apps/web/components/receipt-result.tsx)). The server checks the same rules again; the
-button is only a hint.
+The receipt page shows **Try again** when the receipt is `failed` (or stale, see below), rounds are left and the viewer
+may retry it: the uploader, or a workspace owner or admin
+([`receipt-result.tsx`](../../../apps/web/components/receipt-result.tsx)). Failed rows on Home and Receipts show it to the
+same people. The server checks the rules again; the button is only a hint.
 
 A receipt is **stale** when it is still `uploaded` or `processing` 12 minutes (`STALE_AFTER_MS`) after its last update and has no live
 job (`STALE_AFTER_MS`): no job at all, or an orphaned one that nothing has run
@@ -32,7 +33,7 @@ sequenceDiagram
   R->>DB: claimRetry, one transaction
   Note over DB: lock user, count usage, decide quota
   Note over DB: set status processing, attempts + 1
-  Note over DB: only if in scope, failed or stale, attempts under 3
+  Note over DB: only if in scope and theirs to retry, failed or stale, attempts under 3
   Note over DB: INSERT ocr_rounds (round = new attempts)
   Note over DB: cancel any job left for an older round, enqueue this round's job
   R-->>B: 202 { status: processing }
