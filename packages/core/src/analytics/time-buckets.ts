@@ -6,9 +6,20 @@
  * `YYYY-MM-DDTHH`, the local hour in `tz`.
  */
 import { sql, type SQL } from "@receipt-ocr/db";
+import { Data } from "effect";
 import { addDays, monthStart, isoWeekday, shiftMonths } from "./dates";
 
 export type BucketUnit = "hour" | "day" | "week" | "month";
+
+/** Far above any series the dashboards draw; a longer one means bad bounds. */
+export const MAX_BUCKETS = 1_100;
+
+export class TooManyBuckets extends Data.TaggedError("TooManyBuckets")<{ limit: number }> {}
+
+function pushBucket(keys: string[], key: string) {
+  if (keys.length >= MAX_BUCKETS) throw new TooManyBuckets({ limit: MAX_BUCKETS });
+  keys.push(key);
+}
 
 const dayFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -66,9 +77,9 @@ function hoursBetween(from: Date, to: Date, tz: string) {
   const last = localHour(to, tz);
   for (let t = Math.floor(from.getTime() / HOUR_MS) * HOUR_MS; t <= to.getTime(); t += HOUR_MS) {
     const key = localHour(new Date(t), tz);
-    if (key !== keys.at(-1)) keys.push(key);
+    if (key !== keys.at(-1)) pushBucket(keys, key);
   }
-  if (keys.length > 0 && keys.at(-1) !== last) keys.push(last);
+  if (keys.length > 0 && keys.at(-1) !== last) pushBucket(keys, last);
   return keys;
 }
 
@@ -101,7 +112,9 @@ export function bucketsBetween(
   const day = (v: Date | string) => (typeof v === "string" ? v : localDate(v, tz));
   const last = bucketOf(day(to), unit);
   const keys: string[] = [];
-  for (let key = bucketOf(day(from), unit); key <= last; key = next(key, unit)) keys.push(key);
+  for (let key = bucketOf(day(from), unit); key <= last; key = next(key, unit)) {
+    pushBucket(keys, key);
+  }
   return keys;
 }
 
