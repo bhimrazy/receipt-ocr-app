@@ -373,7 +373,7 @@ export const EVENT_SCHEMA = {
   turnstile_errors: "tokens",
   /** Orphan sweep: a sample of stored-file keys no receipt row points at (`users/<user id>/receipts/<receipt id>.<ext>`). */
   storage_keys: "tokens",
-  /** Newsletter routes: the step and its result (`confirm_sent`, `opted_out`, `rate_limited`). No address. */
+  /** Newsletter routes and the sign-up opt-in job: the step and its result (`confirm_sent`, `opted_out`, `rate_limited`). No address. */
   newsletter: "token",
   /** Newsletter routes: which list, `product_updates` or `on_device`. */
   newsletter_list: "token",

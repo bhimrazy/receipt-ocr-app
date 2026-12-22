@@ -1,6 +1,8 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Context, Effect, Layer } from "effect";
 import type { Db } from "./services";
+import { annotateEvent } from "./telemetry/current";
+import { errorFields } from "./telemetry/redact";
 import { hitRateLimit } from "./workspace";
 
 /**
@@ -44,6 +46,8 @@ export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/Newsletter
      */
     readonly secrets: readonly string[];
     readonly appUrl: string;
+    /** Whether the list is switched on. While it is off no confirmation goes out. */
+    readonly enabled: (list: NewsletterList) => boolean;
     readonly sendConfirmation: (input: {
       list: NewsletterList;
       to: string;
@@ -70,6 +74,7 @@ export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/Newsletter
   static readonly Disabled = Layer.succeed(NewsletterGateway, {
     secrets: [],
     appUrl: "",
+    enabled: () => false,
     sendConfirmation: () => Effect.succeed("not_configured" as const),
     checkOptOut: () => Effect.succeed("not_configured" as const),
     subscribe: () => Effect.succeed("not_configured" as const),
@@ -199,9 +204,8 @@ export type RequestOutcome =
 
 /** What a job passes so its attempts make one mail. */
 export type OptInAttempt = {
-  idempotencyKey: string;
-  /** Epoch ms the link's lifetime counts from; run only once the mail is about to go out. */
-  madeAt: Effect.Effect<number, unknown, Db>;
+  /** Run only once the mail is about to go out. `madeAt` (epoch ms) starts the link's lifetime. */
+  mail: Effect.Effect<{ madeAt: number; idempotencyKey: string }, unknown, Db>;
   /** Whether this attempt counts against the address's hourly cap. */
   capped: boolean;
 };
@@ -221,7 +225,9 @@ export const startNewsletterOptIn = (
     const email = normalizeEmail(rawEmail);
     if (!isNewsletterEmail(email)) return "invalid" as const satisfies RequestOutcome;
     const current = gateway.secrets[0];
-    if (!current) return "not_configured" as const satisfies RequestOutcome;
+    if (!current || !gateway.enabled(list)) {
+      return "not_configured" as const satisfies RequestOutcome;
+    }
     if (attempt?.capped !== false) {
       const digest = createHash("sha256").update(email).digest("hex");
       const limit = yield* hitRateLimit(
@@ -232,13 +238,14 @@ export const startNewsletterOptIn = (
       if (!limit.allowed) return "rate_limited" as const satisfies RequestOutcome;
     }
     const standing = yield* gateway.checkOptOut(email, list);
-    // Without a mail provider, go on: `sendConfirmation` logs the link in development.
+    // `not_configured` here means no mail provider: go on, `sendConfirmation` logs the link in
+    // development.
     if (standing === "opted_out" || standing === "failed") {
       return standing satisfies RequestOutcome;
     }
-    const now = attempt ? yield* attempt.madeAt : Date.now();
+    const mail = attempt ? yield* attempt.mail : undefined;
     const confirm = signNewsletterToken(current, "confirm", email, {
-      now,
+      now: mail?.madeAt,
       ttlSeconds: CONFIRM_TTL_SECONDS,
       list,
     });
@@ -249,10 +256,13 @@ export const startNewsletterOptIn = (
       confirmUrl: `${gateway.appUrl}/newsletter/confirm?t=${confirm}`,
       unsubscribeUrl: `${gateway.appUrl}/newsletter/unsubscribe?t=${leave}`,
       expiresInSeconds: CONFIRM_TTL_SECONDS,
-      ...(attempt ? { idempotencyKey: attempt.idempotencyKey } : {}),
+      ...(mail ? { idempotencyKey: mail.idempotencyKey } : {}),
     });
     return (outcome === "ok" ? "sent" : outcome) satisfies RequestOutcome;
-  }).pipe(Effect.catchAll(() => Effect.succeed("failed" as const)));
+  }).pipe(
+    Effect.tapError((error) => annotateEvent({ error: errorFields(error) })),
+    Effect.catchAll(() => Effect.succeed("failed" as const)),
+  );
 
 /**
  * `startNewsletterOptIn` for the public form, where anyone can enter any address. Callers answer

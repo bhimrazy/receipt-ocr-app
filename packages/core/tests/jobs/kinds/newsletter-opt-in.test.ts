@@ -14,7 +14,10 @@ import {
   NewsletterGateway,
   verifyNewsletterToken,
 } from "../../../src/newsletter";
+import { DbError } from "../../../src/errors";
 import { Db } from "../../../src/services";
+import { withWideEvent } from "../../../src/telemetry/current";
+import type { WideEvent } from "../../../src/telemetry/schema";
 
 const secret = "test-secret-with-enough-length-0123456789";
 const HOUR = 3_600_000;
@@ -29,6 +32,10 @@ function setup(over: { account?: { email: string } | null; hits?: number } = {})
     payload: { userId: "u1" } as NewsletterOptInPayload,
     hits: over.hits ?? 0,
     leased: true,
+    enabled: true,
+    /** Which write the database refuses. */
+    broken: null as "cap" | "save" | null,
+    event: {} as WideEvent,
     attempts: 0,
     mails: [] as Mail[],
     lookups: 0,
@@ -41,7 +48,10 @@ function setup(over: { account?: { email: string } | null; hits?: number } = {})
     insert: () => ({
       values: () => ({
         onConflictDoUpdate: () => ({
-          returning: async () => [{ count: ++state.hits, lastRequest: Date.now() }],
+          returning: async () => {
+            if (state.broken === "cap") throw new Error("down");
+            return [{ count: ++state.hits }];
+          },
         }),
       }),
     }),
@@ -49,6 +59,7 @@ function setup(over: { account?: { email: string } | null; hits?: number } = {})
       set: (row: { payload: NewsletterOptInPayload }) => ({
         where: () => ({
           returning: async () => {
+            if (state.broken === "save") throw new Error("down");
             if (!state.leased) return [];
             state.payload = row.payload;
             return [{ id: "j" }];
@@ -59,6 +70,7 @@ function setup(over: { account?: { email: string } | null; hits?: number } = {})
   };
   const attempt = ({ send = "ok", lookup = "ok" }: { send?: Send; lookup?: Lookup } = {}) => {
     state.attempts += 1;
+    state.event = { event: "job.attempt", unit: "job_attempt" } as WideEvent;
     return Effect.runPromiseExit(
       newsletterOptIn
         .run(state.payload, {
@@ -67,15 +79,21 @@ function setup(over: { account?: { email: string } | null; hits?: number } = {})
           worker: "w",
         })
         .pipe(
+          withWideEvent(state.event),
           Effect.provide(
             Layer.merge(
               Layer.succeed(Db, {
                 client: {} as never,
-                use: (query) => Effect.promise(() => query(db as never)),
+                use: (query) =>
+                  Effect.tryPromise({
+                    try: () => query(db as never),
+                    catch: (cause) => new DbError({ message: "down", cause }),
+                  }),
               }),
               Layer.succeed(NewsletterGateway, {
                 secrets: [secret],
                 appUrl: "https://app.example",
+                enabled: () => state.enabled,
                 sendConfirmation: (mail) => Effect.sync(() => (state.mails.push(mail), send)),
                 checkOptOut: () => Effect.sync(() => ((state.lookups += 1), lookup)),
                 subscribe: () => Effect.die("the link does this"),
@@ -112,7 +130,9 @@ describe("newsletter opt-in job", () => {
     vi.setSystemTime(T0 + 30 * HOUR);
     const exit = await attempt();
     expect(Exit.isSuccess(exit) && exit.value).toEqual({ kind: "sent", delivered: true });
-    expect(state.mails).toMatchObject([{ to: "new@example.com", idempotencyKey: "job:j" }]);
+    expect(state.mails).toMatchObject([
+      { to: "new@example.com", idempotencyKey: `job:j:${T0 + 30 * HOUR}` },
+    ]);
     const until = T0 + 30 * HOUR + CONFIRM_TTL_SECONDS * 1000;
     expect(verifyNewsletterToken(secret, "confirm", token(state.mails[0]), until).ok).toBe(true);
     expect(verifyNewsletterToken(secret, "confirm", token(state.mails[0]), until + 1000)).toEqual({
@@ -144,6 +164,31 @@ describe("newsletter opt-in job", () => {
     expect(state.payload.mailMadeAt).toBe(T0 + HOUR);
   });
 
+  it("keeps the mail and its key up to the last moment the provider knows it", async () => {
+    const { state, attempt } = setup();
+    await attempt({ send: "failed" });
+    vi.setSystemTime(T0 + 24 * HOUR - 1);
+    await attempt();
+    expect(state.mails[1]).toEqual(state.mails[0]);
+  });
+
+  it("ends without a lookup or a mail when the newsletter was switched off after queueing", async () => {
+    const { state, attempt } = setup();
+    await attempt({ send: "failed" });
+    state.enabled = false;
+    const exit = await attempt();
+    expect(Exit.isSuccess(exit) && exit.value).toEqual({ kind: "sent", delivered: false });
+    expect([state.lookups, state.mails.length]).toEqual([1, 1]);
+  });
+
+  it.each(["cap", "save"] as const)("retries and names a database failure (%s)", async (broken) => {
+    const { state, attempt } = setup();
+    state.broken = broken;
+    expect((await attempt()).toJSON()).toMatchObject(retryable("newsletter-opt-in-failed"));
+    expect(state.event.error).toMatchObject({ type: "DbError", class: "Error" });
+    expect(state.mails).toEqual([]);
+  });
+
   it("makes a new mail once the provider has forgotten the first", async () => {
     const { state, attempt } = setup();
     await attempt({ send: "failed" });
@@ -151,6 +196,10 @@ describe("newsletter opt-in job", () => {
     await attempt();
     expect(state.payload.mailMadeAt).toBe(T0 + 24 * HOUR);
     expect(token(state.mails[1])).not.toBe(token(state.mails[0]));
+    expect(state.mails.map((mail) => mail.idempotencyKey)).toEqual([
+      `job:j:${T0}`,
+      `job:j:${T0 + 24 * HOUR}`,
+    ]);
   });
 
   it("counts once against the address's hourly cap, however many attempts it takes", async () => {

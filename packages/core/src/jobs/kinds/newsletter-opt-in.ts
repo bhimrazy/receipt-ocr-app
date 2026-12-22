@@ -106,8 +106,10 @@ export const newsletterOptIn: JobDefinition<NewsletterOptInPayload, Db | Newslet
       );
       if (!account) return { kind: "skipped", reason: "user-gone" } satisfies NewsletterOptInResult;
       const outcome = yield* startNewsletterOptIn(account.email, "product_updates", {
-        idempotencyKey: `job:${context.job.id}`,
-        madeAt: mailMadeAt(payload, context),
+        // With the time, so a mail made anew never meets the key of the one it replaces.
+        mail: mailMadeAt(payload, context).pipe(
+          Effect.map((madeAt) => ({ madeAt, idempotencyKey: `job:${context.job.id}:${madeAt}` })),
+        ),
         // One job sends at most one mail, so its retries don't use up the address's hourly cap.
         capped: context.attempt === 1,
       });

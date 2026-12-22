@@ -74,10 +74,13 @@ out of that segment and sets the contact property `on_device_opt_out` to `yes` (
 contact stays subscribed. A contact that is unsubscribed counts as opted out of both lists, because Resend would skip it
 in any Broadcast.
 
-- **Before any confirmation mail** the service looks the contact up. An opted-out address is sent nothing, and neither is
-  any address while the lookup fails, so a sending-only API key sends no confirmation mail. The lookup runs after the
-  per-address cap: at most two an hour for an address, under Resend's team-wide 10 requests a second. Each contact call
-  and the send give up after 5 seconds and count as failed.
+- **Before any confirmation mail** the service looks the contact up. An opted-out address is sent nothing, and neither
+  is any address while the lookup fails, so a sending-only API key sends no confirmation mail. The public form's lookup
+  runs after the per-address cap, so it makes at most two an hour for an address. A sign-up job counts against that cap
+  on its first attempt only, and each of its up to four retries looks the contact up again. Resend's limit is 10
+  requests a second for the whole team. Each contact call and the send give up after 5 seconds and count as failed.
+- **A list that is switched off sends nothing**, also from a job queued before that. Without its segment id there is no
+  opt-out to look up, so the service stops before the lookup.
 - **A confirm link** looks the contact up again, so one older than the opt-out adds nobody and its page says so.
 - **The public form's answer is the same for every address**, and the request takes at least `REQUEST_FLOOR_MS`, so a
   skipped send isn't visible as a faster reply. The sign-up box only queues a job (below).
@@ -187,7 +190,7 @@ workspace names and addresses are user input, and the inbox list is where a phis
   and text, so reset and invite links stay usable locally. Elsewhere it logs the event only, because those links are
   credentials.
 - **Logs carry no address, subject or body.** `email.*` events carry `email_kind` (the template) and, for an accepted send, `provider_message_id` (Resend's id); a failure carries the error's name only.
-- **Job sends are idempotent.** The welcome, contact-reply and newsletter opt-in jobs pass `job:{id}` as the `Idempotency-Key`, so a retry after an accepted send whose response was lost returns the first send instead of mailing again. Resend's `invalid_idempotent_request` (same key, changed content) is a permanent failure and the job goes dead without retrying; `concurrent_idempotent_requests` is retried.
+- **Job sends are idempotent.** The welcome, contact-reply and newsletter opt-in jobs pass `job:{id}` as the `Idempotency-Key` (the opt-in adds the time its mail was made), so a retry after an accepted send whose response was lost returns the first send instead of mailing again. Resend's `invalid_idempotent_request` (same key, changed content) is a permanent failure and the job goes dead without retrying; `concurrent_idempotent_requests` is retried.
 - **Interpolated values are normalized and escaped** (above). Workspace names are also restricted to plain text by
   [`parseWorkspaceName`](../../packages/core/src/workspace-name.ts), and an invitation shows "shared" in place of a name
   that looks like a link, by the check `greetingName` uses.

@@ -10,7 +10,13 @@ import {
   type ContactResult,
 } from "@receipt-ocr/email";
 import { Effect, Layer } from "effect";
-import { emailContext, emailEnv, newsletterEnv, newsletterSecrets } from "./env";
+import {
+  emailContext,
+  emailEnv,
+  newsletterEnv,
+  newsletterListEnabled,
+  newsletterSecrets,
+} from "./env";
 
 const contactList = (list: NewsletterList) => ({
   apiKey: emailEnv.resendApiKey,
@@ -38,6 +44,7 @@ export const NewsletterGatewayLive = Layer.succeed(NewsletterGateway, {
   get appUrl() {
     return emailContext.appUrl;
   },
+  enabled: (list) => newsletterListEnabled(list),
   sendConfirmation: ({ list, to, confirmUrl, unsubscribeUrl, expiresInSeconds, idempotencyKey }) =>
     Effect.promise(async () => {
       // Loaded on first send, as in `WelcomeMailerLive`: the runtime imports this file.

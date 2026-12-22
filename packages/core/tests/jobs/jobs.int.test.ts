@@ -1336,6 +1336,7 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     const gateway = Layer.succeed(NewsletterGateway, {
       secrets: ["test-secret-with-enough-length-0123456789"],
       appUrl: "https://app.example",
+      enabled: () => true,
       // The first send fails after the provider may have taken it.
       sendConfirmation: (input) =>
         Effect.sync(() => (mails.push(input) === 1 ? ("failed" as const) : ("ok" as const))),
@@ -1369,6 +1370,7 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     const [failed] = await optInJobs();
     expect(failed).toMatchObject({ state: "queued", lastErrorKind: "newsletter-opt-in-failed" });
     expect(failed?.payload).toEqual({ userId: b.userId, mailMadeAt: expect.any(Number) });
+    const madeAt = (failed!.payload as { mailMadeAt: number }).mailMadeAt;
 
     await db((d) =>
       d
@@ -1381,7 +1383,10 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     await drain();
     expect(mails).toHaveLength(2);
     expect(mails[1]).toEqual(mails[0]);
-    expect(mails[0]).toMatchObject({ to: account!.email, idempotencyKey: `job:${failed!.id}` });
+    expect(mails[0]).toMatchObject({
+      to: account!.email,
+      idempotencyKey: `job:${failed!.id}:${madeAt}`,
+    });
     expect((await optInJobs()).map((j) => j.state)).toEqual(["succeeded"]);
   });
 });
