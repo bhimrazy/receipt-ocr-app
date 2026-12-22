@@ -43,9 +43,19 @@ import { DuplicateBadge, StatusBadge, isInFlight } from "@/components/receipt-st
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
 
 const FAILED_FALLBACK = {
-  photo: "The photo may be blurry, cropped or too dark. Try again, or upload a clearer photo.",
-  pdf: "The PDF may be a blurry scan or have no receipt in it. Try again, or upload a clearer copy.",
+  photo: {
+    cause: "The photo may be blurry, cropped or too dark.",
+    upload: "upload a clearer photo.",
+  },
+  pdf: {
+    cause: "The PDF may be a blurry scan or have no receipt in it.",
+    upload: "upload a clearer copy.",
+  },
 };
+
+/** Stored messages are written for someone who can retry; drop that advice for anyone who can't. */
+const withoutRetryAdvice = (message: string) =>
+  message.replace("Try again, or upload", "You can upload").replace(/ Try again\.$/, "");
 
 function NotFound() {
   return <span className="text-muted-foreground">Not found</span>;
@@ -97,6 +107,7 @@ export function ReceiptResult({
   const title = receiptTitle(receipt);
   const money = (value: string | null) => formatReceiptMoney(value, currency);
   const triesLeft = Math.max(0, MAX_EXTRACTION_ATTEMPTS - receipt.attempts);
+  const canRetry = failed && canEdit && triesLeft > 0;
   const added = [
     `Added ${formatLocalDateTime(receipt.createdAt, timeZone)}`,
     shared ? `by ${receipt.uploader?.name ?? "a former member"}` : null,
@@ -131,12 +142,13 @@ export function ReceiptResult({
         <p className="mt-2 text-xs text-muted-foreground">{added}</p>
         {groups ? <div className="mt-3">{groups}</div> : null}
       </PageHeaderContent>
-      <ReceiptActions canEdit={canEdit} canRetry={failed && triesLeft > 0} receipt={receipt} />
+      <ReceiptActions canEdit={canEdit} canRetry={canRetry} receipt={receipt} />
     </PageHeader>
   );
 
   const noun = fileNoun(receipt);
   const isPdf = noun === "PDF";
+  const fallback = FAILED_FALLBACK[isPdf ? "pdf" : "photo"];
 
   const image = (
     <Card className="flex flex-col overflow-hidden lg:sticky lg:top-6">
@@ -237,19 +249,23 @@ export function ReceiptResult({
               <AlertDescription className="mt-1">
                 {/* The generic message repeats the heading, so say only the useful part. */}
                 {!receipt.errorMessage || receipt.errorMessage === EXTRACTION_FAILED_MESSAGE
-                  ? FAILED_FALLBACK[isPdf ? "pdf" : "photo"]
-                  : receipt.errorMessage}
+                  ? `${fallback.cause} ${canRetry ? `Try again, or ${fallback.upload}` : `You can ${fallback.upload}`}`
+                  : canRetry
+                    ? receipt.errorMessage
+                    : withoutRetryAdvice(receipt.errorMessage)}
               </AlertDescription>
               <p className="mt-2 text-xs text-muted-foreground">
-                {triesLeft > 0
+                {canRetry
                   ? `${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left for this ${noun}. Your first ${FREE_FAILED_ROUNDS} failed scans each day don't count toward your daily limit.`
-                  : `This ${noun} was tried ${MAX_EXTRACTION_ATTEMPTS} times. Upload a clearer one instead.`}
+                  : triesLeft > 0
+                    ? `Only ${receipt.uploader ? `${receipt.uploader.name}, or ` : ""}a workspace owner or admin${receipt.uploader ? "," : ""} can try this ${noun} again.`
+                    : `This ${noun} was tried ${MAX_EXTRACTION_ATTEMPTS} times. Upload a clearer one instead.`}
               </p>
             </div>
             <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-              {triesLeft > 0 ? <RetryReceiptButton receiptId={receipt.id} /> : null}
+              {canRetry ? <RetryReceiptButton receiptId={receipt.id} /> : null}
               <Link
-                className={buttonVariants({ variant: triesLeft > 0 ? "outline" : "default" })}
+                className={buttonVariants({ variant: canRetry ? "outline" : "default" })}
                 href="/app"
               >
                 <Upload aria-hidden="true" />

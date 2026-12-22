@@ -69,7 +69,7 @@ function Missing() {
 }
 
 /** The status column: the review state, or Scanning or Couldn't scan (with Try again). Never blank. */
-function RowStatus({ receipt, retry = true }: { receipt: ReceiptSummary; retry?: boolean }) {
+function RowStatus({ receipt, retry }: { receipt: ReceiptSummary; retry: boolean }) {
   if (receipt.status === "completed") return <ReviewBadge receipt={receipt} />;
   return (
     <div className="flex items-center gap-2">
@@ -375,6 +375,7 @@ export function HistoryResults({
                     <ReceiptRowContent
                       added={phoneAdded(receipt)}
                       receipt={receipt}
+                      retry={canEditReceipt(viewer, receipt)}
                       title={
                         <Link
                           className={cn(ROW_LINK, title.isFile && "font-mono text-xs")}
@@ -487,7 +488,7 @@ export function HistoryResults({
                     {completed && receipt.category ? receipt.category : <Missing />}
                   </TableCell>
                   <TableCell className="hidden lg:table-cell">
-                    <RowStatus receipt={receipt} />
+                    <RowStatus receipt={receipt} retry={canEditReceipt(viewer, receipt)} />
                   </TableCell>
                   <TableCell className="px-2 text-right lg:px-4">
                     {amount ? (

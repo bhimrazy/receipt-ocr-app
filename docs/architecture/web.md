@@ -408,7 +408,7 @@ that sign-out clears a waiting share.
   Better Auth leaves it set on a removed member's other sessions.
 - **The client is never trusted for roles.** Admin pages call `requireAdmin()` (a non-admin gets a 404); every admin
   action calls it again. Hiding a button in the UI ([`receipt-permissions.ts`](../../apps/web/lib/receipt-permissions.ts)) is
-  convenience only; core enforces edit and delete rights.
+  convenience only; core enforces edit, retry and delete rights.
 - **Safe messages only.** Only `InvalidInput`, `NotFound`, `Conflict` and `QuotaExceeded` messages reach the browser.
   The log gets the error's tag, kind, class and SQLSTATE (`errorFields`), never its message.
 - **One wide event per request.** Every route handler is wrapped in `withRequestEvent`
