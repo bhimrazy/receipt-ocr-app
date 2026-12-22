@@ -13,6 +13,7 @@ import { readJson } from "@/lib/json-body";
 import type { WideEvent } from "@/lib/log";
 import { strictFiltersFromQuery, viewerZone, WORKSPACE_CHANGED } from "@/lib/receipts";
 import { getActiveScope } from "@/lib/session";
+import { readOnlyRefusal } from "@/lib/read-only";
 
 /** Room for MAX_BULK_DELETE ids. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -58,9 +59,8 @@ async function remove(request: Request, _context: unknown, event: WideEvent) {
   const scope = await getActiveScope();
   if (!scope) return jsonError(401, "Unauthorized");
   annotateCaller(event, { scope });
-  if (scope.impersonatedBy) {
-    return jsonError(403, "Bulk delete isn't available while signed in as someone else.");
-  }
+  const refused = readOnlyRefusal(scope);
+  if (refused) return refused;
   const read = await readJson(request, bodySchema, MAX_BODY_BYTES);
   if ("response" in read) return read.response;
   const body = read.data;
