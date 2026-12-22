@@ -27,7 +27,11 @@ export function linkOutcome(
   email: string,
 ): { ok: true; message: string } | { ok: false; message: string } | null {
   const linked = first(params.linked);
-  if (linked && labels[linked]) return { ok: true, message: `${labels[linked]} is connected.` };
+  if (linked && labels[linked])
+    return {
+      ok: true,
+      message: `${labels[linked]} is connected. You can use it next time you sign in.`,
+    };
   const link = first(params.link);
   const error = first(params.error);
   if (link && labels[link] && error) {

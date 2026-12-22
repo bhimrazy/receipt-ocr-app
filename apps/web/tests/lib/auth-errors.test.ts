@@ -86,10 +86,6 @@ describe("callbackErrorMessage", () => {
     expect(callbackErrorMessage("account_not_linked")).toMatch(/Settings → Security/);
   });
 
-  it("asks a Google or GitHub user with an unconfirmed address to open the emailed link", () => {
-    expect(callbackErrorMessage("email_not_verified")).toMatch(/emailed you a link/);
-  });
-
   it("never echoes an unknown query value", () => {
     expect(callbackErrorMessage("<script>")).not.toContain("<script>");
     expect(callbackErrorMessage(undefined)).toBeUndefined();

@@ -7,7 +7,7 @@ describe("linkOutcome", () => {
   it("confirms a connected provider", () => {
     expect(linkOutcome({ linked: "github" }, labels, "a@example.com")).toEqual({
       ok: true,
-      message: "GitHub is connected.",
+      message: "GitHub is connected. You can use it next time you sign in.",
     });
   });
 
