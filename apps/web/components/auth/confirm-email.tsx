@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { choosePasswordAction } from "@/app/confirm-email/actions";
 import { settleAction } from "@/lib/api-request";
+import { DEFAULT_REDIRECT } from "@/lib/redirect";
 import { AuthError, AuthHeading, AuthMessage, EmailField, authCardClass } from "./auth-field";
 import { FocusHeading } from "./focus-heading";
 import { PasswordField } from "./password-field";
@@ -16,9 +17,18 @@ export type LinkProblem = "expired" | "used" | "broken";
 const TOO_SHORT = "Use at least 8 characters for your password.";
 
 /** Screen 5: a confirmation link that can't hand over an account any more. */
-export function ConfirmLinkProblem({ problem }: { problem: LinkProblem }) {
+export function ConfirmLinkProblem({
+  problem,
+  redirectTo = DEFAULT_REDIRECT,
+}: {
+  problem: LinkProblem;
+  /** The page the link was for, e.g. an invitation; kept through sign-in. */
+  redirectTo?: string;
+}) {
+  const query =
+    redirectTo === DEFAULT_REDIRECT ? "" : `?redirect=${encodeURIComponent(redirectTo)}`;
   const signIn = (
-    <Link className={cn(buttonVariants(), "h-11 w-full")} href="/sign-in">
+    <Link className={cn(buttonVariants(), "h-11 w-full")} href={`/sign-in${query}`}>
       Sign in
     </Link>
   );
@@ -48,7 +58,10 @@ export function ConfirmLinkProblem({ problem }: { problem: LinkProblem }) {
       actions={
         <>
           {signIn}
-          <Link className={cn(buttonVariants({ variant: "ghost" }), "h-11 w-full")} href="/sign-up">
+          <Link
+            className={cn(buttonVariants({ variant: "ghost" }), "h-11 w-full")}
+            href={`/sign-up${query}`}
+          >
             Create your account again
           </Link>
         </>
@@ -74,10 +87,12 @@ export function ChoosePassword({
   token,
   email,
   callbackURL,
+  redirectTo,
 }: {
   token: string;
   email: string;
   callbackURL?: string;
+  redirectTo?: string;
 }) {
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
@@ -89,13 +104,15 @@ export function ChoosePassword({
   if (problem) {
     return (
       <FocusHeading>
-        <ConfirmLinkProblem problem={problem} />
+        <ConfirmLinkProblem problem={problem} redirectTo={redirectTo} />
       </FocusHeading>
     );
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // The button stays focusable while saving, so Enter could submit again.
+    if (pending || opening) return;
     if (password.length < 8) {
       setError(TOO_SHORT);
       field.current?.focus();
@@ -125,7 +142,7 @@ export function ChoosePassword({
       <form className="mt-5 flex flex-col gap-3.5" noValidate onSubmit={handleSubmit}>
         <EmailField
           autoComplete="username"
-          className="bg-secondary"
+          className="bg-secondary text-ellipsis"
           id="choose-password-email"
           label="Email"
           name="username"
@@ -133,7 +150,7 @@ export function ChoosePassword({
           value={email}
         />
         <PasswordField
-          aria-describedby={error ? `choose-password-hint ${errorId}` : undefined}
+          aria-describedby={error ? `choose-password-hint ${errorId}` : "choose-password-hint"}
           aria-invalid={error === TOO_SHORT || undefined}
           autoComplete="new-password"
           id="choose-password"
@@ -141,11 +158,19 @@ export function ChoosePassword({
           maxLength={128}
           minLength={8}
           name="password"
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            setError(null);
+          }}
           ref={field}
           value={password}
         />
-        <Button className="mt-1 h-11 w-full" disabled={pending || opening} type="submit">
+        <Button
+          className="mt-1 h-11 w-full data-disabled:opacity-50"
+          disabled={pending || opening}
+          focusableWhenDisabled
+          type="submit"
+        >
           {pending || opening ? (
             <>
               <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />

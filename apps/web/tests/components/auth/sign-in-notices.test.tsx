@@ -1,6 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { callbackNotice, connectAfterSignIn } from "@/components/auth/sign-in-notices";
+import {
+  callbackNotice,
+  connectAfterSignIn,
+  isConnectPage,
+} from "@/components/auth/sign-in-notices";
 
 const text = (code: string, provider?: string) => {
   const node = callbackNotice(code, provider);
@@ -11,6 +15,8 @@ describe("callbackNotice", () => {
   it("names the provider that isn't connected and offers a password by email", () => {
     const html = text("account_not_linked", "google")!;
     expect(html).toContain("Google isn&#x27;t connected to your ReceiptOCR account yet");
+    expect(html).toContain("sign in the same way, then connect Google in Settings, Security");
+    expect(html).toContain("Set a password by email");
     expect(html).toContain('href="/forgot-password"');
   });
 
@@ -40,5 +46,7 @@ describe("callbackNotice", () => {
     expect(connectAfterSignIn("github")).toBe(
       "/app/settings/security?connect=github#sign-in-methods-heading",
     );
+    expect(isConnectPage(connectAfterSignIn("google"))).toBe(true);
+    expect(isConnectPage("/app/settings/security")).toBe(false);
   });
 });

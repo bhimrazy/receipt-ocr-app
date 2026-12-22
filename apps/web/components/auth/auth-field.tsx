@@ -28,7 +28,7 @@ export function AuthHeading({ title, children }: { title: string; children?: Rea
   );
 }
 
-export type AuthFieldProps = React.InputHTMLAttributes<HTMLInputElement> & {
+export type AuthFieldProps = React.ComponentProps<"input"> & {
   ref?: React.Ref<HTMLInputElement>;
   id: string;
   label: string;
@@ -165,12 +165,15 @@ export function AuthMessage({
   title,
   children,
   actions,
+  footer,
 }: {
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   tone?: "primary" | "warning" | "destructive";
   title: string;
   children: React.ReactNode;
   actions?: React.ReactNode;
+  /** The card's closing row (`authFooterClass`). */
+  footer?: React.ReactNode;
 }) {
   return (
     <div className={authCardClass}>
@@ -191,6 +194,7 @@ export function AuthMessage({
         {children}
       </div>
       {actions ? <div className="mt-6 flex flex-col gap-2.5">{actions}</div> : null}
+      {footer}
     </div>
   );
 }

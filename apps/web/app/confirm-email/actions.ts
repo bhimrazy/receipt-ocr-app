@@ -3,7 +3,7 @@
 import { isAPIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { afterConfirmation } from "@/lib/auth-verify-email";
+import { afterConfirmation, signInAfterVerification } from "@/lib/auth-verify-email";
 import { inspectConfirmationLink, type ConfirmationLink } from "@/lib/confirm-email";
 import { cleanDisplayName, DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { errorFields, logger } from "@/lib/log";
@@ -44,7 +44,7 @@ export async function choosePasswordAction(input: {
     );
   } catch (error) {
     // Confirmed, but Better Auth didn't sign in (an account that needs its second factor).
-    if (claim.tookOver) return { ok: true, redirectTo: "/sign-in?verified=1" };
+    if (claim.tookOver) return { ok: true, redirectTo: signInAfterVerification(input.callbackURL) };
     if (!isAPIError(error)) {
       logger.error({ event: "auth.confirm_email_failed", unit: "log", error: errorFields(error) });
       return { ok: false, error: "Something went wrong. Try again." };

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AuthLayout, AuthNotConfiguredCard } from "@/components/auth/auth-layout";
 import { ChoosePassword, ConfirmLinkProblem } from "@/components/auth/confirm-email";
+import { afterConfirmation } from "@/lib/auth-verify-email";
 import { inspectConfirmationLink } from "@/lib/confirm-email";
 import { authEnabled } from "@/lib/env";
 import { pageMetadata } from "@/lib/seo";
@@ -38,12 +39,21 @@ export default async function ConfirmEmailPage({
     );
   }
   const link = await inspectConfirmationLink(token);
+  const redirectTo = afterConfirmation(callbackURL);
   return (
     <AuthLayout subtitle="One step left to finish creating your account.">
       {link.state === "pending" && token ? (
-        <ChoosePassword callbackURL={callbackURL} email={link.email} token={token} />
+        <ChoosePassword
+          callbackURL={callbackURL}
+          email={link.email}
+          redirectTo={redirectTo}
+          token={token}
+        />
       ) : (
-        <ConfirmLinkProblem problem={link.state === "pending" ? "broken" : link.state} />
+        <ConfirmLinkProblem
+          problem={link.state === "pending" ? "broken" : link.state}
+          redirectTo={redirectTo}
+        />
       )}
     </AuthLayout>
   );

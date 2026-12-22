@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@receipt-ocr/ui/components/button";
-import { Loader2, MailCheck } from "lucide-react";
+import { Button, buttonVariants } from "@receipt-ocr/ui/components/button";
+import { Link2Off, Loader2, MailCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { authErrorMessage } from "@/lib/auth-errors";
@@ -9,6 +9,7 @@ import { Turnstile, useTurnstile } from "@/components/turnstile";
 import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { isStandaloneDisplay } from "@/lib/display-mode";
+import { DEFAULT_REDIRECT } from "@/lib/redirect";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { AuthError, AuthMessage, authFooterClass, authLinkClass } from "./auth-field";
 import { FocusHeading } from "./focus-heading";
@@ -17,9 +18,20 @@ const RESEND_COOLDOWN_SECONDS = 30;
 const noopSubscribe = () => () => {};
 
 /**
- * Shown when an email/password account must confirm its address: right after sign-up, and when
- * an unconfirmed account tries to sign in (Better Auth has already sent a fresh link by then).
+ * Why the screen shows: a new sign-up, a sign-in with an unconfirmed account (Better Auth has
+ * already sent a fresh link by then), or a link that expired or can't be used, opened in the
+ * browser that signed up. The last two have sent nothing yet.
  */
+export type CheckEmailReason = "sign-up" | "sign-in" | "expired" | "broken";
+
+const titles: Record<CheckEmailReason, string> = {
+  "sign-up": "Confirm your email",
+  "sign-in": "Confirm your email first",
+  expired: "This link has expired",
+  broken: "This link can't be used",
+};
+
+/** Shown while an email and password account must confirm its address. */
 export function CheckEmail({
   email,
   reason,
@@ -28,15 +40,17 @@ export function CheckEmail({
   onBack,
 }: {
   email: string;
-  reason: "sign-up" | "sign-in";
+  reason: CheckEmailReason;
   /** Where the confirmation link sends the user, already signed in. */
   callbackURL: string;
   /** Where to go if the link is opened in another tab of this browser. */
   redirectTo: string;
-  onBack: () => void;
+  /** Returns to the form this screen replaced; without one, "a different email" opens sign-up. */
+  onBack?: () => void;
 }) {
   const turnstile = useTurnstile();
-  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
+  const badLink = reason === "expired" || reason === "broken";
+  const [cooldown, setCooldown] = useState(badLink ? 0 : RESEND_COOLDOWN_SECONDS);
   const [sending, setSending] = useState(false);
   const [resent, setResent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,6 +98,11 @@ export function CheckEmail({
     setCooldown(RESEND_COOLDOWN_SECONDS);
   }
 
+  const signInQuery =
+    redirectTo === DEFAULT_REDIRECT ? "" : `?redirect=${encodeURIComponent(redirectTo)}`;
+  // Once a bad link's replacement is on its way, this is the ordinary "check your email".
+  const asking = badLink && !resent;
+  const address = <span className="break-all font-medium text-foreground">{email}</span>;
   return (
     <FocusHeading>
       <AuthMessage
@@ -95,7 +114,7 @@ export function CheckEmail({
               focusableWhenDisabled
               aria-busy={turnstile.pending}
               onClick={resend}
-              variant="outline"
+              variant={asking ? "default" : "outline"}
             >
               {sending ? (
                 <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
@@ -108,23 +127,62 @@ export function CheckEmail({
                 "Send a new email"
               )}
             </Button>
-            <Button className="h-11 w-full" onClick={onBack} variant="ghost">
-              Use a different email
-            </Button>
+            {onBack ? (
+              <Button className="h-11 w-full" onClick={onBack} variant="ghost">
+                Use a different email
+              </Button>
+            ) : (
+              <Link
+                className={cn(buttonVariants({ variant: "ghost" }), "h-11 w-full")}
+                href={`/sign-up${signInQuery}`}
+              >
+                Use a different email
+              </Link>
+            )}
           </>
         }
-        icon={MailCheck}
-        title={reason === "sign-up" ? "Confirm your email" : "Confirm your email first"}
+        footer={
+          reason === "sign-in" ? null : (
+            <p className={authFooterClass}>
+              Already have an account?{" "}
+              <Link
+                className={cn(
+                  authLinkClass,
+                  "inline-flex min-h-11 min-w-11 items-center justify-center",
+                )}
+                href={`/sign-in${signInQuery}`}
+              >
+                Sign in
+              </Link>
+            </p>
+          )
+        }
+        icon={asking ? Link2Off : MailCheck}
+        title={titles[badLink && resent ? "sign-up" : reason]}
+        tone={asking ? "warning" : "primary"}
       >
         <p role="status">
-          {reason === "sign-up" ? "We sent a link to " : "We sent a new link to "}
-          <span className="break-all font-medium text-foreground">{email}</span>.
-          {standalone
-            ? " The link opens in your browser. Finish there, then come back here and sign in."
-            : " Open it in this browser and you'll be signed in. On another device, you'll choose a password first."}
+          {asking ? (
+            <>
+              Send a new one to {address} and open it in this browser. You won&apos;t need your
+              password.
+            </>
+          ) : (
+            <>
+              {reason === "sign-up" ? "We sent a link to " : "We sent a new link to "}
+              {address}.
+              {standalone
+                ? " The link opens in your browser. Finish there, then come back here and sign in."
+                : " Open it in this browser and you'll be signed in. On another device, you'll choose a password first."}
+            </>
+          )}
         </p>
-        <p>The link works for 1 hour. If you can&apos;t find the email, check your spam folder.</p>
-        {resent && !error ? (
+        {asking ? null : (
+          <p>
+            The link works for 1 hour. If you can&apos;t find the email, check your spam folder.
+          </p>
+        )}
+        {resent && !error && !badLink ? (
           <p className="text-muted-foreground" role="status">
             If a new email doesn&apos;t arrive in a few minutes, use the last one we sent.
           </p>
@@ -132,20 +190,6 @@ export function CheckEmail({
         <Turnstile controller={turnstile} />
         {error ? <AuthError>{error}</AuthError> : null}
       </AuthMessage>
-      {reason === "sign-up" ? (
-        <p className={authFooterClass}>
-          Already have an account?{" "}
-          <Link
-            className={cn(
-              authLinkClass,
-              "inline-flex min-h-11 min-w-11 items-center justify-center",
-            )}
-            href={callbackURL}
-          >
-            Sign in
-          </Link>
-        </p>
-      ) : null}
     </FocusHeading>
   );
 }

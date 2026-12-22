@@ -108,6 +108,8 @@ export function CredentialsForm({
   const [pending, setPending] = useState<"credentials" | "passkey" | SocialProvider | null>(null);
   const [checkEmail, setCheckEmail] = useState<"sign-up" | "sign-in" | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const returning = useRef(false);
   const focusNotice = Boolean(notice?.focus);
 
   // A status already on screen at page load isn't announced, so a redirect's notice takes focus.
@@ -115,12 +117,21 @@ export function CredentialsForm({
     if (focusNotice) noticeRef.current?.focus();
   }, [focusNotice]);
 
+  // Back from "check your email" to use a different address: that field is the one to change.
+  useEffect(() => {
+    if (checkEmail || !returning.current) return;
+    returning.current = false;
+    emailRef.current?.focus();
+    emailRef.current?.select();
+  }, [checkEmail]);
+
   const isSignUp = mode === "sign-up";
   const redirectQuery =
     redirectTo === DEFAULT_REDIRECT ? "" : `?redirect=${encodeURIComponent(redirectTo)}`;
   // Confirmation links and OAuth failures return through /sign-in: it forwards a signed-in user
-  // to `redirectTo` and shows any `?error=` code Better Auth appends.
-  const callbackURL = `/sign-in${redirectQuery}`;
+  // to `redirectTo` and shows any `?error=` code Better Auth appends. `link=1` lets it explain a
+  // confirmation link that was already used.
+  const callbackURL = `/sign-in?link=1${redirectQuery.replace("?", "&")}`;
 
   /** The page that sent the visitor, unless their browser asks not to be measured (GPC or DNT). */
   function entryField(): { entry?: SignUpEntry } {
@@ -243,7 +254,7 @@ export function CredentialsForm({
         provider,
         callbackURL: redirectTo,
         // The provider's name lets /sign-in say which one isn't connected or confirmed.
-        errorCallbackURL: `${callbackURL}${callbackURL.includes("?") ? "&" : "?"}provider=${provider}`,
+        errorCallbackURL: `/sign-in${redirectQuery}${redirectQuery ? "&" : "?"}provider=${provider}`,
         ...(entryField().entry ? { additionalData: { entry } } : {}),
       }),
     );
@@ -259,8 +270,10 @@ export function CredentialsForm({
         callbackURL={callbackURL}
         email={email.trim()}
         onBack={() => {
+          returning.current = true;
           setCheckEmail(null);
-          setPassword("");
+          // A new sign-up keeps what was typed; only the address changes.
+          if (checkEmail === "sign-in") setPassword("");
         }}
         reason={checkEmail}
         redirectTo={redirectTo}
@@ -360,6 +373,7 @@ export function CredentialsForm({
           id="auth-email"
           label="Email"
           onChange={(event) => setEmail(event.target.value)}
+          ref={emailRef}
           placeholder="name@example.com"
           required
           value={email}

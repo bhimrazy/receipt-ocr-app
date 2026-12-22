@@ -26,15 +26,15 @@ export function callbackNotice(
         <>
           <p>
             {name
-              ? `${name} isn't connected to your ReceiptOCR account yet. Sign in the way you did before, then connect ${name} in Settings, Security.`
-              : "That sign-in option isn't connected to your ReceiptOCR account yet. Sign in the way you did before, then connect it in Settings, Security."}
+              ? `${name} isn't connected to your ReceiptOCR account yet. If you've signed in before, sign in the same way, then connect ${name} in Settings, Security.`
+              : "That sign-in option isn't connected to your ReceiptOCR account yet. If you've signed in before, sign in the same way, then connect it in Settings, Security."}
           </p>
           <p className="mt-1">
-            No password?{" "}
+            Never signed in, or can&apos;t remember how?{" "}
             <Link className={link} href="/forgot-password">
-              Set one by email
+              Set a password by email
             </Link>
-            .
+            , then sign in with it.
           </p>
         </>
       );
@@ -75,6 +75,14 @@ export function callbackNotice(
   }
 }
 
+/** For a confirmation link that was already used, opened where nobody is signed in. */
+export const USED_LINK_NOTICE =
+  "This email is already confirmed. Sign in to continue. If you chose a password on another device, use that one.";
+
 /** Where a sign-in that followed "isn't connected yet" goes, unless a page was already asked for. */
 export const connectAfterSignIn = (provider: SocialProvider) =>
   `/app/settings/security?connect=${provider}#sign-in-methods-heading`;
+
+/** Whether a return page is one `connectAfterSignIn` made, for either provider. */
+export const isConnectPage = (path: string) =>
+  path === connectAfterSignIn("google") || path === connectAfterSignIn("github");

@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/seo";
 import { AuthLayout, AuthNotConfiguredCard } from "@/components/auth/auth-layout";
+import { CheckEmail } from "@/components/auth/check-email";
 import { CredentialsForm, type SocialProvider } from "@/components/auth/credentials-form";
 import { authEnabled, authEnv } from "@/lib/env";
 import {
   callbackNotice,
   connectAfterSignIn,
+  isConnectPage,
   isSocialProviderId,
+  USED_LINK_NOTICE,
 } from "@/components/auth/sign-in-notices";
 import { callbackErrorMessage } from "@/lib/auth-errors";
 import { DEFAULT_REDIRECT, safeRedirect } from "@/lib/redirect";
 import { getSession } from "@/lib/session";
+import { signUpInThisBrowser } from "@/lib/sign-up-browser";
 import { redirect as nextRedirect } from "next/navigation";
 
 export const metadata: Metadata = pageMetadata({
@@ -26,11 +30,13 @@ function signInNotice({
   explained,
   reset,
   verified,
+  usedLink,
   redirectTo,
 }: {
   explained: React.ReactNode | null;
   reset: unknown;
   verified: unknown;
+  usedLink: boolean;
   redirectTo: string;
 }): Notice | undefined {
   // Arrived from a Google, GitHub or confirmation-link redirect: read out on arrival.
@@ -38,6 +44,7 @@ function signInNotice({
   if (reset)
     return { kind: "success", message: "Password updated. Sign in with your new password." };
   if (verified) return { kind: "success", message: "Email confirmed. Sign in to continue." };
+  if (usedLink) return { kind: "info", message: USED_LINK_NOTICE, focus: true };
   if (redirectTo.startsWith("/accept-invitation/")) {
     return {
       kind: "info",
@@ -48,6 +55,11 @@ function signInNotice({
   return undefined;
 }
 
+const badLinkReason = (code: string | undefined) => {
+  if (code === "TOKEN_EXPIRED") return "expired" as const;
+  return code === "INVALID_TOKEN" ? ("broken" as const) : null;
+};
+
 export default async function SignInPage({
   searchParams,
 }: {
@@ -57,23 +69,42 @@ export default async function SignInPage({
     verified?: string | string[];
     error?: string | string[];
     provider?: string | string[];
+    link?: string | string[];
   }>;
 }) {
-  const { redirect, reset, verified, error, provider } = await searchParams;
+  const { redirect, reset, verified, error, provider, link } = await searchParams;
   const code = Array.isArray(error) ? error[0] : error;
   const providerId = Array.isArray(provider) ? provider[0] : provider;
   const explained = callbackNotice(code, providerId);
   const requested = safeRedirect(redirect);
   // After "isn't connected yet", sign-in opens the Connect button unless a page was asked for.
+  // A Connect page left by an earlier try gives way to the provider just used.
   const redirectTo =
     code?.toLowerCase() === "account_not_linked" &&
-    requested === DEFAULT_REDIRECT &&
+    (requested === DEFAULT_REDIRECT || isConnectPage(requested)) &&
     isSocialProviderId(providerId)
       ? connectAfterSignIn(providerId)
       : requested;
 
   // Nothing to do here if you're already signed in.
   if (await getSession()) nextRedirect(redirectTo);
+
+  // A confirmation link that failed in the browser that signed up: send another one from here,
+  // without the password. Only what this browser's own cookie holds is shown.
+  const badLink = badLinkReason(code);
+  const signUp = badLink ? await signUpInThisBrowser() : null;
+  if (badLink && signUp) {
+    return (
+      <AuthLayout subtitle="One step left to finish creating your account.">
+        <CheckEmail
+          callbackURL={signUp.callbackURL}
+          email={signUp.email}
+          reason={badLink}
+          redirectTo={signUp.redirectTo}
+        />
+      </AuthLayout>
+    );
+  }
 
   const providers = [authEnv.google ? "google" : null, authEnv.github ? "github" : null].filter(
     Boolean,
@@ -85,7 +116,13 @@ export default async function SignInPage({
         <CredentialsForm
           initialError={explained ? undefined : callbackErrorMessage(error)}
           mode="sign-in"
-          notice={signInNotice({ explained, reset, verified, redirectTo })}
+          notice={signInNotice({
+            explained,
+            reset,
+            verified,
+            usedLink: Boolean(link) && !code,
+            redirectTo,
+          })}
           providers={providers}
           redirectTo={redirectTo}
         />
