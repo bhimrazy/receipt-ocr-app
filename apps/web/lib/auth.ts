@@ -9,7 +9,9 @@ import {
   ensurePersonalWorkspace,
   prepareUserDeletion,
   workspacesBlockingDeletion,
+  findReplaceableUnverified,
   releaseMemberGroups,
+  takeOverUnverified,
 } from "@receipt-ocr/core";
 import { and, createDb, eq, member, schema, user as userTable } from "@receipt-ocr/db";
 import {
@@ -20,6 +22,8 @@ import {
   passwordResetEmail,
   sendEmail,
   verificationEmail,
+  signUpConfirmationEmail,
+  accountExistsEmail,
   type SendEmailInput,
 } from "@receipt-ocr/email";
 import { betterAuth } from "better-auth";
@@ -62,7 +66,13 @@ import {
   twoFactorUserUpdated,
 } from "./auth-two-factor";
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
-import { refuseVerifyEmailSignInWithFactor } from "./auth-verify-email";
+import {
+  isEmailChangeToken,
+  proveSignUpBrowser,
+  signUpCallbackURL,
+  refuseVerifyEmailSignInWithFactor,
+  verificationGate,
+} from "./auth-verify-email";
 import { nameOnCreate, nameOnUpdate } from "./display-name";
 import { ADMIN_ROLES } from "./step-up-paths";
 import {
@@ -311,6 +321,28 @@ async function deletionRefusal(userId: string, then: string): Promise<APIError |
   return null;
 }
 
+/**
+ * A Google or GitHub sign-in has confirmed an address whose account here was never confirmed or
+ * used: remove that account so Better Auth registers a fresh one. If removing fails, the row stays
+ * and the sign-in is refused as `account_not_linked`.
+ */
+async function replaceUnusedUnverified(email: string) {
+  const userId = await runtime.runPromise(findReplaceableUnverified(email));
+  if (!userId) return;
+  try {
+    await deleteOwnData(userId);
+    await (await auth.$context).internalAdapter.deleteUser(userId);
+    logger.info({ event: "auth.unverified_account_replaced", unit: "log", user_id: userId });
+  } catch (error) {
+    logger.error({
+      event: "auth.unverified_account_replace_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
+  }
+}
+
 export const auth = betterAuth({
   appName: SITE_NAME,
   baseURL: authEnv.betterAuthUrl,
@@ -342,7 +374,43 @@ export const auth = betterAuth({
       });
     },
     // Changes through Settings are noticed by the after hook below.
-    onPasswordReset: async ({ user }) => notifyPasswordChanged(user, "reset"),
+    onPasswordReset: async ({ user }) => {
+      // A reset proves the inbox as a confirmation link does, so it confirms a never-confirmed
+      // account the same way; it is that account's first password, so no change notice.
+      if (requireEmailVerification && !user.emailVerified) {
+        const confirmed = await runtime.runPromise(
+          takeOverUnverified({ userId: user.id, email: user.email, password: "keep" }),
+        );
+        if (confirmed) {
+          logger.info({
+            event: "auth.signup_claimed",
+            unit: "log",
+            user_id: user.id,
+            kind: "reset",
+          });
+          await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
+          await queueWelcomeEmail(user.id);
+          return;
+        }
+      }
+      await notifyPasswordChanged(user, "reset");
+    },
+    // Better Auth answers a repeat sign-up like a new one and sends nothing; the inbox gets the
+    // link again (unconfirmed) or a note that the account exists (confirmed), under the hourly caps.
+    onExistingUserSignUp: async ({ user }, request) => {
+      const callbackURL = await signUpCallbackURL(request);
+      if (!user.emailVerified) {
+        await auth.api.sendVerificationEmail({ body: { email: user.email, callbackURL } });
+        return;
+      }
+      if (!(await allowAuthEmail("account-exists", user.email))) return;
+      await deliver({
+        to: user.email,
+        ...accountExistsEmail(emailContext, {
+          url: new URL(callbackURL, authEnv.betterAuthUrl).toString(),
+        }),
+      });
+    },
   },
   emailVerification: {
     // Dev logs the link; in production a send without a mailer throws, so only send when required.
@@ -350,24 +418,35 @@ export const auth = betterAuth({
     sendOnSignIn: requireEmailVerification,
     autoSignInAfterVerification: true,
     expiresIn: VERIFY_LINK_SECONDS,
-    sendVerificationEmail: async ({ user, url }) => {
+    sendVerificationEmail: async ({ user, url, token }) => {
       if (!(await allowAuthEmail("verification", user.email))) {
         const report = verificationSend.getStore();
         if (report) report.suppressed = true;
         return;
       }
+      const content = isEmailChangeToken(token) ? verificationEmail : signUpConfirmationEmail;
       await deliver({
         to: user.email,
-        ...verificationEmail(emailContext, { url, expiresInSeconds: VERIFY_LINK_SECONDS }),
+        ...content(emailContext, { url, expiresInSeconds: VERIFY_LINK_SECONDS }),
       });
     },
+    beforeEmailVerification: async (user, request) =>
+      verificationGate(user, request, {
+        key: (await auth.$context).secretConfig,
+        required: requireEmailVerification,
+        hash: hashPassword,
+        takeOver: (input) => runtime.runPromise(takeOverUnverified(input)),
+      }),
     afterEmailVerification: async (user, request) => {
       await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
       // Verifying a changed address is not a new account.
       if (!isEmailChangeVerification(request)) await queueWelcomeEmail(user.id);
     },
   },
-  socialProviders: socialProviderOptions(authEnv, requireEmailVerification),
+  socialProviders: socialProviderOptions(authEnv, {
+    required: requireEmailVerification,
+    replaceUnverified: replaceUnusedUnverified,
+  }),
   rateLimit: {
     enabled: true,
     // Memory storage resets per serverless instance; the database keeps
@@ -475,6 +554,7 @@ export const auth = betterAuth({
       await limitSignedInEmail("delete-account", current.user.email);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      await proveSignUpBrowser(db, ctx, { required: requireEmailVerification, hash: hashPassword });
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);

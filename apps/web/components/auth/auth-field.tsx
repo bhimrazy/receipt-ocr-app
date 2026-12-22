@@ -94,12 +94,16 @@ export function EmailField(props: Omit<AuthFieldProps, "type">) {
 export function AuthError({
   children,
   className,
+  id,
 }: {
   children: React.ReactNode;
   className?: string;
+  /** For a field's `aria-describedby`. */
+  id?: string;
 }) {
   return (
     <div
+      id={id}
       className={cn(
         "flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-left text-sm leading-5 text-destructive ring-1 ring-inset ring-destructive/30",
         className,
