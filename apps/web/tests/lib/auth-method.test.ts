@@ -61,6 +61,15 @@ describe("stepUpActionFor", () => {
       "workspace.transfer_ownership",
     ],
     ["/organization/invite-member", { role: "owner" }, "workspace.transfer_ownership"],
+    // Better Auth trims each role before storing it, so padding must not skip the check.
+    ["/organization/update-member-role", { role: " owner" }, "workspace.transfer_ownership"],
+    ["/organization/update-member-role", { role: "admin, owner " }, "workspace.transfer_ownership"],
+    [
+      "/organization/invite-member",
+      { role: ["member", "\towner"] },
+      "workspace.transfer_ownership",
+    ],
+    ["/organization/update-member-role", { role: "owners" }, null],
     ["/organization/update-member-role", { role: "admin" }, null],
     ["/admin/ban-user", {}, "admin.ban-user"],
     ["/admin/impersonate-user", {}, "admin.impersonate-user"],

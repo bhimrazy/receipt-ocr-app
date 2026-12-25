@@ -370,9 +370,11 @@ export const auth = betterAuth({
       });
     },
     afterEmailVerification: async (user, request) => {
+      // Verifying a changed address is not a new account. Nor is it a bootstrap: the account,
+      // with its password and factors, was set up by whoever asked to move it to this address.
+      if (isEmailChangeVerification(request)) return;
       await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
-      // Verifying a changed address is not a new account.
-      if (!isEmailChangeVerification(request)) await queueWelcomeEmail(user.id);
+      await queueWelcomeEmail(user.id);
     },
   },
   socialProviders: {
@@ -454,6 +456,11 @@ export const auth = betterAuth({
         return;
       }
       if (ctx.path === "/delete-user" && hasDeleteToken(ctx.body)) {
+        // The confirm page posts only the token. Better Auth checks a password before the token,
+        // so a made-up token with a password would answer whether the password is right.
+        if ((ctx.body as { password?: unknown }).password !== undefined) {
+          throw new APIError("BAD_REQUEST");
+        }
         // Better Auth spends the token before beforeDelete can refuse; check first so it survives.
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
