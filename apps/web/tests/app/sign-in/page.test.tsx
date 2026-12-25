@@ -67,6 +67,7 @@ describe("/sign-in after a confirmation link", () => {
       expect(html).toContain("You won&#x27;t need your password");
       expect(html).toContain("Send a new email");
       expect(html).toContain('href="/sign-up?redirect=%2Faccept-invitation%2Fabc"');
+      expect(html).toContain("Already confirmed it?");
       expect(html).toContain('href="/sign-in?redirect=%2Faccept-invitation%2Fabc"');
       expect(asksForPassword(html)).toBe(false);
     }

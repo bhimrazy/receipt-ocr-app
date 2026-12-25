@@ -144,7 +144,7 @@ export function CheckEmail({
         footer={
           reason === "sign-in" ? null : (
             <p className={authFooterClass}>
-              Already have an account?{" "}
+              {badLink ? "Already confirmed it?" : "Already have an account?"}{" "}
               <Link
                 className={cn(
                   authLinkClass,

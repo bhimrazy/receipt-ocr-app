@@ -19,6 +19,7 @@ describe("CheckEmail", () => {
     );
 
   it("offers sign-in after a sign-up only, without the used-link marker", () => {
+    expect(render("sign-up")).toContain("Already have an account?");
     expect(render("sign-up")).toContain('href="/sign-in"');
     expect(render("sign-up", invitation)).toContain(`href="/sign-in${kept}"`);
     expect(render("sign-in")).not.toContain("Already have an account?");
