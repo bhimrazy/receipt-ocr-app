@@ -18,8 +18,16 @@ vi.mock("next/server", () => ({
   NextResponse: { json: (body: unknown, init?: ResponseInit) => Response.json(body, init) },
 }));
 vi.mock("@/lib/jobs", () => ({ kickJob }));
+const scope = vi.hoisted(() => ({
+  impersonatedBy: undefined as string | undefined,
+}));
 vi.mock("@/lib/session", () => ({
-  getActiveScope: async () => ({ userId: "u1", organizationId: "o1", role: "owner" }),
+  getActiveScope: async () => ({
+    userId: "u1",
+    organizationId: "o1",
+    role: "owner",
+    ...(scope.impersonatedBy ? { impersonatedBy: scope.impersonatedBy } : {}),
+  }),
 }));
 vi.mock("@/lib/http", () => ({
   annotateCaller: vi.fn(),
@@ -161,5 +169,28 @@ describe("GET /api/receipts/[id] (the poll)", () => {
     const res = await poll();
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "Receipt not found" });
+  });
+});
+
+describe("while an admin is signed in as the user", () => {
+  it("refuses edits and deletes before reaching the repository, and still answers the poll", async () => {
+    scope.impersonatedBy = "admin-1";
+    runRoute.mockClear();
+    try {
+      expect((await patch(JSON.stringify({ merchant: "Cafe" }))).status).toBe(403);
+      const removed = await DELETE(
+        new Request("http://localhost/api/receipts/r1", { method: "DELETE" }),
+        { params: Promise.resolve({ id: "r1" }) },
+      );
+      expect(removed.status).toBe(403);
+      expect(runRoute).not.toHaveBeenCalled();
+      runRoute.mockImplementationOnce(async () => Response.json({}));
+      const poll = await GET(new Request("http://localhost/api/receipts/r1"), {
+        params: Promise.resolve({ id: "r1" }),
+      });
+      expect(poll.status).toBe(200);
+    } finally {
+      scope.impersonatedBy = undefined;
+    }
   });
 });

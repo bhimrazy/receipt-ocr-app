@@ -26,6 +26,7 @@ import {
   WelcomeMailer,
   type SupportNotice,
 } from "../src/jobs";
+import { NewsletterGateway } from "../src/newsletter";
 import { Db } from "../src/services";
 import { SUPPORT_USER_CAP, submitSupportMessage, type SupportSubmission } from "../src/support";
 import { ensurePersonalWorkspace } from "../src/workspace";
@@ -37,6 +38,7 @@ const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       WelcomeMailer.Disabled,
       ContactReplyMailer.Disabled,
+      NewsletterGateway.Disabled,
       Layer.succeed(SupportNotifyMailer, {
         send: (notice) => Effect.sync(() => (notices.push(notice), "delivered" as const)),
       }),

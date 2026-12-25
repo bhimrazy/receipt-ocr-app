@@ -137,6 +137,22 @@ sequenceDiagram
   SA-->>A: back to /admin/users/{id}
 ```
 
+While it lasts, the session is read-only: every write route and server action answers `403` through
+`readOnlyRefusal` in [`lib/read-only.ts`](../../../apps/web/lib/read-only.ts) (uploads, edits, deletes, retries,
+groups, exports), and Better Auth's account and workspace endpoints are refused in `stepUpGate`. Reads work.
+
+The session ends after one hour whatever the browser sends: a `session.update.before` hook in
+[`lib/auth.ts`](../../../apps/web/lib/auth.ts) keeps Better Auth's refresh from moving `expires_at` past
+`created_at` + 1 h, and `getSession` in [`lib/session.ts`](../../../apps/web/lib/session.ts) refuses one that is older
+or whose admin is gone, banned or no longer an admin (`impersonationAllowed` in
+[`impersonation.ts`](../../../packages/core/src/impersonation.ts)).
+
+Better Auth ends sessions by `user_id`, which for this session is the customer's. So every path that ends the admin's
+access or credentials also deletes the rows with `impersonated_by` = that admin (`endImpersonationsBy`): ban, removal,
+revoking their sessions, an admin-set password, demotion (or `/admin/update-user` leaving them no longer an unbanned
+admin), their own sign-out everywhere, password change or reset, account deletion, and a second-factor reset. It runs after the
+change itself; a failure is logged as `auth.impersonations_end_failed` and doesn't undo or fail the change.
+
 ## Add an admin action
 
 1. **Core first** if it changes app data: add a function in [`admin.ts`](../../../packages/core/src/admin.ts) that

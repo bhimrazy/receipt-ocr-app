@@ -8,6 +8,7 @@ import {
   and,
   createDb,
   eq,
+  rateLimit,
   session,
   sql,
   stepUpCodes,
@@ -522,6 +523,55 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
     expect(await failure(auth.api.getTOTPURI({ body: { password }, headers }))).toMatchObject({
       status: 404,
     });
+  });
+
+  it("a session can't test TOTP, backup codes or the password over HTTP once enrolled", async () => {
+    const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+    const post = (path: string, cookie: string, body: unknown) =>
+      auth.handler(
+        new Request(`${origin}/api/auth${path}`, {
+          method: "POST",
+          headers: { cookie, origin, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    // The plugin allows 3 calls per path per 10 s, and these share one client IP.
+    await db.delete(rateLimit).where(sql`${rateLimit.key} like ${"%|/two-factor/%"}`);
+    const account = await signUp("oracle");
+    await emailStepUp(account.headers, "two_factor.enable");
+    const enabled = await auth.api.enableTwoFactor({
+      body: { password },
+      headers: account.headers,
+    });
+    if (enabled.method !== "totp") throw new Error("expected a TOTP enrolment");
+    const key = new URL(enabled.totpURI).searchParams.get("secret")!;
+
+    // Finishing enrolment from the browser still works.
+    const finished = await post("/two-factor/verify-totp", account.headers.get("cookie")!, {
+      code: codeAt(key),
+    });
+    expect(finished.status).toBe(200);
+    const cookie = cookieFrom(finished.headers, "session_token");
+
+    for (const code of ["000000", codeAt(key)]) {
+      expect((await post("/two-factor/verify-totp", cookie, { code })).status).toBe(404);
+    }
+    const backup = await post("/two-factor/verify-backup-code", cookie, {
+      code: enabled.backupCodes[0],
+    });
+    expect(backup.status).toBe(404);
+    expect((await post("/verify-password", cookie, { password })).status).toBe(404);
+    expect((await post("/verify-password", cookie, { password: "wrong" })).status).toBe(404);
+
+    // The refused request spent nothing: the backup code still passes step-up from the server.
+    const who = await caller(new Headers({ cookie }));
+    expect(
+      await stepUp.verifyStepUp(who, {
+        action: "account.delete",
+        method: "backup_code",
+        code: enabled.backupCodes[0]!,
+      }),
+    ).toEqual({ ok: true });
   });
 
   it("refuses factor changes from an impersonation session", async () => {

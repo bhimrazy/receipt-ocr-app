@@ -207,7 +207,7 @@ const invitation: EmailDefinition = {
       text: plainText(shared, {
         heading,
         body: [
-          `${v.inviterEmail} invited you to join the "${v.organizationName}" workspace on ${BRAND}, where you can upload and review receipts together.`,
+          `${v.inviterEmail} invited you to join the ${v.organizationName} workspace on ${BRAND}, where you can upload and review receipts together.`,
         ],
         action: { label: "Accept invitation", url: v.url, expiry },
         note,
