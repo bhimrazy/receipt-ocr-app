@@ -12,6 +12,7 @@ import { drainJobs, ROUTE_BUDGET_MS } from "@/lib/jobs";
 import type { WideEvent } from "@/lib/log";
 import { enforceUploadQuota } from "@/lib/quota";
 import { getActiveScope, getSession } from "@/lib/session";
+import { readOnlyRefusal } from "@/lib/read-only";
 
 /** Room for `after()` to run the new round's job through its automatic retries. */
 export const maxDuration = 300;
@@ -38,6 +39,8 @@ async function retry(
   const scope = await getActiveScope(session);
   if (!session || !scope) return jsonError(401, "Unauthorized");
   annotateCaller(event, { session, scope });
+  const refused = readOnlyRefusal(scope);
+  if (refused) return refused;
   const { id } = await params;
   const requestId = event.request_id ?? crypto.randomUUID();
   event.receipt_id = id;

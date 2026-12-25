@@ -36,6 +36,7 @@ vi.mock("@/lib/plan-limits", () => ({ getAccountPlan: vi.fn(), getPlanTable: vi.
 vi.mock("@/lib/log", () => ({ errorFields: () => ({}), logger: { error: vi.fn() } }));
 
 const heal = vi.fn();
+let impersonationOk = true;
 const signals = vi.fn();
 vi.mock("@receipt-ocr/core", async () => {
   const { Effect } = await import("effect");
@@ -49,6 +50,7 @@ vi.mock("@receipt-ocr/core", async () => {
     pickMembership: (rows: { id: string }[], preferred?: string | null) =>
       rows.find((m) => m.id === preferred) ?? rows[0] ?? null,
     loadSecuritySignals: () => Effect.promise(async () => signals()),
+    impersonationAllowed: () => Effect.succeed(impersonationOk),
     securityPromptDue: (s: { passkeys: number; scanned: number }) =>
       s.passkeys === 0 && s.scanned >= 5,
   };
@@ -69,6 +71,7 @@ beforeEach(() => {
   for (const calls of memo) calls.clear();
   session.session.activeOrganizationId = "org_2";
   delete (session.session as { impersonatedBy?: string }).impersonatedBy;
+  impersonationOk = true;
   memberRows = [
     { id: "org_1", name: "Personal", role: "owner", shared: false },
     { id: "org_2", name: "Team", role: "admin", shared: true },
@@ -99,6 +102,13 @@ describe("a signed-in render reads memberships once", () => {
       organizationId: "org_2",
       impersonatedBy: "admin_1",
     });
+  });
+
+  it("treats a refused impersonation session as signed out", async () => {
+    (session.session as { impersonatedBy?: string }).impersonatedBy = "admin_1";
+    impersonationOk = false;
+    expect(await getActiveScope()).toBeNull();
+    expect(selects).not.toHaveBeenCalled();
   });
 
   it("falls back to the oldest membership when the preferred workspace is gone", async () => {

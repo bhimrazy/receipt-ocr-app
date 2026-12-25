@@ -207,6 +207,15 @@ describe("/api/receipts/export", () => {
     expect(repo.exportRows).not.toHaveBeenCalled();
   });
 
+  it("refuses both exports while an admin is signed in as the user", async () => {
+    state.scope = { ...owner, impersonatedBy: "admin-1" };
+    expect((await exporter.GET(get("/api/receipts/export"))).status).toBe(403);
+    expect(
+      (await exporter.POST(post("/api/receipts/export", { organizationId: ORG, ids: [A] }))).status,
+    ).toBe(403);
+    expect(repo.exportRows).not.toHaveBeenCalled();
+  });
+
   it("POST exports only the selected ids", async () => {
     repo.exportRows.mockReturnValue(Effect.succeed([]));
     const res = await exporter.POST(

@@ -10,6 +10,7 @@ import {
 import { readJson } from "@/lib/json-body";
 import type { WideEvent } from "@/lib/log";
 import { getActiveScope } from "@/lib/session";
+import { readOnlyRefusal } from "@/lib/read-only";
 
 /** The active workspace's groups, with receipt counts and whether the caller may manage each. */
 export const GET = withRequestEvent(
@@ -38,6 +39,8 @@ export const POST = withRequestEvent(
     const scope = await getActiveScope();
     if (!scope) return jsonError(401, "Unauthorized");
     annotateCaller(event, { scope });
+    const refused = readOnlyRefusal(scope);
+    if (refused) return refused;
     const body = await readJson(request, createGroupSchema);
     if ("response" in body) return body.response;
     return runRoute(
