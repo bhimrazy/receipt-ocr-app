@@ -44,6 +44,14 @@ describe("resolveDateValue", () => {
     expect(resolveDateValue("2026-02-30", today)).toBeNull();
     expect(resolveDateValue("+3d", today)).toBeNull();
   });
+
+  it("treats dates outside 1900-2999 as unreadable", () => {
+    expect(resolveDateValue("1900-01-01", today)).toBe("1900-01-01");
+    expect(resolveDateValue("2999-12-31", today)).toBe("2999-12-31");
+    expect(resolveDateValue("1899-12-31", today)).toBeNull();
+    expect(resolveDateValue("9999-12-31", today)).toBeNull();
+    expect(resolveDateValue("-200y", today)).toBeNull();
+  });
 });
 
 describe("resolveRange", () => {
@@ -101,6 +109,14 @@ describe("resolveRange", () => {
     expect(long.from > "2000-01-01").toBe(true);
     expect(range({ range: "custom", from: "nope" }).preset).toBe("30d");
     expect(MAX_RANGE_DAYS).toBeGreaterThan(366);
+  });
+
+  it("ignores a far-future end or start", () => {
+    expect(range({ from: "9999-12-31", to: "9999-12-31" })).toEqual(range({}));
+    expect(range({ from: "2026-10-01", to: "9999-12-31" })).toMatchObject({
+      from: "2026-10-01",
+      to: today,
+    });
   });
 
   it("treats relative dates that leave the calendar as unreadable, never throws", () => {

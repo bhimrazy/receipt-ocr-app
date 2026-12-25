@@ -3,6 +3,7 @@ import {
   adoptPasskeySession,
   findPasskey,
   forgetTrustedDevices,
+  loadTotpSecret,
   replacePreviousSession,
   TRUST_DEVICE_STORED_PREFIX,
   type StepUpAction,
@@ -47,7 +48,11 @@ const ISSUER = SITE_NAME;
  * so that file only plugs these in.
  */
 
-type HookContext = Parameters<typeof getSessionFromCtx>[0] & { path: string; body?: unknown };
+type HookContext = Parameters<typeof getSessionFromCtx>[0] & {
+  path: string;
+  body?: unknown;
+  request?: Request;
+};
 /** In `hooks.after`, Better Auth puts the endpoint's result on the context. */
 type AfterContext = HookContext & {
   context: { returned?: unknown };
@@ -57,7 +62,24 @@ type AfterContext = HookContext & {
 
 type Deliver = (input: SendEmailInput) => Promise<void>;
 
-const BLOCKED = new Set(["/two-factor/get-totp-uri"]);
+/**
+ * Never called by the app. get-totp-uri returns the decrypted TOTP secret; verify-password answers
+ * whether a guess is the password, with no per-account limit.
+ */
+const BLOCKED = new Set(["/two-factor/get-totp-uri", "/verify-password"]);
+
+/**
+ * The plugin counts failures and locks out only on the sign-in path; with a session these answer
+ * right or wrong without limit. The app needs them with a session only to finish enrolling an
+ * authenticator (verify-totp), and step-up calls verify-backup-code from the server after claiming
+ * its own attempt.
+ */
+async function refuseSessionFactorCheck(ctx: HookContext, userId: string) {
+  if (!ctx.request) return;
+  if (ctx.path === "/two-factor/verify-backup-code") throw new APIError("NOT_FOUND");
+  if (ctx.path !== "/two-factor/verify-totp") return;
+  if (await runtime.runPromise(loadTotpSecret(userId))) throw new APIError("NOT_FOUND");
+}
 
 /** Defaults kept: 6-digit / 30 s TOTP, 10 encrypted backup codes, 10-min challenge, lockout 10 / 15 min. */
 export const twoFactorPlugin = () =>
@@ -155,7 +177,6 @@ async function notify(deliver: Deliver, input: SendEmailInput, kind: string) {
  * change, 2FA disable, admin calls…). Returns the action that passed, if any.
  */
 export async function stepUpGate(ctx: HookContext): Promise<StepUpAction | null> {
-  // Returns the decrypted TOTP secret; the app never needs it, and a stolen session must not get it.
   if (BLOCKED.has(ctx.path)) throw new APIError("NOT_FOUND");
   const action = stepUpActionFor(ctx.path, ctx.body);
   const blocked = isImpersonationBlocked(ctx.path);
@@ -169,6 +190,7 @@ export async function stepUpGate(ctx: HookContext): Promise<StepUpAction | null>
       code: "IMPERSONATING",
     });
   }
+  await refuseSessionFactorCheck(ctx, session.user.id);
   // The same second-factor gate requireAdmin applies to /admin pages, for reads too. Non-admins
   // are refused by the admin plugin itself.
   if (admin && hasAdminRole(session.user.role)) {

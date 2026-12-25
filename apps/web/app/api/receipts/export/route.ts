@@ -19,6 +19,7 @@ import {
   type ReceiptListFilters,
 } from "@/lib/receipts";
 import { getActiveScope } from "@/lib/session";
+import { readOnlyRefusal } from "@/lib/read-only";
 import { refuseOverLimit } from "@/lib/user-rate-limit";
 
 /**
@@ -35,6 +36,8 @@ export const GET = withRequestEvent(
     const scope = await getActiveScope();
     if (!scope) return jsonError(401, "Unauthorized");
     annotateCaller(event, { scope });
+    const refused = readOnlyRefusal(scope);
+    if (refused) return refused;
     const params = new URL(request.url).searchParams;
     // Set by an export of "all that match": the workspace the selection was made in.
     const org = params.get("org");
@@ -67,6 +70,8 @@ export const POST = withRequestEvent(
     const scope = await getActiveScope();
     if (!scope) return jsonError(401, "Unauthorized");
     annotateCaller(event, { scope });
+    const refused = readOnlyRefusal(scope);
+    if (refused) return refused;
     const read = await readJson(request, selectionSchema, MAX_BODY_BYTES);
     if ("response" in read) return read.response;
     if (read.data.organizationId !== scope.organizationId) {

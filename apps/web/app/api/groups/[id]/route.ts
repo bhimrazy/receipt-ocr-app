@@ -10,6 +10,7 @@ import {
 import { readJson } from "@/lib/json-body";
 import type { WideEvent } from "@/lib/log";
 import { getActiveScope } from "@/lib/session";
+import { readOnlyRefusal } from "@/lib/read-only";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -22,6 +23,8 @@ export const PATCH = withRequestEvent(
     const scope = await getActiveScope();
     if (!scope) return jsonError(401, "Unauthorized");
     annotateCaller(event, { scope });
+    const refused = readOnlyRefusal(scope);
+    if (refused) return refused;
     const { id } = await params;
     event.group_id = id;
     const body = await readJson(request, updateGroupSchema);
@@ -48,6 +51,8 @@ export const DELETE = withRequestEvent(
     const scope = await getActiveScope();
     if (!scope) return jsonError(401, "Unauthorized");
     annotateCaller(event, { scope });
+    const refused = readOnlyRefusal(scope);
+    if (refused) return refused;
     const { id } = await params;
     event.group_id = id;
     return runRoute(deleteGroup(scope, id), () => NextResponse.json({ ok: true }), event);

@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   session: null as null | { user: { id: string }; session: Record<string, unknown> },
-  scope: null as null | { organizationId: string; userId: string; role: string },
+  scope: null as null | {
+    organizationId: string;
+    userId: string;
+    role: string;
+    impersonatedBy?: string;
+  },
 }));
 const readFormData = vi.fn();
 const getActiveScope = vi.hoisted(() => vi.fn());
@@ -102,6 +107,16 @@ describe("POST /api/receipts before the body is read (audit L1)", () => {
     const { request, body } = upload();
     const res = await POST(request);
     expect(res.status).toBe(409);
+    expect(readFormData).not.toHaveBeenCalled();
+    expect(body.cancelled).toBe(true);
+  });
+
+  it("refuses an upload while an admin is signed in as the user, without reading the body", async () => {
+    state.session = { user: { id: "u1" }, session: { impersonatedBy: "admin-1" } };
+    state.scope = { organizationId: "o1", userId: "u1", role: "owner", impersonatedBy: "admin-1" };
+    const { request, body } = upload();
+    const res = await POST(request);
+    expect(res.status).toBe(403);
     expect(readFormData).not.toHaveBeenCalled();
     expect(body.cancelled).toBe(true);
   });

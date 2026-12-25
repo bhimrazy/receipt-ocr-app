@@ -27,6 +27,7 @@ import { drainJobs, ROUTE_BUDGET_MS, runJobNow } from "@/lib/jobs";
 import type { WideEvent } from "@/lib/log";
 import { enforceUploadQuota } from "@/lib/quota";
 import { getActiveScope, getSession } from "@/lib/session";
+import { readOnlyRefusal } from "@/lib/read-only";
 import { refuseOverLimit } from "@/lib/user-rate-limit";
 import { imageFields, readUploadInfo } from "@/lib/upload-telemetry";
 
@@ -73,6 +74,8 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
       jsonError(409, "No active workspace. Pick or create one before uploading."),
     );
   }
+  const refused = readOnlyRefusal(scope);
+  if (refused) return discardBody(request, refused);
   // Optional, here or in the form: older clients and the load test send none, and then the
   // session's workspace counts.
   const shownHeader = request.headers.get(WORKSPACE_HEADER);

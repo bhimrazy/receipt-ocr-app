@@ -6,7 +6,11 @@ import { SITE_NAME } from "./site";
 import {
   countOtherAdmins,
   deleteWorkspace,
+  endImpersonationsBy,
+  endImpersonationsUnlessAdmin,
   ensurePersonalWorkspace,
+  IMPERSONATION_SECONDS,
+  impersonationEndsAt,
   prepareUserDeletion,
   workspacesBlockingDeletion,
   releaseMemberGroups,
@@ -37,6 +41,7 @@ import { admin } from "better-auth/plugins/admin";
 import { captcha } from "better-auth/plugins/captcha";
 import { organization as organizationPlugin } from "better-auth/plugins/organization";
 import { isBootstrapAdmin } from "./admin-bootstrap";
+import { refuseAdminWriteOverHttp } from "./admin-http";
 import {
   accountCreated,
   accountDeleted,
@@ -145,20 +150,29 @@ function signInEmail(body: unknown): string | null {
   return typeof email === "string" && email.length > 0 ? email : null;
 }
 
-const ADMIN_GUARDED = new Set(["/admin/set-role", "/admin/ban-user", "/admin/remove-user"]);
+const ADMIN_GUARDED = new Set([
+  "/admin/set-role",
+  "/admin/ban-user",
+  "/admin/remove-user",
+  "/admin/update-user",
+  "/admin/set-user-password",
+]);
 
 /**
- * The admin plugin's endpoints answer any admin session directly, so the panel's guards (see
- * app/admin/actions.ts) are repeated here: no self-changes, no banning or removing an admin, and
- * never demoting the last unbanned admin.
+ * The panel's guards (see app/admin/actions.ts), repeated for every in-process admin call: no
+ * self-changes, no banning, removing or editing an admin, and never demoting the last unbanned
+ * admin. Over HTTP these endpoints are refused before this runs (lib/admin-http.ts).
  */
 async function guardAdminEndpoint(ctx: Parameters<typeof getSessionFromCtx>[0]) {
   const current = await getSessionFromCtx(ctx);
   // Not signed in or not an admin: the plugin itself answers 401/403.
   if (!current || !current.user.role?.split(",").includes("admin")) return;
   const body = ctx.body as { userId?: unknown; role?: unknown } | undefined;
-  const userId = typeof body?.userId === "string" ? body.userId : null;
-  if (!userId) return;
+  // Better Auth coerces an array or object to an ID, so anything but a string is refused here.
+  const userId = body?.userId;
+  if (typeof userId !== "string" || userId.length === 0) {
+    throw new APIError("BAD_REQUEST", { message: "userId must be a string." });
+  }
   const refuse = (message: string) => new APIError("FORBIDDEN", { message });
   if (userId === current.user.id) throw refuse("You can't change your own account here.");
   const [target] = await db
@@ -168,13 +182,66 @@ async function guardAdminEndpoint(ctx: Parameters<typeof getSessionFromCtx>[0]) 
     .limit(1);
   if (!target?.role?.split(",").includes("admin")) return;
   if (ctx.path !== "/admin/set-role") {
-    throw refuse("Admins can't be banned or removed. Remove their admin role first.");
+    throw refuse("Admins can't be banned, removed or edited. Remove their admin role first.");
   }
   const roles = Array.isArray(body?.role) ? body.role : [body?.role];
   if (roles.includes("admin")) return;
   if ((await runtime.runPromise(countOtherAdmins(userId))) === 0) {
     throw refuse("This is the last admin. Promote someone else first.");
   }
+}
+
+/** Calls after which the caller's own impersonation sessions end. */
+const ENDS_OWN_IMPERSONATIONS = new Set([
+  "/change-password",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+]);
+/** Admin calls after which the target's impersonation sessions end, whatever their role now. */
+const ENDS_IMPERSONATIONS = new Set([
+  "/admin/ban-user",
+  "/admin/remove-user",
+  "/admin/revoke-user-sessions",
+  "/admin/set-user-password",
+]);
+/** Admin calls that end them only when the target is no longer an unbanned admin. */
+const MAY_END_IMPERSONATIONS = new Set(["/admin/set-role", "/admin/update-user"]);
+
+/**
+ * Better Auth ends sessions by user_id, and an impersonation session's user_id is the customer,
+ * so every path that ends a user's access or credentials also ends the sessions they started as
+ * someone else. The change itself has already happened, so a failure is logged and never fails
+ * the request or skips what follows it (the password notice).
+ */
+async function endImpersonations(userId: string, onlyIfNotAdmin = false) {
+  try {
+    const count = await runtime.runPromise(
+      onlyIfNotAdmin ? endImpersonationsUnlessAdmin(userId) : endImpersonationsBy(userId),
+    );
+    if (count === 0) return;
+    logger.info({ event: "auth.impersonations_ended", unit: "log", user_id: userId, count });
+  } catch (error) {
+    logger.error({
+      event: "auth.impersonations_end_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
+  }
+}
+
+/** Runs once the endpoint has succeeded. `callerId` is the user whose session made the call. */
+async function endImpersonationsAfter(path: string, body: unknown, callerId: string | undefined) {
+  if (ENDS_OWN_IMPERSONATIONS.has(path)) {
+    if (callerId) await endImpersonations(callerId);
+    return;
+  }
+  const raw = (body as { userId?: unknown } | undefined)?.userId;
+  if (raw === undefined || raw === null) return;
+  // The endpoints coerce the id to a string (z.coerce.string), and hooks see the raw body.
+  const userId = String(raw);
+  if (ENDS_IMPERSONATIONS.has(path)) await endImpersonations(userId);
+  else if (MAY_END_IMPERSONATIONS.has(path)) await endImpersonations(userId, true);
 }
 
 async function limitSignedInEmail(kind: AuthEmailKind, email: string) {
@@ -340,7 +407,10 @@ export const auth = betterAuth({
       });
     },
     // Changes through Settings are noticed by the after hook below.
-    onPasswordReset: async ({ user }) => notifyPasswordChanged(user, "reset"),
+    onPasswordReset: async ({ user }) => {
+      await endImpersonations(user.id);
+      await notifyPasswordChanged(user, "reset");
+    },
   },
   emailVerification: {
     // Dev logs the link; in production a send without a mailer throws, so only send when required.
@@ -360,9 +430,11 @@ export const auth = betterAuth({
       });
     },
     afterEmailVerification: async (user, request) => {
+      // Verifying a changed address is not a new account. Nor is it a bootstrap: the account,
+      // with its password and factors, was set up by whoever asked to move it to this address.
+      if (isEmailChangeVerification(request)) return;
       await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
-      // Verifying a changed address is not a new account.
-      if (!isEmailChangeVerification(request)) await queueWelcomeEmail(user.id);
+      await queueWelcomeEmail(user.id);
     },
   },
   socialProviders: {
@@ -402,6 +474,7 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       // Deletes on a single GET; our confirm page posts the token to /delete-user instead.
       if (ctx.path === "/delete-user/callback") throw new APIError("NOT_FOUND");
+      refuseAdminWriteOverHttp(ctx);
       // First, so nothing below (a sent email, a counted attempt) happens without a passed check.
       // New early-return branches go below it.
       const passed = await stepUpGate(ctx);
@@ -443,6 +516,11 @@ export const auth = betterAuth({
         return;
       }
       if (ctx.path === "/delete-user" && hasDeleteToken(ctx.body)) {
+        // The confirm page posts only the token. Better Auth checks a password before the token,
+        // so a made-up token with a password would answer whether the password is right.
+        if ((ctx.body as { password?: unknown }).password !== undefined) {
+          throw new APIError("BAD_REQUEST");
+        }
         // Better Auth spends the token before beforeDelete can refuse; check first so it survives.
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
@@ -491,6 +569,8 @@ export const auth = betterAuth({
       const returned = ctx.context.returned as
         { user?: { id: string; email: string }; message?: string } | undefined;
       if (!returned || isAPIError(returned)) return;
+      // The endpoint's middleware left the caller here; their session row may be gone by now.
+      await endImpersonationsAfter(ctx.path, ctx.body, ctx.context.session?.user.id);
       if (ctx.path === "/delete-user" && returned.message === "User deleted") {
         // The token path deletes inside a nested call whose cookie changes never reach the
         // response, so the browser would keep a dead session cookie.
@@ -534,6 +614,7 @@ export const auth = betterAuth({
         await deleteOwnData(user.id);
       },
       afterDelete: async (user) => {
+        await endImpersonations(user.id);
         logger.info({ event: "user.deleted", unit: "log", user_id: user.id });
       },
     },
@@ -618,6 +699,17 @@ export const auth = betterAuth({
       delete: { after: accountDeleted(deliver) },
     },
     session: {
+      update: {
+        // get-session slides expiresAt on refresh unless the browser sends dont_remember; an
+        // impersonation session never outlives its first hour. get-session puts the row being
+        // refreshed on ctx.context.session before it writes.
+        before: async (data, ctx) => {
+          const current = ctx?.context.session?.session as
+            { impersonatedBy?: string | null; createdAt: Date; expiresAt: Date } | undefined;
+          if (!data.expiresAt || !current?.impersonatedBy) return;
+          return { data: { ...data, expiresAt: impersonationEndsAt(current) } };
+        },
+      },
       create: {
         before: async (session, ctx) => {
           // Default the active organization to the user's personal workspace
@@ -718,6 +810,7 @@ export const auth = betterAuth({
       defaultRole: "user",
       // The same list the admin second-factor gate checks (hasAdminRole).
       adminRoles: [...ADMIN_ROLES],
+      impersonationSessionDuration: IMPERSONATION_SECONDS,
     }),
     twoFactorPlugin(),
     passkeyPlugin(authEnv.betterAuthUrl),

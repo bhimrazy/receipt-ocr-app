@@ -98,7 +98,8 @@ export function passwordResetEmail(ctx: EmailContext, input: LinkEmailInput): Em
 
 /**
  * The subject and preheader are fixed: workspace names and addresses are user input, and the
- * inbox list is where a phishing lure would be read first.
+ * inbox list is where a phishing lure would be read first. An invitation can be aimed at anyone's
+ * address, so a workspace name that looks like a link is replaced.
  */
 export function invitationEmail(
   ctx: EmailContext,
@@ -106,7 +107,8 @@ export function invitationEmail(
 ): EmailContent {
   return build("invitation", `You're invited to a ${BRAND} workspace`, ctx, {
     ...link(input),
-    organizationName: input.organizationName,
+    // Fits the template's "join the … workspace".
+    organizationName: isLinkLike(input.organizationName) ? "shared" : input.organizationName,
     inviterEmail: input.inviterEmail,
   });
 }
@@ -124,8 +126,12 @@ export function supportMessageEmail(
 }
 
 const MAX_FIRST_NAME = 30;
-// Link-like: a scheme, "www.", an address, a path, or a dot followed by letters ("x.com").
-const LINK_LIKE = /:\/\/|www\.|@|\/|\\|\.\p{L}{2}/iu;
+// Link-like: a scheme, "www.", an address, a path, or a dot followed by letters ("x.com"). An
+// ideographic full stop separates domain labels too (NFKC folds U+FF61 into it), and marks may sit
+// on the dot.
+const LINK_LIKE = /:\/\/|www[.\u3002]|@|\/|\\|[.\u3002]\p{M}*\p{L}{2}/iu;
+/** Compares the text as read: full-width letters folded, invisible format characters dropped. */
+const isLinkLike = (text: string) => LINK_LIKE.test(text.normalize("NFKC").replace(/\p{Cf}/gu, ""));
 // Kept: letters, combining marks, apostrophes, hyphens and dots ("O'Neil", "Jean-Luc", "J.").
 const NOT_NAME_CHAR = /[^\p{L}\p{M}'’.-]/gu;
 
@@ -140,7 +146,7 @@ export function greetingName(raw: string): string {
       .normalize("NFKC")
       .trim()
       .split(/[\s\p{Cc}\p{Cf}]+/u)[0] ?? "";
-  if (LINK_LIKE.test(first)) return "there";
+  if (isLinkLike(first)) return "there";
   const name = first
     .replace(NOT_NAME_CHAR, "")
     .replace(/^[.'’-]+|[.'’-]+$/gu, "")

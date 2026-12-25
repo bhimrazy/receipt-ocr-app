@@ -21,6 +21,9 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
 }));
 
 const tag = `int-stepup-${Date.now()}`;
+// Read when lib/auth is first imported (in beforeAll).
+const movedAdmin = `${tag}-boss-moved@example.com`;
+process.env.ADMIN_EMAILS = `${movedAdmin},${tag}-boss@example.com`;
 const password = "int-password-123";
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
@@ -342,6 +345,47 @@ describe.skipIf(!enabled)(
       expect((await open(lastLinkTo(newEmail)!)).status).toBe(302);
       const [changed] = await db.select({ email: user.email }).from(user).where(eq(user.id, a.id));
       expect(changed?.email).toBe(newEmail);
+    });
+
+    it("an email change onto an ADMIN_EMAILS address grants no admin; a sign-up verifying one does", async () => {
+      const a = await newUser("mover");
+      await db.update(user).set({ emailVerified: true }).where(eq(user.id, a.id));
+      await emailStepUp(a, "account.change_email");
+      await auth.api.changeEmail({
+        headers: new Headers({ cookie: a.cookie }),
+        body: { newEmail: movedAdmin, callbackURL: "/app/settings" },
+      });
+      const open = (link: string) =>
+        auth.handler(new Request(link, { headers: { cookie: a.cookie } }));
+      expect((await open(lastLinkTo(a.email)!)).status).toBe(302);
+      expect((await open(lastLinkTo(movedAdmin)!)).status).toBe(302);
+      const [moved] = await db
+        .select({ email: user.email, role: user.role })
+        .from(user)
+        .where(eq(user.id, a.id));
+      expect(moved).toEqual({ email: movedAdmin, role: "user" });
+
+      const boss = await newUser("boss");
+      expect((await auth.handler(new Request(lastLinkTo(boss.email)!))).status).toBeLessThan(400);
+      const [bootstrapped] = await db
+        .select({ role: user.role })
+        .from(user)
+        .where(eq(user.id, boss.id));
+      expect(bootstrapped?.role).toBe("admin");
+    });
+
+    it("a deletion link's token can't be paired with a password to test it", async () => {
+      const a = await newUser("delete-oracle");
+      // This file's HTTP deletes share one client IP and its hourly limit.
+      await db.delete(rateLimit).where(sql`${rateLimit.key} like ${"%|/delete-user"}`);
+      const answers: { status: number; body: string }[] = [];
+      for (const guess of [password, "wrong-password"]) {
+        const res = await post("/delete-user", a.cookie, { token: "x", password: guess });
+        answers.push({ status: res.status, body: await res.text() });
+      }
+      expect(answers[0]?.status).toBe(400);
+      expect(answers[1]).toEqual(answers[0]);
+      expect(await exists(a.id)).toBe(true);
     });
 
     it("caps email-change attempts per address the same whether the new address is taken or free", async () => {

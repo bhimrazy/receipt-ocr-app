@@ -6,6 +6,7 @@ export * from "./drain";
 export { BACKUP_CHECK, scheduleBackupCheck } from "./kinds/backup-check";
 export * from "./kinds/contact-reply";
 export { MAINTENANCE_PURGE, scheduleMaintenance } from "./kinds/maintenance-purge";
+export { enqueueNewsletterOptIn } from "./kinds/newsletter-opt-in";
 export * from "./kinds/receipt-extract";
 export {
   RECEIPT_FILE_SIZE_BACKFILL,

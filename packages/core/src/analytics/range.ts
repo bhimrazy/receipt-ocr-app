@@ -47,7 +47,14 @@ export type SpendSearch = z.output<typeof spendSearchSchema>;
 export const parseSpendSearch = (params: Record<string, string | string[] | undefined>) =>
   spendSearchSchema.parse(params);
 
+/** Date arithmetic and string comparison need four-digit years, with room to step past them. */
+const MIN_DATE = "1900-01-01";
+const MAX_DATE = "2999-12-31";
+
 const RELATIVE = /^-(\d{1,4})(d|w|mo|y)$/;
+
+const inBounds = (date: string | null) =>
+  date && date >= MIN_DATE && date <= MAX_DATE ? date : null;
 
 /** `today`, `-30d`, `-2w`, `-3mo`, `-1y` or `YYYY-MM-DD`, as a date; null when unreadable. */
 export function resolveDateValue(value: string | undefined, today: string): string | null {
@@ -69,9 +76,9 @@ export function resolveDateValue(value: string | undefined, today: string): stri
       }
     })();
     // Far enough back to leave the calendar (`-2000y`) is unreadable, not an error.
-    return parseIsoDate(shifted);
+    return inBounds(parseIsoDate(shifted));
   }
-  return parseIsoDate(value);
+  return inBounds(parseIsoDate(value));
 }
 
 /** Daily up to a month, weekly up to about a quarter, monthly beyond. */

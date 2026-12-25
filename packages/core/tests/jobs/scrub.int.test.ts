@@ -17,6 +17,7 @@ import {
   SupportNotifyMailer,
   WelcomeMailer,
 } from "../../src/jobs";
+import { NewsletterGateway } from "../../src/newsletter";
 import { JobQueue } from "../../src/jobs/queue";
 import { Db } from "../../src/services";
 
@@ -26,6 +27,7 @@ const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       WelcomeMailer.Disabled,
       ContactReplyMailer.Disabled,
+      NewsletterGateway.Disabled,
       SupportNotifyMailer.Disabled,
     ),
   ),
