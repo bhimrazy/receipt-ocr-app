@@ -20,6 +20,7 @@ import {
 } from "@/lib/receipts";
 import { getActiveScope } from "@/lib/session";
 import { readOnlyRefusal } from "@/lib/read-only";
+import { refuseOverLimit } from "@/lib/user-rate-limit";
 
 /**
  * CSV of the active workspace's receipts. GET takes the same query params as
@@ -81,11 +82,21 @@ export const POST = withRequestEvent(
   },
 );
 
-function csv(
+/** Each export reads up to MAX_EXPORT_ROWS rows and builds the file in memory. */
+const EXPORTS_PER_MINUTE = 10;
+
+async function csv(
   scope: { organizationId: string; userId: string },
   filters: ReceiptListFilters,
   event: WideEvent,
 ) {
+  const limited = await refuseOverLimit(
+    `export:${scope.userId}`,
+    EXPORTS_PER_MINUTE,
+    "Too many exports. Wait a minute and try again.",
+    event,
+  );
+  if (limited) return limited;
   return runRoute(
     exportRows(scope, filters),
     ({ rows, truncated }) => {

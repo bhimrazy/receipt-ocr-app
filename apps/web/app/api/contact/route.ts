@@ -6,6 +6,7 @@ import { z } from "zod";
 import { isTopic, topicKind } from "@/lib/contact-mail";
 import { allowContactReply } from "@/lib/email-limits";
 import { clientIp, crossOriginResponse, withRequestEvent } from "@/lib/http";
+import { ipLimiterKey } from "@/lib/ip-limiter-key";
 import { MAX_FORM_JSON_BYTES, readJson } from "@/lib/json-body";
 import { errorFields, logger, type WideEvent } from "@/lib/log";
 import { runtime } from "@/lib/runtime";
@@ -47,7 +48,7 @@ async function submit(request: Request, _context: unknown, event: WideEvent) {
   }
 
   const limit = await runtime.runPromise(
-    hitRateLimit(`contact:${clientIp(request) ?? "unknown"}`, RATE_LIMIT.windowMs, RATE_LIMIT.max),
+    hitRateLimit(ipLimiterKey("contact", clientIp(request)), RATE_LIMIT.windowMs, RATE_LIMIT.max),
   );
   if (!limit.allowed) {
     event.status_code = 429;

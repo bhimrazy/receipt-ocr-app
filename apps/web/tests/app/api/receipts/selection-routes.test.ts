@@ -9,6 +9,7 @@ const repo = vi.hoisted(() => ({
   exportRows: vi.fn(),
 }));
 const kickJob = vi.hoisted(() => vi.fn());
+const limiter = vi.hoisted(() => ({ calls: [] as unknown[][], allowed: true }));
 const after = vi.hoisted(() => vi.fn((task: () => unknown) => void task()));
 
 vi.mock("@/lib/env", () => ({
@@ -21,6 +22,13 @@ vi.mock("@/lib/env", () => ({
 vi.mock("@/lib/log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/log")>()),
   logger: { emit: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
+vi.mock("@receipt-ocr/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@receipt-ocr/core")>()),
+  hitRateLimit: (...args: unknown[]) => {
+    limiter.calls.push(args);
+    return Effect.succeed({ allowed: limiter.allowed, retryAfterSeconds: 30 });
+  },
 }));
 // The repository is the only service these routes reach.
 vi.mock("@/lib/runtime", async () => {
@@ -75,6 +83,8 @@ beforeEach(() => {
   state.scope = owner;
   for (const fn of Object.values(repo)) fn.mockReset();
   kickJob.mockReset();
+  limiter.calls.length = 0;
+  limiter.allowed = true;
   after.mockClear();
 });
 
@@ -235,5 +245,22 @@ describe("/api/receipts/export", () => {
     expect((await exporter.GET(get("/api/receipts/export?org=org-2"))).status).toBe(409);
     repo.exportRows.mockReturnValue(Effect.succeed([]));
     expect((await exporter.GET(get(`/api/receipts/export?org=${ORG}`))).status).toBe(200);
+  });
+
+  it("answers 429 past the per-user limit on both methods, before reading any rows", async () => {
+    limiter.allowed = false;
+    for (const res of [
+      await exporter.GET(get("/api/receipts/export")),
+      await exporter.POST(post("/api/receipts/export", { organizationId: ORG, ids: [A] })),
+    ]) {
+      expect(res.status).toBe(429);
+      expect(res.headers.get("Retry-After")).toBe("30");
+      expect((await res.json()).error).toMatch(/Too many exports/);
+    }
+    expect(limiter.calls).toEqual([
+      ["export:user-1", 60_000, 10],
+      ["export:user-1", 60_000, 10],
+    ]);
+    expect(repo.exportRows).not.toHaveBeenCalled();
   });
 });
