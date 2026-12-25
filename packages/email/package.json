@@ -11,7 +11,7 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "resend": "6.45.0"
+    "resend": "6.48.0"
   },
   "devDependencies": {
     "@react-email/render": "2.3.2",
@@ -19,7 +19,7 @@
     "@types/react-dom": "19.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-email": "6.11.20",
-    "typescript": "6.0.3"
+    "react-email": "6.11.21",
+    "typescript": "7.1.2"
   }
 }
