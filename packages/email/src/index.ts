@@ -20,6 +20,11 @@ export interface SendEmailInput {
    * before the response was lost.
    */
   idempotencyKey?: string;
+  /**
+   * Gives up after this long and reports "failed", for a caller someone is waiting on. Resend may
+   * still have accepted the message.
+   */
+  timeoutMs?: number;
 }
 
 /** Resend error names a caller may act on; any other name is not surfaced. */
@@ -121,6 +126,10 @@ export async function sendEmail(
   }
 
   const replyTo = input.replyTo ?? config.replyTo;
+  const options = {
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+    ...(input.timeoutMs ? { signal: AbortSignal.timeout(input.timeoutMs) } : {}),
+  };
   try {
     const { data, error } = await resend(config.apiKey).emails.send(
       {
@@ -131,7 +140,7 @@ export async function sendEmail(
         text: input.text,
         ...(replyTo ? { replyTo } : {}),
       },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
+      options,
     );
     if (error) {
       log({
@@ -175,72 +184,139 @@ export async function sendEmail(
 export type ContactResult = { ok: true } | { ok: false; reason: "not_configured" | "failed" };
 
 export interface ContactListConfig {
-  /** A full-access key: a sending-only key cannot manage contacts. */
+  /** A full-access key: a sending-only key can neither read nor manage contacts. */
   apiKey?: string;
-  /** The Resend segment (formerly audience) the product-updates contacts belong to. */
+  /** The Resend segment (formerly audience) the list's contacts belong to. */
   segmentId?: string;
   /**
-   * Touch only this segment, never the contact's own `unsubscribed` flag, which covers every
-   * Broadcast. For a list that must not change the person's other email preferences.
+   * For a list that must not change the person's other email preferences: leaving it sets this
+   * contact property instead of the contact's `unsubscribed` flag, which covers every Broadcast.
    */
-  segmentOnly?: boolean;
+  optOutProperty?: string;
   log?: (event: EmailLogEvent) => void;
 }
 
-/**
- * Adds an address to the product-updates segment as subscribed. An existing contact (including
- * one who unsubscribed before) is re-subscribed and added to the segment. Never throws, and logs
- * only the event name and the error's name, never the address.
- */
-export async function subscribeContact(
-  config: ContactListConfig,
+const OPTED_OUT = "yes";
+
+/** Each contact call's limit; past it the SDK returns an error, which reads as "failed". */
+const CONTACT_TIMEOUT_MS = 5_000;
+const limited = () => ({ signal: AbortSignal.timeout(CONTACT_TIMEOUT_MS) });
+
+/** The SDK puts the address in the URL path as is, and `%`, `/`, `?` and `#` are legal in one. */
+const inPath = (email: string) => email.replace(/[%/?#]/g, encodeURIComponent);
+
+/** Throws when the lookup fails, so an unreachable provider never reads as "may be mailed". */
+async function contactState(
+  api: Resend,
+  { optOutProperty }: ContactListConfig,
   email: string,
-): Promise<ContactResult> {
-  const { apiKey, segmentId } = config;
-  if (!apiKey || !segmentId) return { ok: false, reason: "not_configured" };
-  const log = config.log ?? consoleLog;
+): Promise<"missing" | "active" | "opted_out"> {
+  const { data, error } = await api.contacts.get({ email: inPath(email) }, limited());
+  if (error) {
+    if (error.statusCode === 404) return "missing";
+    throw error;
+  }
+  const leftList =
+    optOutProperty !== undefined && data.properties?.[optOutProperty]?.value === OPTED_OUT;
+  return data.unsubscribed || leftList ? "opted_out" : "active";
+}
+
+/** Runs one contact operation. Never throws, and logs only the error's name, never the address. */
+async function withContacts<T>(
+  config: ContactListConfig,
+  run: (api: Resend, segmentId: string) => Promise<T>,
+): Promise<T | Extract<ContactResult, { ok: false }>> {
+  if (!config.apiKey || !config.segmentId) return { ok: false, reason: "not_configured" };
   try {
-    const api = resend(apiKey);
-    const created = await api.contacts.create({
-      email,
-      ...(config.segmentOnly ? {} : { unsubscribed: false }),
-      segments: [{ id: segmentId }],
-    });
-    if (created.error) {
-      // Most likely the contact exists already: re-subscribe it and make sure it is in the segment.
-      if (!config.segmentOnly) {
-        const updated = await api.contacts.update({ email, unsubscribed: false });
-        if (updated.error) throw updated.error;
-      }
-      const added = await api.contacts.segments.add({ email, segmentId });
-      // Already in the segment is fine; anything else surfaces on the next attempt.
-      if (added.error && added.error.statusCode !== 409 && added.error.statusCode !== 422) {
-        throw added.error;
-      }
-    }
-    return { ok: true };
+    return await run(resend(config.apiKey), config.segmentId);
   } catch (cause) {
+    const log = config.log ?? consoleLog;
     log({ event: "email.contact_failed", unit: "log", level: "error", error: errorOf(cause) });
     return { ok: false, reason: "failed" };
   }
 }
 
-/** Marks the contact unsubscribed from all Broadcasts, or with `segmentOnly` removes it from the segment. A contact that is not there counts as done. */
-export async function unsubscribeContact(
+/** Whether the address has opted out of this list, or of every Broadcast. */
+export const contactOptedOut = (config: ContactListConfig, email: string) =>
+  withContacts(config, async (api) => ({
+    ok: true as const,
+    optedOut: (await contactState(api, config, email)) === "opted_out",
+  }));
+
+/**
+ * Adds an address to the list's segment. One that opted out is left alone: a confirmation link
+ * can be older than the opt-out. The state is read first because creating a contact that already
+ * exists can report success (resend-node#494).
+ */
+export const subscribeContact = (
   config: ContactListConfig,
   email: string,
-): Promise<ContactResult> {
-  if (!config.apiKey || !config.segmentId) return { ok: false, reason: "not_configured" };
-  const log = config.log ?? consoleLog;
-  try {
-    const api = resend(config.apiKey);
-    const { error } = config.segmentOnly
-      ? await api.contacts.segments.remove({ email, segmentId: config.segmentId })
-      : await api.contacts.update({ email, unsubscribed: true });
-    if (error && error.statusCode !== 404) throw error;
-    return { ok: true };
-  } catch (cause) {
-    log({ event: "email.contact_failed", unit: "log", level: "error", error: errorOf(cause) });
-    return { ok: false, reason: "failed" };
+): Promise<ContactResult | { ok: false; reason: "opted_out" }> =>
+  withContacts(config, async (api, segmentId) => {
+    const state = await contactState(api, config, email);
+    if (state === "opted_out") return { ok: false, reason: "opted_out" } as const;
+    if (state === "missing") {
+      const { error } = await api.contacts.create(
+        { email, unsubscribed: false, segments: [{ id: segmentId }] },
+        limited(),
+      );
+      if (error) throw error;
+    } else {
+      const { error } = await api.contacts.segments.add(
+        { email: inPath(email), segmentId },
+        limited(),
+      );
+      // Already in the segment is fine.
+      if (error && error.statusCode !== 409 && error.statusCode !== 422) throw error;
+    }
+    return { ok: true } as const;
+  });
+
+/**
+ * Records the opt-out on the contact, creating one for an address that never joined. Safe to
+ * repeat.
+ */
+export const unsubscribeContact = (
+  config: ContactListConfig,
+  email: string,
+): Promise<ContactResult> =>
+  withContacts(config, async (api, segmentId) => {
+    const { optOutProperty } = config;
+    if (optOutProperty) {
+      const write = () => leaveList(api, config, { email, segmentId, optOutProperty });
+      if (!(await write()).error) return { ok: true } as const;
+      // Resend refuses a property the account hasn't defined, so the first use defines it.
+      await api.contactProperties.create({ key: optOutProperty, type: "string" }, limited());
+      const { error } = await write();
+      if (error) throw error;
+      return { ok: true } as const;
+    }
+    const { error } =
+      (await contactState(api, config, email)) === "missing"
+        ? await api.contacts.create({ email, unsubscribed: true }, limited())
+        : await api.contacts.update({ email: inPath(email), unsubscribed: true }, limited());
+    if (error) throw error;
+    return { ok: true } as const;
+  });
+
+/** One attempt at leaving a list with its own opt-out; the contact stays subscribed otherwise. */
+async function leaveList(
+  api: Resend,
+  config: ContactListConfig,
+  {
+    email,
+    segmentId,
+    optOutProperty,
+  }: { email: string; segmentId: string; optOutProperty: string },
+) {
+  const properties = { [optOutProperty]: OPTED_OUT };
+  if ((await contactState(api, config, email)) === "missing") {
+    return api.contacts.create({ email, unsubscribed: false, properties }, limited());
   }
+  const removed = await api.contacts.segments.remove(
+    { email: inPath(email), segmentId },
+    limited(),
+  );
+  if (removed.error && removed.error.statusCode !== 404) throw removed.error;
+  return api.contacts.update({ email: inPath(email), properties }, limited());
 }

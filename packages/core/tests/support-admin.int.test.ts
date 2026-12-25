@@ -26,6 +26,7 @@ import {
   tick,
   WelcomeMailer,
 } from "../src/jobs";
+import { NewsletterGateway } from "../src/newsletter";
 import { maintenancePurgeJob } from "../src/jobs/kinds/maintenance-purge";
 import { Db } from "../src/services";
 import {
@@ -42,6 +43,7 @@ const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       WelcomeMailer.Disabled,
       ContactReplyMailer.Disabled,
+      NewsletterGateway.Disabled,
       SupportNotifyMailer.Disabled,
     ),
   ),

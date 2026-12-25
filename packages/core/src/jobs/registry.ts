@@ -4,6 +4,7 @@ import { billingApply } from "./kinds/billing-apply";
 import { billingRefundCheck } from "./kinds/billing-refund-check";
 import { contactReply } from "./kinds/contact-reply";
 import { maintenancePurge } from "./kinds/maintenance-purge";
+import { newsletterOptIn } from "./kinds/newsletter-opt-in";
 import { receiptExtract } from "./kinds/receipt-extract";
 import { receiptFileSizeBackfill } from "./kinds/receipt-file-size-backfill";
 import { receiptRecheck } from "./kinds/receipt-recheck";
@@ -24,6 +25,7 @@ export const JOB_REGISTRY: JobRegistry<
     | typeof receiptExtract
     | typeof welcomeEmail
     | typeof contactReply
+    | typeof newsletterOptIn
     | typeof billingApply
     | typeof billingRefundCheck
     | typeof storageDelete
@@ -38,6 +40,7 @@ export const JOB_REGISTRY: JobRegistry<
   [receiptExtract.kind]: receiptExtract,
   [welcomeEmail.kind]: welcomeEmail,
   [contactReply.kind]: contactReply,
+  [newsletterOptIn.kind]: newsletterOptIn,
   [billingApply.kind]: billingApply,
   [billingRefundCheck.kind]: billingRefundCheck,
   [storageDelete.kind]: storageDelete,

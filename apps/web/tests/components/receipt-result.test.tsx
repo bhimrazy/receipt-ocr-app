@@ -1,6 +1,10 @@
-import type { ReceiptWithItems } from "@receipt-ocr/core";
+import { STALE_MESSAGE, type ReceiptWithItems } from "@receipt-ocr/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import {
+  EXTRACTION_CANCELLED_MESSAGE,
+  EXTRACTION_TIMED_OUT_MESSAGE,
+} from "../../../../packages/core/src/jobs/kinds/receipt-extract";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
@@ -47,10 +51,10 @@ const receipt = (fields: Partial<ReceiptWithItems> = {}) =>
     ...fields,
   }) as unknown as ReceiptWithItems;
 
-const render = (r: ReceiptWithItems, shared = false) =>
+const render = (r: ReceiptWithItems, shared = false, canEdit = true) =>
   renderToStaticMarkup(
     <ReceiptResult
-      canEdit
+      canEdit={canEdit}
       receipt={r}
       shared={shared}
       timeZone="Asia/Kathmandu"
@@ -65,6 +69,29 @@ describe("ReceiptResult", () => {
       "Added 1 Oct 2026, 17:45 · by Asha",
     );
     expect(render(receipt({ status: "processing" }))).toContain("Added 1 Oct 2026, 17:45");
+  });
+
+  it("offers Try again only to someone who may retry, and says who can otherwise", () => {
+    const failed = receipt({ status: "failed", uploader: { name: "Asha" } });
+    expect(render(failed, true)).toContain("Try again");
+
+    const other = render(failed, true, false);
+    expect(other).not.toContain("Try again");
+    expect(other).toContain("Only Asha, or a workspace owner or admin, can try this photo again.");
+    expect(render(receipt({ status: "failed", uploader: null }), true, false)).toContain(
+      "Only a workspace owner or admin can try this photo again.",
+    );
+    expect(render({ ...failed, attempts: 3 }, true, false)).toContain("was tried 3 times");
+
+    for (const errorMessage of [
+      STALE_MESSAGE,
+      EXTRACTION_CANCELLED_MESSAGE,
+      EXTRACTION_TIMED_OUT_MESSAGE,
+    ]) {
+      expect(render({ ...failed, errorMessage }, true)).toContain(errorMessage);
+      expect(render({ ...failed, errorMessage }, true, false)).not.toContain("Try again");
+      expect(render({ ...failed, errorMessage, attempts: 3 }, true)).not.toContain("Try again");
+    }
   });
 
   it("marks lines whose numbers disagree until the receipt is reviewed", () => {

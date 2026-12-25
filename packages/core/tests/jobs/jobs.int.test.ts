@@ -48,6 +48,8 @@ import {
   welcomeEmail,
   WelcomeMailer,
 } from "../../src/jobs/kinds/welcome-email";
+import { enqueueNewsletterOptIn, newsletterOptIn } from "../../src/jobs/kinds/newsletter-opt-in";
+import { NewsletterGateway } from "../../src/newsletter";
 import { tickScope } from "../../src/jobs/live";
 import { JobQueue } from "../../src/jobs/queue";
 import { drainOnce } from "../../src/jobs/drain";
@@ -1327,5 +1329,64 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     expect((await welcomeJobs()).map((j) => j.state)).toEqual(["succeeded"]);
     expect(await run(enqueueWelcomeEmail(a.userId))).toBe(false);
     expect(await welcomeJobs()).toHaveLength(1);
+  });
+
+  it("retries a sign-up's newsletter confirmation as the same mail, holding only the account id", async () => {
+    const mails: { to: string; confirmUrl: string; idempotencyKey?: string }[] = [];
+    const gateway = Layer.succeed(NewsletterGateway, {
+      secrets: ["test-secret-with-enough-length-0123456789"],
+      appUrl: "https://app.example",
+      enabled: () => true,
+      // The first send fails after the provider may have taken it.
+      sendConfirmation: (input) =>
+        Effect.sync(() => (mails.push(input) === 1 ? ("failed" as const) : ("ok" as const))),
+      checkOptOut: () => Effect.succeed("ok" as const),
+      subscribe: () => Effect.succeed("ok" as const),
+      unsubscribe: () => Effect.succeed("ok" as const),
+    });
+    const [account] = await db((d) =>
+      d.select({ email: user.email }).from(user).where(eq(user.id, b.userId)),
+    );
+    const optInJobs = () =>
+      db((d) =>
+        d
+          .select()
+          .from(jobs)
+          .where(and(eq(jobs.kind, newsletterOptIn.kind), eq(jobs.userId, b.userId))),
+      );
+    const drain = () =>
+      run(
+        tick({
+          worker: `${tag}-opt-in`,
+          registry: { [newsletterOptIn.kind]: newsletterOptIn },
+          budgetMs: 30_000,
+          waitForRetries: false,
+        }).pipe(Effect.provide(gateway)),
+      );
+
+    expect(await run(enqueueNewsletterOptIn(account!.email))).toBe(true);
+    expect(await run(enqueueNewsletterOptIn(account!.email))).toBe(false);
+    await drain();
+    const [failed] = await optInJobs();
+    expect(failed).toMatchObject({ state: "queued", lastErrorKind: "newsletter-opt-in-failed" });
+    expect(failed?.payload).toEqual({ userId: b.userId, mailMadeAt: expect.any(Number) });
+    const madeAt = (failed!.payload as { mailMadeAt: number }).mailMadeAt;
+
+    await db((d) =>
+      d
+        .update(jobs)
+        .set({ runAt: new Date(0) })
+        .where(eq(jobs.id, failed!.id)),
+    );
+    // Late enough that a link made now would expire in a different second.
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    await drain();
+    expect(mails).toHaveLength(2);
+    expect(mails[1]).toEqual(mails[0]);
+    expect(mails[0]).toMatchObject({
+      to: account!.email,
+      idempotencyKey: `job:${failed!.id}:${madeAt}`,
+    });
+    expect((await optInJobs()).map((j) => j.state)).toEqual(["succeeded"]);
   });
 });

@@ -41,6 +41,7 @@ import { admin } from "better-auth/plugins/admin";
 import { captcha } from "better-auth/plugins/captcha";
 import { organization as organizationPlugin } from "better-auth/plugins/organization";
 import { isBootstrapAdmin } from "./admin-bootstrap";
+import { refuseAdminWriteOverHttp } from "./admin-http";
 import {
   accountCreated,
   accountDeleted,
@@ -149,20 +150,29 @@ function signInEmail(body: unknown): string | null {
   return typeof email === "string" && email.length > 0 ? email : null;
 }
 
-const ADMIN_GUARDED = new Set(["/admin/set-role", "/admin/ban-user", "/admin/remove-user"]);
+const ADMIN_GUARDED = new Set([
+  "/admin/set-role",
+  "/admin/ban-user",
+  "/admin/remove-user",
+  "/admin/update-user",
+  "/admin/set-user-password",
+]);
 
 /**
- * The admin plugin's endpoints answer any admin session directly, so the panel's guards (see
- * app/admin/actions.ts) are repeated here: no self-changes, no banning or removing an admin, and
- * never demoting the last unbanned admin.
+ * The panel's guards (see app/admin/actions.ts), repeated for every in-process admin call: no
+ * self-changes, no banning, removing or editing an admin, and never demoting the last unbanned
+ * admin. Over HTTP these endpoints are refused before this runs (lib/admin-http.ts).
  */
 async function guardAdminEndpoint(ctx: Parameters<typeof getSessionFromCtx>[0]) {
   const current = await getSessionFromCtx(ctx);
   // Not signed in or not an admin: the plugin itself answers 401/403.
   if (!current || !current.user.role?.split(",").includes("admin")) return;
   const body = ctx.body as { userId?: unknown; role?: unknown } | undefined;
-  const userId = typeof body?.userId === "string" ? body.userId : null;
-  if (!userId) return;
+  // Better Auth coerces an array or object to an ID, so anything but a string is refused here.
+  const userId = body?.userId;
+  if (typeof userId !== "string" || userId.length === 0) {
+    throw new APIError("BAD_REQUEST", { message: "userId must be a string." });
+  }
   const refuse = (message: string) => new APIError("FORBIDDEN", { message });
   if (userId === current.user.id) throw refuse("You can't change your own account here.");
   const [target] = await db
@@ -172,7 +182,7 @@ async function guardAdminEndpoint(ctx: Parameters<typeof getSessionFromCtx>[0]) 
     .limit(1);
   if (!target?.role?.split(",").includes("admin")) return;
   if (ctx.path !== "/admin/set-role") {
-    throw refuse("Admins can't be banned or removed. Remove their admin role first.");
+    throw refuse("Admins can't be banned, removed or edited. Remove their admin role first.");
   }
   const roles = Array.isArray(body?.role) ? body.role : [body?.role];
   if (roles.includes("admin")) return;
@@ -420,9 +430,11 @@ export const auth = betterAuth({
       });
     },
     afterEmailVerification: async (user, request) => {
+      // Verifying a changed address is not a new account. Nor is it a bootstrap: the account,
+      // with its password and factors, was set up by whoever asked to move it to this address.
+      if (isEmailChangeVerification(request)) return;
       await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
-      // Verifying a changed address is not a new account.
-      if (!isEmailChangeVerification(request)) await queueWelcomeEmail(user.id);
+      await queueWelcomeEmail(user.id);
     },
   },
   socialProviders: {
@@ -462,6 +474,7 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       // Deletes on a single GET; our confirm page posts the token to /delete-user instead.
       if (ctx.path === "/delete-user/callback") throw new APIError("NOT_FOUND");
+      refuseAdminWriteOverHttp(ctx);
       // First, so nothing below (a sent email, a counted attempt) happens without a passed check.
       // New early-return branches go below it.
       const passed = await stepUpGate(ctx);
@@ -503,6 +516,11 @@ export const auth = betterAuth({
         return;
       }
       if (ctx.path === "/delete-user" && hasDeleteToken(ctx.body)) {
+        // The confirm page posts only the token. Better Auth checks a password before the token,
+        // so a made-up token with a password would answer whether the password is right.
+        if ((ctx.body as { password?: unknown }).password !== undefined) {
+          throw new APIError("BAD_REQUEST");
+        }
         // Better Auth spends the token before beforeDelete can refuse; check first so it survives.
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
