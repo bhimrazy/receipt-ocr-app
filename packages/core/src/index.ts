@@ -24,6 +24,7 @@ export * from "./errors";
 export * from "./files";
 export * from "./groups";
 export * from "./health";
+export * from "./impersonation";
 export * from "./jobs";
 export * from "./newsletter";
 export * from "./ocr";

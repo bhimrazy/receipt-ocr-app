@@ -13,6 +13,7 @@ import { MAX_FORM_JSON_BYTES, readJson } from "@/lib/json-body";
 import { kickJob } from "@/lib/jobs";
 import type { WideEvent } from "@/lib/log";
 import { getActiveScope } from "@/lib/session";
+import { readOnlyRefusal } from "@/lib/read-only";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -87,6 +88,8 @@ async function update(request: Request, { params }: Params, event: WideEvent) {
   const scope = await getActiveScope();
   if (!scope) return jsonError(401, "Unauthorized");
   annotateCaller(event, { scope });
+  const refused = readOnlyRefusal(scope);
+  if (refused) return refused;
 
   const { id } = await params;
   event.receipt_id = id;
@@ -149,6 +152,8 @@ async function remove(request: Request, { params }: Params, event: WideEvent) {
   const scope = await getActiveScope();
   if (!scope) return jsonError(401, "Unauthorized");
   annotateCaller(event, { scope });
+  const refused = readOnlyRefusal(scope);
+  if (refused) return refused;
   const { id } = await params;
   event.receipt_id = id;
   return runRoute(

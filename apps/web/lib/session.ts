@@ -1,6 +1,7 @@
 import "server-only";
 import {
   ensurePersonalWorkspace,
+  impersonationAllowed,
   listMemberships,
   pickMembership,
   type Membership,
@@ -24,7 +25,15 @@ export const getSession = cache(async (): Promise<Session | null> => {
   if (!authEnabled) return null;
   // Always read the session row (the cookie cache is off in auth.ts too): a ban
   // or revoked session must apply on the next request. One indexed lookup.
-  return auth.api.getSession({ headers: await headers(), query: { disableCookieCache: true } });
+  const session = await auth.api.getSession({
+    headers: await headers(),
+    query: { disableCookieCache: true },
+  });
+  if (!session?.session.impersonatedBy) return session;
+  // Holds an impersonation session to its hour and to its admin's current role, alongside
+  // the refresh cap in auth.ts.
+  const allowed = await runtime.runPromise(impersonationAllowed(session.session));
+  return allowed ? session : null;
 });
 
 /** Session user id, or null when signed out. */
