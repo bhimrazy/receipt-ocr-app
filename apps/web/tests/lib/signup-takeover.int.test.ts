@@ -402,6 +402,19 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       [resetAdminAddress, "admin"],
     ] as const) {
       await signUp(email, strangerPassword);
+      const { id } = (await row(email))!;
+      const customer = email.replace("@", "-customer@");
+      await signUp(customer, ownerPassword);
+      const other = (await row(customer))!;
+      // A session this account started as someone else.
+      await db.insert(session).values({
+        id: `${id}-as`,
+        token: `${id}-as`,
+        userId: other.id,
+        impersonatedBy: id,
+        expiresAt: new Date(Date.now() + 3_600_000),
+        updatedAt: new Date(),
+      });
       await post("/request-password-reset", { email, redirectTo: "/reset-password" });
       const mail = sent.filter((m) => m.to === email && /reset/i.test(m.subject)).at(-1);
       const token = mail?.text?.match(/reset-password\/([^?\s]+)/)?.[1];
@@ -410,6 +423,7 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
         200,
       );
       expect(await row(email)).toMatchObject({ emailVerified: true, role });
+      expect(await sessionsOf(other.id)).toBe(0);
       expect(await signInStatus(email, strangerPassword)).toBe(401);
       expect(await signInStatus(email, ownerPassword)).toBe(200);
     }
@@ -597,7 +611,7 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       expect(await row(used)).toEqual(usedRow);
     });
 
-    it("connecting from Settings never replaces an account", async () => {
+    it("connecting from Settings needs the account's own confirmed address and never replaces another", async () => {
       const email = `${tag}-g-settings@example.com`;
       const { jar } = await signUp(email, ownerPassword);
       jarFrom(await open(linkFor(email), jar), jar);
@@ -612,6 +626,10 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       const result = await google({ sub: `${tag}-g3`, email: other, email_verified: true }, jar);
       expect(result.error).toBeTruthy();
       expect(await row(other)).toEqual(untouched);
+
+      // Its own address, but Google hasn't confirmed it.
+      const unconfirmed = { sub: `${tag}-g3`, email, email_verified: false };
+      expect((await google(unconfirmed, jar)).error).toBe("unable_to_link_account");
       expect(await providersOf(id)).toEqual(["credential"]);
 
       const own = await google({ sub: `${tag}-g3`, email, email_verified: true }, jar);

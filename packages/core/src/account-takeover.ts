@@ -5,15 +5,18 @@ import {
   billingSubscriptions,
   eq,
   invitation,
+  jobs,
   member,
   ne,
   ocrRounds,
+  or,
   organization,
   passkey,
   receiptGroups,
   receipts,
   session,
   sql,
+  stepUpEvents,
   supportMessages,
   twoFactor,
   user,
@@ -65,7 +68,10 @@ export const takeOverUnverified = (input: TakeOverInput) =>
       hash = input.password.hash;
     }
     await tx.delete(account).where(eq(account.userId, row.id));
-    await tx.delete(session).where(eq(session.userId, row.id));
+    // With any this account started as someone else: those rows carry the other user's id.
+    await tx
+      .delete(session)
+      .where(or(eq(session.userId, row.id), eq(session.impersonatedBy, row.id)));
     await tx.delete(passkey).where(eq(passkey.userId, row.id));
     await tx.delete(twoFactor).where(eq(twoFactor.userId, row.id));
     // Reset, deletion and trusted-device rows store the user id as their value.
@@ -178,6 +184,9 @@ export const deleteUnusedUnverified = (email: string) =>
       sql`select 1 from ${account} where ${and(eq(account.userId, id), ne(account.providerId, "credential"))}`,
       sql`select 1 from ${passkey} where ${passkey.userId} = ${id}`,
       sql`select 1 from ${twoFactor} where ${twoFactor.userId} = ${id}`,
+      sql`select 1 from ${stepUpEvents} where ${stepUpEvents.userId} = ${id}`,
+      // By workspace only: sign-up itself can queue a job under the user's id (the newsletter opt-in).
+      sql`select 1 from ${jobs} where ${jobs.organizationId} = ${org}`,
       sql`select 1 from ${member} where ${and(eq(member.organizationId, org ?? ""), ne(member.userId, id))}`,
       ...(
         [

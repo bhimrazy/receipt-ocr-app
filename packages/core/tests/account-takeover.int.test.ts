@@ -6,12 +6,14 @@ import {
   billingSubscriptions,
   eq,
   inArray,
+  jobs,
   member,
   organization,
   passkey,
   receipts,
   session,
   sql,
+  stepUpEvents,
   supportMessages,
   twoFactor,
   user,
@@ -22,6 +24,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { AppLayer, type AppServices } from "../src/index";
 import { deleteUnusedUnverified, takeOverUnverified } from "../src/account-takeover";
 import type { Tx } from "../src/audit";
+import { enqueueNewsletterOptIn } from "../src/jobs/kinds/newsletter-opt-in";
 import { Db } from "../src/services";
 import { ensurePersonalWorkspace } from "../src/workspace";
 
@@ -171,6 +174,17 @@ describe.skipIf(!enabled)("unconfirmed accounts against Postgres", () => {
 
   it("removes every earlier way in, sets the new password and confirms the address", async () => {
     const row = await claimedRow("strip");
+    const customer = await claimedRow("customer", true);
+    await db((d) =>
+      d.insert(session).values({
+        id: `${row.id}-as`,
+        token: `${row.id}-as`,
+        userId: customer.id,
+        impersonatedBy: row.id,
+        expiresAt: new Date(Date.now() + 3_600_000),
+        updatedAt: new Date(),
+      }),
+    );
     const took = await run(
       takeOverUnverified({
         ...{ userId: row.id, email: row.email },
@@ -187,6 +201,8 @@ describe.skipIf(!enabled)("unconfirmed accounts against Postgres", () => {
       factors: 0,
       tokens: 0,
     });
+    // The session it started as someone else is gone; that user's own one stays.
+    expect((await state(customer.id)).sessions).toBe(1);
   });
 
   it("keeps the password a reset just set", async () => {
@@ -266,6 +282,20 @@ describe.skipIf(!enabled)("unconfirmed accounts against Postgres", () => {
       expect(await remove(row)).toBeNull();
     });
 
+    it("removes an account whose sign-up queued the newsletter opt-in", async () => {
+      const row = await unusedRow("opt-in");
+      expect(await run(enqueueNewsletterOptIn(row.email))).toBe(true);
+      expect(await remove(row)).toEqual({ userId: row.id, deleted: true });
+      expect(await left(row)).toEqual(nothing);
+      const queued = await db((d) =>
+        d
+          .delete(jobs)
+          .where(eq(jobs.idempotencyKey, `newsletter-opt-in:${row.id}`))
+          .returning({ userId: jobs.userId }),
+      );
+      expect(queued).toEqual([{ userId: null }]);
+    });
+
     it("keeps an account that was used, shared, billed or changed by an admin", async () => {
       const other = await unusedRow("other");
       const uses: Record<string, (row: Unused) => Promise<unknown>> = {
@@ -276,6 +306,25 @@ describe.skipIf(!enabled)("unconfirmed accounts against Postgres", () => {
               userId: row.id,
               status: "failed",
               fileName: "a.jpg",
+            }),
+          ),
+        job: (row) =>
+          db((d) =>
+            d.insert(jobs).values({
+              kind: "receipt.extract",
+              state: "succeeded",
+              payload: {},
+              maxAttempts: 1,
+              organizationId: row.organizationId,
+            }),
+          ),
+        stepUp: (row) =>
+          db((d) =>
+            d.insert(stepUpEvents).values({
+              userId: row.id,
+              action: "account.delete",
+              method: "email",
+              outcome: "sent",
             }),
           ),
         shared: (row) =>
@@ -314,12 +363,15 @@ describe.skipIf(!enabled)("unconfirmed accounts against Postgres", () => {
         admin: (row) => db((d) => d.update(user).set({ role: "admin" }).where(eq(user.id, row.id))),
         pro: (row) => db((d) => d.update(user).set({ plan: "pro" }).where(eq(user.id, row.id))),
       };
+      const workspaces: string[] = [];
       for (const [name, use] of Object.entries(uses)) {
         const row = await unusedRow(name);
+        workspaces.push(row.organizationId);
         await use(row);
         expect(await remove(row), name).toEqual({ userId: row.id, deleted: false });
         expect(await left(row), name).toMatchObject({ users: 1, workspaces: 1, tokens: 1 });
       }
+      await db((d) => d.delete(jobs).where(inArray(jobs.organizationId, workspaces)));
       await db((d) =>
         d
           .delete(billingSubscriptions)
