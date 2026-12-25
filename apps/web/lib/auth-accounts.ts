@@ -36,18 +36,110 @@ export const configuredProviders = (): SocialProviderId[] =>
   SOCIAL_PROVIDERS.filter((id) => Boolean(authEnv[id]));
 
 /**
- * Linking stays on Better Auth's defaults, written out so they are a decision: the provider must
- * report the same address as the account, verified (no trusted providers). A stolen session can't
- * attach the thief's Google or GitHub, and connecting adds no step-up because owning that address
- * already allows a password reset. Unlinking everything is allowed here only because
- * `guardUnlink` counts passkeys, which Better Auth's own last-account check ignores.
+ * Google or GitHub is connected only from Settings → Security, by a signed-in user
+ * (/link-social). A sign-in with a provider whose address matches an existing account is refused
+ * (`?error=account_not_linked`) instead of linked: an implicit link would create a session that
+ * skips the account's second factor. The provider must still report the same address, verified
+ * (no trusted providers), so a stolen session can't attach the thief's Google or GitHub.
+ * Unlinking everything is allowed here only because `guardUnlink` counts passkeys, which Better
+ * Auth's own last-account check ignores.
  */
 export const accountLinking = {
   enabled: true,
+  disableImplicitLinking: true,
   allowDifferentEmails: false,
   trustedProviders: [] as SocialProviderId[],
   allowUnlinkingAll: true,
 };
+
+export const PROVIDER_EMAIL_NOT_VERIFIED = "email_not_verified";
+
+type ProviderInfo = {
+  email?: string | null;
+  emailVerified: boolean;
+  providerAccountId?: string;
+};
+
+interface ProviderDeps {
+  required: boolean;
+  /** Whether this callback connects a provider from Settings instead of signing in. */
+  connecting: () => Promise<boolean>;
+  /** The confirmed state of the user this provider account is linked to, or null. */
+  findLink: (
+    providerId: SocialProviderId,
+    accountId: string,
+  ) => Promise<{ emailVerified: boolean } | null>;
+  replaceUnverified: (email: string) => Promise<void>;
+}
+
+/**
+ * Better Auth's `socialProviders`. While confirmation is required, a sign-in:
+ *
+ * - goes ahead when the provider account is already linked to a confirmed user, whatever the
+ *   provider says about its address: `requireEmailVerification` reads our user, not the profile;
+ * - is refused when the provider reports the address as unconfirmed, before anything is looked up
+ *   by address, so nothing is created, no email is sent, and the answer is the same whether or
+ *   not the address has an account here;
+ * - with a confirmed address, replaces an unconfirmed account nobody has used
+ *   (`replaceUnverified`), so Better Auth registers a fresh, confirmed one instead of refusing.
+ *
+ * Connecting from Settings is left to Better Auth's own checks and never replaces an account.
+ *
+ * `getAccountFields` is the hook Better Auth runs after reading the profile and before matching
+ * it. It isn't given the provider's account id, so `mapProfileToUser` passes the id along; Better
+ * Auth stores only declared user fields, so it goes no further.
+ */
+export function socialProviderOptions(
+  providers: Partial<Record<SocialProviderId, { clientId: string; clientSecret: string }>>,
+  deps: ProviderDeps,
+) {
+  const mapProfileToUser = (profile: { id?: unknown; sub?: unknown }) => ({
+    providerAccountId: String(profile.sub ?? profile.id),
+  });
+  const accountFieldsFor =
+    (id: SocialProviderId) => async (_tokens: unknown, info: ProviderInfo) => {
+      if (!deps.required || (await deps.connecting())) return undefined;
+      const link = info.providerAccountId ? await deps.findLink(id, info.providerAccountId) : null;
+      if (link?.emailVerified) return undefined;
+      if (info.emailVerified !== true) {
+        throw new APIError("FORBIDDEN", {
+          code: PROVIDER_EMAIL_NOT_VERIFIED,
+          message: "The provider has not confirmed this email address.",
+        });
+      }
+      if (!link && info.email) await deps.replaceUnverified(info.email.trim().toLowerCase());
+      return undefined;
+    };
+  return Object.fromEntries(
+    SOCIAL_PROVIDERS.flatMap((id) => {
+      const credentials = providers[id];
+      return credentials
+        ? [
+            [
+              id,
+              {
+                ...credentials,
+                requireEmailVerification: deps.required,
+                mapProfileToUser,
+                getAccountFields: accountFieldsFor(id),
+              },
+            ],
+          ]
+        : [];
+    }),
+  ) as Partial<
+    Record<
+      SocialProviderId,
+      {
+        clientId: string;
+        clientSecret: string;
+        requireEmailVerification: boolean;
+        mapProfileToUser: typeof mapProfileToUser;
+        getAccountFields: ReturnType<typeof accountFieldsFor>;
+      }
+    >
+  >;
+}
 
 /** In `hooks.before` for /unlink-account, after the step-up gate: never remove the last way in. */
 export async function guardUnlink(ctx: HookContext) {
@@ -128,8 +220,7 @@ type AccountRow = { userId: string; providerId: string };
 
 /**
  * For `databaseHooks.account.create.after`. A provider account added to a user who already had
- * one is a link (from Settings, or Better Auth linking the same verified address at sign-in); a
- * user's first account is their sign-up and gets no notice.
+ * one is a link from Settings; a user's first account is their sign-up and gets no notice.
  */
 export const accountCreated = (deliver: Deliver) => async (account: AccountRow) => {
   if (!isSocialProvider(account.providerId)) return;

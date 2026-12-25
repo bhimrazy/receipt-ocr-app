@@ -592,6 +592,123 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     await db.delete(jobs).where(eq(jobs.organizationId, gone.id));
   });
 
+  const verifiedUser = async (name: string) => {
+    const created = await auth.api.signUpEmail({
+      body: { email: `${tag}-${name}@example.com`, password, name },
+    });
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, created.user.id));
+    return { id: created.user.id, email: `${tag}-${name}@example.com` };
+  };
+  const googleAccounts = (id: string) =>
+    db
+      .select({ id: account.id })
+      .from(account)
+      .where(and(eq(account.userId, id), eq(account.providerId, "google")));
+
+  it("refuses to link Google to an existing account at sign-in, and links it from Settings", async () => {
+    const { handleOAuthUserInfo, linkOAuthAccount } = await import("better-auth/oauth2");
+    const ctx = { context: await auth.$context } as never;
+    const owner = await verifiedUser("oauth-owner");
+    const userInfo = { id: `${tag}-g`, email: owner.email, name: "Owner", emailVerified: true };
+    const googleAccount = { providerId: "google", accountId: `${tag}-g` };
+
+    const signIn = await handleOAuthUserInfo(ctx, {
+      userInfo,
+      account: googleAccount,
+      callbackURL: "/app",
+    });
+    expect(signIn.error).toBe("account not linked");
+    expect(signIn.data).toBeNull();
+    expect(await googleAccounts(owner.id)).toHaveLength(0);
+
+    const linked = await linkOAuthAccount(ctx, {
+      link: { userId: owner.id, email: owner.email },
+      account: googleAccount,
+      userInfo,
+    } as never);
+    expect(linked).toEqual({ linked: true });
+    expect(await googleAccounts(owner.id)).toHaveLength(1);
+    await db.delete(user).where(eq(user.id, owner.id));
+  });
+
+  it("Better Auth itself gives an unconfirmed user no session through a provider", async () => {
+    const { handleOAuthUserInfo } = await import("better-auth/oauth2");
+    const context = await auth.$context;
+    // CI configures no provider; the entry carries the flag `socialProviderOptions` sets.
+    const ctx = {
+      context: {
+        ...context,
+        socialProviders: [{ id: "github", options: { requireEmailVerification: true } }],
+      },
+    } as never;
+    const providerEmail = `${tag}-gh-unverified@example.com`;
+    const result = await handleOAuthUserInfo(ctx, {
+      userInfo: {
+        id: `${tag}-gh`,
+        email: providerEmail,
+        name: "Unconfirmed",
+        emailVerified: false,
+      },
+      account: { providerId: "github", accountId: `${tag}-gh` },
+      callbackURL: "/app",
+    });
+    const [row] = await db
+      .select({ id: user.id, emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.email, providerEmail));
+    const sessions = row ? await db.select().from(session).where(eq(session.userId, row.id)) : [];
+    if (row) await db.delete(user).where(eq(user.id, row.id));
+    expect(result.error).toBe("email_not_verified");
+    expect(result.data).toBeNull();
+    expect(row?.emailVerified).toBe(false);
+    expect(sessions).toHaveLength(0);
+  });
+
+  it("a confirmation link signs in a user without a second factor, but not one with TOTP", async () => {
+    const { createEmailVerificationToken } = await import("better-auth/api");
+    const { secret } = await auth.$context;
+    const verify = async (name: string, twoFactorEnabled: boolean) => {
+      const created = await auth.api.signUpEmail({
+        body: { email: `${tag}-${name}@example.com`, password, name },
+      });
+      const id = created.user.id;
+      await db.update(user).set({ emailVerified: false, twoFactorEnabled }).where(eq(user.id, id));
+      await db.delete(session).where(eq(session.userId, id));
+      const token = await createEmailVerificationToken(
+        secret,
+        `${tag}-${name}@example.com`,
+        undefined,
+        3600,
+        { userId: id },
+      );
+      const response = await auth.api.verifyEmail({
+        query: { token, callbackURL: "/sign-in?redirect=%2Fapp%2Fhistory" },
+        asResponse: true,
+      });
+      const [row] = await db
+        .select({ emailVerified: user.emailVerified })
+        .from(user)
+        .where(eq(user.id, id));
+      const sessions = await db.select().from(session).where(eq(session.userId, id));
+      await db.delete(user).where(eq(user.id, id));
+      return { response, verified: row?.emailVerified, sessions: sessions.length };
+    };
+
+    const plain = await verify("verify-plain", false);
+    expect(plain.verified).toBe(true);
+    expect(plain.sessions).toBe(1);
+    expect(plain.response.headers.get("location")).toBe("/sign-in?redirect=%2Fapp%2Fhistory");
+
+    const withTotp = await verify("verify-totp", true);
+    expect(withTotp.verified).toBe(true);
+    expect(withTotp.sessions).toBe(0);
+    expect(withTotp.response.status).toBe(302);
+    expect(withTotp.response.headers.get("location")).toBe(
+      "/sign-in?redirect=%2Fapp%2Fhistory&verified=1",
+    );
+    expect(withTotp.response.headers.getSetCookie().join()).not.toContain("session_token=");
+  });
+
   it("a revoked session stops working on auth endpoints at once (cookie cache off)", async () => {
     await db.delete(session).where(eq(session.userId, userId));
     const headers = new Headers({ cookie });

@@ -5,6 +5,7 @@ import { authRateLimitRules } from "./auth-rate-limit";
 import { SITE_NAME } from "./site";
 import {
   countOtherAdmins,
+  deleteUnusedUnverified,
   deleteWorkspace,
   endImpersonationsBy,
   endImpersonationsUnlessAdmin,
@@ -13,7 +14,9 @@ import {
   impersonationEndsAt,
   prepareUserDeletion,
   workspacesBlockingDeletion,
+  findProviderLink,
   releaseMemberGroups,
+  takeOverUnverified,
 } from "@receipt-ocr/core";
 import { and, createDb, eq, member, schema, user as userTable } from "@receipt-ocr/db";
 import {
@@ -24,6 +27,8 @@ import {
   passwordResetEmail,
   sendEmail,
   verificationEmail,
+  signUpConfirmationEmail,
+  accountExistsEmail,
   type SendEmailInput,
 } from "@receipt-ocr/email";
 import { betterAuth } from "better-auth";
@@ -49,6 +54,7 @@ import {
   guardPasskeyDelete,
   guardUnlink,
   PROVIDER_TOKEN_PATHS,
+  socialProviderOptions,
   withoutProviderTokens,
 } from "./auth-accounts";
 import {
@@ -66,6 +72,16 @@ import {
   twoFactorUserUpdated,
 } from "./auth-two-factor";
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
+import {
+  accountExistsPath,
+  confirmedLink,
+  isEmailChangeToken,
+  proveSignUpBrowser,
+  refuseUnconfirmedMove,
+  signUpCallbackURL,
+  refuseVerifyEmailSignInWithFactor,
+  verificationGate,
+} from "./auth-verify-email";
 import { nameOnCreate, nameOnUpdate } from "./display-name";
 import { ADMIN_ROLES } from "./step-up-paths";
 import {
@@ -98,7 +114,7 @@ import { errorFields, logger } from "./log";
 import { mailer } from "./mailer";
 import { hashPassword, verifyPassword } from "./password";
 import { upgradePasswordHash } from "./password-upgrade";
-import { isEmailChangeVerification, queueWelcomeEmail, welcomeAtCreation } from "./welcome";
+import { queueWelcomeEmail, welcomeAtCreation } from "./welcome";
 import { runtime } from "./runtime";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
 import { signUpMethod, track } from "./telemetry/analytics";
@@ -376,6 +392,32 @@ async function deletionRefusal(userId: string, then: string): Promise<APIError |
   return null;
 }
 
+/**
+ * A Google or GitHub sign-in has confirmed an address whose account here was never confirmed or
+ * used: remove that account so Better Auth registers a fresh one. If it was used, or removing it
+ * fails, it stays as it was and the sign-in is refused as `account_not_linked`.
+ */
+export async function replaceUnusedUnverified(email: string): Promise<void> {
+  try {
+    const result = await runtime.runPromise(deleteUnusedUnverified(email));
+    if (!result) return;
+    logger.info({
+      event: result.deleted ? "auth.unverified_account_replaced" : "auth.unverified_account_kept",
+      unit: "log",
+      user_id: result.userId,
+    });
+  } catch (error) {
+    logger.error({
+      event: "auth.unverified_account_replace_failed",
+      unit: "log",
+      error: errorFields(error),
+    });
+  }
+}
+
+/** Whether this OAuth callback connects a provider from Settings; false outside a callback. */
+const connectingProvider = async () => Boolean((await getOAuthState().catch(() => null))?.link);
+
 export const auth = betterAuth({
   appName: SITE_NAME,
   baseURL: authEnv.betterAuthUrl,
@@ -409,7 +451,41 @@ export const auth = betterAuth({
     // Changes through Settings are noticed by the after hook below.
     onPasswordReset: async ({ user }) => {
       await endImpersonations(user.id);
+      // A reset proves the inbox as a confirmation link does, so it confirms a never-confirmed
+      // account the same way; it is that account's first password, so no change notice.
+      if (requireEmailVerification && !user.emailVerified) {
+        const confirmed = await runtime.runPromise(
+          takeOverUnverified({ userId: user.id, email: user.email, password: "keep" }),
+        );
+        if (confirmed) {
+          logger.info({
+            event: "auth.signup_claimed",
+            unit: "log",
+            user_id: user.id,
+            kind: "reset",
+          });
+          await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
+          await queueWelcomeEmail(user.id);
+          return;
+        }
+      }
       await notifyPasswordChanged(user, "reset");
+    },
+    // Better Auth answers a repeat sign-up like a new one and sends nothing; the inbox gets the
+    // link again (unconfirmed) or a note that the account exists (confirmed), under the hourly caps.
+    onExistingUserSignUp: async ({ user }, request) => {
+      const callbackURL = await signUpCallbackURL(request);
+      if (!user.emailVerified) {
+        await auth.api.sendVerificationEmail({ body: { email: user.email, callbackURL } });
+        return;
+      }
+      if (!(await allowAuthEmail("account-exists", user.email))) return;
+      await deliver({
+        to: user.email,
+        ...accountExistsEmail(emailContext, {
+          url: new URL(accountExistsPath(callbackURL), authEnv.betterAuthUrl).toString(),
+        }),
+      });
     },
   },
   emailVerification: {
@@ -418,29 +494,42 @@ export const auth = betterAuth({
     sendOnSignIn: requireEmailVerification,
     autoSignInAfterVerification: true,
     expiresIn: VERIFY_LINK_SECONDS,
-    sendVerificationEmail: async ({ user, url }) => {
+    sendVerificationEmail: async ({ user, url, token }) => {
       if (!(await allowAuthEmail("verification", user.email))) {
         const report = verificationSend.getStore();
         if (report) report.suppressed = true;
         return;
       }
+      const content = isEmailChangeToken(token) ? verificationEmail : signUpConfirmationEmail;
       await deliver({
         to: user.email,
-        ...verificationEmail(emailContext, { url, expiresInSeconds: VERIFY_LINK_SECONDS }),
+        ...content(emailContext, { url, expiresInSeconds: VERIFY_LINK_SECONDS }),
       });
     },
+    beforeEmailVerification: async (user, request): Promise<void> =>
+      verificationGate(user, request, {
+        key: (await auth.$context).secretConfig,
+        required: requireEmailVerification,
+        hash: hashPassword,
+        takeOver: (input) => runtime.runPromise(takeOverUnverified(input)),
+      }),
     afterEmailVerification: async (user, request) => {
       // Verifying a changed address is not a new account. Nor is it a bootstrap: the account,
       // with its password and factors, was set up by whoever asked to move it to this address.
-      if (isEmailChangeVerification(request)) return;
-      await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
+      const link = confirmedLink(request);
+      if (link === "email-change") return;
+      // Only a link known to be a sign-up's grants the role.
+      if (link === "sign-up") await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
       await queueWelcomeEmail(user.id);
     },
   },
-  socialProviders: {
-    ...(authEnv.google ? { google: authEnv.google } : {}),
-    ...(authEnv.github ? { github: authEnv.github } : {}),
-  },
+  socialProviders: socialProviderOptions(authEnv, {
+    required: requireEmailVerification,
+    connecting: connectingProvider,
+    findLink: (providerId, accountId) =>
+      runtime.runPromise(findProviderLink(providerId, accountId)),
+    replaceUnverified: replaceUnusedUnverified,
+  }),
   rateLimit: {
     enabled: true,
     // Memory storage resets per serverless instance; the database keeps
@@ -478,6 +567,10 @@ export const auth = betterAuth({
       // First, so nothing below (a sent email, a counted attempt) happens without a passed check.
       // New early-return branches go below it.
       const passed = await stepUpGate(ctx);
+      if (ctx.path === "/verify-email") {
+        if (requireEmailVerification) await refuseUnconfirmedMove(db, ctx);
+        return;
+      }
       if (ctx.path === "/sign-in/email") {
         // Counted here, atomically, before the password check; a correct sign-in clears it in `after`.
         const email = signInEmail(ctx.body);
@@ -544,6 +637,12 @@ export const auth = betterAuth({
       // Counts attempts, not sends: Better Auth sends nothing when the new address is taken,
       // so capping only real sends would answer 429 for a free address and 200 for a taken one.
       if (passed === "account.change_email") {
+        if (requireEmailVerification && !current.user.emailVerified) {
+          throw new APIError("FORBIDDEN", {
+            code: "CONFIRM_EMAIL_FIRST",
+            message: "Confirm your current email address first, then change it.",
+          });
+        }
         await limitSignedInEmail("change-email", current.user.email);
         return;
       }
@@ -554,6 +653,7 @@ export const auth = betterAuth({
       await limitSignedInEmail("delete-account", current.user.email);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      await proveSignUpBrowser(db, ctx, { required: requireEmailVerification, hash: hashPassword });
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);
@@ -712,6 +812,7 @@ export const auth = betterAuth({
       },
       create: {
         before: async (session, ctx) => {
+          await refuseVerifyEmailSignInWithFactor(db, session.userId, ctx);
           // Default the active organization to the user's personal workspace
           // (their first membership) so org-scoped APIs work immediately.
           const [membership] = await db

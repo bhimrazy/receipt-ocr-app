@@ -6,7 +6,7 @@ import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Fingerprint, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { authErrorMessage, passkeyErrorMessage } from "@/lib/auth-errors";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 import { settle } from "@/lib/api-request";
@@ -83,7 +83,7 @@ export function CredentialsForm({
   /** Where to land after auth succeeds, e.g. back to an invite accept page. */
   redirectTo?: string;
   /** Shown above the form: a confirmation (password reset) or context (invitation). */
-  notice?: { message: string; kind: "success" | "info" };
+  notice?: { message: React.ReactNode; kind: "success" | "info"; focus?: boolean };
   /** Error carried in the URL from an OAuth or email-confirmation redirect. */
   initialError?: string;
   /** Sign-up only: the page that sent the visitor here, kept for the `signed_up` event. */
@@ -107,13 +107,31 @@ export function CredentialsForm({
   const [callbackError, setCallbackError] = useState(initialError);
   const [pending, setPending] = useState<"credentials" | "passkey" | SocialProvider | null>(null);
   const [checkEmail, setCheckEmail] = useState<"sign-up" | "sign-in" | null>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const returning = useRef(false);
+  const focusNotice = Boolean(notice?.focus);
+
+  // A status already on screen at page load isn't announced, so a redirect's notice takes focus.
+  useEffect(() => {
+    if (focusNotice) noticeRef.current?.focus();
+  }, [focusNotice]);
+
+  // Back from "check your email" to use a different address: that field is the one to change.
+  useEffect(() => {
+    if (checkEmail || !returning.current) return;
+    returning.current = false;
+    emailRef.current?.focus();
+    emailRef.current?.select();
+  }, [checkEmail]);
 
   const isSignUp = mode === "sign-up";
   const redirectQuery =
     redirectTo === DEFAULT_REDIRECT ? "" : `?redirect=${encodeURIComponent(redirectTo)}`;
   // Confirmation links and OAuth failures return through /sign-in: it forwards a signed-in user
-  // to `redirectTo` and shows any `?error=` code Better Auth appends.
-  const callbackURL = `/sign-in${redirectQuery}`;
+  // to `redirectTo` and shows any `?error=` code Better Auth appends. `link=1` lets it explain a
+  // confirmation link that was already used.
+  const callbackURL = `/sign-in?link=1${redirectQuery.replace("?", "&")}`;
 
   /** The page that sent the visitor, unless their browser asks not to be measured (GPC or DNT). */
   function entryField(): { entry?: SignUpEntry } {
@@ -235,7 +253,8 @@ export function CredentialsForm({
       authClient.signIn.social({
         provider,
         callbackURL: redirectTo,
-        errorCallbackURL: callbackURL,
+        // The provider's name lets /sign-in say which one isn't connected or confirmed.
+        errorCallbackURL: `/sign-in${redirectQuery}${redirectQuery ? "&" : "?"}provider=${provider}`,
         ...(entryField().entry ? { additionalData: { entry } } : {}),
       }),
     );
@@ -251,10 +270,13 @@ export function CredentialsForm({
         callbackURL={callbackURL}
         email={email.trim()}
         onBack={() => {
+          returning.current = true;
           setCheckEmail(null);
-          setPassword("");
+          // A new sign-up keeps what was typed; only the address changes.
+          if (checkEmail === "sign-in") setPassword("");
         }}
         reason={checkEmail}
+        redirectTo={redirectTo}
       />
     );
   }
@@ -273,9 +295,13 @@ export function CredentialsForm({
           : undefined}
       </AuthHeading>
       {notice ? (
-        <AuthNotice className="mt-5" kind={notice.kind}>
-          {notice.message}
-        </AuthNotice>
+        <div
+          className="mt-5 focus:outline-none"
+          ref={noticeRef}
+          tabIndex={notice.focus ? -1 : undefined}
+        >
+          <AuthNotice kind={notice.kind}>{notice.message}</AuthNotice>
+        </div>
       ) : null}
 
       {!isSignUp ? (
@@ -347,6 +373,7 @@ export function CredentialsForm({
           id="auth-email"
           label="Email"
           onChange={(event) => setEmail(event.target.value)}
+          ref={emailRef}
           placeholder="name@example.com"
           required
           value={email}

@@ -39,6 +39,24 @@ test("sign-up with a taken email points to sign in", async ({ page, browser }) =
   await fresh.close();
 });
 
+test("using a different email after sign-up keeps the password", async ({ page }) => {
+  // This server doesn't require confirmation, so answer the way one that does would.
+  await page.route("**/api/auth/sign-up/email", (route) =>
+    route.fulfill({ json: { token: null, user: { id: "u1" } } }),
+  );
+  await page.goto("/sign-up");
+  await waitForAuthForm(page);
+  await page.getByLabel("Name").fill("Someone");
+  await page.getByLabel("Email").fill("typo@example.com");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeFocused();
+  await page.getByRole("button", { name: "Use a different email" }).click();
+  await expect(page.getByLabel("Email")).toBeFocused();
+  await expect(page.getByLabel("Email")).toHaveValue("typo@example.com");
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue(PASSWORD);
+});
+
 test("forgot password confirms without revealing whether the account exists", async ({ page }) => {
   await page.goto("/forgot-password");
   await page.getByLabel("Email").fill(uniqueEmail("forgot"));

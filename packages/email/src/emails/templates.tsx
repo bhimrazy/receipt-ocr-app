@@ -46,20 +46,55 @@ function contact(shared: Shared) {
       };
 }
 
+/** The confirmation link for a new address on an existing account (an email change). */
 const verification: EmailDefinition = {
   slots: ["url", "urlLabel", "expiry"],
   render(v, shared) {
-    const heading = "Confirm your email address";
-    const body = `Confirm this address to use it with your ${BRAND} account.`;
+    const heading = "Confirm your new email address";
+    const body = `Someone with a ${BRAND} account asked to move it to this address. Confirm below to sign in with this address from now on.`;
     const expiry = `This link expires in ${v.expiry}.`;
     const note =
-      "Didn't ask for this? Ignore this email. Nothing changes unless this link is used.";
+      "Didn't ask for this? Don't open the link. Ignore this email and nothing changes: no account uses this address.";
+    const reason = `You're receiving this because this address was entered as the new email of a ${BRAND} account.`;
+    return {
+      html: (
+        <Layout
+          shared={shared}
+          preheader={`Confirm this address for an existing ${BRAND} account.`}
+          heading={heading}
+          reason={reason}
+        >
+          <P>{body}</P>
+          <Action label="Confirm new address" url={v.url} urlLabel={v.urlLabel} expiry={expiry} />
+          <Note>{note}</Note>
+        </Layout>
+      ),
+      text: plainText(shared, {
+        heading,
+        body: [body],
+        action: { label: "Confirm new address", url: v.url, expiry },
+        note,
+        reason,
+      }),
+    };
+  },
+};
+
+const signUpConfirmation: EmailDefinition = {
+  slots: ["url", "urlLabel", "expiry"],
+  render(v, shared) {
+    const heading = "Confirm your email address";
+    const body =
+      "Open this link in the browser where you signed up. On another device, you'll choose a password first.";
+    const expiry = `This link expires in ${v.expiry}.`;
+    const note =
+      "Didn't sign up? Ignore this email. The account can't be used until someone confirms it from this inbox.";
     const reason = `You're receiving this because this address was used to create a ${BRAND} account.`;
     return {
       html: (
         <Layout
           shared={shared}
-          preheader={`One step left: confirm this address for your ${BRAND} account.`}
+          preheader="One step left to finish creating your account."
           heading={heading}
           reason={reason}
         >
@@ -72,6 +107,39 @@ const verification: EmailDefinition = {
         heading,
         body: [body],
         action: { label: "Confirm email address", url: v.url, expiry },
+        note,
+        reason,
+      }),
+    };
+  },
+};
+
+const accountExists: EmailDefinition = {
+  slots: ["url", "urlLabel"],
+  render(v, shared) {
+    const heading = "You already have an account";
+    const body =
+      "Someone, probably you, tried to create an account with this address. Nothing changed. Sign in the way you did before.";
+    const note =
+      'Never set a password, or forgot it? Choose "Forgot your password?" on the sign-in page. If this wasn\'t you, ignore this email.';
+    const reason = `You're receiving this because this address was used to sign up for ${BRAND}.`;
+    return {
+      html: (
+        <Layout
+          shared={shared}
+          preheader={`This address already has a ${BRAND} account.`}
+          heading={heading}
+          reason={reason}
+        >
+          <P>{body}</P>
+          <Action label="Sign in" url={v.url} urlLabel={v.urlLabel} />
+          <Note>{note}</Note>
+        </Layout>
+      ),
+      text: plainText(shared, {
+        heading,
+        body: [body],
+        action: { label: "Sign in", url: v.url },
         note,
         reason,
       }),
@@ -620,6 +688,8 @@ const contactReply: EmailDefinition = {
 
 export const definitions = {
   verification,
+  signUpConfirmation,
+  accountExists,
   passwordReset,
   invitation,
   supportMessage,

@@ -8,7 +8,8 @@ import { runtime } from "./runtime";
 /** Auth emails of one kind (reset, verification, ...) one address may receive per hour. */
 export const AUTH_EMAILS_PER_HOUR = 3;
 
-export type AuthEmailKind = "password-reset" | "verification" | "delete-account" | "change-email";
+export type AuthEmailKind =
+  "password-reset" | "verification" | "delete-account" | "change-email" | "account-exists";
 
 /**
  * Per-address cap for Better Auth's email hooks. Better Auth limits these
