@@ -74,6 +74,7 @@ import {
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
 import {
   accountExistsPath,
+  confirmedLink,
   isEmailChangeToken,
   proveSignUpBrowser,
   refuseUnconfirmedMove,
@@ -113,7 +114,7 @@ import { errorFields, logger } from "./log";
 import { mailer } from "./mailer";
 import { hashPassword, verifyPassword } from "./password";
 import { upgradePasswordHash } from "./password-upgrade";
-import { isEmailChangeVerification, queueWelcomeEmail, welcomeAtCreation } from "./welcome";
+import { queueWelcomeEmail, welcomeAtCreation } from "./welcome";
 import { runtime } from "./runtime";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
 import { signUpMethod, track } from "./telemetry/analytics";
@@ -515,8 +516,10 @@ export const auth = betterAuth({
     afterEmailVerification: async (user, request) => {
       // Verifying a changed address is not a new account. Nor is it a bootstrap: the account,
       // with its password and factors, was set up by whoever asked to move it to this address.
-      if (isEmailChangeVerification(request)) return;
-      await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
+      const link = confirmedLink(request);
+      if (link === "email-change") return;
+      // Only a link known to be a sign-up's grants the role.
+      if (link === "sign-up") await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
       await queueWelcomeEmail(user.id);
     },
   },

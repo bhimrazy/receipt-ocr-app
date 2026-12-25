@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   accountExistsPath,
   afterConfirmation,
+  confirmedLink,
   isEmailChangeToken,
   proveSignUpBrowser,
   refuseUnconfirmedMove,
@@ -242,6 +243,38 @@ describe("the sign-up proof after a confirmation link", () => {
     expect(await cleared(to("/sign-in"), token({ email: "other@example.com" }))).toBe(false);
     const change = token({ email: "owner@example.com", updateTo: "new@example.com" });
     expect(await cleared(to("/app"), change)).toBe(false);
+  });
+});
+
+describe("confirmedLink", () => {
+  const opened = (linkToken?: string) =>
+    new Request(
+      `https://app.example/api/auth/verify-email${linkToken === undefined ? "" : `?token=${linkToken}`}`,
+    );
+
+  it("tells a sign-up's link from an email change's", () => {
+    expect(confirmedLink(opened(token({ email: "a@example.com" })))).toBe("sign-up");
+    const change = token({ email: "a@example.com", updateTo: "b@example.com" });
+    expect(confirmedLink(opened(change))).toBe("email-change");
+  });
+
+  it("answers null for a token it can't read, or without a request", () => {
+    for (const request of [
+      undefined,
+      opened(),
+      opened("not-a-jwt"),
+      opened(`h.${Buffer.from("null").toString("base64url")}.s`),
+      opened(token({})),
+    ]) {
+      expect(confirmedLink(request)).toBeNull();
+    }
+  });
+
+  it("knows a sign-up finished on /confirm-email only once it was taken over", () => {
+    const claim = (tookOver: boolean) =>
+      confirmClaim.run({ password: "chosen-pass", tookOver }, () => confirmedLink(undefined));
+    expect(claim(true)).toBe("sign-up");
+    expect(claim(false)).toBeNull();
   });
 });
 

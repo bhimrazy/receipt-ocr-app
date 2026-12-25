@@ -211,6 +211,19 @@ export const isEmailChangeToken = (token: string): boolean =>
   Boolean(unverifiedClaims(token)?.updateTo);
 
 /**
+ * What the link Better Auth has just confirmed was for, in `afterEmailVerification`; null when that
+ * can't be read. Better Auth has checked the token's signature by then. The hook gets only the
+ * request, and the /confirm-email action has none: there, the claim says it took over a sign-up.
+ */
+export function confirmedLink(request: Request | undefined): "sign-up" | "email-change" | null {
+  if (confirmClaim.getStore()?.tookOver) return "sign-up";
+  const token = request ? new URL(request.url).searchParams.get("token") : null;
+  const claims = token ? unverifiedClaims(token) : null;
+  if (typeof claims?.email !== "string") return null;
+  return claims.updateTo ? "email-change" : "sign-up";
+}
+
+/**
  * In `hooks.before` for /verify-email, while confirmation is required: an unconfirmed account keeps
  * its address until it is confirmed (/change-email refuses it too), so its email-change link is
  * answered as one that can't be used.
