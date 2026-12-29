@@ -144,6 +144,33 @@ const logEntry = (outcome: string, errorKind: string | null) =>
 /** A pause (null `until`) or cooldown row that is in force now. */
 const inForce = sql`(c.paused or c.until is not null) and (c.until is null or c.until > now())`;
 
+/**
+ * How overdue a queued job is before a list's poll runs it. A drain sleeping through a backoff
+ * looks again every 5 s, so past this nobody is about to.
+ */
+export const STALLED_AFTER_MS = 30_000;
+const stalled = sql.raw(`interval '${STALLED_AFTER_MS / 1000} seconds'`);
+
+/** The longest-waiting receipt job in `where` that a claim would get now, or null. */
+async function firstDue(db: Queryable, where: SQL, ownerCap: number): Promise<string | null> {
+  const [row] = await db
+    .execute<{ id: string }>(
+      sql`select j.id from jobs j
+        where ${where} and j.kind like 'receipt.%'
+          and j.state in ('queued', 'running')
+          and ((j.state = 'queued' and j.run_at <= now())
+            or (j.state = 'running' and j.locked_until < now()))
+          and not exists (select 1 from job_controls c
+            where c.scope in ('queue', 'kind:' || j.kind) and ${inForce})
+          and (j.user_id is null or (select count(*) from jobs o
+            where o.user_id = j.user_id and o.state = 'running' and o.locked_until >= now()
+              and o.id <> j.id) < ${ownerCap})
+        order by j.run_at limit 1`,
+    )
+    .then((r) => r.rows);
+  return row?.id ?? null;
+}
+
 async function rows(db: Queryable, query: SQL): Promise<Job[]> {
   return (await db.execute<RawJob>(query).then((r) => r.rows)).map(toJob);
 }
@@ -219,6 +246,14 @@ export class JobQueue extends Context.Tag("@receipt-ocr/core/JobQueue")<
      */
     readonly dueReceiptJob: (
       receiptId: string,
+      ownerCap?: number,
+    ) => Effect.Effect<string | null, DbError>;
+    /**
+     * The same for a workspace: the job of its receipt that has waited longest past
+     * `STALLED_AFTER_MS`, so one a live drain is about to claim is left to it.
+     */
+    readonly stalledReceiptJob: (
+      organizationId: string,
       ownerCap?: number,
     ) => Effect.Effect<string | null, DbError>;
     /** Records that a tick serving these kinds ran now: their queued jobs stay live while they are drained. */
@@ -427,24 +462,18 @@ export class JobQueue extends Context.Tag("@receipt-ocr/core/JobQueue")<
         ).pipe(Effect.asVoid),
 
       dueReceiptJob: (receiptId, ownerCap = DEFAULT_OWNER_CAP) =>
-        use(async (db) => {
-          const [row] = await db
-            .execute<{ id: string }>(
-              sql`select j.id from jobs j
-            where j.receipt_id = ${receiptId} and j.kind like 'receipt.%'
-              and j.state in ('queued', 'running')
-              and ((j.state = 'queued' and j.run_at <= now())
-                or (j.state = 'running' and j.locked_until < now()))
-              and not exists (select 1 from job_controls c
-                where c.scope in ('queue', 'kind:' || j.kind) and ${inForce})
-              and (j.user_id is null or (select count(*) from jobs o
-                where o.user_id = j.user_id and o.state = 'running' and o.locked_until >= now()
-                  and o.id <> j.id) < ${ownerCap})
-            limit 1`,
-            )
-            .then((r) => r.rows);
-          return row?.id ?? null;
-        }),
+        use((db) => firstDue(db, sql`j.receipt_id = ${receiptId}`, ownerCap)),
+
+      stalledReceiptJob: (organizationId, ownerCap = DEFAULT_OWNER_CAP) =>
+        use((db) =>
+          firstDue(
+            db,
+            // `receipt_id is not null` leaves out the maintenance kinds named `receipt.*`.
+            sql`j.organization_id = ${organizationId} and j.receipt_id is not null
+              and (j.state = 'running' or j.run_at <= now() - ${stalled})`,
+            ownerCap,
+          ),
+        ),
 
       markTick: (kinds) =>
         kinds.length === 0

@@ -16,7 +16,7 @@ import type { WideEvent, WideEventFields } from "../telemetry/schema";
 
 /**
  * How often one process records, per kind, that it ticked: often enough for
- * the 5-minute orphan rule, rare enough not to be a hot write.
+ * the orphan rule (`STALE_AFTER_MS`), rare enough not to be a hot write.
  */
 const MARK_TICK_EVERY_MS = 30_000;
 const lastTickMark = new Map<string, number>();

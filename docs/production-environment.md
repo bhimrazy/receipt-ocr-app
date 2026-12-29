@@ -393,13 +393,12 @@ Add **both keys or neither** in each environment: with only one, the app refuses
 Receipts are read by jobs in the Postgres queue. The upload request runs its own job and its retries in `after()`, but
 a job that was cut off (deploy, crash, the function's time limit) or is waiting for a retry needs something to run it
 without anyone keeping a page open. That is `/api/jobs/drain`: one bounded pass over the queue (reaps expired leases,
-then runs due jobs, claiming only in the first 5 s of a 55 s budget so a job at its 50 s OCR deadline still finishes
-within the 60 s limit). The cap is 10 jobs a call, but a receipt job can take up to 50 s, so a busy minute runs only a
-few; the rest wait for the next call. It never sleeps for a retry's backoff; that job waits for the next
+then runs due jobs, three at once, claiming for the first 230 s of a 290 s budget so a job at its 50 s OCR deadline
+still finishes within the route's 300 s limit, Vercel's maximum on Hobby). It never sleeps for a retry's backoff; that job waits for the next
 call. Any number of callers at once is safe: jobs are claimed with `FOR UPDATE SKIP LOCKED`.
 
-It is protected by `CRON_SECRET` (`Authorization: Bearer <secret>`). With no secret set it answers `503` and runs
-nothing; a wrong or missing one gets `401`. `GET` and `POST` do the same.
+It is protected by `CRON_SECRET` (`Authorization: Bearer <secret>`). With no secret set, or a wrong or missing
+one in the request, it answers `401` and runs nothing. `GET` and `POST` do the same.
 
 Two triggers call it:
 
@@ -465,8 +464,8 @@ select created, status_code, left(content, 200) as body, error_msg
 from net._http_response order by created desc limit 10;
 ```
 
-Expect `status_code` 200 and a body like `{"claimed":0,...}`. `401` means the Vault secret differs from Vercel's, or
-`CRON_SECRET` isn't set on Vercel (an unset secret logs the `jobs.drain_unconfigured` notice; a wrong one logs a sampled `outcome: unauthorized`). A pg_net timeout on a call that ran close to 60 s can still be a successful drain. `cron.job_run_details` only says the
+Expect `status_code` 200 and a body like `{"claimed":0,...}`, or 202 and `{"running":true}` when the pass was still working after 45 s (it goes on without the caller, so `timeout_milliseconds` can stay at 60000). `401` means the Vault secret differs from Vercel's, or
+`CRON_SECRET` isn't set on Vercel (an unset secret logs the `jobs.drain_unconfigured` notice; a wrong one logs a sampled `outcome: unauthorized`). `cron.job_run_details` only says the
 request was sent; the response is in `net._http_response`.
 
 **Stop it** (pause, or if something goes wrong):

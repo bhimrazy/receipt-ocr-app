@@ -10,26 +10,25 @@ import {
   tick,
   type WideEventFields,
 } from "@receipt-ocr/core";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { runtime } from "./runtime";
 
 /**
- * In-process job execution, until a worker and a drain route exist: the
- * upload and retry routes run the queue themselves, in the request or in
- * `after()`. The job row is durable either way, so work cut short by a
- * deploy, a crash or the function's time limit is picked up by the next
- * request that runs the queue.
+ * In-process job execution: the upload and retry routes run the queue in the
+ * request or in `after()`, and a cron calls the drain route. The job row is
+ * durable either way, so work cut short by a deploy, a crash or the function's
+ * time limit is picked up by the next drain, or by a poll that finds it.
  *
  * The runner writes the events: one `job.attempt` per attempt and a
  * `job.tick` summary per drain. `context` (the request id and the trigger)
  * is copied onto them, so a request's jobs can be found by its id.
  */
 
-/** Matches the routes' `maxDuration`, less room to log and return. */
+/** The routes' `maxDuration` (300 s), less room to log and return. `tests/lib/jobs.test.ts` ties these limits together. */
 export const ROUTE_BUDGET_MS = 290_000;
 
-/** A claimed receipt job needs at most the OCR deadline (50 s) plus its writes. */
-const STOP_CLAIMING_BEFORE_MS = 60_000;
+/** A claimed receipt job needs at most the OCR deadline (50 s) plus its reads and writes. */
+export const STOP_CLAIMING_BEFORE_MS = 60_000;
 
 /** Long enough for a receipt's own backoffs (about 10 s, 20 s, 40 s); later retries wait for the next run. */
 const MAX_WAIT_MS = 90_000;
@@ -88,39 +87,35 @@ export async function kickJob(jobId: string, context: WideEventFields): Promise<
   await runtime.runPromise(runJobNow(jobId, context));
 }
 
-/**
- * The drain route's limits, for `maxDuration = 60` (Hobby). A claimed receipt
- * job needs up to the OCR deadline (50 s) plus its writes, so claiming closes
- * 50 s before the budget ends; slots run side by side so that short window
- * still starts a few jobs. The rest wait for the next call.
- */
-export const DRAIN_BUDGET_MS = 55_000;
-const DRAIN_STOP_CLAIMING_BEFORE_MS = 50_000;
-export const DRAIN_MAX_JOBS = 10;
-const DRAIN_CONCURRENCY = 3;
+/** A safety cap on one pass; time ends it first, at about 5 to 10 s a receipt. */
+export const DRAIN_MAX_JOBS = 100;
+/** Slots per pass. Each uses one database connection, briefly two with its heartbeat, of the pool's 10. */
+export const DRAIN_CONCURRENCY = 3;
 
 /**
  * One bounded pass over the queue for the cron route; never sleeps for backoff. The cron is the
  * only clock the app has, so it also queues the daily jobs (maintenance, backup check, OCR model
- * check) and, once per deploy, the review-reasons recheck and the file-size backfill first.
+ * check) and, once per deploy, the review-reasons recheck and the file-size backfill first; their
+ * time comes out of the budget.
  */
 export const drainQueue = (context: WideEventFields) =>
-  Effect.zipRight(
-    Effect.all([
+  Effect.gen(function* () {
+    const deadline = (yield* Clock.currentTimeMillis) + ROUTE_BUDGET_MS;
+    yield* Effect.all([
       scheduleMaintenance(),
       scheduleBackupCheck(),
       scheduleOcrModelCheck(),
       scheduleRecheck(),
       scheduleFileSizeBackfill(),
-    ]),
-    drainOnce({
+    ]);
+    return yield* drainOnce({
       worker: workerId(),
       registry: JOB_REGISTRY,
       trigger: "drain",
-      budgetMs: DRAIN_BUDGET_MS,
-      stopClaimingBeforeMs: DRAIN_STOP_CLAIMING_BEFORE_MS,
+      budgetMs: deadline - (yield* Clock.currentTimeMillis),
+      stopClaimingBeforeMs: STOP_CLAIMING_BEFORE_MS,
       maxJobs: DRAIN_MAX_JOBS,
       concurrency: DRAIN_CONCURRENCY,
       context,
-    }),
-  );
+    });
+  });
