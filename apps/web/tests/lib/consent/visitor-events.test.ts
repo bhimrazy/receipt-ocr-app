@@ -75,8 +75,12 @@ describe("what an event carries", () => {
       $session_entry_utm_source: "newsletter",
       utm_source: "newsletter",
       utm_term: null,
-      $web_vitals_LCP_event: { name: "LCP", value: 1200, $current_url: `${origin}/pricing?q=1` },
-      $referrer_app: "android-app://com.example.mail/?id=1",
+      $web_vitals_LCP_event: {
+        name: "LCP",
+        value: 1200,
+        $current_url: `${origin}/pricing?q=1`,
+        attribution: { target: "h1.title" },
+      },
     });
     expect(properties).toMatchObject({
       $current_url: `${origin}/pricing`,
@@ -88,7 +92,7 @@ describe("what an event carries", () => {
       utm_source: "newsletter",
       $web_vitals_LCP_event: { name: "LCP", value: 1200, $current_url: `${origin}/pricing` },
     });
-    expect(JSON.stringify(properties)).not.toMatch(/[?#]/);
+    expect(JSON.stringify(properties)).not.toMatch(/[?#]|attribution/);
     expect(properties).not.toHaveProperty("utm_term");
   });
 
@@ -108,17 +112,33 @@ describe("what an event carries", () => {
     expect(Object.keys(result).sort()).toEqual(["event", "properties", "timestamp", "uuid"]);
   });
 
-  it("keeps a public previous page", () => {
-    expect(sent({ $prev_pageview_pathname: "/" }).properties.$prev_pageview_pathname).toBe("/");
+  it("sends time and scrolling only for a public previous page", () => {
+    const visit = { $prev_pageview_id: "p1", $prev_pageview_duration: 42 };
+    const scroll = { $prev_pageview_max_scroll_percentage: 0.8 };
+    const from = (pathname?: string) => {
+      const { properties } = sent({ ...visit, ...scroll, $prev_pageview_pathname: pathname });
+      return Object.fromEntries(
+        Object.entries(properties).filter(([key]) => key.startsWith("$prev_pageview_")),
+      );
+    };
+    expect(from("/")).toEqual({ ...visit, ...scroll, $prev_pageview_pathname: "/" });
+    expect(from("/app/receipts/r1")).toEqual({});
+    expect(from(undefined)).toEqual({});
   });
 
-  it("drops ad click ids, search terms and anything PostHog didn't add", () => {
+  it("drops ad click ids, search terms and any property that isn't listed", () => {
     const { properties } = sent({
       gclid: "g1",
       fbclid: "f1",
       $session_entry_gclid: "g1",
       ph_keyword: "ada lovelace receipts",
       note: "x",
+      $page_title: "Cafe Merchant",
+      $el_label: "typed",
+      $fbc: "f1",
+      $prev_pageview_title: "Cafe Merchant",
+      $session_entry_title: "Cafe Merchant",
+      $input_value: "typed",
     });
     expect(Object.keys(properties).sort()).toEqual([
       "$current_url",

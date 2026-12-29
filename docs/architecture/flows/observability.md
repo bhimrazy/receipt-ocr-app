@@ -232,8 +232,11 @@ returning-visitor cookie are in [web.md](../web.md#consent-and-analytics).
   CSP header and the policy pages are built then too. The Docker image is built without them, so it never loads this.
 - **One filter for every event** ([`visitor-events.ts`](../../../apps/web/lib/consent/visitor-events.ts), the library's
   `before_send`): only `$pageview`, `$pageleave`, `$autocapture`, `$rageclick` and `$web_vitals`, only while a public
-  page is open and allowed; `/receipt-to-csv` sends page views and leaves only. Events go out one at a time, so
-  nothing waits in a queue when someone objects.
+  page is open and allowed; `/receipt-to-csv` sends page views and leaves only. Properties are an allowlist too
+  (`SENT_PROPERTIES`), so a name that a library update adds is dropped until it is listed, and the e2e tests fail on a
+  sent name outside it. Events go out one at a time, so nothing waits in a queue when someone objects.
+- **Consent per event.** The filter reads the `consent` cookie each time, so a choice made in another window applies to
+  the next event. The store also re-reads it on `focus`, `pageshow` and `visibilitychange`.
 - **No link to accounts.** No `identify()`, no person profile, and the server's events use the user id, not this one.
 
 | Sent from the browser                        | Source                  | Personal data                                                                          |
@@ -244,10 +247,12 @@ returning-visitor cookie are in [web.md](../web.md#consent-and-analytics).
 | Clicked element: tag, class, text, link      | Autocapture             | No: never in forms, dialogs or the pricing question, and no typed values               |
 | Visitor, device, session and window ids      | Random, made in browser | A pseudonymous id: per page load, or up to 6 months with the returning-visitor cookie  |
 | Browser, OS, screen size, language, timezone | `navigator`             | Device details                                                                         |
+| Time on page and scroll depth                | `$prev_pageview_*`      | No: dropped when the page before wasn't a public one                                   |
 | Loading times                                | `web-vitals`            | No                                                                                     |
 | IP address                                   | The connection          | Yes: PostHog derives the location, then discards it (project setting)                  |
 
-The page title is never sent: just after leaving the app it can still name a merchant.
+The page title is never sent: just after leaving the app it can still name a merchant. The library's diagnostics
+(`$sdk_*`, `$config_defaults`, rate-limit and retry counters) are left out too.
 
 ## Readiness
 

@@ -8,8 +8,8 @@ const USE_EVENTS = new Set(["$autocapture", "$rageclick", "$web_vitals"]);
 const PAGE_EVENTS_ONLY = new Set(["/receipt-to-csv"]);
 
 /**
- * Every browser event passes through here before PostHog sees it. A closed set of events, only
- * while a public page is open, with every address cut to its path. The library stays on the page
+ * Every browser event passes through here before PostHog sees it. A closed set of events and
+ * properties, only while a public page is open, with every address cut to its path. The library stays on the page
  * after a client navigation into /app, so an event can fire there, or on the way back out, holding
  * an app address or title. Null drops the event.
  */
@@ -25,9 +25,13 @@ export function filterVisitorEvent(
     PAGE_EVENTS_ONLY.has(here.pathname) || PAGE_EVENTS_ONLY.has(pathOf(url, here.origin));
   if (!PAGE_EVENTS.has(event.event) && (pageOnly || !USE_EVENTS.has(event.event))) return null;
 
+  const { $prev_pageview_pathname: previous } = event.properties;
+  const previousIsPublic = typeof previous === "string" && isAnalyticsPath(previous);
   const properties: CaptureResult["properties"] = {};
   for (const [key, value] of Object.entries(event.properties)) {
-    if (!keepProperty(key)) continue;
+    if (!SENT_PROPERTIES.has(key)) continue;
+    // Time and scroll depth would describe the receipt page someone just left.
+    if (key.startsWith("$prev_pageview_") && !previousIsPublic) continue;
     const clean = cleanValue(key, value, here.origin);
     if (clean !== undefined) properties[key] = clean;
   }
@@ -35,23 +39,48 @@ export function filterVisitorEvent(
   return { uuid: event.uuid, event: event.event, properties, timestamp: event.timestamp };
 }
 
-const SESSION_ENTRY = "$session_entry_";
+const CAMPAIGN = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
+const VITALS = ["CLS", "FCP", "INP", "LCP"];
 
 /**
- * PostHog's own properties start with "$". The rest are dropped but for the campaign tags: the
- * page title (it can still be the receipt page's just after leaving the app), ad click ids and
- * search terms.
+ * Every property that may be sent. PostHog adds more, and an update can add others, so a name that
+ * isn't here is dropped: the page title (it can still be the receipt page's just after leaving the
+ * app), ad click ids, search terms, $elements (it repeats $elements_chain, which is cleaned) and
+ * the library's own diagnostics.
  */
-function keepProperty(key: string): boolean {
-  if (key.startsWith(SESSION_ENTRY)) {
-    return /^(url|host|pathname|referrer|referring_domain|utm_\w+)$/.test(
-      key.slice(SESSION_ENTRY.length),
-    );
-  }
-  // $elements repeats $elements_chain, which is what gets cleaned.
-  if (/^\$(set|set_once|unset|elements|title)$|^\$initial_/.test(key)) return false;
-  return key.startsWith("$") || /^(token|distinct_id|utm_\w+)$/.test(key);
-}
+export const SENT_PROPERTIES: ReadonlySet<string> = new Set([
+  "token",
+  "distinct_id",
+  ...["$device_id", "$session_id", "$window_id", "$pageview_id", "$insert_id", "$time"],
+  ...["$is_identified", "$process_person_profile", "$lib", "$lib_version"],
+  // Page and where the visit came from.
+  ...["$current_url", "$host", "$pathname", "$referrer", "$referring_domain", "$search_engine"],
+  ...CAMPAIGN,
+  ...["url", "host", "pathname", "referrer", "referring_domain", ...CAMPAIGN].map(
+    (name) => `$session_entry_${name}`,
+  ),
+  // Browser and device.
+  ...["$browser", "$browser_version", "$browser_language", "$browser_language_prefix"],
+  ...["$os", "$os_version", "$device", "$device_type", "$raw_user_agent"],
+  ...["$webview_app", "$webview_app_version", "$timezone", "$timezone_offset"],
+  ...["$screen_height", "$screen_width", "$viewport_height", "$viewport_width"],
+  // The page before, or on a leave the page itself: time and scrolling.
+  ...["id", "pathname", "duration"].map((name) => `$prev_pageview_${name}`),
+  ...["last", "max"].flatMap((edge) =>
+    ["scroll", "scroll_percentage", "content", "content_percentage"].map(
+      (name) => `$prev_pageview_${edge}_${name}`,
+    ),
+  ),
+  // Clicks.
+  ...["$event_type", "$ce_version", "$el_text", "$elements_chain", "$external_click_url"],
+  ...VITALS.flatMap((name) => [`$web_vitals_${name}_value`, `$web_vitals_${name}_event`]),
+]);
+
+/** The same, inside a `$web_vitals_*_event`. */
+export const SENT_VITAL_PROPERTIES: ReadonlySet<string> = new Set([
+  ...["name", "value", "delta", "rating", "id", "navigationType", "timestamp"],
+  ...["$current_url", "$session_id", "$window_id"],
+]);
 
 function cleanValue(key: string, value: unknown, origin: string): unknown {
   if (value === null || value === undefined) return undefined;
@@ -60,12 +89,11 @@ function cleanValue(key: string, value: unknown, origin: string): unknown {
     if (key.endsWith("pathname")) return isAnalyticsPath(value) ? value : undefined;
     return HAS_SCHEME.test(value) ? cleanUrl(value, origin) : value;
   }
-  if (Array.isArray(value)) {
-    return value.map((item) => cleanValue(key, item, origin)).filter((item) => item !== undefined);
-  }
+  // Only a web vital is an object.
   if (typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value)
+        .filter(([name]) => SENT_VITAL_PROPERTIES.has(name))
         .map(([name, item]) => [name, cleanValue(name, item, origin)] as const)
         .filter(([, item]) => item !== undefined),
     );
