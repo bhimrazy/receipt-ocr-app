@@ -33,8 +33,9 @@ export type DateEvidence = {
   /** Every printed date; absent when the extraction carries only `modelReading`. */
   dates?: readonly PrintedDate[] | null;
   /**
-   * The model's own AD reading, `YYYY-MM-DD`: a tie-break for day/month order when `dates` is given, and the whole
-   * evidence before v3 (no `dates`). With `dates` given and no transaction date in it, it is ignored.
+   * The model's own AD reading, `YYYY-MM-DD`. With `dates` given it breaks ties between readings of the printed text
+   * and stands in, flagged, for a printed date no rule can read; with no transaction date in `dates` it is ignored.
+   * Before v3 (no `dates`) it is the whole evidence.
    */
   modelReading?: string | null;
   /** The UTC day the receipt was uploaded, `YYYY-MM-DD`. A date may be at most a day after it. */
@@ -45,9 +46,9 @@ export type DateEvidence = {
 };
 
 export type ResolvedDate = {
-  /** The AD day, `YYYY-MM-DD`, or null when nothing printed is a plausible date. */
+  /** The AD day, `YYYY-MM-DD`, or null when there is no plausible date. */
   date: string | null;
-  /** Null when no date was read, or when only the model's AD reading (no printed text) was available. */
+  /** Null when no date was read, or when the date is the model's AD reading (no printed text, or none we can read). */
   calendar: ReceiptCalendar | null;
   reasons: DateReason[];
 };
@@ -59,27 +60,46 @@ const OLD_AFTER_YEARS = 3;
 const MAX_DAY_SHIFT = 31;
 
 type Calendar = "ad" | "bs";
-type Reading = { iso: string; calendar: Calendar };
+/** Which part of an all-digit AD date comes first; `ymd` with a two-digit year is `26.12.05`. */
+type Order = "dmy" | "mdy" | "ymd";
+type Reading = { iso: string; calendar: Calendar; order?: Order; shortYear?: boolean };
 
-const ENGLISH_MONTHS: Record<string, number> = {};
-for (const [index, name] of [
-  "january",
-  "february",
-  "march",
-  "april",
-  "may",
-  "june",
-  "july",
-  "august",
-  "september",
-  "october",
-  "november",
-  "december",
-].entries()) {
-  ENGLISH_MONTHS[name] = index + 1;
-  ENGLISH_MONTHS[name.slice(0, 3)] = index + 1;
+/**
+ * The normal order of an all-digit date where a currency is used, or null where receipts mix them. Any other
+ * currency is day first. Sources and the reason for each: docs/architecture/dates.md#day-and-month-order.
+ */
+const CURRENCY_ORDER = new Map<string, Order | null>([
+  ...["USD", "PHP"].map((code) => [code, "mdy"] as const),
+  ...["CNY", "HUF", "JPY", "KPW", "KRW", "MNT", "SEK", "TWD"].map((code) => [code, "ymd"] as const),
+  ...["AFN", "BTN", "CAD", "IRR", "KYD", "LKR", "NPR", "PAB", "ZAR"].map(
+    (code) => [code, null] as const,
+  ),
+]);
+
+function currencyOrder(currency: string | null): Order | null {
+  if (!currency) return null;
+  const order = CURRENCY_ORDER.get(currency);
+  return order === undefined ? "dmy" : order;
 }
-ENGLISH_MONTHS.sept = 9;
+
+/**
+ * AD month names and abbreviations in English, French, German, Spanish, Portuguese, Italian, Dutch and Indonesian,
+ * by month number, without accents. `jui` is left out: it could be the French juin or juillet.
+ */
+const AD_MONTH_SPELLINGS: readonly string[] = [
+  "january jan janvier janv januar janner enero ene janeiro gennaio gen januari",
+  "february feb fevrier fevr fev februar febrero fevereiro febbraio februari pebruari",
+  "march mar mars marz maerz mrz marzo marco maart mrt maret",
+  "april apr avril avr abril abr aprile",
+  "may mai mayo maio maggio mag mei",
+  "june jun juin juni junio junho giugno giu",
+  "july jul juillet juil juli julio julho luglio lug",
+  "august aug aout agosto ago augustus agustus agu agt",
+  "september sep sept septembre septiembre setiembre setembro set settembre",
+  "october oct octobre oktober okt octubre outubro out ottobre ott",
+  "november nov novembre noviembre novembro nopember nop",
+  "december dec decembre dezember dez diciembre dic dezembro dicembre desember des",
+];
 
 /** Romanised and Devanagari spellings seen on receipts and in Nepali sources, by month number. */
 const BS_MONTH_SPELLINGS: readonly string[][] = [
@@ -96,15 +116,24 @@ const BS_MONTH_SPELLINGS: readonly string[][] = [
   ["falgun", "fagun", "phalgun", "phagun", "फागुन", "फाल्गुन"],
   ["chaitra", "chait", "चैत", "चैत्र"],
 ];
-const BS_MONTHS: Record<string, number> = {};
-BS_MONTH_SPELLINGS.forEach((spellings, index) => {
-  for (const spelling of spellings) BS_MONTHS[spelling] = index + 1;
-});
+
+const monthNumbers = (months: readonly (readonly string[])[]) =>
+  new Map(months.flatMap((names, index) => names.map((name) => [name, index + 1] as const)));
+const AD_MONTHS = monthNumbers(AD_MONTH_SPELLINGS.map((names) => names.split(" ")));
+const BS_MONTHS = monthNumbers(BS_MONTH_SPELLINGS);
 
 const BS_LABELS = new Set(["miti", "मिति", "विसं", "बिसं", "विस", "बिस", "bs", "nepali"]);
 const AD_LABELS = new Set(["ad", "ईसं", "ईस", "english", "gregorian"]);
 
-const normalise = (text: string) => asciiDigits(text.normalize("NFKC").toLowerCase());
+/** Lower case with ASCII digits and no Latin accents; Devanagari vowel signs, also combining marks, stay. */
+const normalise = (text: string) =>
+  asciiDigits(
+    text
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .normalize("NFKC")
+      .toLowerCase(),
+  );
 /** Latin or Devanagari words (digits excluded); dots dropped first so `B.S.` and `वि.सं.` read as one word. */
 const words = (text: string) =>
   normalise(text)
@@ -127,6 +156,17 @@ function fullYear(digits: string): number | null {
   return null;
 }
 
+/** Thai Buddhist years run 543 ahead of AD: 2569 is 2026. */
+const isBuddhistYear = (year: number) => year >= 2543 && year < 2643;
+
+/** `fullYear`, with a Buddhist year (`2569`, or `69`) as its AD year on a bill in baht. */
+function printedYear(digits: string, currency: string | null): number | null {
+  const year = fullYear(digits);
+  if (year === null || currency !== "THB") return year;
+  if (isBuddhistYear(year)) return year - 543;
+  return digits.length === 2 && year >= 2043 ? year - 43 : year;
+}
+
 /**
  * The fiscal year a token like `2081/82`, `081/82` or `80/81` names (the second part is the first plus one), as its
  * BS start year. Two-part tokens only, so a date's `05/06/2024` never matches.
@@ -146,17 +186,26 @@ const isFiscalYearOnly = (text: string) =>
   /^\D*\d{2,4}\s*\/\s*\d{2,3}\D*$/.test(normalise(text)) && fiscalYears(text).length > 0;
 
 type Bounds = { earliest: string; latest: string };
+/** What reading one printed date needs from the rest of the receipt; `model` is null unless in bounds. */
+type Context = { bounds: Bounds; currency: string | null; model: string | null };
 
-function adReading(year: number, month: number, day: number, bounds: Bounds): Reading | null {
+const inBounds = (iso: string, bounds: Bounds) =>
+  isoToDayNumber(iso) !== null && iso >= bounds.earliest && iso <= bounds.latest;
+
+function adReading(
+  year: number,
+  month: number,
+  day: number,
+  bounds: Bounds,
+  printed: Pick<Reading, "order" | "shortYear"> = {},
+): Reading | null {
   const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  if (isoToDayNumber(iso) === null || iso < bounds.earliest || iso > bounds.latest) return null;
-  return { iso, calendar: "ad" };
+  return inBounds(iso, bounds) ? { iso, calendar: "ad", ...printed } : null;
 }
 
 function bsReading(year: number, month: number, day: number, bounds: Bounds): Reading | null {
   const iso = bsToAd({ year, month, day });
-  if (iso === null || iso < bounds.earliest || iso > bounds.latest) return null;
-  return { iso, calendar: "bs" };
+  return iso !== null && inBounds(iso, bounds) ? { iso, calendar: "bs" } : null;
 }
 
 type Parsed = {
@@ -169,50 +218,89 @@ type Parsed = {
 
 const valid = (readings: (Reading | null)[]) => readings.filter((r): r is Reading => r !== null);
 
+/** The month an AD date names, if it names one that is not a weekday or part of an all-digit date. */
+function namedAdMonth(text: string, numbers: readonly string[]): number | undefined {
+  // `mar. 05/12/2026`: a word before a complete all-digit date is a weekday (martes, mardi, martedi) or a label.
+  if (/^\D*\d{1,4}\s*[/\-.]\s*\d{1,2}\s*[/\-.]\s*\d{1,4}(?!\d)/.test(text)) return undefined;
+  const names = words(text).filter((word) => AD_MONTHS.has(word));
+  const other = names.find((name) => AD_MONTHS.get(name) !== 3);
+  // `mar. 5 mai 2026` is a Tuesday in May. With more numbers it could be a range (`Mar 1 - Apr 5 2026`).
+  if (names[0] === "mar" && other) return numbers.length === 2 ? AD_MONTHS.get(other) : undefined;
+  return names[0] === undefined ? undefined : AD_MONTHS.get(names[0]);
+}
+
 /**
- * Every plausible reading of one printed date, preferred first. The year settles the calendar: within the bounds an
- * AD year (2000 to the upload year) and a BS year (2056 on) can't overlap. Year-first is YMD; year-last is DMY or
- * MDY in AD and DMY in BS (no BS receipt we have prints MDY). A month name settles its calendar and the order.
+ * Every plausible reading of one printed date. The year settles the calendar: within the bounds an AD year (2000 to
+ * the upload year) and a BS year (2056 on) can't overlap. Year-first is YMD; year-last is DMY or MDY in AD and DMY
+ * in BS (no BS receipt we have prints MDY). A month name settles its calendar and the order.
  */
-function parsePrinted(text: string, label: string | null | undefined, bounds: Bounds): Parsed {
-  // Times (10:30, 10:30:15 pm) go first, so their digits are never read as a day or a year.
-  const normalised = normalise(text).replace(/\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?/g, " ");
-  const named = words(text);
-  const bsMonth = named.map((word) => BS_MONTHS[word]).find((month) => month !== undefined);
-  const adMonth = named.map((word) => ENGLISH_MONTHS[word]).find((month) => month !== undefined);
+function parsePrinted(text: string, label: string | null | undefined, context: Context): Parsed {
+  const { bounds, currency, model } = context;
+  // Times (10:30, 10:30:15 pm, 14h30) go first, so their digits are never read as a day or a year.
+  const normalised = normalise(text)
+    .replace(/\d{1,2}[:h]\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?/g, " ")
+    // Reiwa 8 is 2026. Receipts from earlier Japanese eras are at least seven years old.
+    .replace(/令和\s*(\d{1,2})(?=\s*年)/g, (_, year: string) => String(2018 + Number(year)));
+  const numbers = normalised.match(/\d+/g) ?? [];
+  const bsMonth = words(text)
+    .map((word) => BS_MONTHS.get(word))
+    .find((month) => month !== undefined);
+  const adMonth = namedAdMonth(normalised, numbers);
   let readings: Reading[] = [];
   let year: number | null = null;
 
   if (bsMonth !== undefined || adMonth !== undefined) {
-    const numbers = normalised.match(/\d+/g) ?? [];
-    const yearToken =
-      numbers.find((n) => n.length >= 3) ?? (numbers.length >= 2 ? numbers.at(-1) : undefined);
-    const dayToken = numbers.find((n) => n !== yearToken && n.length <= 2);
-    year = yearToken ? fullYear(yearToken) : null;
+    const longAt = numbers.findIndex((n) => n.length >= 3);
+    const yearAt = longAt >= 0 ? longAt : 1;
+    const yearToken = numbers[yearAt];
+    const dayToken = numbers.find((n, index) => index !== yearAt && n.length <= 2);
+    year = yearToken ? printedYear(yearToken, currency) : null;
     if (year !== null && dayToken && (bsMonth === undefined) !== (adMonth === undefined)) {
       readings = valid([
         bsMonth !== undefined
           ? bsReading(year, bsMonth, Number(dayToken), bounds)
-          : adReading(year, adMonth!, Number(dayToken), bounds),
+          : adReading(year, adMonth!, Number(dayToken), bounds, {
+              shortYear: yearToken!.length < 4,
+            }),
       ]);
     }
   } else {
-    const match = /(?<!\d)(\d{1,4})\s*[/\-.\s]\s*(\d{1,2})\s*[/\-.\s]\s*(\d{1,4})(?!\d)/.exec(
+    const eastAsian = /(?<!\d)(\d{2,4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})(?!\d)/.exec(
       normalised,
     );
+    const match =
+      eastAsian ??
+      /(?<!\d)(\d{1,4})\s*[/\-.\s]\s*(\d{1,2})\s*[/\-.\s]\s*(\d{1,4})(?!\d)/.exec(normalised) ??
+      /(?<!\d)(20[0-4]\d)(\d{2})(\d{2})(?!\d)/.exec(normalised);
     if (match) {
       const [a, b, c] = [match[1]!, match[2]!, match[3]!];
       const [na, nb, nc] = [Number(a), Number(b), Number(c)];
-      year = fullYear(a.length >= 3 ? a : c);
-      if (year !== null) {
-        readings =
-          a.length >= 3
-            ? valid([adReading(year, nb, nc, bounds), bsReading(year, nb, nc, bounds)])
-            : valid([
-                adReading(year, nb, na, bounds),
-                adReading(year, na, nb, bounds),
+      const yearFirst = eastAsian !== null || a.length >= 3;
+      const yearToken = yearFirst ? a : c;
+      const shortYear = yearToken.length < 4;
+      year = printedYear(yearToken, currency);
+      if (yearFirst) {
+        if (year !== null)
+          readings = valid([
+            adReading(year, nb, nc, bounds, { shortYear }),
+            bsReading(year, nb, nc, bounds),
+          ]);
+      } else {
+        // `26.12.05` is year first where that is normal, or when the model read it so.
+        const ymd =
+          a.length === 2 && c.length <= 2
+            ? adReading(2000 + na, nb, nc, bounds, { order: "ymd", shortYear })
+            : null;
+        readings = valid([
+          ...(year === null
+            ? []
+            : [
+                adReading(year, nb, na, bounds, { order: "dmy", shortYear }),
+                adReading(year, na, nb, bounds, { order: "mdy", shortYear }),
                 bsReading(year, nb, na, bounds),
-              ]);
+              ]),
+          ymd && (currencyOrder(currency) === "ymd" || ymd.iso === model) ? ymd : null,
+        ]);
       }
     }
   }
@@ -224,7 +312,7 @@ function parsePrinted(text: string, label: string | null | undefined, bounds: Bo
       ? "bs"
       : adMonth !== undefined
         ? "ad"
-        : year !== null && year >= BS_FIRST_YEAR
+        : year !== null && year >= BS_FIRST_YEAR && !isBuddhistYear(year)
           ? "bs"
           : null;
   // A label outranks an AD-looking year: a Miti whose year was misread still claims BS.
@@ -237,9 +325,14 @@ function parsePrinted(text: string, label: string | null | undefined, bounds: Bo
   };
 }
 
-/** Of several AD readings, the model's if it is one of them, else the first (day first). */
-const pick = (readings: Reading[], modelReading: string | null | undefined) =>
-  readings.find((r) => r.iso === modelReading?.trim()) ?? readings[0]!;
+/** Whether a printed date no rule could read may be a BS one, which the model must not be trusted to convert. */
+const mayBeBs = (date: PrintedDate, claimed: Calendar | null, currency: string | null) =>
+  claimed === "bs" ||
+  date.calendar === "bikram-sambat" ||
+  (normalise(date.text).match(/\d+/g) ?? []).some((digits) => {
+    const year = printedYear(digits.length === 8 ? digits.slice(0, 4) : digits, currency);
+    return year !== null && year >= BS_FIRST_YEAR && year <= BS_LAST_YEAR;
+  });
 
 function shiftYears(iso: string, years: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -255,6 +348,11 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
   const latestDay = isoToDayNumber(evidence.uploadDay);
   if (latestDay === null) throw new Error("uploadDay must be YYYY-MM-DD");
   const bounds = { earliest: EARLIEST, latest: dayNumberToIso(latestDay + 1) };
+  const oldBefore = shiftYears(evidence.uploadDay, -OLD_AFTER_YEARS);
+  const currency = evidence.currency?.trim().toUpperCase() || null;
+  const reading = evidence.modelReading?.trim() ?? "";
+  const model = inBounds(reading, bounds) ? reading : null;
+  const context = { bounds, currency, model };
 
   const fiscal = [
     ...new Set(
@@ -266,14 +364,14 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
   const printed = (evidence.dates ?? []).filter(
     (d) => d.role !== "other" && typeof d.text === "string" && !isFiscalYearOnly(d.text),
   );
-  // From v3 on, `dates` is always sent and the model's reading only breaks ties between printed readings. A reading
-  // with no printed date behind it is a guess (the prompt gives today's date), so it is no date.
+  // From v3 on, `dates` is always sent and printed text decides. A model reading with no printed date behind it is a
+  // guess (the prompt gives today's date), so it is no date.
   const fromModel = evidence.dates == null;
   const parsed = fromModel
-    ? evidence.modelReading?.trim()
-      ? [parsePrinted(evidence.modelReading, null, bounds)]
+    ? reading
+      ? [parsePrinted(reading, null, context)]
       : []
-    : printed.map((d) => parsePrinted(d.text, d.label, bounds));
+    : printed.map((d) => parsePrinted(d.text, d.label, context));
   if (parsed.length === 0) return { date: null, calendar: null, reasons: [] };
 
   const reasons = new Set<DateReason>();
@@ -287,13 +385,25 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
   const invalid = (calendar: Calendar) =>
     parsed.some((p) => p.readings.length === 0 && p.claimed === calendar);
   const invalidBs = invalid("bs");
+  const unread = ad.length === 0 && bs.length === 0;
 
   let chosen: string;
-  if (ad.length === 0 && bs.length === 0) {
-    return { date: null, calendar: null, reasons: ["date_implausible"] };
+  if (unread) {
+    if (model === null || printed.some((d, i) => mayBeBs(d, parsed[i]!.claimed, currency)))
+      return { date: null, calendar: null, reasons: ["date_implausible"] };
+    chosen = model;
+    reasons.add("date_ambiguous");
   } else if (bs.length === 0) {
-    chosen = pick(ad, evidence.modelReading).iso;
-    if (ad.length > 1) reasons.add("date_ambiguous");
+    const order = currencyOrder(currency);
+    const read = ad.find((r) => r.iso === model);
+    const best = read ?? ad.find((r) => r.order === order) ?? ad[0]!;
+    chosen = best.iso;
+    if (ad.length > 1 && !(read && order && read.order === order)) reasons.add("date_ambiguous");
+    // A year printed with fewer than four digits can be an era year or the first part (`R08/12/05`, `115/12/05`).
+    if (best.shortYear && chosen < oldBefore && model !== null && model >= oldBefore) {
+      chosen = model;
+      reasons.add("date_ambiguous");
+    }
     if (invalidBs) reasons.add("date_conflict");
   } else if (ad.length === 0) {
     chosen = bs[0]!.iso;
@@ -310,12 +420,11 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
       // The model's day/month order, else the order nearer the Miti; the other order is never a candidate.
       const adDay = isoToDayNumber(
         (
-          ad.find((r) => r.iso === evidence.modelReading?.trim()) ??
+          ad.find((r) => r.iso === model) ??
           ad.reduce((near, r) => (distance(r) < distance(near) ? r : near))
         ).iso,
       )!;
-      const [preferred, other] =
-        evidence.currency?.trim().toUpperCase() === "NPR" ? [bsDay, adDay] : [adDay, bsDay];
+      const [preferred, other] = currency === "NPR" ? [bsDay, adDay] : [adDay, bsDay];
       const gap = other - preferred;
       // BS on an NPR bill, else AD, unless the other reading is more than 31 days later and the same shift forward
       // again would pass the upload day. Then a misread that moved the date later would usually be out of bounds
@@ -333,7 +442,7 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
     return range !== null && chosen >= range.from && chosen <= range.to;
   };
   if (fiscal.length > 0 && !fiscal.some(inFiscalYear)) reasons.add("date_conflict");
-  if (chosen < shiftYears(evidence.uploadDay, -OLD_AFTER_YEARS)) reasons.add("date_ambiguous");
+  if (chosen < oldBefore) reasons.add("date_ambiguous");
   // Past the table there is no BS day to show (display and CSV fall back to AD): flag it like a projected year.
   const bsDay = adToBs(chosen);
   if (printedBs && (bsDay === null || bsDay.year > BS_OFFICIAL_THROUGH))
@@ -341,7 +450,7 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
 
   const calendar: ReceiptCalendar | null = printedBs
     ? "bikram-sambat"
-    : fromModel
+    : fromModel || unread
       ? null
       : "gregory";
   return { date: chosen, calendar, reasons: [...reasons].sort() };
