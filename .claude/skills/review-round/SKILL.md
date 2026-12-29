@@ -36,7 +36,7 @@ Reviewers are read-only and share the server and screenshots from step 1.
    the Validation block and the screenshot pass on `main` and compare with the step 1 screenshots.
 
 5. **Report to the owner** in under ten lines: what changed, what's still open, and the decisions they need to make.
-   Report only what actually ran. Update `docs/STATUS.md`.
+   Report only what actually ran. Update `docs/status.md`.
 
 6. **Clean up.** Stop every server you started (by the PID on its port), `git worktree remove` each track worktree,
    delete merged branches and drop per-track databases.

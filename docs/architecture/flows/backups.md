@@ -3,7 +3,7 @@
 A GitHub Actions workflow makes an encrypted copy of the database every day, checks that it restores, and stores it in
 a separate bucket. Admins control and watch it from **Admin → Settings → Database backups**. Nothing runs until the
 owner sets it up ([production environment, section 11](../../production-environment.md#11-database-backups)) and turns
-scheduled backups on. Decisions and sources: [plan](../../plans/2026-12-06-database-backups.md).
+scheduled backups on. Decisions and sources: [plan](../../archive/plans/2026-12-06-database-backups.md).
 
 | Part                                                          | Where                                                                                                                    |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |

@@ -543,7 +543,7 @@ Ratings: before is the review guidance plus the draft as handed over; after is t
   +--------------------------------------------------------------------+
   | NOT in scope         | written (6 items)                            |
   | What already exists  | written                                      |
-  | TODOS.md updates     | 0 (repo tracks follow-ups in docs/STATUS.md) |
+  | TODOS.md updates     | 0 (repo tracks follow-ups in docs/status.md) |
   | Approved Mockups     | 0 generated (non-interactive run)            |
   | Decisions made       | 9 defaults, each marked in the body          |
   | Decisions deferred   | 6 (section 13)                               |

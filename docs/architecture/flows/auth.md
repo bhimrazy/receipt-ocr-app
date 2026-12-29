@@ -515,4 +515,4 @@ sequenceDiagram
   Requests and completions are logged as `user.delete_requested`, `user.deleted`, `user.email_change_requested`,
   `user.password_changed` and `auth.step_up_required`, with the user id only.
 
-Plan and decisions: [passkeys and two-factor](../../plans/2026-11-06-passkeys-2fa.md).
+Plan and decisions: [passkeys and two-factor](../../archive/plans/2026-11-06-passkeys-2fa.md).
