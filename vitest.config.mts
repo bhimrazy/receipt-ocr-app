@@ -3,10 +3,20 @@ import { defineConfig } from "vitest/config";
 
 const root = import.meta.dirname;
 
+const intTest = {
+  exclude: ["**/node_modules/**", "**/.next/**", "**/dist/**"],
+  env: { INTEGRATION: "1" },
+  testTimeout: 30_000,
+  hookTimeout: 30_000,
+};
+// Creates and drops the roles Supabase has, which the other migration suites' SQL looks for.
+const intAlone = ["apps/web/tests/lib/migration-data-api-grants.int.test.ts"];
+
 /**
- * Two projects over one alias table. `unit` is pure logic (no database, no network, no browser DOM; components render
+ * Three projects over one alias table. `unit` is pure logic (no database, no network, no browser DOM; components render
  * to static markup). `int` is every `*.int.test.ts`, found by glob, against the compose Postgres and RustFS
- * (`scripts/test.sh`, CI `e2e` job); files run one at a time because they share one database.
+ * (`scripts/test.sh`, CI `integration` job); files run in parallel, each worker on its own database.
+ * `int-alone` runs after it: files that change the whole Postgres server, which a database of one's own doesn't isolate.
  */
 export default defineConfig({
   oxc: { jsx: { runtime: "automatic" } },
@@ -25,12 +35,22 @@ export default defineConfig({
         extends: true,
         test: {
           name: "int",
+          ...intTest,
           include: ["apps/**/*.int.test.ts", "packages/**/*.int.test.ts"],
-          exclude: ["**/node_modules/**", "**/.next/**", "**/dist/**"],
-          env: { INTEGRATION: "1" },
+          exclude: [...intTest.exclude, ...intAlone],
+          maxWorkers: process.env.CI ? 4 : 2,
+          globalSetup: "packages/db/tests/int-databases.ts",
+          setupFiles: "packages/db/tests/int-worker.ts",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "int-alone",
+          ...intTest,
+          include: intAlone,
           fileParallelism: false,
-          testTimeout: 30_000,
-          hookTimeout: 30_000,
+          sequence: { groupOrder: 1 },
         },
       },
     ],
