@@ -88,6 +88,8 @@ const nextConfig: NextConfig = {
   // Loaded only when SENTRY_DSN is set; kept out of the bundle, as Sentry's Node SDK expects.
   serverExternalPackages: ["@sentry/node"],
   experimental: {
+    // The stylesheet (26 KB gzip) otherwise blocks the first paint for a round trip of its own.
+    inlineCss: true,
     serverSourceMaps: emitSourceMaps,
     // Tab switches within 30 s reuse the page already fetched instead of rendering it again on the
     // server. Mutations call router.refresh() or a Server Action, which drop the whole client
