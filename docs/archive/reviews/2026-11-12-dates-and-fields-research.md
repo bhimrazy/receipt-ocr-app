@@ -4,7 +4,7 @@ Read-only research on `main` at `297c628`. It answers four open owner questions 
 column design left open by today's [receipt fields review](2026-11-12-receipt-fields-review.md) and
 [extraction review](2026-11-12-extraction-review.md) (both on PR #215), on top of the
 [dual-calendar plan](../plans/2026-11-07-dual-calendar-dates.md). It follows the
-[database skill](../../.claude/skills/database/SKILL.md). No database was touched and no SQL here was run. Every
+[database skill](../../../.claude/skills/database/SKILL.md). No database was touched and no SQL here was run. Every
 outside source was opened on 2026-11-12 unless marked otherwise; what could not be confirmed is in
 [Not verified](#not-verified).
 
@@ -230,7 +230,7 @@ Each of these goes into the wire schema and `raw_json` first, and becomes a colu
 | Rounding                                  | BT-114; Veryfi `rounding`                                                       | Cash rounding                          | Never: a tolerance in the check                                                             |
 | Merchant address, phone                   | Azure `MerchantAddress`, `MerchantPhoneNumber`                                  | none yet                               | Never as columns                                                                            |
 | Fiscal year                               | IRD `fiscal_year`                                                               | Nepal filing                           | Never stored: a range of `receipt_date`                                                     |
-| Home-currency amount, rate                | Google `currency_exchange_rate`, Veryfi `exch_rate`                             | Multi-currency workspaces              | The [FX plan](../plans/2026-11-06-currencies-fx.md) owns it. `currency` and `total` stay as printed |
+| Home-currency amount, rate                | Google `currency_exchange_rate`, Veryfi `exch_rate`                             | Multi-currency workspaces              | The [FX plan](../../plans/2026-11-06-currencies-fx.md) owns it. `currency` and `total` stay as printed |
 
 ### 3.5 Existing names
 

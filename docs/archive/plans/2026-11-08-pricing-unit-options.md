@@ -1,7 +1,7 @@
 # Pricing unit options: workspace, account, seat or credits (2026-11-08)
 
 _Research · status: **to explore later; no change now**. The decision of 2026-11-08 stands: plans are per workspace
-([decisions.md](../decisions.md), [billing flow](../architecture/flows/billing.md))._
+([decisions.md](../../decisions.md), [billing flow](../../architecture/flows/billing.md))._
 
 The question the owner asked: we bill **per workspace** today. Vercel and other platforms bill per team with seats,
 GitHub bills per account, Supabase per organization with a pooled quota, receipt tools per active member or per

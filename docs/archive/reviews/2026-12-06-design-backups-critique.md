@@ -1,6 +1,6 @@
 # Design critique: Database backups admin UI (before build)
 
-Date: 2026-12-06. Inputs: `docs/plans/2026-12-06-database-backups.md` on `feat/database-backups`, the admin panel as
+Date: 2026-12-06. Inputs: `docs/archive/plans/2026-12-06-database-backups.md` on `feat/database-backups`, the admin panel as
 built (`apps/web/app/admin/`, mainly Settings, Jobs and Job detail), `packages/ui`, and the engineer's sketch.
 Static mock: `backups.html` and `settings.html` in this folder, built from the app's compiled CSS. Screenshots are in
 `shots/`, at 1440 and 390 px, in dark and light.

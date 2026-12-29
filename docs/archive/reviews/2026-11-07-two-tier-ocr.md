@@ -369,7 +369,7 @@ design. It's a general VLM that returns our JSON in one call, and it can join th
    when step 1's checks fail. Report escalation rate, fields fixed and $/receipt. Run after
    [#86](https://github.com/bhimrazy/receipt-ocr-app/pull/86) lands, so dates don't dominate. The spend estimate comes
    from `--dry-run`; the owner approves the spend first.
-3. **Grow the Nepal set** past six receipts ([benchmark set plan](../plans/2026-11-07-receipt-benchmark-set.md)).
+3. **Grow the Nepal set** past six receipts ([benchmark set plan](../../plans/2026-11-07-receipt-benchmark-set.md)).
    Every decision above turns on that set.
 4. **On-device photo check**: sharpness and darkness scores in `apps/web/lib/capture/`. Log the scores (as new
    wide-event fields, with the field audit) against read outcome before choosing thresholds.

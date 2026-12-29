@@ -342,7 +342,7 @@ Acceptance:
   result. That is the owner's rule as a test.
 - No `localStorage`, `sessionStorage` or IndexedDB write from the tool (or the one documented flag).
 - Keyboard pass and a screen-reader pass on the main path; no horizontal scroll at 320 px.
-- `docs/architecture/` and `docs/STATUS.md` are updated in the same PR.
+- `docs/architecture/` and `docs/status.md` are updated in the same PR.
 
 ### Launch gate (no code)
 

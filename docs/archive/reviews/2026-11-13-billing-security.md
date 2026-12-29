@@ -4,7 +4,7 @@
 
 Scope: billing, checkout and plan state on `main` at `725ae6c`. Read-only. Builds on the
 [11-07 full review](2026-11-07-full-security.md) and the [Paddle docs review](2026-11-09-paddle-docs-review.md);
-the design reviewed is [flows/billing.md](../architecture/flows/billing.md). Nothing from 11-07 is re-reported.
+the design reviewed is [flows/billing.md](../../architecture/flows/billing.md). Nothing from 11-07 is re-reported.
 
 Method:
 

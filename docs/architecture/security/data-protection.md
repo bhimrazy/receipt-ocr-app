@@ -176,7 +176,7 @@ password could slow those tables, never read or change their rows ([`scripts/db-
 ## Planned
 
 In build order. Reasons and sources are in the
-[principal review](../../reviews/2026-11-14-data-at-rest-principal.md).
+[principal review](../../archive/reviews/2026-11-14-data-at-rest-principal.md).
 
 1. Database backups with a restore test (STATUS D1): built (#349), off until the owner sets them up.
 2. TODO (2026-11-14, after launch): a least-privilege database role for the app (DML only, `BYPASSRLS`), with migrations

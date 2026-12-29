@@ -12,10 +12,10 @@ page), paddle.com/help and paddle.com/pricing. No Paddle API was called. The cod
 `apps/web/app/app/settings/billing/`, `apps/web/components/billing/`, `apps/web/lib/csp.ts`, `apps/web/lib/pricing.ts`,
 `/pricing`, `/refunds` and `/terms`.
 
-Fixed in this PR: [production-environment.md §10](../production-environment.md#paddle-account-settings) (new
-"Paddle account settings" step list; 10a to 10c corrected), [testing-payments.md](../testing-payments.md#if-somethings-off),
-[billing flow](../architecture/flows/billing.md), the sub-$10 note in the
-[payments plan](../plans/2026-11-07-payments.md) and [STATUS](../STATUS.md).
+Fixed in this PR: [production-environment.md §10](../../production-environment.md#paddle-account-settings) (new
+"Paddle account settings" step list; 10a to 10c corrected), [testing-payments.md](../../testing-payments.md#if-somethings-off),
+[billing flow](../../architecture/flows/billing.md), the sub-$10 note in the
+[payments plan](../plans/2026-11-07-payments.md) and [STATUS](../../status.md).
 
 ## Findings
 
@@ -129,12 +129,12 @@ with an admin-only hint, and a 30-day grace.
 - Log the provider's error code with every failed call.
 - Re-read the provider's pricing and checklist before go-live, since both change.
 
-**Go-live checklist (Paddle):** the [account settings](../production-environment.md#paddle-account-settings) in live
+**Go-live checklist (Paddle):** the [account settings](../../production-environment.md#paddle-account-settings) in live
 (default payment link, tax exclusive, USD balance, conversion decision, payment methods, product `saas` with 9.00 and
 90.00 USD, quantity 1, key permissions and a one-year expiry, `api_key.expiring` email destination, Retain window and
 discount-only cancellation flows), account verification and payouts, approval of `receipt-ocr.bhimraj.com.np`, the live
 webhook destination, F1 shipped and the default link pointed at it, Vercel values and a redeploy, then one live
-checkout with a 100% discount, a cancel, and the discount archived ([10c](../production-environment.md#10c-switch-from-sandbox-to-live)).
+checkout with a 100% discount, a cancel, and the discount archived ([10c](../../production-environment.md#10c-switch-from-sandbox-to-live)).
 
 ## Owner decisions
 

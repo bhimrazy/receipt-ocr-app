@@ -3,8 +3,8 @@
 ## Security review — Changes requested
 
 Scope: `main` at `5e2b4c6` (clean tree), read-only. This builds on
-[2026-11-04-security.md](../../docs/reviews/2026-11-04-security.md) and
-[2026-11-06-security-plan.md](../../docs/reviews/2026-11-06-security-plan.md) and re-reports nothing they cover that is
+[2026-11-04-security.md](2026-11-04-security.md) and
+[2026-11-06-security-plan.md](2026-11-06-security-plan.md) and re-reports nothing they cover that is
 now fixed. Better Auth 1.7.14 was read from `node_modules/.bun/better-auth@1.7.14…/dist`. Advisory text comes from
 `gh api /repos/better-auth/better-auth/security-advisories`.
 

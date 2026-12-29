@@ -141,7 +141,7 @@ treat BS with the year last like AD (both orders, flag when ambiguous).
 ## 3. Bill number and seller PAN/VAT
 
 Nepal context: a PAN- or VAT-registered seller issues a numbered bill
-([NPR payments plan](../plans/2026-11-07-payments-nepal.md), "Bills"). Restaurant and POS bills print a lot of numbers
+([NPR payments plan](../../plans/2026-11-07-payments-nepal.md), "Bills"). Restaurant and POS bills print a lot of numbers
 close together. The Yinyang receipt has PAN, phone, Bill No., Table No. and the print time within five lines.
 
 | Field | Definition (schema description) |

@@ -25,8 +25,8 @@ one timed restore into a scratch Supabase project written up in the runbook; or 
 **H2. Nothing is ever deleted.** `ocr_rounds`, `ocr_calls`, `jobs` (succeeded rows included), `admin_audit_log`,
 `session` (expired rows, with `ip_address` and `user_agent`), `verification`, `rate_limit`, and from #95
 `step_up_codes` and `step_up_events` (with `ip`) all grow without bound. The purge job is still "planned"
-(`docs/plans/2026-11-06-jobs-queue.md:405`, `data-model.md` "Background jobs") and the ledger retention period is
-owner decision 10 (`docs/STATUS.md:131`). Fix: one `maintenance.purge` job kind (priority 9, batched `DELETE ...
+(`docs/archive/plans/2026-11-06-jobs-queue.md:405`, `data-model.md` "Background jobs") and the ledger retention period is
+owner decision 10 (`docs/status.md:131`). Fix: one `maintenance.purge` job kind (priority 9, batched `DELETE ...
 WHERE ctid IN (SELECT ... LIMIT 5000)`), run from the daily cron: `jobs` succeeded after 7 d, dead/cancelled after
 30 d; `session` past `expires_at`; `verification` and `step_up_codes` past `expires_at`; `step_up_events` after 90 d;
 `rate_limit` idle 1 d; ledger rows after 13 months once the owner confirms. Add `jobs (finished_at) where state in
@@ -37,13 +37,13 @@ string (`packages/ai/src/schema.ts`); History's date filters compare text lexico
 (`repository.ts:217-218`), analytics guards every row with a regex `CASE` (`analytics/spend.ts:117-124`), and there is
 no index, so a date range scans the whole workspace. Fix: land PR 2 of the dual-calendar plan now, before rows
 accumulate: `receipt_date date`, `receipt_date_check` with its `CHECK`, index `(organization_id, receipt_date)`,
-and the add-column, backfill, swap sequence in `docs/plans/2026-11-07-dual-calendar-dates.md:254-283`.
+and the add-column, backfill, swap sequence in `docs/archive/plans/2026-11-07-dual-calendar-dates.md:254-283`.
 
 **H4. RLS posture is right as defence in depth, but unverified and tied to the most privileged role.** The app and
 migrations both run as `postgres`, the table owner (`docs/architecture/db.md`, "Row-level security"). Supabase's
 default privileges still grant `anon` and `authenticated` DML on new `public` tables; RLS with no policies hides rows,
 but the PostgREST OpenAPI root still lists table and column names to anyone with the anon key, and `service_role`
-bypasses RLS. Removing `public` from the Data API's exposed schemas is an owner to-do (`docs/STATUS.md:46-49`), not
+bypasses RLS. Removing `public` from the Data API's exposed schemas is an owner to-do (`docs/status.md:46-49`), not
 something a test checks. Fix: (a) a migration guarded by `IF EXISTS (select 1 from pg_roles where rolname = 'anon')`
 that `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated` and `ALTER DEFAULT PRIVILEGES FOR ROLE
 postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated`; (b) extend `rls.int.test.ts:497-519` to

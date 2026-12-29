@@ -4,7 +4,7 @@ Date: 2026-12-04. Reviewer: principal-designer. Mode: critique (read-only on cod
 
 Sources of truth: [decisions](../design/receipt-to-csv-decisions.md) (wins on conflicts),
 [spec](../design/receipt-to-csv-spec.md), [second opinion](../design/receipt-to-csv-spec-review.md),
-[product standards](../product-standards.md).
+[product standards](../../product-standards.md).
 
 ## How it was checked
 

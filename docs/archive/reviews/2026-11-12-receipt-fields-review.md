@@ -2,8 +2,8 @@
 
 Scope: `main` at `297c628`, read-only. Covers `receipts` and `receipt_items` (`packages/db/src/index.ts:68-152`), the
 extraction schema and prompt (`packages/ai/src/schema.ts`, `prompt.ts`), `packages/core/src/repository.ts`, the receipt
-page and editor, the CSV, and [`docs/architecture/`](../architecture/README.md). It follows the
-[database skill](../../.claude/skills/database/SKILL.md) and builds on the
+page and editor, the CSV, and [`docs/architecture/`](../../architecture/README.md). It follows the
+[database skill](../../../.claude/skills/database/SKILL.md) and builds on the
 [dual-calendar plan](../plans/2026-11-07-dual-calendar-dates.md), the
 [review-state review](2026-11-07-review-state-and-flagging.md) and today's
 [extraction review](2026-11-12-extraction-review.md), which owns prompts, the resolver and the benchmark and leaves
@@ -230,7 +230,7 @@ The arithmetic check needs two new amounts to be worth storing. Today the prompt
 `subtotal − discount + service_charge + tax + tip ≈ total`, also accepted without `tax` for tax-inclusive prices.
 `discount` and `service_charge` are stored as non-negative amounts; core takes the absolute value of a printed
 `-50.00`. They are `numeric(12,2)` like their neighbours and widen with them in the
-[FX plan](../plans/2026-11-06-currencies-fx.md).
+[FX plan](../../plans/2026-11-06-currencies-fx.md).
 
 ## 4. Other fields
 

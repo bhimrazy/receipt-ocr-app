@@ -29,8 +29,8 @@ tracked? Read-only review at `42fa840`. Nothing was built, run or sent; no stagi
 | Webhooks            | Only Paddle; no Resend webhook route                                                                                                                   | `apps/web/app/api/billing/paddle/webhook/route.ts`                       |
 | Privacy             | "Messages" names name, email and message, with no retention and nothing about deletion                                                                  | `apps/web/app/privacy/page.tsx:41`                                       |
 | Deletion            | The delete table has no messages; the mailbox copy is outside it                                                                                       | `docs/architecture/data-model.md:410-423`                                |
-| Retention           | No purge job exists (`maintenance.purge` is an open DB-review item)                                                                                    | `docs/STATUS.md:429-436`                                                 |
-| Prior plan          | `feedback` table with 20 columns, an admin inbox, screenshots, votes, 5 phases                                                                         | `docs/plans/2026-11-07-feedback-and-requests.md:143-182`                 |
+| Retention           | No purge job exists (`maintenance.purge` is an open DB-review item)                                                                                    | `docs/status.md:429-436`                                                 |
+| Prior plan          | `feedback` table with 20 columns, an admin inbox, screenshots, votes, 5 phases                                                                         | `docs/archive/plans/2026-11-07-feedback-and-requests.md:143-182`                 |
 
 ## Support and feedback messages
 

@@ -138,5 +138,5 @@ After boot, `onRequestError` in the same file logs any render, route or action f
 message (database params redacted) and digest only, and [`app/global-error.tsx`](../../../apps/web/app/global-error.tsx)
 renders the last-resort error page.
 
-**Planned:** branch protection on `main` requiring CI (decision 7 in [STATUS](../../STATUS.md)), and source-map upload
-in `production.yml` with the [observability plan](../../plans/2026-11-06-observability.md).
+**Planned:** branch protection on `main` requiring CI (decision 7 in [STATUS](../../status.md)), and source-map upload
+in `production.yml` with the [observability plan](../../archive/plans/2026-11-06-observability.md).

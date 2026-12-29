@@ -2,10 +2,10 @@
 
 2026-12-04. Mode: spec, before the build. Author: principal designer.
 
-Inputs: [plan](../../docs/plans/2026-12-04-try-it-and-photo-check.md) (the version on `feat/ocr-local-spike`, with the
+Inputs: [plan](../plans/2026-12-04-try-it-and-photo-check.md) (the version on `feat/ocr-local-spike`, with the
 owner decision "signed-out pages run entirely in the browser"),
-[product research](../../docs/research/2026-12-04-public-try-it-page-product.md) (IA, states and copy; its server-read
-parts are dropped), [tech research](../../docs/research/2026-12-04-photo-check-and-browser-ocr-tech.md),
+[product research](../../research/2026-12-04-public-try-it-page-product.md) (IA, states and copy; its server-read
+parts are dropped), [tech research](../../research/2026-12-04-photo-check-and-browser-ocr-tech.md),
 `docs/architecture/ocr-local.md` and `packages/ocr-local` on draft PR #320, `packages/vision/src/quality`,
 `apps/web/components/landing-page.tsx`, `apps/web/app/pricing`, `packages/ui`, `apps/web/components/capture/review-sheet.tsx`,
 `apps/web/lib/capture/photo-check.ts`, `apps/web/lib/csv.ts`, `docs/product-standards.md`.

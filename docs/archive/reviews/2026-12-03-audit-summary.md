@@ -7,10 +7,10 @@ runtime claims are marked as such in each review. Toast and feedback messages ar
 | Review                                    | P0  | P1  | P2  | P3  |
 | ----------------------------------------- | --- | --- | --- | --- |
 | [Architecture and correctness](2026-12-03-cto.md) | 0   | 0   | 4   | 8   |
-| [Database](2026-12-03-database.md)        | 0   | 2   | 6   | 11  |
-| [Frontend](2026-12-03-frontend.md)        | 0   | 2   | 6   | 12  |
-| [AI and OCR](2026-12-03-ai-ocr.md)        | 0   | 3   | 6   | 10  |
-| [CI, tests and infra](2026-12-03-ci-infra.md) | 0   | 3   | 9   | 14  |
+| [Database](../../reviews/2026-12-03-database.md)        | 0   | 2   | 6   | 11  |
+| [Frontend](../../reviews/2026-12-03-frontend.md)        | 0   | 2   | 6   | 12  |
+| [AI and OCR](../../reviews/2026-12-03-ai-ocr.md)        | 0   | 3   | 6   | 10  |
+| [CI, tests and infra](../../reviews/2026-12-03-ci-infra.md) | 0   | 3   | 9   | 14  |
 | Security                                  | 0   | 0   | 5   | 9   |
 
 The security review's details are withheld from this public repository until its fixes merge; two of its P2s are
@@ -39,7 +39,7 @@ being fixed now.
 Raised by more than one review, or still open from earlier rounds:
 
 - Money columns are still `numeric(12,2)`: three-decimal currencies are rounded and large amounts become null
-  (cto P3-1, database P2, ai-ocr P2-3; [currencies plan](../plans/2026-11-06-currencies-fx.md) PR 1b).
+  (cto P3-1, database P2, ai-ocr P2-3; [currencies plan](../../plans/2026-11-06-currencies-fx.md) PR 1b).
 - `main` has no branch protection or ruleset (security, ci-infra).
 - The `#293` purge indexes, plus missing foreign-key indexes (database P2).
 

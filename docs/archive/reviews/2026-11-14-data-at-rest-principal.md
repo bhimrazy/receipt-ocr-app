@@ -2,7 +2,7 @@
 
 A review of the plan in [the data-at-rest security review](2026-11-14-data-at-rest-security.md) (PR #267), item by
 item: is it right, is it the simplest standard way, and what is missing. The standing reference that comes out of it
-is [Data protection](../architecture/security/data-protection.md).
+is [Data protection](../../architecture/security/data-protection.md).
 
 Method: read-only. Better Auth 1.7.18 as installed (`node_modules/.bun/better-auth@1.7.18+…/dist`, cited as `ba/`),
 `apps/web/lib/auth*.ts`, `packages/core/src/jobs`, `packages/db/src`, `apps/web/drizzle`, and the sources at the end

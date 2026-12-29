@@ -130,7 +130,7 @@ target type `backup`).
 
 ## Privacy and security
 
-- **What a backup holds:** every class in [data protection](../architecture/security/data-protection.md) except
+- **What a backup holds:** every class in [data protection](../../architecture/security/data-protection.md) except
   sessions and one-time tokens: accounts, receipts' extracted data and object keys (not the images), sealed two-factor
   secrets. It is stored apart from the auth secret, as that page requires.
 - **Key location:** private key offline with the owner; public keys in a GitHub variable. Losing the private key

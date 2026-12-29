@@ -167,7 +167,7 @@ a pooler `DATABASE_POOL_MAX` counts against the pooler's client limit, and direc
 `max_connections`. The D4 role settings are plain Postgres and apply the same way everywhere: a self-hosted deployment runs them on
 its app role (`docs/deployment.md`, Database).
 
-How to check or undo D4, and what it affects: [db.md](../architecture/db.md#design-principles-and-invariants). The
+How to check or undo D4, and what it affects: [db.md](../../architecture/db.md#design-principles-and-invariants). The
 long-lived pg_net worker keeps the settings it started with, which is harmless.
 
 ## Pool max 10

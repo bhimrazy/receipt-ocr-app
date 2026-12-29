@@ -25,7 +25,7 @@ Postgres fixed-window limiter `hitRateLimit` (`packages/core/src/workspace.ts`),
   in a durable `mcp_calls` table (no arguments or results; kept 90 days; pruned by a job) as well as a wide event. Users
   see their activity in Settings, and there is an admin kill switch. This works today in **Claude Code, Cursor, Codex,
   VS Code** and any client that sends a header. The admin page comes right after (Phase 1c, about 2 days).
-- **Product analytics** follows the [observability plan](2026-11-06-observability.md): server-side PostHog keyed by
+- **Product analytics** follows the [observability plan](../archive/plans/2026-11-06-observability.md): server-side PostHog keyed by
   user id. Plan goes on the person, workspace on the group, role on the event. MCP usage is sent as a daily rollup
   from `mcp_calls`, not one event per call. `plan_changed {from, to, reason}` is a server event, and plan history lives
   in our database as the source of truth (§9).
@@ -437,7 +437,7 @@ their own token) goes in `mcp_tokens` (`created_at`, `revoked_at`, `revoked_by`:
 
 ## 9. Product analytics: who uses MCP, by plan and role
 
-The [observability plan](2026-11-06-observability.md) already sets the direction, and decision 6 recommends server-only
+The [observability plan](../archive/plans/2026-11-06-observability.md) already sets the direction, and decision 6 recommends server-only
 PostHog first. It uses `posthog-node` behind `POSTHOG_KEY`, with `distinctId = user.id` (never an email),
 `groups: { workspace: organizationId }` on workspace events, `groupIdentify` with no workspace name, no product events
 while impersonating, and no IP or GeoIP. MCP should plug into that, not add anything new.

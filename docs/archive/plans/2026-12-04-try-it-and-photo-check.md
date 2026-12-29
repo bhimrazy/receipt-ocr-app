@@ -1,9 +1,9 @@
 # Plan: photo check and a public receipt-to-CSV page
 
 2026-12-04. Sources:
-[product research](../research/2026-12-04-public-try-it-page-product.md),
-[technical design](../research/2026-12-04-photo-check-and-browser-ocr-tech.md),
-[tiny OCR models note](../research/2026-12-04-tiny-ocr-models-playground.md).
+[product research](../../research/2026-12-04-public-try-it-page-product.md),
+[technical design](../../research/2026-12-04-photo-check-and-browser-ocr-tech.md),
+[tiny OCR models note](../../research/2026-12-04-tiny-ocr-models-playground.md).
 
 ## Goal
 
@@ -56,7 +56,7 @@ preview builds with `OCR_LOCAL_HARNESS=1`, and is a 404 in production. It runs S
 `09471fb`) on `onnxruntime-web` 1.31.1, one WASM thread, in a module worker, on a page that is not cross-origin
 isolated. The worker draws each image within a 6.5 MP budget (2,560 x 2,560) and detects pages longer than 2.5 times
 their short side, and longer than the detector's 1,280 px, in overlapping tiles
-([architecture](../architecture/ocr-local.md#pipeline-limits)). It fetches the runtime WASM itself and passes it to
+([architecture](../../architecture/ocr-local.md#pipeline-limits)). It fetches the runtime WASM itself and passes it to
 ONNX Runtime as `wasmBinary`, so it can report download progress.
 
 Test set: the 14 synthetic receipts in `packages/bench/fixtures` and the 9 licensed real photos in

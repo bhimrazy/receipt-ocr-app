@@ -1,7 +1,7 @@
 # Product updates signup (2026-11-08)
 
 A double opt-in list for occasional product updates, held in Resend. Built, and off until the owner sets
-`RESEND_NEWSLETTER_SEGMENT_ID` ([production-environment.md](../production-environment.md)).
+`RESEND_NEWSLETTER_SEGMENT_ID` ([production-environment.md](../../production-environment.md)).
 
 ## Decisions
 

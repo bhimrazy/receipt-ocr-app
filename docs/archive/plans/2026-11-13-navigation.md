@@ -1,7 +1,7 @@
 # Navigation redesign: Receipts, Spending and a slimmer Home (2026-11-13)
 
 Status: spec, not built. Implements the navigation target the owner approved on 2026-11-12 (finding 4 of
-`docs/reviews/2026-11-12-design-critique.md`, with findings 3 and 7 where they touch navigation). Written from the code
+`docs/archive/reviews/2026-11-12-design-critique.md`, with findings 3 and 7 where they touch navigation). Written from the code
 on `main` at `a911a84`; no screenshots were taken for it. Owner decisions recorded 2026-11-13 (end of file).
 
 ## Goal
@@ -101,11 +101,11 @@ So each build PR updates every internal reference in the same change:
 - Tests: the e2e specs (`smoke`, `mobile-nav`, `app-shell-phone`, `groups`, `history-bulk`, `pwa`, `seo`, `upgrade`,
   `receipt-review`) and unit tests (`app-nav`, `list-view`, `receipts`, `proxy`, `redirect`, `pwa`, `use-online`,
   `empty-states`; the last few use the path only as sample input but should match the app).
-- Living docs: `docs/architecture/web.md` and `docs/STATUS.md`. Dated plans and reviews stay as written.
+- Living docs: `docs/architecture/web.md` and `docs/status.md`. Dated plans and reviews stay as written.
 - PR checklist: these must print nothing, the first from PR 1 on and the second from PR 3 on.
 
   ```bash
-  git grep -nE '/app/(history|groups)' -- apps packages docs/architecture docs/STATUS.md
+  git grep -nE '/app/(history|groups)' -- apps packages docs/architecture docs/status.md
   git grep -nE 'homeHref|"/app\?' -- apps/web
   ```
 

@@ -1,7 +1,7 @@
 # Full architecture review (2026-11-07, `main` at 2b5c57c)
 
-Read-only review of the code against [AGENTS.md](../../AGENTS.md), [docs/architecture](../architecture/README.md),
-[STATUS](../STATUS.md) and the recent plans (BYOK, jobs queue, usage design, dual-calendar, two-tier OCR). Numbers
+Read-only review of the code against [AGENTS.md](../../../AGENTS.md), [docs/architecture](../../architecture/README.md),
+[STATUS](../../status.md) and the recent plans (BYOK, jobs queue, usage design, dual-calendar, two-tier OCR). Numbers
 are from `wc`, `git log` and `knip` (clean) on this checkout.
 
 ## Verdict
@@ -16,7 +16,7 @@ escalation, (c) 23k lines of dead landing variants, and (d) a STATUS page a day 
 
 1. **Default chain is Sonnet 5.5 first; docs and benchmark say otherwise.**
    `packages/core/src/settings.ts:124` (`DEFAULT_PRIMARY_MODEL = "anthropic:claude-sonnet-5-5"`, from #93).
-   [ai.md:162](../architecture/ai.md) says no Claude model is in the default chain; STATUS says "Gemini stays the
+   [ai.md:162](../../architecture/ai.md) says no Claude model is in the default chain; STATUS says "Gemini stays the
    default"; the two-tier review notes Haiku 5.5 ($0.0006) and Flash-Lite ($0.0014) scored the same as Sonnet
    ($0.011) on 31 receipts. Until an admin saves a chain, every unconfigured deployment pays ~10x for no measured
    gain. Decide (owner), then make code and docs agree.
@@ -49,7 +49,7 @@ escalation, (c) 23k lines of dead landing variants, and (d) a STATUS page a day 
 
 ## 2. Stale documentation
 
-- `docs/STATUS.md`: header says "Last updated 2026-11-06 (after #36)"; the **In flight** table lists eleven
+- `docs/status.md`: header says "Last updated 2026-11-06 (after #36)"; the **In flight** table lists eleven
   branches that merged on 11-07 (#43, #46, #47, #59, #70, #73, #87, #91, #92, #96, #106). "Groq… not run against the
   real API yet" and "Gemini stays the default" are both wrong after #93/#106.
 - `docs/architecture/README.md:22` "There is no separate worker or queue today" (the queue shipped in #37, the

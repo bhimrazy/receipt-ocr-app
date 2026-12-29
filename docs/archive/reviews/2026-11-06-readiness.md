@@ -1,6 +1,6 @@
 # Production readiness audit (2026-11-06)
 
-Scope: `main` at `19facf1`, read-only. Inputs: `AGENTS.md` (incl. Working Principles), `docs/STATUS.md`,
+Scope: `main` at `19facf1`, read-only. Inputs: `AGENTS.md` (incl. Working Principles), `docs/status.md`,
 `docs/deployment.md`, every file in `docs/plans/` and `docs/reviews/`, the open PRs (#31, #32), the worktrees
 (`receipt-ocr-jobs`, `-turnstile`, `-ux`, `-load`, `-quick`, `-archdocs`) and the `research` branch. Platform limits
 were checked against vendor pages today (Vercel Hobby docs, Supabase pricing, Resend pricing, Google AI Studio billing).
@@ -36,15 +36,15 @@ Already covered elsewhere, not repeated here (see the source for detail):
 - Better Auth advisories M1 and M2, and L5 (manual deploy from any branch): fixed in open PR #32
   (`fix/auth-mitigations`). Upgrade to 1.7.16 after the cooldown ends on 2026-11-10 (STATUS decision 1).
 - Preview isolation M3, body streaming L1, PDF page cap L2, CSP report endpoint L3, `bun audit` blind spot L4, compose
-  Postgres bound to `0.0.0.0` L6: [security audit](../../docs/reviews/2026-11-06-security-audit.md). Only M3 and L5
+  Postgres bound to `0.0.0.0` L6: [security audit](2026-11-06-security-audit.md). Only M3 and L5
   are touched by running work (L5 in #32). L1, L2, L3, L4, L6 are not yet assigned.
 - Telemetry privacy requirements (B1 AI errors carry receipt content, B2 proxies forward cookies, and so on):
-  [security plan review](../../docs/reviews/2026-11-06-security-plan.md).
-- Claims the landing page can't back up: [CEO review](../../docs/reviews/2026-11-06-ceo.md) section 5. Still present on
+  [security plan review](2026-11-06-security-plan.md).
+- Claims the landing page can't back up: [CEO review](2026-11-06-ceo.md) section 5. Still present on
   `main` (`apps/web/components/landing-page.tsx:61`, `:115-124`, `:382`, `:404`). The `receipt-ocr-ux` worktree has
   uncommitted edits to `landing-page.tsx`, so the UX sweep probably covers part of this.
-- Cost model, thinking tokens, Docling "no": [extraction cost and accuracy](../../docs/plans/2026-11-06-extraction-cost-accuracy.md).
-- Job queue design: [jobs queue plan](../../docs/plans/2026-11-06-jobs-queue.md).
+- Cost model, thinking tokens, Docling "no": [extraction cost and accuracy](../plans/2026-11-06-extraction-cost-accuracy.md).
+- Job queue design: [jobs queue plan](../plans/2026-11-06-jobs-queue.md).
 
 Running work and what it covers:
 
@@ -322,7 +322,7 @@ more.
 | # | Item | Status | Evidence | Recommendation | Covered by running work |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Bot protection | Gap | No captcha in `apps/web/lib/auth.ts`; STATUS follow-up | Turnstile via Better Auth `captcha` plugin, as planned | Yes, Turnstile (not started) |
-| 2 | MFA and passkeys | Gap | [passkeys plan](../../docs/plans/2026-11-06-passkeys-2fa.md) | As planned; required for platform admins first | Plan only |
+| 2 | MFA and passkeys | Gap | [passkeys plan](../plans/2026-11-06-passkeys-2fa.md) | As planned; required for platform admins first | Plan only |
 | 3 | Rate limits per email | Gap | `auth.ts:135-146` has no rule for `/request-password-reset` or `/send-verification-email`; security audit Informational | Add per-email limits in the Turnstile PR | Add to Turnstile |
 | 4 | CSP enforcement and report endpoint | Partial | Report-only, no `report-to` (`apps/web/next.config.ts:4-27`); audit L3 | `/api/csp-report` that counts, then nonces through `proxy.ts`, then enforce | No |
 | 5 | security.txt and disclosure | Gap | No `public/.well-known/security.txt`, no SECURITY.md; private vulnerability reporting disabled (`gh api`) | Add both; enable private reporting | No |

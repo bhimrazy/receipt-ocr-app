@@ -114,7 +114,7 @@ version 1 for good. Our own step-up opens them the same way (`apps/web/lib/step-
   `symmetricDecrypt` from `better-auth/crypto` and write `symmetricEncrypt` output with a compare-and-swap on the old
   value. Admin → Settings shows counts by version (`split_part(secret, '$', 3)`), and the runbook step 3 says to
   run the job and wait for zero. Bare-hex rows (sealed before `BETTER_AUTH_SECRETS`) count as the legacy version.
-  This is the same shape as `secrets.rewrap` in the [BYOK plan §9.3](../plans/2026-11-07-byok.md#93-rotation-jobs);
+  This is the same shape as `secrets.rewrap` in the [BYOK plan §9.3](../../plans/2026-11-07-byok.md#93-rotation-jobs);
   build one registry for both.
 
 ### F4 · Personal data that is never purged. P1
@@ -322,5 +322,5 @@ All checked 2026-11-14.
   <https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html>
 - [N1] NIST SP 800-63B §5.1.2.2 (look-up secrets), §5.1.4.2 (OTP keys "strongly protected"):
   <https://pages.nist.gov/800-63-3/sp800-63b.html>
-- Envelope encryption and rotation: [BYOK plan §9](../plans/2026-11-07-byok.md#9-key-rotation-and-encryption-at-rest)
+- Envelope encryption and rotation: [BYOK plan §9](../../plans/2026-11-07-byok.md#9-key-rotation-and-encryption-at-rest)
   and its sources (OWASP Cryptographic Storage and Key Management, NIST SP 800-57, Google Cloud KMS, AWS KMS).

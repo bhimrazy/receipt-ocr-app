@@ -3,8 +3,8 @@
 How a receipt's date is decided, stored and shown, and how the Bikram Sambat (BS) month table is kept current.
 The code is in [`packages/calendar`](../../packages/calendar); the columns are in the
 [data model](data-model.md). Background and the decisions behind it:
-[dates and fields research](../reviews/2026-11-12-dates-and-fields-research.md) and the
-[extraction review](../reviews/2026-11-12-extraction-review.md#decision-table-resolver-packagescore-pure).
+[dates and fields research](../archive/reviews/2026-11-12-dates-and-fields-research.md) and the
+[extraction review](../archive/reviews/2026-11-12-extraction-review.md#decision-table-resolver-packagescore-pure).
 
 ## Contents
 
@@ -53,7 +53,7 @@ past the last day of `BS_OFFICIAL_THROUGH`.
 2. Replace that year's row in `bs-table.ts` and bump `BS_OFFICIAL_THROUGH`.
 3. Update the provenance above with the sources and the date.
 4. If the row changed, receipts that printed a date in that year may now be a day off. Re-resolve them from
-   `raw_json.dates`. That job is not built yet; it is on the roadmap in [STATUS](../STATUS.md).
+   `raw_json.dates`. That job is not built yet; it is on the roadmap in [STATUS](../status.md).
 
 ## Resolving a printed date
 

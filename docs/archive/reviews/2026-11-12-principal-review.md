@@ -1,7 +1,7 @@
 # Principal review: 2026-11-12
 
 `main` at `297c628` (#213). Read-only: no code changed, no tests, builds or servers run, nothing remote touched. Read:
-`AGENTS.md`, `docs/STATUS.md`, `docs/architecture/`, every non-test file in `packages/core/src` on the receipt, job,
+`AGENTS.md`, `docs/status.md`, `docs/architecture/`, every non-test file in `packages/core/src` on the receipt, job,
 quota, billing and deletion paths, `packages/db`, `packages/storage`, `packages/ai/src/{index,extract}.ts`, the receipt,
 drain, webhook and auth routes, `apps/web/lib/{auth,session,jobs,quota,runtime}.ts`, and the CI and production
 workflows. Production facts (backups, cron cadence, alert settings) are quoted from the dated docs, not re-checked.
@@ -26,8 +26,8 @@ Line-level bugs and test layout are in the sibling reviews; items already tracke
 
 ### 1. Nothing can be restored (S)
 
-- **Evidence.** The database review found zero backups and PITR off in production (`docs/reviews/2026-11-09-database-review.md:52`);
-  the backup PR is still a draft that needs a rebase (`docs/STATUS.md:195`), and `main` holds no backup or restore
+- **Evidence.** The database review found zero backups and PITR off in production (`docs/archive/reviews/2026-11-09-database-review.md:52`);
+  the backup PR is still a draft that needs a rebase (`docs/status.md:195`), and `main` holds no backup or restore
   script (`git ls-files | grep -iE 'backup|restore'` is empty). Receipt files have one copy in one bucket; no doc
   mentions another. A workspace delete cascades receipts and items (`packages/db/src/index.ts:73-75`), and the admin
   path deletes the files right after (`packages/core/src/admin.ts:84-109`).
@@ -41,17 +41,17 @@ Line-level bugs and test layout are in the sibling reviews; items already tracke
 
 - **Evidence.** `production.yml` ends at `vercel deploy --prod` (`.github/workflows/production.yml:141-145`): no
   smoke check, no rollback. CI's integration and e2e jobs talk to a local Postgres directly, without a pooler or TLS
-  (`.github/workflows/ci.yml:174-175`); the pooler job is a known follow-up (`docs/STATUS.md:354`). Previews do not
-  yet use the staging database (`docs/STATUS.md:137`). On 2026-11-09, 39 commits landed. Two of them fixed
+  (`.github/workflows/ci.yml:174-175`); the pooler job is a known follow-up (`docs/status.md:354`). Previews do not
+  yet use the staging database (`docs/status.md:137`). On 2026-11-09, 39 commits landed. Two of them fixed
   failures only production could show: #210 (a statement hung behind Supavisor,
-  `docs/reviews/2026-11-09-home-stuck-incident.md`) and #212 (an outage: the driver switch in #210 broke TLS against
+  `docs/archive/reviews/2026-11-09-home-stuck-incident.md`) and #212 (an outage: the driver switch in #210 broke TLS against
   Supabase's CA). #205 and #213 were same-day follow-ups. 245 of the 273 commits on `main` are from 2026-11-04 to
   2026-11-09.
 - **Consequence.** The next production-only failure ships the same way, and from launch it lands on paying users.
 - **Recommendation.** In order: (a) after the deploy, call `/api/health/ready` (it runs `select 1` through the real
   pool, `packages/core/src/health.ts:24-26`, so it would have caught #212) and promote the previous deployment when it
   fails; (b) deploy each release to a staging Vercel target on `staging-db` through the pooler first and run the same
-  check there; (c) move "release-based deploys" (`docs/STATUS.md:334`) from Later to before live billing.
+  check there; (c) move "release-based deploys" (`docs/status.md:334`) from Later to before live billing.
 
 ### 3. The active workspace is ambient session state (S for a guard, L for workspace URLs)
 
@@ -128,7 +128,7 @@ Line-level bugs and test layout are in the sibling reviews; items already tracke
   deleted user's id stays in keys. The file is stored before the row exists and removed only on a typed failure
   (`packages/core/src/pipeline.ts:181,203`), not when the function is killed. A failed delete is "logged ... for a
   sweep" (`pipeline.ts:420`); no sweep exists and `packages/storage` has no list operation. `receipts` has no size
-  column (`packages/db/src/index.ts:68-111`), and the owner wants a storage cap per plan (`docs/STATUS.md:363`).
+  column (`packages/db/src/index.ts:68-111`), and the owner wants a storage cap per plan (`docs/status.md:363`).
   The two workspace deletions disagree on order: the admin path locks the workspace, deletes rows, then files
   (`packages/core/src/admin.ts:84-109`); the Better Auth path deletes files first, with no lock
   (`apps/web/lib/auth.ts:663-666`), so a failed delete afterwards leaves receipts without images. That endpoint is
@@ -137,7 +137,7 @@ Line-level bugs and test layout are in the sibling reviews; items already tracke
   per object to backfill; the user path can lose images while keeping rows.
 - **Recommendation.** One migration, before real users: `receipt_files (receipt_id, key, bytes, media_type,
   position)` with keys under `orgs/<workspace>/`. That gives size for the cap, a prefix per tenant, and room for
-  multi-part receipts (parked, `docs/STATUS.md:320`) without a second migration. Add `listObjects` and a weekly
+  multi-part receipts (parked, `docs/status.md:320`) without a second migration. Add `listObjects` and a weekly
   `maintenance.sweep` job kind. In `beforeDeleteOrganization` only collect the keys; delete them in the after hook,
   so both paths are rows first.
 
@@ -148,11 +148,11 @@ Line-level bugs and test layout are in the sibling reviews; items already tracke
   (`apps/web/lib/step-up-paths.ts:13-27,60-79`), `ADMIN_GUARDED` and a chain of `ctx.path ===` branches
   (`apps/web/lib/auth.ts:136,376-451`). Only `/admin/*` is closed by default (`step-up-paths.ts:48`). No test
   lists the endpoints the installed version exposes. The code and STATUS already record behaviour that depends on the
-  installed version (`auth.ts:420,428,446,633`; `docs/STATUS.md:375,436`), and `/organization/delete` (finding 7) is
+  installed version (`auth.ts:420,428,446,633`; `docs/status.md:375,436`), and `/organization/delete` (finding 7) is
   live with no UI.
 - **Consequence.** An upgrade that adds or renames an endpoint is open to a signed-in user, and to an impersonating
   admin, until someone notices. The version is exempt from the 7-day cooldown today (`bunfig.toml:6`; due for removal
-  after 2026-11-12, `docs/STATUS.md:186`).
+  after 2026-11-12, `docs/status.md:186`).
 - **Recommendation.** Invert it: an allowlist of the endpoints the product calls, 404 for the rest, in the catch-all.
   Add a test that snapshots the endpoint paths of `auth.api` so an upgrade fails CI until each new path is classified
   (allowed, step-up, blocked while impersonating).
@@ -163,8 +163,8 @@ Line-level bugs and test layout are in the sibling reviews; items already tracke
   cast of the job's JSON payload (`packages/core/src/usage.ts:76-103`; the payload cast is `:87`). It runs twice per upload (the early
   check at `apps/web/app/api/receipts/route.ts:71`, then under the advisory lock at
   `packages/core/src/repository.ts:417-418`) and on every signed-in page through the layout
-  (`apps/web/app/app/layout.tsx:39`). It is already the top statement in the load test (`docs/STATUS.md:452`) and
-  36 to 187 ms at 10k receipts (`docs/reviews/2026-11-09-database-review.md:45`).
+  (`apps/web/app/app/layout.tsx:39`). It is already the top statement in the load test (`docs/status.md:452`) and
+  36 to 187 ms at 10k receipts (`docs/archive/reviews/2026-11-09-database-review.md:45`).
 - **Consequence.** This is where Postgres saturates first, and it holds the per-user (and per-workspace on Pro) lock
   while it runs. The ledger's meaning also depends on the queue's payload shape.
 - **Recommendation.** Keep the ledger as the only truth (agreeing with D5: no counter rows). Write each round's
@@ -179,7 +179,7 @@ Line-level bugs and test layout are in the sibling reviews; items already tracke
   workspace too. `PlanId` is `free | pro` in the type (`packages/core/src/plans.ts:54`), the settings schema
   (`packages/core/src/settings.ts:54-55`), a database check (`packages/db/src/index.ts:191`) and `resolve(pro:
   boolean)` (`service.ts:150`). Scan packs, custom deals and a storage cap are all on the roadmap
-  (`docs/STATUS.md:336,363`) and each needs limits per workspace, not per plan.
+  (`docs/status.md:336,363`) and each needs limits per workspace, not per plan.
 - **What is right.** `workspacePlan` is the single read point (four call sites), and computing entitlement at read
   time handles period ends and grace without a cron. Keep both.
 - **Recommendation.** When the first of those three is built, add one `workspace_grants` table (workspace, kind,
@@ -194,7 +194,7 @@ Boundaries were checked and hold: no AI SDK import outside `packages/ai`, no AWS
 
 - `PLAN.md`: describes pnpm, Clerk, BullMQ and synchronous OCR. None is true. Delete.
 - `user_credentials` and `receipts.storage_source` (`packages/db/src/index.ts:100,380`): nothing reads or writes
-  them (owner decision 8, `docs/STATUS.md:222`). Drop with the next migration; BYOK is not next.
+  them (owner decision 8, `docs/status.md:222`). Drop with the next migration; BYOK is not next.
 - `receipt_status = 'uploaded'`: never written (inserts go straight to `processing`,
   `packages/core/src/repository.ts:426`), yet handled in seven places across four files and still the column default
   (`packages/db/src/index.ts:95`). Remove the handling; leave the enum value.
@@ -209,7 +209,7 @@ Boundaries were checked and hold: no AI SDK import outside `packages/ai`, no AWS
 
 - **No BullMQ, Redis or service split.** One `apps/worker` calling `runWorkerLoop` is the whole next step.
 - **No BYOK, MCP server, FX conversion or scan packs before the first paying workspaces.** `docs/plans` is 9,400
-  lines; production had 9 receipts on 2026-11-09 (`docs/reviews/2026-11-09-database-review.md:300`).
+  lines; production had 9 receipts on 2026-11-09 (`docs/archive/reviews/2026-11-09-database-review.md:300`).
 - **No counter rows for quota** (finding 9 keeps one source of truth) and **no materialized entitlement** (finding 10).
 - **No RLS policies or `app` role yet.** Scope-in-repository plus the integration tests is proportionate; do D2
   (turn the Data API off) instead.

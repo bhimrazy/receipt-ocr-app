@@ -108,7 +108,7 @@ same PR. Keep the pool and the day limit.
 
 ## 4. Competitors
 
-From `docs/reviews/2026-11-06-market.md` (vendor pricing pages read 2026-11-06, not re-fetched today):
+From `docs/archive/reviews/2026-11-06-market.md` (vendor pricing pages read 2026-11-06, not re-fetched today):
 
 | Product       | Free                              | Entry paid plan                               |
 | ------------- | --------------------------------- | --------------------------------------------- |
@@ -219,7 +219,7 @@ new rule that scans in a deleted workspace still count; `OCR_DAILY_CAP` confirme
   `plans.test.ts`, `email-mailers.test.ts`, `components/billing/plan-and-billing.test.tsx`; `e2e/pricing.spec.ts`,
   `e2e/upgrade.spec.ts`.
 - **Docs:** `docs/architecture/flows/billing.md` (limits table, rules 2 to 4), `docs/architecture/core.md` (ledger
-  semantics), `docs/decisions.md` (new row), `docs/STATUS.md` (close the plan-limits item, keep the storage item with
+  semantics), `docs/decisions.md` (new row), `docs/status.md` (close the plan-limits item, keep the storage item with
   its trigger), `docs/production-environment.md` (`OCR_DAILY_CAP` 200 to 1,000).
 - **Operations:** set `OCR_DAILY_CAP` in Production; check Preview and staging for a saved plan row; check the Paddle
   price tax mode. Screenshots at 390 px in light and dark for the meter, the limit state and the pricing page.

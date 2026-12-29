@@ -80,7 +80,7 @@ already covered in [jobs queue](../plans/2026-11-06-jobs-queue.md) section 3 and
 ## Area by area
 
 Verdicts: **Adopt** (take the pattern, our own design), **Improve** (take the idea, do it better, says how),
-**Skip** (says why). "Roadmap" refers to the numbered list in [STATUS.md](../STATUS.md).
+**Skip** (says why). "Roadmap" refers to the numbered list in [STATUS.md](../../status.md).
 
 ### 1. Monorepo layout and package boundaries
 

@@ -20,7 +20,7 @@ The design is sound and mostly simple: one plan resolver, a signed webhook store
 counted from the ledger under locks. Three things block taking money (P0 below): the flow has never run end to end
 against Paddle, a workspace can end up with two charging subscriptions, and a payment that does not turn into Pro
 raises no alert. P1-1 and P1-2 should land before the first refund or price change. Owner-side blockers are unchanged
-from `docs/STATUS.md:162-182`: live account verification, Paddle's website review, live keys, and hosting that allows
+from `docs/status.md:162-182`: live account verification, Paddle's website review, live keys, and hosting that allows
 commercial use.
 
 ## What is right (checked in code)
@@ -49,7 +49,7 @@ commercial use.
 ### P0 (before any real payment)
 
 **P0-1. The paid path has never run end to end against Paddle.**
-`docs/STATUS.md:177` still lists "Test a sandbox checkout". The webhook fixtures are hand-written
+`docs/status.md:177` still lists "Test a sandbox checkout". The webhook fixtures are hand-written
 (`billing/paddle.test.ts:21-40`), `route.test.ts` covers only the body cap, and the e2e suites stub Paddle.js and use
 placeholder price ids (`ci.yml:189-194`). The one real call made so far (creating a transaction) found an account
 setup failure the mocks could not. *Failure:* a field Paddle sends differently from the fixture (for example
@@ -138,7 +138,7 @@ rows and the config is off.
   the two message builders out of `entitlement.ts:80-106`. No behaviour change.
 - **P2-7. Unreachable rule.** `canceled` with a scheduled cancel and a period ahead (`entitlement.ts:52-53`) does not
   occur with Paddle (a canceled subscription has no scheduled change). Harmless; confirm in P0-1 and delete if so.
-- **P2-8. `docs/STATUS.md:4` says "Last updated 2026-11-08 (billing v1 in review)";** billing merged (#184, #193).
+- **P2-8. `docs/status.md:4` says "Last updated 2026-11-08 (billing v1 in review)";** billing merged (#184, #193).
   The billing to-do at `:162` still names the PR.
 
 ## Tests and observability

@@ -2,7 +2,7 @@
 
 2026-12-06. Design spec for the build PR that moves detection into a worker, smooths the corners and adds hysteresis
 to "sure". Scope: `apps/web/components/capture/camera-sheet.tsx`, the hand-off to the review sheet, and one small
-addition to `crop-editor.tsx`. Background: [edge detection plan](2026-11-12-edge-detection.md) ("the live outline
+addition to `crop-editor.tsx`. Background: [edge detection plan](../../plans/2026-11-12-edge-detection.md) ("the live outline
 flickers by construction").
 
 > **Changed after measuring on the owner's private photo set**, as built in
@@ -123,7 +123,7 @@ to do.
 | Sure                                            | no hint (the solid outline says it)     |
 
 The third line exists because the main reason a steady outline stays unsure is a light receipt on a light surface,
-which the [edge detection plan](2026-11-12-edge-detection.md) names as the hard case. "Hold steady" would be wrong
+which the [edge detection plan](../../plans/2026-11-12-edge-detection.md) names as the hard case. "Hold steady" would be wrong
 advice there. See decision D2.
 
 ## 7. Reduced motion
