@@ -1,5 +1,5 @@
 import { ConfigProvider, Effect, Fiber, Layer, TestClock, TestContext } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DbError } from "../src/errors";
 import { checkReadiness } from "../src/health";
 import { Db } from "../src/services";
@@ -32,6 +32,11 @@ const run = (db: Layer.Layer<Db>, config = noStorage) =>
       Effect.provide(TestContext.TestContext),
     ),
   );
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe("checkReadiness", () => {
   it("is ok when the database answers and storage is not configured", async () => {
@@ -89,7 +94,26 @@ describe("checkReadiness", () => {
     });
   });
 
+  it("says nothing about role timeouts on a local or CI run of the production build", async () => {
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const row = { statement: "0", idle: "0", stalled: false };
+    const db = { execute: async () => ({ rows: [row] }) };
+    const layer = Layer.succeed(Db, {
+      client: {} as never,
+      use: (query) => Effect.promise(() => query(db as never)),
+    });
+    expect((await run(layer)).ok).toBe(true);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("logs missing role timeouts once per process, with no query of its own", async () => {
+    // A self-hosted deployment: no VERCEL_ENV.
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BETTER_AUTH_URL", "https://receipts.example.com");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const execute = vi.fn(async () => ({ rows: [{ statement: "0", idle: "0", stalled: false }] }));
     const db = Layer.succeed(Db, {
@@ -102,6 +126,5 @@ describe("checkReadiness", () => {
     expect(lines).toEqual(["db.timeouts_missing"]);
     // Per check: the database probe and the queue read.
     expect(execute).toHaveBeenCalledTimes(4);
-    error.mockRestore();
   });
 });

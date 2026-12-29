@@ -2,7 +2,7 @@ import { createTransport, flush } from "@sentry/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorFields, flushEventSinks, logger } from "@receipt-ocr/core/telemetry";
 import { reportError, setErrorReporter } from "@/lib/telemetry/errors";
-import { REPEAT_AFTER_MS } from "@/lib/telemetry/sentry-log-issues";
+import { REPEAT_AFTER_MS, RETRY_AFTER_MS } from "@/lib/telemetry/sentry-log-issues";
 import { framesOf, startSentryServer, syntheticError } from "@/lib/telemetry/sentry-server";
 
 vi.mock("server-only", () => ({}));
@@ -10,6 +10,7 @@ vi.mock("server-only", () => ({}));
 const DSN = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2";
 const envelopes: string[] = [];
 let offline = false;
+let statusCode = 200;
 
 /** An AI SDK failure as it really arrives: the receipt in the message, the cause chain and `.text`. */
 function providerFailure() {
@@ -35,7 +36,7 @@ beforeAll(async () => {
         envelopes.push(
           typeof request.body === "string" ? request.body : new TextDecoder().decode(request.body),
         );
-        return { statusCode: 200 };
+        return { statusCode };
       }),
   );
 });
@@ -45,6 +46,7 @@ afterAll(() => setErrorReporter(undefined));
 beforeEach(() => {
   envelopes.length = 0;
   offline = false;
+  statusCode = 200;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -146,5 +148,27 @@ describe("Sentry on the server", () => {
     offline = true;
     expect(() => logger.error({ event: "backup.overdue", unit: "log" })).not.toThrow();
     await expect(flushEventSinks()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["Sentry was unreachable", "jobs.schedule_failed", () => (offline = true)],
+    ["Sentry refused the event", "telemetry.start_failed", () => (statusCode = 500)],
+  ])("sends an event again minutes later when %s", async (_why, event, breakSentry) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    breakSentry();
+    logger.error({ event, unit: "log" });
+    await flush(2_000);
+    offline = false;
+    statusCode = 200;
+    envelopes.length = 0;
+
+    logger.error({ event, unit: "log" });
+    await flush(2_000);
+    expect(envelopes).toHaveLength(0);
+
+    vi.setSystemTime(Date.now() + RETRY_AFTER_MS);
+    logger.error({ event, unit: "log" });
+    await flush(2_000);
+    expect(envelopes).toHaveLength(1);
   });
 });

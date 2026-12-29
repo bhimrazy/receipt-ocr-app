@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { formatEvent, type LogInput } from "@receipt-ocr/core/telemetry";
-import { createIssueLimit, logIssues, REPEAT_AFTER_MS } from "@/lib/telemetry/sentry-log-issues";
+import {
+  createIssueLimit,
+  logIssues,
+  REPEAT_AFTER_MS,
+  RETRY_AFTER_MS,
+} from "@/lib/telemetry/sentry-log-issues";
 
 /** Through the real formatter, so records have the level and fields the logger gives them. */
 const issues = (event: LogInput) => logIssues(formatEvent(event)!.record);
@@ -59,7 +64,8 @@ describe("logIssues", () => {
       status_code: 500,
     });
     expect(issue).toMatchObject({
-      name: "auth.request",
+      name: "auth.request:callback",
+      fingerprint: ["log", "auth.request", "callback"],
       tags: { action: "callback", route: "/api/auth/[...all]", status_code: "500" },
     });
   });
@@ -68,7 +74,28 @@ describe("logIssues", () => {
     expect(names({ event: "health.ready", unit: "request", status_code: 503 })).toEqual([]);
     const checks = { database: "ok", storage: "not_configured", queue: "down" };
     const [issue] = issues({ event: "health.not_ready", level: "error", checks });
-    expect(issue!.tags.failed_checks).toBe("queue");
+    expect(issue).toMatchObject({
+      name: "health.not_ready:queue",
+      fingerprint: ["log", "health.not_ready", "queue"],
+      tags: { failed_checks: "queue" },
+    });
+  });
+
+  it("never names an issue after a URL segment we don't serve", () => {
+    const [issue] = issues({
+      event: "auth.request",
+      unit: "request",
+      action: "made-up-by-a-stranger",
+      status_code: 503,
+    });
+    expect(issue).toMatchObject({ name: "auth.request:other", tags: { action: "other" } });
+  });
+
+  it("keeps two admin actions that fail apart", () => {
+    const failed = (action: string) =>
+      names({ event: "admin.action_failed", unit: "log", level: "error", action });
+    expect(failed("settings.plans")).toEqual(["admin.action_failed:settings.plans"]);
+    expect(failed("user.ban")).toEqual(["admin.action_failed:user.ban"]);
   });
 
   it("names a unit's issue after the error it logged, wherever it ran, not after a warning", () => {
@@ -101,16 +128,26 @@ describe("logIssues", () => {
 });
 
 describe("createIssueLimit", () => {
-  it("lets each name through once per window, independently", () => {
+  const a = { fingerprint: ["log", "a"] };
+  const b = { fingerprint: ["log", "b"] };
+
+  it("lets each issue through once per window, independently", () => {
     let now = 0;
-    const allow = createIssueLimit(() => now);
-    const issue = (name: string) => ({ name, fingerprint: [name], tags: {} });
-    expect(allow(issue("a"))).toBe(true);
-    expect(allow(issue("a"))).toBe(false);
-    expect(allow(issue("b"))).toBe(true);
+    const { allow } = createIssueLimit(() => now);
+    expect([allow(a), allow(a), allow(b)]).toEqual([true, false, true]);
     now = REPEAT_AFTER_MS - 1;
-    expect(allow(issue("a"))).toBe(false);
+    expect(allow(a)).toBe(false);
     now = REPEAT_AFTER_MS;
-    expect(allow(issue("a"))).toBe(true);
+    expect(allow(a)).toBe(true);
+  });
+
+  it("tries again soon after a send that failed, still not at once", () => {
+    let now = 0;
+    const limit = createIssueLimit(() => now);
+    limit.allow(a);
+    limit.failed(a.fingerprint);
+    expect(limit.allow(a)).toBe(false);
+    now = RETRY_AFTER_MS;
+    expect([limit.allow(a), limit.allow(a)]).toEqual([true, false]);
   });
 });

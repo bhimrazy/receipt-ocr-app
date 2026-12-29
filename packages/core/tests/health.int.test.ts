@@ -53,7 +53,10 @@ const job = (over: Partial<typeof jobs.$inferInsert> = {}) => ({
 });
 const tick = (ms: number) => ({ scope: tickScope("maintenance.purge"), updatedAt: ago(ms) });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe.skipIf(!enabled)("readiness queue check", () => {
   const queueOf = async (setUp: (tx: Tx) => Promise<unknown>) => {
@@ -122,6 +125,7 @@ describe.skipIf(!enabled)("readiness queue check", () => {
 
 describe.skipIf(!enabled)("readiness timeout check", () => {
   it("logs an unset role timeout by name, and nothing when both are set", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const checkWith = (statement: string, idle: string) =>
       inEmptyQueue(async (tx) => {

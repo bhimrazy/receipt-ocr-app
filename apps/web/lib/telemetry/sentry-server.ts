@@ -97,8 +97,8 @@ export function startSentryServer(
   /** For tests: where envelopes go instead of Sentry. */
   transport?: Sentry.NodeOptions["transport"],
 ): void {
-  const withinLimit = createIssueLimit();
-  Sentry.init({
+  const limit = createIssueLimit();
+  const client = Sentry.init({
     dsn,
     ...(transport ? { transport } : {}),
     // Inlined at build (next.config.ts), so server and browser report the release the source maps
@@ -119,12 +119,18 @@ export function startSentryServer(
     beforeSend: (event) => scrubEvent(event),
     beforeSendTransaction: () => null,
   });
+  // A send that failed or was refused (offline, 429) has no 2xx status. One cut off by a frozen
+  // instance never gets here, so that name waits out the full window on that instance.
+  client?.on("afterSendEvent", (event, response) => {
+    const status = response?.statusCode ?? 0;
+    if (event.fingerprint && (status < 200 || status >= 300)) limit.failed(event.fingerprint);
+  });
   setErrorReporter((report) => {
     Sentry.captureException(syntheticError(report), { level: "error", tags: toTags(report) });
   });
   addEventSink({
     write: (record) => {
-      for (const issue of logIssues(record).filter(withinLimit)) {
+      for (const issue of logIssues(record).filter(limit.allow)) {
         Sentry.captureMessage(issue.name, {
           level: "error",
           tags: issue.tags,

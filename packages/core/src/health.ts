@@ -25,6 +25,16 @@ const status = <E, R>(check: Effect.Effect<unknown, E, R>): Effect.Effect<CheckS
 
 type Timeouts = { statement: string; idle: string };
 
+/**
+ * A preview or production on Vercel, or a production build served from a real host. Local and CI
+ * runs of the production build use localhost, and their databases have no role settings.
+ */
+function isDeployed(env: Record<string, string | undefined>): boolean {
+  if (env.VERCEL_ENV === "production" || env.VERCEL_ENV === "preview") return true;
+  if (env.NODE_ENV !== "production" || !env.BETTER_AUTH_URL) return false;
+  return !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(env.BETTER_AUTH_URL.trim());
+}
+
 let timeoutsReported = false;
 
 /**
@@ -32,7 +42,8 @@ let timeoutsReported = false;
  * restored or new database whose `ALTER ROLE` step was skipped, docs/architecture/db.md).
  */
 function checkTimeouts(row: Timeouts | undefined) {
-  if (!row || timeoutsReported || (row.statement !== "0" && row.idle !== "0")) return;
+  if (!row || timeoutsReported || !isDeployed(process.env)) return;
+  if (row.statement !== "0" && row.idle !== "0") return;
   timeoutsReported = true;
   logger.error({
     event: "db.timeouts_missing",

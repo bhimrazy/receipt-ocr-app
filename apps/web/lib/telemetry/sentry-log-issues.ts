@@ -1,8 +1,8 @@
 import type { EventRecord } from "@receipt-ocr/core/telemetry";
 
 /**
- * Which log records become Sentry issues: every error-level event, grouped by its name, and dead
- * jobs, grouped by kind and error. Records have been through the log allowlist, and only the codes
+ * Which log records become Sentry issues: every error-level event, grouped by its name (and by the
+ * action or check that failed, when it says), and dead jobs, grouped by kind and error. Records have been through the log allowlist, and only the codes
  * picked in `tagsOf` are sent.
  */
 export type LogIssue = {
@@ -21,17 +21,63 @@ type Fields = Record<string, unknown>;
 const group = (value: unknown): Fields =>
   typeof value === "object" && value !== null ? (value as Fields) : {};
 
+/**
+ * First path segments of the auth endpoints we mount. A request's `action` is taken from its URL,
+ * so anyone could otherwise open issues with names of their choosing.
+ */
+const AUTH_ACTIONS = new Set([
+  "account-info",
+  "admin",
+  "callback",
+  "change-email",
+  "change-password",
+  "delete-user",
+  "error",
+  "get-access-token",
+  "get-session",
+  "link-social",
+  "list-accounts",
+  "list-sessions",
+  "organization",
+  "passkey",
+  "refresh-token",
+  "request-password-reset",
+  "reset-password",
+  "revoke-other-sessions",
+  "revoke-session",
+  "revoke-sessions",
+  "send-verification-email",
+  "sign-in",
+  "sign-out",
+  "sign-up",
+  "two-factor",
+  "unlink-account",
+  "update-session",
+  "update-user",
+  "verify-email",
+  "verify-password",
+]);
+
+/** Outside a request, actions are constants in our code. */
+const actionOf = (record: EventRecord): string | undefined => {
+  if (typeof record.action !== "string") return undefined;
+  return record.unit === "request" && !AUTH_ACTIONS.has(record.action) ? "other" : record.action;
+};
+
+const failedChecks = (record: EventRecord): string | undefined =>
+  Object.entries(group(record.checks))
+    .filter(([, value]) => value === false || value === "down")
+    .map(([name]) => name)
+    .join("/") || undefined;
+
 const tagsOf = (record: EventRecord): Record<string, string> => {
   const error = group(record.error);
-  const failed = Object.entries(group(record.checks))
-    .filter(([, value]) => value === false || value === "down")
-    .map(([name]) => name);
   const tags = {
     event: record.event,
     kind: record.kind ?? group(record.queue).kind,
     email_kind: record.email_kind,
-    action: record.action,
-    failed_checks: failed.join("/") || undefined,
+    action: actionOf(record),
+    failed_checks: failedChecks(record),
     error_type: error.type ?? error.class,
     error_kind: error.kind,
     error_code: error.code,
@@ -75,25 +121,45 @@ export function logIssues(record: EventRecord): LogIssue[] {
       tags,
     });
   } else if (isIssueItself(record, notices)) {
-    issues.push({ name: record.event, fingerprint: ["log", record.event], tags });
+    // So a failing sign-in doesn't hide a failing callback, nor a storage outage a stopped queue.
+    const detail = actionOf(record) ?? failedChecks(record);
+    issues.push({
+      name: detail ? `${record.event}:${detail}` : record.event,
+      fingerprint: ["log", record.event, ...(detail ? [detail] : [])],
+      tags,
+    });
   }
   return issues;
 }
 
 /**
- * The free plan has 5,000 events a month for everything, about 160 a day. An issue needs one event
- * to open and send its email; repeats only show it is still going on. At one per name every six
- * hours, fifteen names failing all day in each of two instances is 120. The counts are in the logs.
+ * An issue needs one event to open and send its email; a repeat only says it is still going on, and
+ * the logs have the counts. So one per issue every six hours, which is four a day.
+ *
+ * Per process, so it isn't a cap on the account: Vercel runs as many instances as traffic needs, and
+ * each new one sends every failing name once more. What protects the free plan's 5,000 events a month
+ * is set in Sentry: spike protection and the DSN's rate limit (docs/production-environment.md, 9e).
  */
 export const REPEAT_AFTER_MS = 6 * 60 * 60_000;
 
-/** Per process: a new instance sends each name once more. */
-export function createIssueLimit(now = () => Date.now()): (issue: LogIssue) => boolean {
-  const sentAt = new Map<string, number>();
-  return ({ name }) => {
-    const last = sentAt.get(name);
-    if (last !== undefined && now() - last < REPEAT_AFTER_MS) return false;
-    sentAt.set(name, now());
-    return true;
+/** After a send that failed: soon enough to be told once Sentry is back, without retrying a storm. */
+export const RETRY_AFTER_MS = 5 * 60_000;
+
+const keyOf = (fingerprint: readonly string[]) => fingerprint.join("|");
+
+export function createIssueLimit(now = () => Date.now()) {
+  const nextAt = new Map<string, number>();
+  return {
+    allow: ({ fingerprint }: Pick<LogIssue, "fingerprint">): boolean => {
+      const key = keyOf(fingerprint);
+      if (now() < (nextAt.get(key) ?? 0)) return false;
+      nextAt.set(key, now() + REPEAT_AFTER_MS);
+      return true;
+    },
+    /** The issue's event didn't arrive. Ignores fingerprints it never allowed. */
+    failed: (fingerprint: readonly string[]): void => {
+      const key = keyOf(fingerprint);
+      if (nextAt.has(key)) nextAt.set(key, now() + RETRY_AFTER_MS);
+    },
   };
 }
