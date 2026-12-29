@@ -77,11 +77,13 @@ export function ocrFields(rows: readonly OcrCallRow[]): NonNullable<WideEventFie
     }, undefined);
   const lastCall = called.at(-1);
   const last = rows.at(-1);
+  const fallback = called.some((row) => row.step > 0);
   return {
     calls: called.length,
     model: lastCall?.model,
     provider: lastCall?.provider,
-    fallback: called.some((row) => row.step > 0),
+    fallback,
+    primary_failure_kind: fallback ? rows.find((row) => row.step === 0)?.status : undefined,
     // The app always reads with the current prompt; set only when a model was called.
     prompt_version: called.length > 0 ? PROMPT_VERSION : undefined,
     tokens_in: sum((row) => row.inputTokens),

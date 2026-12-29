@@ -1,5 +1,6 @@
 import { scheduleFlush, type EventRecord } from "@receipt-ocr/core/telemetry";
-import type { RequestLocation } from "./geo";
+import type { ReceiptPatch } from "@receipt-ocr/core";
+import { requestLocation, type RequestLocation } from "./geo";
 
 /**
  * Product analytics events: a closed set, keyed by an opaque user id, with
@@ -15,9 +16,33 @@ type Kind = "token" | "int" | "bool";
 const EVENTS = {
   signed_up: { method: "token", standalone: "bool", entry: "token" },
   receipt_uploaded: { mode: "token", plan: "token", size_choice: "token" },
-  receipt_scanned: { trigger: "token", model: "token", fallback: "bool", calls: "int" },
+  receipt_scanned: {
+    trigger: "token",
+    model: "token",
+    fallback: "bool",
+    calls: "int",
+    reading_ms: "int",
+    primary_failure_kind: "token",
+  },
   receipt_scan_failed: { trigger: "token", error_kind: "token" },
-  csv_exported: { count: "int" },
+  receipt_edited: {
+    fields: "int",
+    merchant: "bool",
+    date: "bool",
+    calendar: "bool",
+    category: "bool",
+    currency: "bool",
+    invoice_number: "bool",
+    tax_id: "bool",
+    subtotal: "bool",
+    tax: "bool",
+    tip: "bool",
+    discount: "bool",
+    service_charge: "bool",
+    total: "bool",
+  },
+  csv_exported: { count: "int", source: "token" },
+  app_opened: { standalone: "bool" },
   plan_limit_hit: { limit: "token", plan: "token" },
   plan_changed: { from: "token", to: "token" },
   install_offer: { action: "token", surface: "token", platform: "token" },
@@ -32,6 +57,8 @@ export type ProductEvent = {
   userId: string;
   workspaceId?: string;
   props?: Record<string, string | number | boolean | undefined>;
+  /** When it happened, if that isn't when it is sent. */
+  at?: Date;
 };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -60,6 +87,7 @@ export function checkEvent(event: ProductEvent): ProductEvent | null {
     name: event.name,
     userId: event.userId,
     ...(event.workspaceId ? { workspaceId: event.workspaceId } : {}),
+    ...(event.at && Number.isFinite(event.at.getTime()) ? { at: event.at } : {}),
     props,
   };
 }
@@ -67,6 +95,30 @@ export function checkEvent(event: ProductEvent): ProductEvent | null {
 const str = (value: unknown) => (typeof value === "string" ? value : undefined);
 const group = (value: unknown) =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+
+/** A `receipt.update` flag (`ReceiptPatch` key) to its `receipt_edited` prop. */
+const EDITED_FIELDS = {
+  merchant: "merchant",
+  receiptDate: "date",
+  receiptDateCalendar: "calendar",
+  category: "category",
+  currency: "currency",
+  invoiceNumber: "invoice_number",
+  merchantTaxId: "tax_id",
+  subtotal: "subtotal",
+  tax: "tax",
+  tip: "tip",
+  discount: "discount",
+  serviceCharge: "service_charge",
+  total: "total",
+} as const satisfies Record<keyof ReceiptPatch, keyof (typeof EVENTS)["receipt_edited"]>;
+
+/** When a request began: its record is stamped as it ends. */
+function startOf(record: EventRecord): Date | undefined {
+  return typeof record.duration_ms === "number"
+    ? new Date(Date.parse(record.timestamp) - record.duration_ms)
+    : undefined;
+}
 
 /**
  * The product event a finished unit of work stands for, if any. Requests an
@@ -81,11 +133,14 @@ export function fromRecord(record: EventRecord): ProductEvent | null {
   const ok = status !== undefined && status >= 200 && status < 300;
 
   if (record.unit === "request") {
-    if (record.event === "receipt.upload" && ok) {
+    // A replay is a client asking again about an upload that was already counted.
+    if (record.event === "receipt.upload" && ok && record.outcome !== "replayed") {
       return {
         name: "receipt_uploaded",
         userId,
         workspaceId,
+        // The scan of an instant upload is sent from inside this request, so the end is too late.
+        at: startOf(record),
         props: {
           mode: str(record.mode),
           plan: str(record.plan),
@@ -98,7 +153,24 @@ export function fromRecord(record: EventRecord): ProductEvent | null {
         name: "csv_exported",
         userId,
         workspaceId,
-        props: { count: record.count as number | undefined },
+        props: { count: record.count as number | undefined, source: "list" },
+      };
+    }
+    if (record.event === "receipt.update" && ok) {
+      const flags = group(record.flags);
+      const edited = Object.entries(EDITED_FIELDS).flatMap(([field, prop]) =>
+        flags[field] === true ? [prop] : [],
+      );
+      // Marking a receipt reviewed or not a duplicate goes through the same route; it corrects nothing.
+      if (edited.length === 0) return null;
+      return {
+        name: "receipt_edited",
+        userId,
+        workspaceId,
+        props: {
+          fields: edited.length,
+          ...Object.fromEntries(edited.map((prop) => [prop, true])),
+        },
       };
     }
     // A plan limit (the day, the month, the Free pool, the per-minute burst or storage), not the
@@ -148,6 +220,8 @@ export function fromRecord(record: EventRecord): ProductEvent | null {
           model: str(ocr.model),
           fallback: typeof ocr.fallback === "boolean" ? ocr.fallback : undefined,
           calls: typeof ocr.calls === "number" ? ocr.calls : undefined,
+          reading_ms: group(record.timings_ms)["ai.extract"] as number | undefined,
+          primary_failure_kind: str(ocr.primary_failure_kind),
         },
       };
     }
@@ -172,6 +246,9 @@ export function setProductEventSender(sender: Sender | undefined): void {
   slot.__receiptOcrProductEvents = sender;
 }
 
+/** Whether product events go anywhere: lets a caller skip work done only for them. */
+export const productEventsOn = (): boolean => slot.__receiptOcrProductEvents !== undefined;
+
 /** Sends a product event when PostHog is configured; otherwise does nothing. Never throws. */
 export function track(event: ProductEvent): void {
   const send = slot.__receiptOcrProductEvents;
@@ -187,39 +264,64 @@ export function track(event: ProductEvent): void {
   }
 }
 
-type LocationSender = (userId: string, location: RequestLocation) => void;
-
-const locationSlot = globalThis as {
-  __receiptOcrLocation?: LocationSender;
-  __receiptOcrLastLocation?: Map<string, string>;
+/**
+ * The only person properties, under PostHog's own names so its location breakdowns, map and
+ * internal-user filter work.
+ */
+type PersonProperties = {
+  $geoip_country_code?: string;
+  $geoip_subdivision_1_code?: string;
+  $geoip_city_name?: string;
+  $internal_or_test_user?: true;
 };
 
-export function setLocationSender(sender: LocationSender | undefined): void {
-  locationSlot.__receiptOcrLocation = sender;
-  locationSlot.__receiptOcrLastLocation = undefined;
+type PersonSender = (userId: string, properties: PersonProperties) => void;
+
+const personSlot = globalThis as {
+  __receiptOcrPerson?: PersonSender;
+  __receiptOcrLastPerson?: Map<string, string>;
+};
+
+export function setPersonSender(sender: PersonSender | undefined): void {
+  personSlot.__receiptOcrPerson = sender;
+  personSlot.__receiptOcrLastPerson = undefined;
 }
 
 // Bounds the per-instance memory of what was last sent; a reset only means one repeat send.
 const MAX_REMEMBERED = 10_000;
 
+function personProperties(
+  location: RequestLocation | null,
+  platformAdmin: boolean,
+): PersonProperties {
+  return {
+    ...(location ? { $geoip_country_code: location.country } : {}),
+    ...(location?.region ? { $geoip_subdivision_1_code: location.region } : {}),
+    ...(location?.city ? { $geoip_city_name: location.city } : {}),
+    ...(platformAdmin ? { $internal_or_test_user: true as const } : {}),
+  };
+}
+
 /**
- * Records where a signed-in user was when they used the app, as person
- * properties, when PostHog is configured. Sent only when it changed since
+ * Records who a signed-in request came from, as person properties: where they are and, for a
+ * platform admin, that they aren't a customer. PostHog copies person properties onto each event
+ * as it arrives, so call this before anything that can send one. Sent only when it changed since
  * this server instance last sent it. Never throws.
  */
-export function noteLocation(
-  userId: string | null | undefined,
-  location: RequestLocation | null,
+export function noteCaller(
+  caller: { userId: string; platformAdmin?: boolean },
+  headers: Headers,
 ): void {
-  const send = locationSlot.__receiptOcrLocation;
-  if (!send || !userId || !location || !ID.test(userId)) return;
+  const send = personSlot.__receiptOcrPerson;
+  if (!send || !ID.test(caller.userId)) return;
   try {
-    const seen = (locationSlot.__receiptOcrLastLocation ??= new Map());
-    const key = `${location.country}|${location.region ?? ""}|${location.city ?? ""}`;
-    if (seen.get(userId) === key) return;
+    const properties = personProperties(requestLocation(headers), caller.platformAdmin === true);
+    const key = JSON.stringify(properties);
+    const seen = (personSlot.__receiptOcrLastPerson ??= new Map());
+    if (key === "{}" || seen.get(caller.userId) === key) return;
     if (seen.size >= MAX_REMEMBERED) seen.clear();
-    seen.set(userId, key);
-    send(userId, location);
+    seen.set(caller.userId, key);
+    send(caller.userId, properties);
   } catch {
     // Analytics never fails the work it describes.
   }

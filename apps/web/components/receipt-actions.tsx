@@ -34,11 +34,13 @@ import {
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api-request";
+import { recordReceiptExported } from "@/lib/app-use-actions";
 import { csvFilename, receiptItemsToCsv } from "@/lib/csv";
 import { ReceiptEditor } from "@/components/receipt-editor";
 import { DuplicateNotice, ReceiptChecks } from "@/components/receipt-review";
 import { useRetryReceipt } from "@/components/retry-receipt-button";
 import { AppBarActions } from "@/components/app-nav";
+import { downloadThenCount } from "@/lib/download-then-count";
 import { openSupportWidget } from "@/lib/support-widget";
 
 function downloadBlob(contents: string, filename: string, type: string) {
@@ -130,10 +132,14 @@ export function ReceiptActions({
     setTimeout(() => openSupportWidget("problem", { receiptId: receipt.id, returnFocus }), 0);
 
   function exportCsv() {
-    downloadBlob(
-      receiptItemsToCsv(receipt),
-      csvFilename("receipt", receipt.merchant),
-      "text/csv;charset=utf-8",
+    downloadThenCount(
+      () =>
+        downloadBlob(
+          receiptItemsToCsv(receipt),
+          csvFilename("receipt", receipt.merchant),
+          "text/csv;charset=utf-8",
+        ),
+      recordReceiptExported,
     );
   }
 

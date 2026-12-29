@@ -154,12 +154,23 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
 `register()` loads [`posthog.ts`](../../../apps/web/lib/telemetry/posthog.ts) (`posthog-node`) as an event sink.
 
 - **Events are projections of wide events** ([`analytics.ts`](../../../apps/web/lib/telemetry/analytics.ts),
-  `fromRecord`): a successful `receipt.upload` becomes `receipt_uploaded`, `receipt.export` becomes `csv_exported`, a
-  `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a `job.attempt` that succeeded or died becomes `receipt_scanned`
-  or `receipt_scan_failed`. They start from the record that already passed the allowlist, so PostHog can't see a
-  field the logs don't. A `job.attempt` an admin started (`trigger: admin_rerun`) isn't the user's scan and sends
-  nothing. `signed_up` comes from Better Auth's `user.create.after` hook through `track()`, which schedules the
-  sinks' `after()` flush itself (`scheduleFlush`), so it doesn't depend on a wide event in the same request.
+  `fromRecord`): a successful `receipt.upload` becomes `receipt_uploaded` (a replayed one doesn't: it was counted the
+  first time), `receipt.export` becomes `csv_exported` with `source: list`, a `receipt.update` that corrected fields
+  becomes `receipt_edited` (which fields, never their values; marking a receipt reviewed or not a duplicate sends
+  nothing), a `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a
+  `job.attempt` that succeeded or died becomes `receipt_scanned` or `receipt_scan_failed`. They start from the record that
+  already passed the allowlist, so PostHog can't see a field the logs don't. A `job.attempt` an admin started
+  (`trigger: admin_rerun`) isn't the user's scan and sends nothing.
+- **The rest go through `track()`**, which schedules the sinks' `after()` flush itself (`scheduleFlush`), so it doesn't
+  depend on a wide event in the same request: `signed_up` from Better Auth's `user.create.after` hook, and what only
+  the browser knows through server actions. In [`app-use-actions.ts`](../../../apps/web/lib/app-use-actions.ts) those are
+  `csv_exported` with `source: receipt` (the receipt page builds that file in the browser) and `app_opened`, the first
+  time a user looks at the signed-in app each UTC day. The day is a `hitRateLimit` counter, so it holds across
+  devices. `app_opened` is skipped for Global Privacy Control and Do Not Track, checked in the browser and again in
+  the request's headers. The browser never waits for either, and drops their failures.
+- **Order:** `receipt_uploaded` is dated from the start of its request. An instant upload's scan finishes inside that
+  request, so dated at the end it would come after its own `receipt_scanned` and break ordered funnels. Every other
+  event is dated when it is sent.
 - **One allowlist for both paths** (`checkEvent`): a closed set of event names, each with its own props of a known
   kind (short codes, integers, booleans). Ids must be opaque ids. Unknown props are dropped at runtime, so a cast
   can't add one.
@@ -168,11 +179,15 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
   (`$geoip_disable`) and no IP (the server sends the event). Work an admin does while
   impersonating is skipped: the active scope carries `impersonatedBy`, so `annotateCaller` sets `impersonated_by`
   on every scoped request, and a receipt job enqueued then carries it in its payload onto its `job.attempt` events.
-- **Location:** the only person properties. On Vercel, `withRequestEvent` reads the platform's geolocation headers
-  ([`geo.ts`](../../../apps/web/lib/telemetry/geo.ts): country, region, city, each validated) for a signed-in,
-  non-impersonated request and calls `noteLocation`, which sends a `$set` of `$geoip_country_code`,
-  `$geoip_subdivision_1_code` and `$geoip_city_name` only when it changed since that server instance last sent it.
-  PostHog's own names, so its location breakdowns and map work. Never in the logs: the wide event has no city field.
+- **Person properties:** approximate location, and `$internal_or_test_user: true` for a platform admin (so the
+  project's internal-user filter leaves them out); nothing else. PostHog copies them onto each event as it arrives,
+  so they must be sent before the request's first event: `annotateCaller` does it through `noteCaller` as soon as a
+  route knows its caller, and server actions call `noteActionCaller` before `track()`. The location is the host's
+  geolocation headers on Vercel ([`geo.ts`](../../../apps/web/lib/telemetry/geo.ts): country, region, city, each
+  validated), sent as a `$set` of `$geoip_country_code`, `$geoip_subdivision_1_code` and `$geoip_city_name`, PostHog's
+  own names, so its location breakdowns and map work. Sent only when something changed since that server instance last
+  sent it, and never while impersonating. Never in the logs: the wide event has no city field. `signed_up` and
+  `install_offer` don't send it, so a new user's `signed_up` has no country.
 - **Off the request path:** captures are queued in memory and sent by the same `after()` flush as OTLP. On Vercel the
   SDK's timer is off (`flushInterval: 0`); Docker keeps a 10 s timer and shuts down on `SIGTERM`. Exception
   autocapture is off (Sentry owns errors).

@@ -4,8 +4,8 @@ const ipAddress = vi.hoisted(
   () => ({}) as { ipAddressHeaders?: string[]; trustedProxies?: string[] },
 );
 const runtime = vi.hoisted(() => ({ runPromise: vi.fn() }));
-const noteLocation = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/telemetry/analytics", () => ({ noteLocation }));
+const noteCaller = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/telemetry/analytics", () => ({ noteCaller }));
 vi.mock("@/lib/runtime", () => ({ runtime }));
 vi.mock("@/lib/log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/log")>()),
@@ -156,23 +156,26 @@ describe("failureResponse for QuotaExceeded", () => {
 });
 
 describe("withRequestEvent", () => {
-  it("notes the caller's location, but not while an admin impersonates them", async () => {
-    vi.stubEnv("VERCEL", "1");
-    noteLocation.mockClear();
-    const located = { "x-vercel-ip-country": "NP", "x-vercel-ip-city": "Pokhara" };
-    const as = (who: { user_id: string; impersonated_by?: string }) =>
-      withRequestEvent({ event: "x.y", route: "/api/x" }, (_request, _context, event) => {
-        Object.assign(event, who);
-        return new Response(null, { status: 204 });
-      });
-    await as({ user_id: "u_1" })(new Request("https://app.example/api/x", { headers: located }));
-    expect(noteLocation).toHaveBeenCalledWith("u_1", { country: "NP", city: "Pokhara" });
-    noteLocation.mockClear();
-    await as({ user_id: "u_1", impersonated_by: "admin_1" })(
-      new Request("https://app.example/api/x", { headers: located }),
+  it("notes the caller while the handler runs, but not while an admin impersonates them", async () => {
+    const noted: string[] = [];
+    noteCaller.mockImplementation((caller, headers: Headers) =>
+      noted.push(`${JSON.stringify(caller)} ${headers.get("x-vercel-ip-country")}`),
     );
-    expect(noteLocation).not.toHaveBeenCalled();
-    vi.unstubAllEnvs();
+    const as = (scope: { platformAdmin?: true; impersonatedBy?: string }) =>
+      withRequestEvent({ event: "x.y", route: "/api/x" }, (_request, _context, event) => {
+        annotateCaller(event, { scope: { userId: "u_1", organizationId: "org_1", ...scope } });
+        noted.push("handler goes on");
+        return new Response(null, { status: 204 });
+      })(new Request("https://app.example/api/x", { headers: { "x-vercel-ip-country": "NP" } }));
+    await as({});
+    expect(noted).toEqual(['{"userId":"u_1","platformAdmin":false} NP', "handler goes on"]);
+    noted.length = 0;
+    await as({ platformAdmin: true });
+    expect(noted[0]).toBe('{"userId":"u_1","platformAdmin":true} NP');
+    noted.length = 0;
+    await as({ impersonatedBy: "admin_1" });
+    expect(noted).toEqual(["handler goes on"]);
+    noteCaller.mockReset();
   });
 
   it("writes one event with route, method, status, duration and outcome", async () => {

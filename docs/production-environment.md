@@ -585,15 +585,19 @@ Previews and Docker builds emit no maps. Docker: pass `--build-arg SENTRY_DSN=..
    user's id as the person and no email or name.
 
 Events (server-side only, `lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
-`receipt_scanned` (`trigger`, `model`, `fallback`, `calls`), `receipt_scan_failed` (`trigger`, `error_kind`),
-`csv_exported` (`count`), `plan_limit_hit` (`limit`: `day`, `month`, `pool`, `minute` or `storage`, `plan`; a user's first 3 a minute),
+`receipt_scanned` (`trigger`, `model`, `fallback`, `calls`, `reading_ms`, `primary_failure_kind`: why the first model didn't answer, when
+`fallback`), `receipt_scan_failed` (`trigger`, `error_kind`), `receipt_edited` (`fields`: how many, and `true` for each field
+corrected), `csv_exported` (`count`, `source`: `list` or `receipt`), `app_opened` (`standalone`: installed app or browser tab; the
+first time each UTC day, not with Global Privacy Control or Do Not Track), `plan_limit_hit` (`limit`: `day`, `month`, `pool`, `minute` or `storage`, `plan`; a user's first 3 a minute),
 `install_offer` (`action`, `surface`, `platform`: the in-app install card, menu rows and Settings),
 `upgrade_cta` (`action`: opened or dismissed, `surface`, `level`) and `checkout_started` (`interval`, `via`, `level`;
 see [billing](architecture/flows/billing.md#upgrade-offer)). `signed_up` also
 carries `standalone` (signed up from the installed app) and `entry` (the tool page that linked to sign-up, from an allowlist in `lib/sign-up-entry.ts`, sent with the sign-up request and through the OAuth state). Each
 carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the paid group-analytics add-on) and the
 `workspace` group. Nothing is sent for what an admin does while impersonating a user,
-including the scans of receipts they upload. Browser PostHog (page views, landing-page funnels) needs a consent
+including the scans of receipts they upload. Platform admins carry the person property `$internal_or_test_user`, so keep the
+project's **Filter out internal and test users** on. The mark is never cleared by the app: when someone stops being an
+admin, remove it from their person in PostHog. Browser PostHog (page views, landing-page funnels) needs a consent
 decision first and is not built (see `docs/STATUS.md`).
 
 ### 9e. Provider privacy and alert settings

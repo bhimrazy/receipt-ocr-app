@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  annotateEvent,
   checkQuota,
   enforceQuota,
   nextUtcMidnight,
@@ -24,7 +25,11 @@ import { requireActiveScope } from "./session";
 export const enforceUploadQuota = (subject: UsageSubject) =>
   Effect.flatMap(workspacePlan(subject.organizationId), ({ plan, policy }) => {
     const limits = quotaLimits(plan, policy);
-    return enforceQuota(subject, limits).pipe(Effect.as({ plan, limits }));
+    // Before the check, so a refusal's event names the plan whose limit was hit.
+    return annotateEvent({ plan }).pipe(
+      Effect.zipRight(enforceQuota(subject, limits)),
+      Effect.as({ plan, limits }),
+    );
   });
 
 export type UsageSummary = Usage;

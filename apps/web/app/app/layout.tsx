@@ -1,3 +1,4 @@
+import { AppOpened } from "@/components/app-opened";
 import { AppSidebarNav, AppTabBar, MobileTopBar } from "@/components/app-nav";
 import { SectionBoundary } from "@/components/section-error";
 import { SkipLink } from "@/components/skip-link";
@@ -24,6 +25,7 @@ import type { UpgradeOffer } from "@/lib/upgrade-level";
 import { errorFields, logger } from "@/lib/log";
 import { getCurrentPlan, getPlanTable } from "@/lib/plan-limits";
 import { getActiveScope, isAdmin, requireSession } from "@/lib/session";
+import { productEventsOn } from "@/lib/telemetry/analytics";
 import { getWorkspaceAllowance, isSharedWorkspace, listWorkspaces } from "@/lib/workspaces";
 import { Toaster } from "@receipt-ocr/ui/components/toast";
 import type { Metadata } from "next";
@@ -260,6 +262,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
       <StepUpProvider />
       <RefreshOnReturn />
+      {productEventsOn() && !scope.impersonatedBy ? <AppOpened /> : null}
       <SupportWidget inApp />
       <UpgradeModal offer={ownerOffer} plan={plan} />
     </Toaster>
