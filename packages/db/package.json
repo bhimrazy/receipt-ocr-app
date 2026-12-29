@@ -9,7 +9,7 @@
   "scripts": {
     "build": "bun check",
     "typecheck": "bun check",
-    "test:int": "vitest run --root ../.. --project int packages/db/"
+    "test:int": "vitest run --root ../.. --project 'int*' packages/db/"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
