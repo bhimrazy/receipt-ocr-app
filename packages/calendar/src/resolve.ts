@@ -62,7 +62,13 @@ const MAX_DAY_SHIFT = 31;
 type Calendar = "ad" | "bs";
 /** Which part of an all-digit AD date comes first; `ymd` with a two-digit year is `26.12.05`. */
 type Order = "dmy" | "mdy" | "ymd";
-type Reading = { iso: string; calendar: Calendar; order?: Order; shortYear?: boolean };
+type Reading = {
+  iso: string;
+  calendar: Calendar;
+  order?: Order;
+  /** Set when the printed year has fewer than four digits: the numbers beside a month name, or all three. */
+  shortYear?: readonly number[];
+};
 
 /**
  * The normal order of an all-digit date where a currency is used, or null where receipts mix them. Any other
@@ -121,6 +127,24 @@ const monthNumbers = (months: readonly (readonly string[])[]) =>
   new Map(months.flatMap((names, index) => names.map((name) => [name, index + 1] as const)));
 const AD_MONTHS = monthNumbers(AD_MONTH_SPELLINGS.map((names) => names.split(" ")));
 const BS_MONTHS = monthNumbers(BS_MONTH_SPELLINGS);
+
+/** Month abbreviations that are also words on receipts (`Check out`, `Set 12`, Dutch mag, Portuguese dez for 10). */
+const LABEL_WORDS = new Set(["ago", "des", "dez", "gen", "mag", "out", "set"]);
+
+const GAP = "[^\\p{L}\\d]*";
+const MONTH = `(${[...AD_MONTHS.keys()].sort((a, b) => b.length - a.length).join("|")})(?!\\p{L})`;
+/** `5 Dec 2026`, `1er août 26`, `5 de dezembro de 2026`, `2026 Dec 5`. */
+const MONTH_BETWEEN = new RegExp(
+  `(?<!\\d)(\\d{4}|\\d{1,2})(?:st|nd|rd|th|er|o|a)?${GAP}(?:(?:de|of)${GAP})?${MONTH}${GAP}(?:(?:de|del|of)${GAP})?(\\d{4}|\\d{1,2})(?!\\d)`,
+  "u",
+);
+/** `Dec 5, 2026`, `December 5th 26`. */
+const MONTH_FIRST = new RegExp(
+  `(?<!\\p{L})${MONTH}${GAP}(\\d{1,2})(?:st|nd|rd|th)?[^\\p{L}\\d]+(\\d{4}|\\d{2})(?!\\d)`,
+  "u",
+);
+/** Three numbers with one separator: a whole date without a month name, or a time (`14.30.15`). */
+const THREE_NUMBERS = /(?<!\d)\d{1,4}(\s*[/\-.]\s*|\s+)\d{1,2}\1\d{1,4}(?!\d)/;
 
 const BS_LABELS = new Set(["miti", "मिति", "विसं", "बिसं", "विस", "बिस", "bs", "nepali"]);
 const AD_LABELS = new Set(["ad", "ईसं", "ईस", "english", "gregorian"]);
@@ -197,7 +221,7 @@ function adReading(
   month: number,
   day: number,
   bounds: Bounds,
-  printed: Pick<Reading, "order" | "shortYear"> = {},
+  printed: Pick<Reading, "order" | "shortYear">,
 ): Reading | null {
   const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   return inBounds(iso, bounds) ? { iso, calendar: "ad", ...printed } : null;
@@ -218,15 +242,49 @@ type Parsed = {
 
 const valid = (readings: (Reading | null)[]) => readings.filter((r): r is Reading => r !== null);
 
-/** The month an AD date names, if it names one that is not a weekday or part of an all-digit date. */
-function namedAdMonth(text: string, numbers: readonly string[]): number | undefined {
-  // `mar. 05/12/2026`: a word before a complete all-digit date is a weekday (martes, mardi, martedi) or a label.
-  if (/^\D*\d{1,4}\s*[/\-.]\s*\d{1,2}\s*[/\-.]\s*\d{1,4}(?!\d)/.test(text)) return undefined;
+/**
+ * The AD readings of a date with a month name in it, or null when no name stands where the month belongs: beside the
+ * day and the year, with nothing else between. Empty when the text is not clear enough to read without the model.
+ */
+function namedAdReadings(text: string, { bounds, currency }: Context): Reading[] | null {
+  const found = MONTH_BETWEEN.exec(text);
+  // A one-digit number on each side holds no year: `Mar 1 - Apr 5 2026`.
+  const between = found && found[1]!.length + found[3]!.length > 2 ? found : null;
+  const monthFirst = MONTH_FIRST.exec(text);
+  const shape = between ?? monthFirst;
+  if (!shape) return null;
+
+  const digits = THREE_NUMBERS.exec(text);
+  if (digits) {
+    const whole = /\d{4}/.test(digits[0]);
+    // The word only labels an all-digit date: `mar. 05/12/2026` (a Tuesday), `Check out 12 05 2026`.
+    if (!between && digits.index < shape.index + shape[0].length)
+      return whole || /[/\-.]/.test(digits[0]) ? null : [];
+    // Two dates, unless the year is already read and this is a time.
+    if (whole || shape[3]!.length < 4) return [];
+  }
+
   const names = words(text).filter((word) => AD_MONTHS.has(word));
-  const other = names.find((name) => AD_MONTHS.get(name) !== 3);
-  // `mar. 5 mai 2026` is a Tuesday in May. With more numbers it could be a range (`Mar 1 - Apr 5 2026`).
-  if (names[0] === "mar" && other) return numbers.length === 2 ? AD_MONTHS.get(other) : undefined;
-  return names[0] === undefined ? undefined : AD_MONTHS.get(names[0]);
+  // `mar. 5 mai 2026` is a Tuesday (martes, mardi, martedi) in May.
+  if (between && /(?<!\p{L})mar[^\p{L}\d]*$/u.test(text.slice(0, between.index))) names.shift();
+  if (new Set(names.map((name) => AD_MONTHS.get(name))).size > 1) return [];
+
+  const read = (first: string, name: string, last: string) => {
+    const [yearToken, day] = first.length === 4 ? [first, last] : [last, first];
+    const year = printedYear(yearToken, currency);
+    const month = AD_MONTHS.get(name)!;
+    if (year === null) return null;
+    const shortYear = yearToken.length < 4 ? [Number(first), Number(last)] : undefined;
+    return adReading(year, month, Number(day), bounds, { shortYear });
+  };
+  const readings = valid([
+    between && read(between[1]!, between[2]!, between[3]!),
+    monthFirst && !LABEL_WORDS.has(monthFirst[1]!)
+      ? read(monthFirst[2]!, monthFirst[1]!, monthFirst[3]!)
+      : null,
+  ]);
+  // `1 Dec 25 2026` reads both ways.
+  return new Set(readings.map((r) => r.iso)).size > 1 ? [] : readings;
 }
 
 /**
@@ -241,29 +299,24 @@ function parsePrinted(text: string, label: string | null | undefined, context: C
     .replace(/\d{1,2}[:h]\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?/g, " ")
     // Reiwa 8 is 2026. Receipts from earlier Japanese eras are at least seven years old.
     .replace(/令和\s*(\d{1,2})(?=\s*年)/g, (_, year: string) => String(2018 + Number(year)));
-  const numbers = normalised.match(/\d+/g) ?? [];
-  const bsMonth = words(text)
-    .map((word) => BS_MONTHS.get(word))
-    .find((month) => month !== undefined);
-  const adMonth = namedAdMonth(normalised, numbers);
+  const named = words(text);
+  const bsMonth = named.map((word) => BS_MONTHS.get(word)).find((month) => month !== undefined);
+  const adNamed = named.some((word) => AD_MONTHS.has(word) && !LABEL_WORDS.has(word));
+  const adReadings = bsMonth === undefined ? namedAdReadings(normalised, context) : null;
   let readings: Reading[] = [];
   let year: number | null = null;
 
-  if (bsMonth !== undefined || adMonth !== undefined) {
+  if (bsMonth !== undefined) {
+    const numbers = normalised.match(/\d+/g) ?? [];
     const longAt = numbers.findIndex((n) => n.length >= 3);
     const yearAt = longAt >= 0 ? longAt : 1;
     const yearToken = numbers[yearAt];
     const dayToken = numbers.find((n, index) => index !== yearAt && n.length <= 2);
     year = yearToken ? printedYear(yearToken, currency) : null;
-    if (year !== null && dayToken && (bsMonth === undefined) !== (adMonth === undefined)) {
-      readings = valid([
-        bsMonth !== undefined
-          ? bsReading(year, bsMonth, Number(dayToken), bounds)
-          : adReading(year, adMonth!, Number(dayToken), bounds, {
-              shortYear: yearToken!.length < 4,
-            }),
-      ]);
-    }
+    if (year !== null && dayToken && !adNamed)
+      readings = valid([bsReading(year, bsMonth, Number(dayToken), bounds)]);
+  } else if (adReadings) {
+    readings = adReadings;
   } else {
     const eastAsian = /(?<!\d)(\d{2,4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})(?!\d)/.exec(
       normalised,
@@ -277,7 +330,7 @@ function parsePrinted(text: string, label: string | null | undefined, context: C
       const [na, nb, nc] = [Number(a), Number(b), Number(c)];
       const yearFirst = eastAsian !== null || a.length >= 3;
       const yearToken = yearFirst ? a : c;
-      const shortYear = yearToken.length < 4;
+      const shortYear = yearToken.length < 4 ? [na, nb, nc] : undefined;
       year = printedYear(yearToken, currency);
       if (yearFirst) {
         if (year !== null)
@@ -310,7 +363,7 @@ function parsePrinted(text: string, label: string | null | undefined, context: C
   const byText: Calendar | null =
     bsMonth !== undefined
       ? "bs"
-      : adMonth !== undefined
+      : adNamed
         ? "ad"
         : year !== null && year >= BS_FIRST_YEAR && !isBuddhistYear(year)
           ? "bs"
@@ -333,6 +386,14 @@ const mayBeBs = (date: PrintedDate, claimed: Calendar | null, currency: string |
     const year = printedYear(digits.length === 8 ? digits.slice(0, 4) : digits, currency);
     return year !== null && year >= BS_FIRST_YEAR && year <= BS_LAST_YEAR;
   });
+
+/** Whether a short-year reading prints the month and the day of `iso`, in any order. */
+function printsDay({ iso: read, shortYear = [] }: Reading, iso: string): boolean {
+  const [, month, day] = iso.split("-").map(Number);
+  if (shortYear.length === 2) return Number(read.slice(5, 7)) === month && shortYear.includes(day!);
+  const at = shortYear.indexOf(month!);
+  return at >= 0 && shortYear.some((n, index) => index !== at && n === day);
+}
 
 function shiftYears(iso: string, years: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -389,7 +450,12 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
 
   let chosen: string;
   if (unread) {
-    if (model === null || printed.some((d, i) => mayBeBs(d, parsed[i]!.claimed, currency)))
+    // With no digit printed (`Date:`), the model's reading would be a guess.
+    if (
+      model === null ||
+      !printed.some((d) => /\p{N}/u.test(d.text)) ||
+      printed.some((d, i) => mayBeBs(d, parsed[i]!.claimed, currency))
+    )
       return { date: null, calendar: null, reasons: ["date_implausible"] };
     chosen = model;
     reasons.add("date_ambiguous");
@@ -400,7 +466,7 @@ export function resolveReceiptDate(evidence: DateEvidence): ResolvedDate {
     chosen = best.iso;
     if (ad.length > 1 && !(read && order && read.order === order)) reasons.add("date_ambiguous");
     // A year printed with fewer than four digits can be an era year or the first part (`R08/12/05`, `115/12/05`).
-    if (best.shortYear && chosen < oldBefore && model !== null && model >= oldBefore) {
+    if (chosen < oldBefore && model !== null && model >= oldBefore && printsDay(best, model)) {
       chosen = model;
       reasons.add("date_ambiguous");
     }

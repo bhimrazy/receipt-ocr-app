@@ -34,6 +34,10 @@ const READ: [text: string, currency: string, day: string][] = [
   ["5 mei 2026", "EUR", "2026-05-05"],
   ["17 Agustus 2026", "IDR", "2026-08-17"],
   ["05 Des 2026", "IDR", "2026-12-05"],
+  ["mar 15 dic 2026 14.30", "EUR", "2026-12-15"],
+  ["2026 Dec 05", "USD", "2026-12-05"],
+  ["Bill 12 5 Dec 2026", "USD", "2026-12-05"],
+  ["05 Dec 2026 14.30.15", "GBP", "2026-12-05"],
   // East Asian and compact forms.
   ["2026年12月5日", "JPY", "2026-12-05"],
   ["2026年12月05日(土)", "CNY", "2026-12-05"],
@@ -55,6 +59,8 @@ const READ: [text: string, currency: string, day: string][] = [
   ["05-12-2026", "INR", "2026-12-05"],
   ["05.12.26", "EUR", "2026-12-05"],
   ["mar 05/05/26", "MXN", "2026-05-05"],
+  ["mar 05 12 2026", "EUR", "2026-12-05"],
+  ["Check out 12 05 2026", "USD", "2026-12-05"],
   // Thai Buddhist years.
   ["14/09/2569", "THB", "2026-09-14"],
   ["14/09/69", "THB", "2026-09-14"],
@@ -70,7 +76,19 @@ const FLAGGED: [text: string, currency: string | null, day: string][] = [
   // Read as an old date first: an era year, a Taiwanese year, a year-first date where that is not normal.
   ["R08/12/05", "JPY", "2026-12-05"],
   ["115/12/05", "TWD", "2026-12-05"],
+  ["26-Dec-05", "KRW", "2026-12-05"],
   ["26.12.05", "EUR", "2026-12-05"],
+  // A label or name that is a month in another language beside a real month, or an unclear order.
+  ["OUT 05 DEC 26 14:30", "GBP", "2026-12-05"],
+  ["Check Out 5 Dec 2026", "USD", "2026-12-05"],
+  ["Set 12 Dec 2026", "GBP", "2026-12-12"],
+  ["Gen. 5 Dec 2026", "GBP", "2026-12-05"],
+  ["Mag. 12 Nov 2026", "EUR", "2026-11-12"],
+  ["Out 05 grudnia 2026", "PLN", "2026-12-05"],
+  ["1 Dec 25 2026", "USD", "2026-12-25"],
+  ["Mar 1 - Apr 5 2026", "USD", "2026-04-05"],
+  ["28 Nov 2026 - 2 Dec 2026", "GBP", "2026-11-28"],
+  ["mar 05 12 2026", null, "2026-12-05"],
   // No normal order: unknown currency, mixed conventions, or a year-first country printing the year last.
   ["12/05/2026", null, "2026-12-05"],
   ["12/05/2026", "CAD", "2026-12-05"],
@@ -122,6 +140,45 @@ describe("international dates", () => {
     expect(missed).toEqual([]);
   });
 
+  it("reads a label word that is also a month name as a label, never silently as the month", () => {
+    const labels =
+      "ago apr dec des dez dic ene fev gen giu jan jun lug mag mai mar marco mars may mei nop oct ott out sep set";
+    const orders = [
+      ["2026-12-05", "05/12/2026", "GBP"],
+      ["2026-12-05", "05 12 2026", "EUR"],
+      ["2026-12-05", "12/05/26", "USD"],
+      ["2026-12-05", "12 05 26", "USD"],
+      ["2025-12-26", "25.12.26", "KRW"],
+      ["2025-12-26", "25 12 26", "JPY"],
+      ["2026-12-05", "2026-12-05", "SEK"],
+      ["2026-12-05", "20261205", "CNY"],
+      ["2026-12-05", "2026年12月5日", "JPY"],
+      ["2026-11-12", "12 Nov 2026", "GBP"],
+      ["2026-11-12", "12 Nov 26", "GBP"],
+      ["2026-11-12", "Nov 12, 2026", "USD"],
+      ["2026-11-12", "Nov 12 26", "USD"],
+      ["2026-11-12", "2026 Nov 12", "SEK"],
+    ] as const;
+    const wrong: string[] = [];
+    for (const label of labels.split(" "))
+      for (const [day, printed, currency] of orders)
+        for (const text of [`${label} ${printed}`, `${label}. ${printed}`, `${printed} ${label}`])
+          for (const modelReading of [day, null]) {
+            const { date, reasons } = resolve(text, { currency, modelReading });
+            if (date !== day && (modelReading || reasons.length === 0))
+              wrong.push(`${text} ${currency} ${date}`);
+          }
+    expect(wrong).toEqual([]);
+  });
+
+  it("keeps an old printed date the model's reading shares no day and month with", () => {
+    const old = { date: "2022-06-13", calendar: "gregory", reasons: ["date_ambiguous"] };
+    for (const modelReading of [uploadDay, "2026-06-06"])
+      expect(resolve("13/06/22", { currency: "GBP", modelReading })).toEqual(old);
+    // The month is named, so its number is not a printed day.
+    expect(resolve("11-Feb-21", { modelReading: "2026-11-02" }).date).toBe("2021-02-11");
+  });
+
   it("uses the currency's order when the model gives no reading, flagged", () => {
     for (const [text, currency] of [
       ["12/05/2026", "USD"],
@@ -149,9 +206,18 @@ describe("international dates", () => {
       });
   });
 
+  it("keeps null when the printed text has no digits", () => {
+    for (const text of ["Date:", "smudged", ""])
+      expect(resolve(text, { currency: "GBP", modelReading: uploadDay })).toEqual({
+        date: null,
+        calendar: null,
+        reasons: ["date_implausible"],
+      });
+  });
+
   it("keeps null when the model's reading is out of range too", () => {
     for (const modelReading of ["2027-01-05", "1998-12-05", "2026-02-30", "5 Dec", null])
-      expect(resolve("5 grudnia", { modelReading })).toMatchObject({
+      expect(resolve("5 grudnia 2026", { modelReading })).toMatchObject({
         date: null,
         reasons: ["date_implausible"],
       });

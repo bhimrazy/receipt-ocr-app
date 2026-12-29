@@ -72,8 +72,13 @@ decides.
   currency is one where that is normal, or when the model read it that way.
 - **Month names.** One table holds the AD names and abbreviations in English, French, German, Spanish, Portuguese,
   Italian, Dutch and Indonesian, matched without accents or full stops. No spelling in it means two months, and none
-  is a BS month. `mar` is also a weekday in French, Spanish and Italian, so before another month name or an all-digit
-  date it is not March. `jui` (juin or juillet) is left out.
+  is a BS month. `jui` (juin or juillet) is left out.
+- **A word is the month only where the month belongs:** beside the day and the year, with nothing else between. Some
+  names are also ordinary words (`Check out 12/05/2026`, `Set 12`), and `mar` is Tuesday in French, Spanish and
+  Italian, so a word beside an all-digit date is a label. The seven in `LABEL_WORDS` don't count in front of the day
+  either (`Out 12 25`). Text that names two different months (`Check Out 5 Dec 2026`), or reads as two dates, gives no
+  printed reading, so the model's reading stands in, flagged. The one exception is `mar` just before a day and
+  another month (`mar. 5 mai 2026`), which is a Tuesday.
 - **Other written forms.** `2026年12月5日`, `2026년 12월 5일`, `令和8年12月5日` and `20261205`. The compact form is read
   for AD years only. On a bill in baht, a Thai Buddhist year (`2569`, or `69`) is its AD year.
 - **BS dates** are converted with the table. The calendar is `bikram-sambat` whenever a BS date was printed, even
@@ -82,8 +87,8 @@ decides.
   currency, else day first. The date gets `date_ambiguous`, unless the model's reading is in the order normal for the
   currency ([below](#day-and-month-order)).
 - **A short year that gives an old date.** When the printed year has fewer than four digits, the date it gives is more
-  than 3 years old and the model read a recent one (`R08/12/05`, `115/12/05`), the model's reading wins with
-  `date_ambiguous`.
+  than 3 years old and the model read a recent one whose day and month are among the printed numbers (`R08/12/05`,
+  `115/12/05`), the model's reading wins with `date_ambiguous`.
 - **AD and BS printed.** A day that an AD reading and any printed BS date share wins, with no flag.
 - **AD and BS printed but disagreeing:** `date_conflict`. The AD order is the model's reading, else the order
   nearer the BS date; the other order is never chosen. By default the BS date wins on an NPR bill, and the AD date
@@ -97,9 +102,9 @@ decides.
 - **Also `date_conflict`:** a label that contradicts the year (`मिति 2024-…`), and a date outside a fiscal year
   printed on the receipt or in its bill number.
 - **No printed date gives a day inside the bounds** (`5 grudnia 2026`, `1448/06/25`): the model's AD reading is kept
-  with `date_ambiguous` and a null calendar, if it is inside the bounds. If any of the printed dates may be BS (by
-  label, month name, year or the model's calendar hint), or the model has no such reading, the date is null with
-  `date_implausible`: models convert BS 1 to 5 days off.
+  with `date_ambiguous` and a null calendar, if it is inside the bounds. The date is null with `date_implausible` if
+  the model has no such reading, if no digit is printed (`Date:`), or if any of the printed dates may be BS (by label,
+  month name, year or the model's calendar hint), because models convert BS 1 to 5 days off.
 - **Also `date_ambiguous`:** a date more than 3 years before the upload, and a BS date in a projected year or past
   the end of the table.
 - **No `dates` from the model.** Extraction before v3 returns only the model's own AD reading. That reading goes
@@ -126,11 +131,18 @@ against the short date format of all 581 regional locales in Unicode CLDR 48 and
 | LKR                                    | Mixed       | CLDR: year first in Sinhala, day first in Tamil                                                    |
 | ZAR                                    | Mixed       | CLDR: year first in English and Afrikaans, month first in Zulu and Xhosa; Wikipedia adds day first |
 | AFN, BTN, IRR                          | Mixed       | Year first, often in another calendar, so no usual order for a year-last date                      |
-| Any other                              | Day first   | CLDR's order for the country's main languages                                                      |
+| Any other                              | Day first   | In CLDR for nearly all of them; exceptions below                                                   |
 | None read                              | Unknown     | Always flagged                                                                                     |
 
-A currency is a stand-in for the country. USD is also used where the day comes first (Ecuador, El Salvador): there a
-correct day-first reading is flagged, and a wrong month-first one is not.
+Day first is CLDR's order in the main language of nearly every other country, not all. Known exceptions: year first in
+Lithuanian and Basque (EUR) and Kinyarwanda (RWF), and month first in Tigrinya in Eritrea (ERN) and English in Burundi
+(BIF). A year-first date with a four-digit year is read correctly whatever the currency.
+
+A currency is only a stand-in for the country. USD is also used where the day comes first (Ecuador, El Salvador): there
+a correct day-first reading is flagged, and a wrong month-first one is not. The same goes for any receipt whose
+printed order isn't its currency's, when the model makes the same mistake. A country read from the receipt itself
+(address, tax id, phone code) would be the better signal, and should replace the currency here once the extraction has
+one.
 
 ## Migration 0003 rollout
 
