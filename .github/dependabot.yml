@@ -12,12 +12,24 @@ updates:
     cooldown:
       default-days: 7
     versioning-strategy: "increase"
+    # Minors and patches in one PR; each major gets its own, so one that breaks holds up only itself.
     groups:
-      dependencies:
-        patterns: ["*"]
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # typescript-eslint has no TypeScript 7 support yet.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # Effect 4 removes exports packages/core uses: a planned migration, not a bump.
+      - dependency-name: "effect"
+        update-types: ["version-update:semver-major"]
+      # Follows the Node major the app runs on.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "bun"
-    directory: "/.github/vercel-cli"
+    # Not under .github/, where Dependabot opens PRs only for github-actions.
+    directory: "/tools/deploy-cli"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -58,3 +70,7 @@ updates:
       timezone: "Asia/Kathmandu"
     cooldown:
       default-days: 7
+    ignore:
+      # The major is chosen by hand: the backup tools and the data volume are tied to it.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]

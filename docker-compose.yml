@@ -34,7 +34,7 @@ services:
 
   # S3-compatible storage. The app is R2-first but speaks plain S3, so RustFS
   # stands in locally with no code changes — only env. Pinned by digest
-  # (multi-arch index of rustfs/rustfs:1.0.6, pushed 2026-11-15).
+  # (the multi-arch index). CI runs the same image; a unit test checks it.
   rustfs:
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     environment:
