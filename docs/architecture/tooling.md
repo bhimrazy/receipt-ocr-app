@@ -7,6 +7,7 @@ container images and GitHub workflows. Deployment as a flow is on [its own page]
 
 - [Monorepo tooling](#monorepo-tooling)
 - [OCR benchmark](#ocr-benchmark)
+- [Lighthouse](#lighthouse)
 - [Load test](#load-test)
 - [Scripts](#scripts)
 - [Docker](#docker)
@@ -59,6 +60,12 @@ flowchart LR
 
 **Planned:** a set of 20 to 30 real, PII-free receipts and more engines to compare
 ([parsers landscape](../plans/2026-11-06-parsers-landscape.md)). No benchmark results are committed yet.
+
+## Lighthouse
+
+[`packages/bench/lighthouse.ts`](../../packages/bench/lighthouse.ts), run with `bun run bench:lighthouse`, scores a list
+of pages on phone and desktop and prints the medians and the audits that cost points. Run by hand, not in CI. How to
+read the numbers: [`packages/bench/README.md`](../../packages/bench/README.md).
 
 ## Load test
 
