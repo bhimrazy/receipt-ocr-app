@@ -130,7 +130,9 @@ It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
     in a migration: on a self-hosted setup migrations may run as a different role than the app. New sessions pick it
     up; behind Supavisor, its backends recycle within minutes.
 
-  - Check: `select rolconfig from pg_roles where rolname = 'postgres'`.
+  - Check: `select rolconfig from pg_roles where rolname = 'postgres'`. The app checks too: its readiness probe logs
+    `db.timeouts_missing` once per process when either is `0` for the role it connects as
+    (deployed environments only).
   - Undo:
 
     ```sql

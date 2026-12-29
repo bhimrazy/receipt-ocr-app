@@ -11,11 +11,13 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
 
    ```bash
    curl -s https://<domain>/api/health        # liveness: {"ok":true,"commit":"abc1234"}
-   curl -s https://<domain>/api/health/ready  # readiness: database and storage
+   curl -s https://<domain>/api/health/ready  # readiness: database, storage and queue
    ```
 
-   `/api/health/ready` answers 503 when a check fails, with `checks.database` and `checks.storage` set to `ok`,
-   `down` or `not_configured`. Each check has a 2 second timeout. Results are cached for 5 seconds per instance.
+   `/api/health/ready` answers 503 when a check fails, with `checks.database`, `checks.storage` and
+   `checks.queue` set to `ok`, `down` or `not_configured`. `queue` is `down` when the drain has stopped
+   ([below](#queue-drain-stopped)), or with `database` when that is down. Each check has a 2 second timeout. Results are
+   cached for 5 seconds per instance.
    Storage counts as up when the bucket answers a HEAD for `health/probe` with 200 or 404; on AWS S3 the token needs
    `s3:ListBucket` for a missing key to return 404.
 
@@ -53,7 +55,8 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    | `page.render` with `level:error`      | A server render failed; `error.digest` matches the error page the user saw                     |
    | `request.error`                       | Next.js caught an unhandled render, route or action error                                      |
    | `route.failure`                       | A server action's core call failed with a 5xx or a defect                                      |
-   | `health.not_ready`                    | A readiness check failed (logged once per fresh check)                                         |
+   | `health.not_ready`                    | A readiness check failed (logged once per fresh check); `checks` says which                    |
+   | `db.timeouts_missing`                 | The app's database role has no server-side timeout; `checks` says which ([fix][role-settings]) |
    | `email.send_failed`                   | Resend rejected or could not be reached; `error.kind` is Resend's error name                   |
    | `auth.email_rate_limited`             | An address hit 3 emails of one `kind` (reset, verification, deletion...) an hour               |
    | `auth.sign_in_locked`                 | An address reached 10 failed sign-ins in 15 minutes; sign-in answers 429 until the window ends |
@@ -63,6 +66,11 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    | `csp.violation`                       | The report-only CSP would have blocked something                                               |
    | `http.client_ip_unresolved`           | Rate limits can't see client IPs; check `TRUSTED_*` settings                                   |
    | an event with `dropped_fields`        | Code tried to log a field the schema doesn't allow; fix the call site                          |
+
+   Every error-level event also opens a Sentry issue named after it, and after the action or check that failed (at most
+   one event per issue, per server process, every 6 hours; count them in the logs).
+
+   [role-settings]: production-environment.md#database-role-settings
 
 ## Incidents
 
@@ -176,6 +184,20 @@ Symptoms: receipts stay "processing", or the **Dead, last 24 hours** tile on **A
 
 Past about 1M `jobs` rows, build new `jobs` indexes by hand with `CREATE INDEX CONCURRENTLY` and keep a no-op migration
 so the journal stays in step.
+
+### Queue drain stopped
+
+Symptoms: `/api/health/ready` answers 503 with `"queue":"down"`: a job has been due for more than 17 minutes and nothing
+drained the queue in that time. The drain is called every 5 minutes, so at least three calls in a row did not get
+through. Retries, queued emails, billing events and the backup check are all waiting. A paused queue, a backlog and
+jobs in backoff don't cause this.
+
+1. Run the two queries under **Check it works** in
+   [production environment, step 8b](production-environment.md#8b-supabase-every-5-minutes): did cron fire, and what
+   did the app answer?
+2. `401`: the Vault secret and `CRON_SECRET` differ, or `CRON_SECRET` is unset. Set both to one value and redeploy.
+   No runs: the job or an extension is missing; run step 8b again. 5xx or timeouts: look for `jobs.drain` in the logs.
+3. The check turns `ok` at the first call that gets through.
 
 ### Migration failed
 
@@ -361,33 +383,138 @@ values and `BACKUP_TRIGGER=manual`, then `bun run --cwd packages/core backup:run
 Use the newest copy taken before the damage. Copies are on the page (Kept copies), and in the bucket under
 `<tier>/<day>/`; each has a `.manifest.json` with its row counts, even if the database is gone.
 
-1. Put the app in maintenance or stop writes (pause the queue on **Jobs**; on Docker, stop the container).
-2. Before restoring, if the damaged database is still readable, save the ids of what was deleted since the copy:
-   compare `select id from "user"` and `select id from receipts` with the manifest's time, or search the logs for
-   `user.delete`, `workspace.delete` and receipt deletions after it. These must be deleted again afterwards.
-3. Download the copy (the page's **Download**, or the bucket), check `shasum -a 256` against the page's SHA-256, then
-   decrypt: `age -d -i receipt-ocr-backup.key -o restore.dump <file>.dump.age`.
-4. Create a new database (Supabase: a new project or a branch; never restore over the live one) and restore with the
-   same major's tools: `pg_restore --dbname=<new url> --no-owner --no-privileges --single-transaction
---exit-on-error restore.dump` (if it stops at `schema "public" already exists`, restore with a list that leaves
-   that line out: `pg_restore -l restore.dump | grep -v 'SCHEMA - public' > list` and add `--use-list=list`).
-5. Run the role settings for the new database ([Database role settings](production-environment.md#database-role-settings))
-   and compare row counts with the manifest's `tables`.
-6. Delete again what step 2 found, then point `DATABASE_URL` and `DIRECT_URL` at the new database and redeploy.
-   Everyone signs in again: sessions are not in backups. The restored database also holds the run that made the copy,
-   still marked running; the page shows it as failed ("No result after 60 minutes"), which is expected.
-7. Rerun `scripts/db-backup-role.sql` on the new database, and update `BACKUP_DATABASE_URL` if its host changed.
-8. Write down what happened in `docs/reviews/`.
+The steps are in this order so that no job runs on a database that is missing rows, and nothing can read the new one
+before it is closed. Run the SQL as `postgres`.
+
+1. **Stop the jobs.** Pause the queue on **Admin, Jobs** (Docker: stop the container) and wait until none is running.
+   The daily orphan sweep looks for files no row points at, and on a damaged database those are files you need. If the
+   admin pages are down but the database answers, run the pause in step 7 on it. Uploads made from here on are lost.
+2. **Keep the orphan sweep from deleting.** Remove `STORAGE_ORPHAN_SWEEP_DELETE` from the production environment (or
+   check it isn't there). The restored database has no rows for files uploaded after the copy, so with it `true` the
+   first sweep deletes them all. It applies from the redeploy in step 10; the pauses cover the time until then.
+   Check: Vercel, Settings, Environment Variables doesn't list it for Production.
+3. **Save what changed since the copy**, if the damaged database is still readable. A restore undoes all of it:
+   - Deletions: compare `select id from "user"` and `select id from receipts` with the manifest's time, or search the
+     logs for `user.delete`, `workspace.delete` and receipt deletions after it.
+   - Bans, role changes and other admin changes: **Admin, Audit log**, the `user.*` actions.
+   - Password changes: `user.password_changed` in the logs. The old password, perhaps a leaked one, works again.
+4. **Get the copy.** Download it (the page's **Download**, or the bucket), check `shasum -a 256` against the page's
+   SHA-256, then decrypt: `age -d -i receipt-ocr-backup.key -o restore.dump <file>.dump.age`.
+5. **Create the new database and close it while it is empty** (Supabase: a new project or a branch; never restore over
+   the live one). Supabase only: switch the Data API off and enforce SSL ([deployment.md, step 1](deployment.md#1-database)),
+   then take away what its API roles get on every new table. The app's own migration for this, `0010_data_api_grants`,
+   won't do it: the copy's history says it already ran.
+
+   ```bash
+   psql "<new url>" -v ON_ERROR_STOP=1 --single-transaction -f apps/web/drizzle/0010_data_api_grants.sql
+   ```
+
+   Check, no rows:
+
+   ```sql
+   select defaclobjtype, defaclacl from pg_default_acl
+   where defaclrole = 'postgres'::regrole and defaclnamespace = 'public'::regnamespace
+     and defaclacl::text ~ '(anon|authenticated|service_role)=';
+   ```
+
+6. **Restore** as `postgres`, with the same major's tools: `pg_restore --dbname=<new url> --no-owner --no-privileges
+--single-transaction --exit-on-error restore.dump` (if it stops at `schema "public" already exists`, restore with a
+   list that leaves that line out: `pg_restore -l restore.dump | grep -v 'SCHEMA - public' > list` and add
+   `--use-list=list`). Compare row counts with the manifest's `tables`.
+7. **Pause the restored queue** before anything connects. It holds the jobs that were waiting when the copy was made:
+   emails, file deletions, billing changes.
+
+   ```sql
+   insert into job_controls (scope, paused, reason) values ('queue', true, 'restore')
+   on conflict (scope) do update set paused = true, until = null, reason = excluded.reason, updated_at = now();
+   ```
+
+   Check: `select paused, until from job_controls where scope = 'queue';` gives `true` and no date.
+
+8. **Check it is closed, and set the role timeouts.** No rows here (Supabase only; `service_role` bypasses row-level
+   security, so a grant alone exposes a table). If there are any, run the file from step 5 again:
+
+   ```sql
+   select r.rolname, c.relname
+   from pg_class c cross join pg_roles r
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'S')
+     and r.rolname in ('anon', 'authenticated', 'service_role')
+     and case c.relkind
+       when 'S' then has_sequence_privilege(r.oid, c.oid, 'usage, select, update')
+       else has_table_privilege(r.oid, c.oid, 'select, insert, update, delete, truncate, references, trigger')
+     end;
+   ```
+
+   Then run the two `ALTER ROLE` lines from [db.md](architecture/db.md#design-principles-and-invariants). In a new
+   session, this gives `10s` and `15s`:
+
+   ```sql
+   select current_setting('statement_timeout'), current_setting('idle_in_transaction_session_timeout');
+   ```
+
+9. **Redo what step 3 found**: the deletions, bans and role changes. After step 10 a deleted or banned user could sign in
+   again. Ask the users who changed their password to reset it.
+10. **Switch the app.** Point `DATABASE_URL` and `DIRECT_URL` at the new database. If nobody has the value of
+    `CRON_SECRET`, set a new one now. Redeploy. Everyone signs in again: sessions are not in backups. Uploads wait as
+    processing until step 13.
+
+    Check: `/api/health/ready` answers 200 (a paused queue is `ok`), and the logs have no `db.timeouts_missing`.
+
+11. **Move the drain** (Supabase only). If the old project still runs, stop its schedule:
+    `select cron.unschedule('drain-jobs');`. A copy doesn't hold the new one: run all of
+    [production environment, step 8b](production-environment.md#8b-supabase-every-5-minutes) on the new project, with
+    `CRON_SECRET`'s value in Vault. The queue is still paused, so the calls run nothing yet. Check:
+
+    ```sql
+    select extname from pg_extension where extname in ('pg_cron', 'pg_net');            -- 2 rows
+    select name from vault.secrets where name = 'cron_secret';                          -- 1 row
+    select schedule, active from cron.job where jobname = 'drain-jobs';                 -- */5 * * * *, true
+    select created, status_code from net._http_response order by created desc limit 3;  -- 200 or 202, within 5 minutes
+    ```
+
+12. **Move the backups.** Rerun `scripts/db-backup-role.sql` on the new database, and update `BACKUP_DATABASE_URL` if
+    its host changed. The run that made the copy shows as failed ("No result after 60 minutes"), which is expected.
+    Check: **Back up now** passes.
+13. **Resume the queue.** Check step 2 once more. On **Admin, Jobs**, cancel what should not run a second time (an email
+    already sent), then **Resume**. In Paddle, replay the notifications sent since the copy from the destination's logs.
+    Check: `/api/health/ready` still answers 200 after 20 minutes, and the next `storage.orphan_sweep` attempt in the
+    logs has `flags.orphan_delete` `false`.
+14. **Decide about the files uploaded after the copy.** The sweep reports them as `orphaned`. Set
+    `STORAGE_ORPHAN_SWEEP_DELETE` back only once they can go.
+15. **Clean up.** Delete `restore.dump`. Keep the old project until you are sure, then delete it: it holds the same
+    data. Write down what happened, and how long it took, in `docs/reviews/`.
+
+#### Restore rehearsal
+
+The automatic drill proves a copy restores, not that the app runs on it. Rehearse once before relying on backups, and
+again after a change to the steps above: follow them with a copy of staging (test data), a scratch project and a preview
+of one branch, with these differences.
+
+- [ ] Note the start time.
+- [ ] Give the preview **its own empty bucket** and a token for that bucket only. Two databases must never share one:
+      each sees the other's files as orphans ([orphan sweep](architecture/flows/jobs.md#orphan-sweep)). Leave
+      `STORAGE_ORPHAN_SWEEP_DELETE` and `RESEND_API_KEY` unset. Set all of it for that branch only.
+- [ ] Skip steps 1 and 3, and 11's unschedule: staging keeps running.
+- [ ] After step 7, empty the queue, so no old job reaches a real service:
+      `delete from jobs where state in ('queued', 'running');`
+- [ ] In step 11 use the preview's URL, **not production's**, and its own `CRON_SECRET`. Keep the preview protected:
+      create a **Protection Bypass for Automation** secret in Vercel, put it in Vault too, and send it from the schedule
+      as the `x-vercel-protection-bypass` header.
+- [ ] Skip steps 12 and 14, and the Paddle replay in 13.
+- [ ] Sign in and open a receipt (its photo is missing: the bucket is new). Upload one, see it read and open its photo.
+- [ ] After 10 minutes, `net._http_response` shows only 200 or 202, and **Admin, Operations** a recent drain.
+- [ ] Note the end time. Record the total here as the time a restore takes: _not rehearsed yet_.
+- [ ] Delete the scratch project, its bucket and token, the preview's settings, the bypass secret and `restore.dump`.
 
 ### Monthly owner-key check
 
 The automatic check uses a one-off key, so it can't prove the offline key still opens the copies. Once a month:
 
-1. Download the newest copy from the page and decrypt it with the offline key (Restore, step 3).
+1. Download the newest copy from the page and decrypt it with the offline key (Restore, step 4).
 2. Start a scratch Postgres that listens only on this machine, with a throwaway password:
    `pw=$(openssl rand -hex 16); docker run -d --name backup-check -e POSTGRES_PASSWORD="$pw" -p 127.0.0.1:55432:5432
 postgres:17-alpine`.
-3. Restore into it (Restore, step 4, against `postgres://postgres:$pw@127.0.0.1:55432/postgres`) and compare counts
+3. Restore into it (Restore, step 6, against `postgres://postgres:$pw@127.0.0.1:55432/postgres`) and compare counts
    with the manifest's `tables`; the left-out tables (`session` and the others) are empty.
 4. `docker rm -f backup-check`, and delete the decrypted file.
 
