@@ -227,23 +227,55 @@ describe("/api/receipts/export", () => {
   });
 
   it("POST exports only the selected ids", async () => {
-    repo.exportRows.mockReturnValue(Effect.succeed([]));
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], failedLeftOut: 2 }));
     const res = await exporter.POST(
       post("/api/receipts/export", { organizationId: ORG, ids: [A] }),
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/csv");
+    expect(repo.exportRows).toHaveBeenCalledWith(owner, expect.objectContaining({ ids: [A] }), {
+      limit: 5001,
+      sort: undefined,
+      includeFailed: undefined,
+    });
+    expect(res.headers.get("x-export-rows")).toBe("0");
+    expect(res.headers.get("x-export-failed-left-out")).toBe("2");
+    expect([...new Uint8Array(await res.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  });
+
+  it("POST keeps failed scans for a selection made in the list of failed ones", async () => {
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], failedLeftOut: 0 }));
+    await exporter.POST(
+      post("/api/receipts/export", { organizationId: ORG, ids: [A], includeFailed: true }),
+    );
     expect(repo.exportRows).toHaveBeenCalledWith(
       owner,
       expect.objectContaining({ ids: [A] }),
-      5001,
-      undefined,
+      expect.objectContaining({ includeFailed: true }),
     );
+  });
+
+  it("History, delete all and export read one search the same way", async () => {
+    const query = "q=1%2C180.50&category=Meals&from=2026-01-01";
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], failedLeftOut: 0 }));
+    repo.matchingIds.mockReturnValue(Effect.succeed([]));
+    repo.removeMany.mockReturnValue(
+      Effect.succeed({ kind: "deleted", deleted: [], skipped: 0, notFound: 0, jobId: null }),
+    );
+    await exporter.GET(get(`/api/receipts/export?${query}`));
+    await ids.GET(get(`/api/receipts/ids?org=${ORG}&${query}`));
+    await remove.POST(
+      post("/api/receipts/delete", { organizationId: ORG, filter: query, expected: 1 }),
+    );
+    const exported = repo.exportRows.mock.lastCall![1];
+    expect(exported).toMatchObject({ q: "1,180.50", category: "Meals", from: "2026-01-01" });
+    expect(repo.matchingIds.mock.lastCall![1]).toEqual(exported);
+    expect(repo.removeMany.mock.lastCall![1].filters).toEqual(exported);
   });
 
   it("GET with ?org= from a selection is 409 for another workspace", async () => {
     expect((await exporter.GET(get("/api/receipts/export?org=org-2"))).status).toBe(409);
-    repo.exportRows.mockReturnValue(Effect.succeed([]));
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], failedLeftOut: 0 }));
     expect((await exporter.GET(get(`/api/receipts/export?org=${ORG}`))).status).toBe(200);
   });
 

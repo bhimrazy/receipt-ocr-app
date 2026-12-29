@@ -19,16 +19,17 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { isFiltered } from "@/components/history/history-href";
 import { SORT_OPTIONS, sortValue, viewFromParams } from "@/components/history/list-view";
+import { REVIEW_LABELS, STATUS_LABELS } from "@/lib/receipt-labels";
 import type { HistoryFilters } from "@/lib/receipts";
 
 const STATUS_CHIPS = [
   { value: undefined, label: "All" },
-  { value: "needs-review", label: "Needs review" },
-  { value: "not-reviewed", label: "Not reviewed" },
-  { value: "reviewed", label: "Reviewed" },
+  { value: "needs-review", label: REVIEW_LABELS["needs-review"] },
+  { value: "not-reviewed", label: REVIEW_LABELS["not-reviewed"] },
+  { value: "reviewed", label: REVIEW_LABELS.reviewed },
   { value: "duplicate", label: "Possible duplicate" },
-  { value: "failed", label: "Couldn't scan" },
-  { value: "processing", label: "Scanning" },
+  { value: "failed", label: STATUS_LABELS.failed },
+  { value: "processing", label: STATUS_LABELS.processing },
 ] as const;
 
 const SORT_ITEMS = SORT_OPTIONS.map((option) => ({
@@ -109,7 +110,7 @@ export function HistoryToolbar({ filters }: { filters: HistoryFilters }) {
   return (
     <div aria-busy={pending} className="mb-5 flex flex-col gap-3" role="search">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative lg:w-72">
+        <div className="relative lg:w-80">
           <Label className="sr-only" htmlFor="history-search">
             Search receipts
           </Label>
@@ -121,7 +122,7 @@ export function HistoryToolbar({ filters }: { filters: HistoryFilters }) {
             className="pl-9"
             id="history-search"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search merchants or files"
+            placeholder="Merchant, amount, bill number, group"
             type="search"
             value={query}
           />

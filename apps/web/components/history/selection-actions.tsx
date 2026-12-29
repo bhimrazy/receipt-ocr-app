@@ -24,10 +24,10 @@ import { addReceiptsRequest, createGroupRequest } from "@/components/groups/api"
 import { nextGroupColor } from "@/components/groups/group-colors";
 import { GroupPicker } from "@/components/groups/group-picker";
 import type { HistoryFilters } from "@/lib/receipts";
-import { deleteRequest, exportSelection, matchingIdsRequest } from "./api";
-import { exportHref } from "./history-href";
+import { deleteRequest, exportMatching, exportSelected, matchingIdsRequest } from "./api";
+import { notifyExport } from "./export-notice";
 import type { ListView } from "./list-view";
-import { NOTHING, receiptCount, selectedCount, type Selection } from "./selection";
+import { NOTHING, receiptCount, selectedCount, sentence, type Selection } from "./selection";
 import { useSelection } from "./selection-context";
 
 /** What a dialog acts on: the selection, or one row from its menu. */
@@ -44,11 +44,6 @@ function withoutDeleted(current: Selection, target: Selection): Selection {
   for (const id of target.ids) ids.delete(id);
   return { kind: "ids", ids };
 }
-
-const sentence = (parts: (string | null | false)[]) => {
-  const kept = parts.filter(Boolean);
-  return kept.length ? `${kept.join(". ")}.` : undefined;
-};
 
 /**
  * The delete confirmation and the group picker, for the selection or a single row. Deleting
@@ -209,18 +204,13 @@ export function SelectionDialogs({
 function useExport(organizationId: string, filters: HistoryFilters, view: ListView) {
   const [busy, setBusy] = useState(false);
   async function run(selection: Selection) {
-    if (selection.kind === "all") {
-      const link = document.createElement("a");
-      const href = exportHref(filters, view);
-      link.href = `${href}${href.includes("?") ? "&" : "?"}${new URLSearchParams({ org: organizationId })}`;
-      link.click();
-      return;
-    }
     setBusy(true);
-    const error = await exportSelection(organizationId, [...selection.ids], view.sort);
+    notifyExport(
+      selection.kind === "all"
+        ? await exportMatching(filters, view, organizationId)
+        : await exportSelected(organizationId, [...selection.ids], view.sort, filters),
+    );
     setBusy(false);
-    if (error)
-      notify.error("Couldn't export the receipts", { description: error, id: "export-error" });
   }
   return { busy, run };
 }

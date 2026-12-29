@@ -184,24 +184,33 @@ export async function listRecentReceipts(limit: number): Promise<ReceiptSummary[
 
 export const MAX_EXPORT_ROWS = 5000;
 
-/** Rows for the CSV export: the same filters as History, up to MAX_EXPORT_ROWS. */
+/**
+ * Rows for the CSV export: the same filters as History, up to MAX_EXPORT_ROWS, without failed scans
+ * unless the filter or `includeFailed` asks for them.
+ */
 export const exportRows = (
   scope: { organizationId: string; userId: string },
   filters: ReceiptListFilters,
+  includeFailed?: boolean,
 ) =>
   Effect.all([ReceiptRepo, Effect.promise(viewerZone)]).pipe(
     Effect.flatMap(([repo, timeZone]) =>
       repo.exportRows(
         scope,
         { ...cleanFilters(filters), timeZone },
-        MAX_EXPORT_ROWS + 1,
-        filters.sort,
+        { limit: MAX_EXPORT_ROWS + 1, sort: filters.sort, includeFailed },
       ),
     ),
-    Effect.map((rows): { rows: ReceiptExportRow[]; truncated: boolean } => ({
-      rows: rows.slice(0, MAX_EXPORT_ROWS),
-      truncated: rows.length > MAX_EXPORT_ROWS,
-    })),
+    Effect.map(
+      ({
+        rows,
+        failedLeftOut,
+      }): { rows: ReceiptExportRow[]; truncated: boolean; failedLeftOut: number } => ({
+        rows: rows.slice(0, MAX_EXPORT_ROWS),
+        truncated: rows.length > MAX_EXPORT_ROWS,
+        failedLeftOut,
+      }),
+    ),
   );
 
 /**
