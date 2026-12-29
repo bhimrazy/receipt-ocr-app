@@ -211,12 +211,13 @@ describe("fromRecord", () => {
         primary_failure_kind: "not-configured",
       },
     });
-    expect(
-      fromRecord(record({ ...base, queue: { outcome: "dead", error_kind: "timeout" } })),
-    ).toMatchObject({
+    const died = (kind: string) =>
+      fromRecord(record({ ...base, queue: { kind, outcome: "dead", error_kind: "timeout" } }));
+    expect(died("receipt.extract")).toMatchObject({
       name: "receipt_scan_failed",
       props: { error_kind: "timeout" },
     });
+    expect(died("email.welcome")).toBeNull();
     expect(fromRecord(record({ ...base, queue: { outcome: "retry" } }))).toBeNull();
     // An admin re-running the job isn't the user's scan.
     for (const outcome of ["succeeded", "dead"]) {
@@ -225,7 +226,7 @@ describe("fromRecord", () => {
           record({
             ...base,
             trigger: "admin_rerun",
-            queue: { outcome },
+            queue: { kind: "receipt.extract", outcome },
             ocr: { model: "fixture" },
           }),
         ),

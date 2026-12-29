@@ -18,8 +18,9 @@ import { NotConfigured, OcrError, ProvidersCooling, type OcrAttempt } from "./er
 import { providerAvailability, Settings, type OcrRouting, type OcrStep } from "./settings";
 
 /**
- * Budget for the whole chain. The upload route's maxDuration is 60 s; this
- * leaves room for storing the file and writing the result.
+ * Budget for the whole chain. A person waits on it for an instant upload. The
+ * job's 90 s lease and the web app's claim cut-off (`STOP_CLAIMING_BEFORE_MS`)
+ * leave room past it for reading the file and writing the result.
  */
 export const OCR_DEADLINE_MS = 50_000;
 
