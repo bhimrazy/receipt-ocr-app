@@ -26,8 +26,8 @@ bun run db:migrate
 bun dev
 ```
 
-Project status, open decisions and how to resume work are in [`docs/STATUS.md`](docs/STATUS.md); plans and
-reviews are in [`docs/plans/`](docs/plans) and [`docs/reviews/`](docs/reviews).
+What to read for what is in the [docs index](docs/README.md). Project status, open decisions and how to resume work are
+in [`docs/status.md`](docs/status.md).
 
 Deploying to production, and the steps for each release (migrations, new variables, rollback), are in
 [`docs/deployment.md`](docs/deployment.md).

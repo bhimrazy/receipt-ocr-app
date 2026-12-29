@@ -3,7 +3,7 @@
 How a receipt gets read after it is accepted: a durable `receipt.extract` job in Postgres, claimed by whatever runs
 the queue, retried with backoff, and only then allowed to fail the receipt. The code is in
 [`packages/core/src/jobs`](../../../packages/core/src/jobs); the decision and the alternatives are in the
-[jobs plan](../../plans/2026-11-06-jobs-queue.md).
+[jobs plan](../../archive/plans/2026-11-06-jobs-queue.md).
 
 ## Contents
 
@@ -181,6 +181,9 @@ killed at its time limit. The next drain runs it, at most 5 minutes later, plus 
    A job that is only waiting its turn (a backlog, its owner at the running cap, a pause) stays live, because ticks
    keep running, so its receipt reads as processing and its round keeps holding quota. An orphaned job's receipt
    reads as failed, its round frees the quota, and the user's retry cancels the old job.
+
+`/api/health/ready` applies a similar rule to the whole queue, later (17 minutes) and ignoring paused work, so an uptime
+check hears about a stopped drain ([observability](observability.md#readiness)).
 
 ## Other job kinds
 

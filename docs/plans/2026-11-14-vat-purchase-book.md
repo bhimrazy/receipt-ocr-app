@@ -2,8 +2,8 @@
 
 Status: proposal. Nothing is implemented. Code facts are from `main` at `a7f0418`. Web sources were opened on
 2026-11-14 and are listed in [Sources](#sources). What could not be confirmed is in [Not verified](#not-verified).
-This plan builds on the [product review](../reviews/2026-11-14-receipt-data-product.md) (VAT register, decisions 12
-and 13), the [data review](../reviews/2026-11-14-receipt-data-review.md) (D7, D8, `taxable_amount`) and the
+This plan builds on the [product review](../archive/reviews/2026-11-14-receipt-data-product.md) (VAT register, decisions 12
+and 13), the [data review](../archive/reviews/2026-11-14-receipt-data-review.md) (D7, D8, `taxable_amount`) and the
 2026-11-14 rows in [decisions.md](../decisions.md). It is last in the owner's build order (after receipt status and
 duplicates, and after line editing).
 
@@ -110,7 +110,7 @@ official texts before launch.
 
 - **The calendar is already ours.** `packages/calendar` has the BS month table (2056–2090, official through 2083),
   `adToBs`, `bsToAd`, `bsDotted` (the `2083.07.28` form IRD's billing API takes) and `fiscalYearRange(startYear)`
-  (1 Shrawan to the end of Asar). The [dual-calendar plan](2026-11-07-dual-calendar-dates.md) vendored the table on
+  (1 Shrawan to the end of Asar). The [dual-calendar plan](../archive/plans/2026-11-07-dual-calendar-dates.md) vendored the table on
   purpose:
   - nine libraries disagreed on some years;
   - three years were corrected after release;
@@ -364,8 +364,8 @@ All opened 2026-11-14.
   [article](https://bizmandu.com/content/20210816104824.html).
 - **Microsoft Support**, "Opening CSV UTF-8 files correctly in Excel" (undated page):
   [support.microsoft.com](https://support.microsoft.com/en-us/office/opening-csv-utf-8-files-correctly-in-excel-8a935af5-3416-4edd-ba7e-3dfd2bc4a032).
-- **In-repo:** the [dual-calendar plan](2026-11-07-dual-calendar-dates.md) (why the BS table is vendored) and the
-  [dates and fields research](../reviews/2026-11-12-dates-and-fields-research.md) (BS filters as AD ranges, IRD's
+- **In-repo:** the [dual-calendar plan](../archive/plans/2026-11-07-dual-calendar-dates.md) (why the BS table is vendored) and the
+  [dates and fields research](../archive/reviews/2026-11-12-dates-and-fields-research.md) (BS filters as AD ranges, IRD's
   dotted date).
 
 ## Not verified

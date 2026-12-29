@@ -64,7 +64,7 @@ flowchart LR
   steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
   it every animation frame, with a one-line hint. The shutter hands the review sheet that outline, which the photo starts
   from as it is (solid gives a crop, dashed starts whole); the full photo is detected again only when no outline showed; see the
-  [design spec](../../plans/2026-12-06-steady-camera-outline-spec.md). The stream stops on close, when the page is hidden and when the panel unmounts. Without getUserMedia
+  [design spec](../../archive/plans/2026-12-06-steady-camera-outline-spec.md). The stream stops on close, when the page is hidden and when the panel unmounts. Without getUserMedia
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.
 - **Review.** Every photo opens here before upload, in two steps like a document scanner, shared by the whole batch

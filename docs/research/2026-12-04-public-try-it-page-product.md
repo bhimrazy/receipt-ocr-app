@@ -424,8 +424,8 @@ Competitors and search:
 - https://parseur.com/convert/ocr/to-csv
 - https://www.lido.app/documents/receipt-to-excel
 
-Repo: `docs/research/2026-12-04-tiny-ocr-models-playground.md`, `docs/research/README.md`, `docs/STATUS.md`,
-`docs/CEO-REVIEW.md`, `docs/reviews/2026-11-06-market.md`, `docs/reviews/2026-11-07-two-tier-ocr.md`,
+Repo: `docs/research/2026-12-04-tiny-ocr-models-playground.md`, `docs/research/README.md`, `docs/status.md`,
+`docs/archive/reviews/2026-07-ceo-review.md`, `docs/archive/reviews/2026-11-06-market.md`, `docs/archive/reviews/2026-11-07-two-tier-ocr.md`,
 `docs/product-standards.md`, `docs/architecture/ai.md`, `docs/decisions.md`, `apps/web/components/landing-page.tsx`,
 `apps/web/app/privacy/page.tsx`, `apps/web/app/sitemap.ts`, `apps/web/lib/csp.ts`, `apps/web/lib/turnstile.ts`,
 `apps/web/lib/email-limits.ts`, `apps/web/lib/telemetry/analytics.ts`, `packages/core/src/quota.ts`,

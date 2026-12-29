@@ -11,6 +11,7 @@ import { MAX_FORM_JSON_BYTES, readJson } from "@/lib/json-body";
 import { errorFields, logger, type WideEvent } from "@/lib/log";
 import { runtime } from "@/lib/runtime";
 import { supportSender } from "@/lib/support-sender";
+import { reportError } from "@/lib/telemetry/errors";
 import { checkTurnstile } from "@/lib/turnstile";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -147,6 +148,11 @@ async function submit(request: Request, _context: unknown, event: WideEvent) {
     event.status_code = 503;
     event.outcome = "store_failed";
     event.error = errorFields(error);
+    reportError({
+      error,
+      fields: event.error,
+      tags: { route: event.route, event: event.event, request_id: event.request_id },
+    });
     return NextResponse.json(
       { error: "We couldn't save your message right now. Please try again in a moment." },
       { status: 503 },

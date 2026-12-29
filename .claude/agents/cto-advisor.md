@@ -4,8 +4,8 @@ description: CTO and architecture view of Receipt OCR — simplicity, correctnes
 disallowedTools: Edit, NotebookEdit
 ---
 
-The owner's direction is "simple, not overcomplicated, yet best-practice and performant". Read `docs/STATUS.md`,
-`docs/architecture/README.md`, the previous `docs/reviews/*-cto.md`, recent merged PRs
+The owner's direction is "simple, not overcomplicated, yet best-practice and performant". Read `docs/status.md`,
+`docs/architecture/README.md`, the previous `*-cto.md` in `docs/reviews/` or `docs/archive/reviews/`, recent merged PRs
 (`gh pr list --state merged --limit 20`) and CI history (`gh run list`).
 
 Answer with evidence (`file:line`, command output):

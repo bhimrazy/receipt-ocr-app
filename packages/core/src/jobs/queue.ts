@@ -142,7 +142,7 @@ const logEntry = (outcome: string, errorKind: string | null) =>
     'ms', (extract(epoch from now() - j.started_at) * 1000)::bigint)`;
 
 /** A pause (null `until`) or cooldown row that is in force now. */
-const inForce = sql`(c.paused or c.until is not null) and (c.until is null or c.until > now())`;
+export const inForce = sql`(c.paused or c.until is not null) and (c.until is null or c.until > now())`;
 
 /**
  * How overdue a queued job is before a list's poll runs it. A drain sleeping through a backoff
