@@ -1,30 +1,14 @@
-import { createHmac, randomUUID } from "node:crypto";
 import { hitRateLimit } from "@receipt-ocr/core";
 import { interestAnswerSchema, type InterestSurface } from "@receipt-ocr/core/interest";
 import { NextResponse } from "next/server";
-import { newsletterSecrets } from "@/lib/env";
 import { clientIp, crossOriginResponse, withRequestEvent } from "@/lib/http";
+import { ipLimiterKey } from "@/lib/ip-limiter-key";
 import { MAX_FORM_JSON_BYTES, readCapped } from "@/lib/json-body";
 import type { WideEvent } from "@/lib/log";
 import { runtime } from "@/lib/runtime";
 
 /** Per client network, as the newsletter form; the IP is never logged and never stored as is. */
 const RATE_LIMIT = { windowMs: 10 * 60_000, max: 5 };
-
-// Fallback when no signing secret is set: a salt that lives only in this process.
-const processSalt = randomUUID();
-
-/**
- * The limiter key stored in `app_rate_limits`: an HMAC of the IP and the UTC day, so the table
- * holds no address, and a leaked row can't be reversed or followed to another day.
- */
-function limiterKey(ip: string | null): string {
-  const secret = newsletterSecrets()[0] ?? processSalt;
-  const day = new Date().toISOString().slice(0, 10);
-  return `interest:${createHmac("sha256", secret)
-    .update(`${day}:${ip ?? "unknown"}`)
-    .digest("hex")}`;
-}
 
 /** Where a form post without JavaScript lands; the page shows the matching `:target` note. */
 const SURFACE_PATH: Record<InterestSurface, string> = { pricing: "/pricing" };
@@ -69,7 +53,7 @@ async function answer(request: Request, _context: unknown, event: WideEvent) {
   }
 
   const limit = await runtime.runPromise(
-    hitRateLimit(limiterKey(clientIp(request)), RATE_LIMIT.windowMs, RATE_LIMIT.max),
+    hitRateLimit(ipLimiterKey("interest", clientIp(request)), RATE_LIMIT.windowMs, RATE_LIMIT.max),
   );
   if (!limit.allowed) {
     event.outcome = "rate_limited";

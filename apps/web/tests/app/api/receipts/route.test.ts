@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
 }));
 const readFormData = vi.fn();
 const getActiveScope = vi.hoisted(() => vi.fn());
+const hitRateLimit = vi.hoisted(() => vi.fn());
 
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -25,9 +26,12 @@ vi.mock("@receipt-ocr/core", async () => ({
   PRIORITY_BULK: 5,
   PRIORITY_INTERACTIVE: 0,
   findUploadReplay: vi.fn(),
+  hitRateLimit,
   ingestIdempotent: vi.fn(),
 }));
 vi.mock("@/lib/jobs", () => ({ drainJobs: vi.fn(), ROUTE_BUDGET_MS: 1, runJobNow: vi.fn() }));
+// The mocked limiter returns its verdict as is.
+vi.mock("@/lib/runtime", () => ({ runtime: { runPromise: async (verdict: unknown) => verdict } }));
 vi.mock("@/lib/quota", () => ({ enforceUploadQuota: vi.fn() }));
 vi.mock("@/lib/log", () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/session", () => ({
@@ -42,7 +46,8 @@ vi.mock("@/lib/http", async () => {
       void request.body?.cancel();
       return response;
     },
-    jsonError: (status: number, error: string) => NextResponse.json({ error }, { status }),
+    jsonError: (status: number, error: string, headers?: Record<string, string>) =>
+      NextResponse.json({ error }, { status, headers }),
     readFormData,
     runRoute: vi.fn(),
     annotateCaller: vi.fn(),
@@ -79,6 +84,8 @@ function upload() {
 
 beforeEach(() => {
   readFormData.mockReset();
+  hitRateLimit.mockReset();
+  hitRateLimit.mockReturnValue({ allowed: true, retryAfterSeconds: 60 });
   getActiveScope.mockReset();
   getActiveScope.mockImplementation(async () => state.scope);
   state.session = null;
@@ -122,6 +129,36 @@ describe("POST /api/receipts before the body is read (audit L1)", () => {
     const res = await POST(request);
     expect(readFormData).toHaveBeenCalledOnce();
     expect(res.status).toBe(413);
+  });
+});
+
+describe("POST /api/receipts per-user limit", () => {
+  beforeEach(() => {
+    state.session = { user: { id: "u1" }, session: {} };
+    state.scope = { organizationId: "o1", userId: "u1", role: "owner" };
+  });
+
+  it("answers 429 with a wait the batch queue resumes from, without reading the body", async () => {
+    hitRateLimit.mockReturnValue({ allowed: false, retryAfterSeconds: 42 });
+    const { request, body } = upload();
+    const res = await POST(request);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("42");
+    expect(await res.json()).toEqual({
+      error: "Too many uploads at once. Wait a minute and try again.",
+    });
+    expect(readFormData).not.toHaveBeenCalled();
+    expect(body.cancelled).toBe(true);
+    expect(hitRateLimit).toHaveBeenCalledWith("upload:u1", 60_000, 120);
+  });
+
+  it("does not count a replayed upload", async () => {
+    const { runRoute } = await import("@/lib/http");
+    vi.mocked(runRoute).mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const { request } = upload();
+    request.headers.set("x-upload-id", "6f1c2b7e-3d4a-4e5f-8a9b-0c1d2e3f4a5b");
+    expect((await POST(request)).status).toBe(200);
+    expect(hitRateLimit).not.toHaveBeenCalled();
   });
 });
 
