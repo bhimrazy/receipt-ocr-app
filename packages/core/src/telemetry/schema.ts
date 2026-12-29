@@ -357,6 +357,8 @@ export const EVENT_SCHEMA = {
   error: { group: ERROR_FIELDS },
   /** Names of problems logged while this unit ran (`receipt.calls_not_recorded`). */
   notices: "tokens",
+  /** The `notices` logged at error level: each becomes a Sentry issue, the warnings beside them don't. */
+  error_notices: "tokens",
 
   // Event-specific
   checks: "token_map",
