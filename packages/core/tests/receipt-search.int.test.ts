@@ -89,6 +89,7 @@ describe.skipIf(!enabled)("receipt search", () => {
     await seed(a, "percent", { merchant: "Half", total: "11.80", invoiceNumber: "50%_off" });
     await seed(a, "refund", { merchant: "Refund", total: "-118.00" });
     await seed(a, "broken", { status: "failed", total: null });
+    await seed(a, "scanning", { status: "processing", total: null });
     await group(a, "Kathmandu trip", [hotel]);
 
     const theirs = await seed(b, "theirs", {
@@ -112,6 +113,9 @@ describe.skipIf(!enabled)("receipt search", () => {
     ["$118", ["tea"]],
     ["1180.5", ["hotel"]],
     ["1,180.50", ["hotel"]],
+    ["1.180,50", ["hotel"]],
+    ["Rs. 118", ["tea"]],
+    ["1.180", []],
     ["-118", ["refund"]],
     ["118.01", []],
     ["Secret plan", []],
@@ -127,15 +131,16 @@ describe.skipIf(!enabled)("receipt search", () => {
     expect(await listed(a, { q: "\\" })).toEqual([]);
   });
 
-  it("leaves failed scans out of an export and counts them, unless they were asked for", async () => {
-    const exported = async (filters: ReceiptFilters, includeFailed?: boolean) => {
-      const result = await repo((r) => r.exportRows(a, filters, { limit: 50, includeFailed }));
-      return { names: named(result.rows.map((row) => row.id)), leftOut: result.failedLeftOut };
+  it("leaves out of an export, and counts, receipts with no data unless they were asked for", async () => {
+    const exported = async (filters: ReceiptFilters, includeUnread?: boolean) => {
+      const result = await repo((r) => r.exportRows(a, filters, { limit: 50, includeUnread }));
+      return { names: named(result.rows.map((row) => row.id)), leftOut: result.leftOut };
     };
     expect(await exported({})).toEqual({
       names: ["hotel", "percent", "refund", "tea"],
-      leftOut: 1,
+      leftOut: 2,
     });
+    expect(await exported({ status: "processing" })).toEqual({ names: ["scanning"], leftOut: 0 });
     expect(await exported({ q: "broken" })).toEqual({ names: [], leftOut: 1 });
     expect(await exported({ status: "failed" })).toEqual({ names: ["broken"], leftOut: 0 });
     const ids = [...names].flatMap(([id, name]) => (name === "broken" ? [id] : []));
@@ -157,9 +162,9 @@ describe.skipIf(!enabled)("receipt search", () => {
     const matched = ["c-bill", "c-failed", "c-group", "c-total"];
     expect(await listed(c, filters)).toEqual(matched);
     expect(named(await repo((r) => r.matchingIds(c, filters, 50)))).toEqual(matched);
-    const { rows, failedLeftOut } = await repo((r) => r.exportRows(c, filters, { limit: 50 }));
+    const { rows, leftOut } = await repo((r) => r.exportRows(c, filters, { limit: 50 }));
     expect(named(rows.map((row) => row.id))).toEqual(["c-bill", "c-group", "c-total"]);
-    expect(rows.length + failedLeftOut).toBe(matched.length);
+    expect(rows.length + leftOut).toBe(matched.length);
     const deleted = await repo((r) => r.removeMany(c, { filters, expected: matched.length }));
     expect(deleted.kind === "deleted" && named(deleted.deleted)).toEqual(matched);
     expect(await listed(c, {})).toEqual(["c-other"]);

@@ -269,8 +269,8 @@ A group is a named collection of receipts in a workspace; a receipt can be in se
 - **History and export.** `ReceiptFilters.groups` matches receipts in any of the given groups; `exportRows` adds the
   receipt's group names.
 - **Search.** `ReceiptFilters.q` matches part of the merchant, file name, bill number or a group's name, or the exact
-  total (`parseAmount`). It lives in `filterWhere`, so the list, "select all that match", export and bulk delete pick the
-  same receipts; `exportRows` then leaves out failed scans and counts them. No index serves it: it reads the workspace's
+  total (`searchAmount`). It lives in `filterWhere`, so the list, "select all that match", export and bulk delete pick the
+  same receipts; `exportRows` then leaves out failed and unfinished scans and counts them. No index serves it: it reads the workspace's
   rows, about 32 ms at 20,000 receipts (measured 2026-12-29).
 - **Audit.** Group changes are workspace actions, not platform admin actions, so they write no `admin_audit_log` rows.
 

@@ -458,7 +458,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     expect(recent.rows.map((row) => row.id)).toContain(receiptId);
     expect(await repo((r) => r.exportRows(b, {}, { limit: 50 }))).toEqual({
       rows: [],
-      failedLeftOut: 0,
+      leftOut: 0,
     });
     expect(await repo((r) => r.update(receiptId, b, { merchant: "pwned" }))).toBe(false);
     expect(await repo((r) => r.claimRetry(receiptId, b, g))).toEqual({ kind: "not-found" });

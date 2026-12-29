@@ -17,7 +17,7 @@ import {
 } from "@receipt-ocr/ui/components/dialog";
 import { notify } from "@receipt-ocr/ui/components/toast";
 import { cn } from "@receipt-ocr/ui/lib/utils";
-import { Download, FolderPlus, Trash2, X } from "lucide-react";
+import { Download, FolderPlus, Loader2, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { addReceiptsRequest, createGroupRequest } from "@/components/groups/api";
@@ -267,7 +267,11 @@ export function SelectionBars({
             size="sm"
             variant="outline"
           >
-            <Download aria-hidden="true" />
+            {exporter.busy ? (
+              <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Download aria-hidden="true" />
+            )}
             Export CSV
           </Button>
           <Button onClick={() => open("delete")} size="sm" variant="destructive">
@@ -302,19 +306,23 @@ export function SelectionBars({
                 },
               ] as const
             ).map((item) => {
-              const Icon = item.icon;
+              const busy = "busy" in item && item.busy;
+              const Icon = busy ? Loader2 : item.icon;
               return (
                 <button
                   className={cn(
                     "flex flex-col items-center justify-center gap-1 text-2xs font-medium outline-none select-none focus-visible:bg-wash focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-wash disabled:text-muted-foreground",
                     "destructive" in item ? "text-destructive" : "text-foreground",
                   )}
-                  disabled={none || ("busy" in item && item.busy)}
+                  disabled={none || busy}
                   key={item.label}
                   onClick={item.onClick}
                   type="button"
                 >
-                  <Icon aria-hidden="true" className="size-5" />
+                  <Icon
+                    aria-hidden="true"
+                    className={cn("size-5", busy && "animate-spin motion-reduce:animate-none")}
+                  />
                   {item.label}
                 </button>
               );

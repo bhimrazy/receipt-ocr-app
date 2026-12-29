@@ -122,7 +122,7 @@ export function HistoryToolbar({ filters }: { filters: HistoryFilters }) {
             className="pl-9"
             id="history-search"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Merchant, amount, bill number, group"
+            placeholder="Merchant, exact total, bill no., group"
             type="search"
             value={query}
           />

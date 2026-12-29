@@ -1,7 +1,8 @@
 "use client";
 
 import { buttonVariants } from "@receipt-ocr/ui/components/button";
-import { Download } from "lucide-react";
+import { cn } from "@receipt-ocr/ui/lib/utils";
+import { Download, Loader2 } from "lucide-react";
 import { useState } from "react";
 import type { HistoryFilters } from "@/lib/receipts";
 import { exportMatching } from "./api";
@@ -25,11 +26,19 @@ export function ExportLink({ filters, view }: { filters: HistoryFilters; view: L
   return (
     <a
       aria-busy={busy}
-      className={buttonVariants({ variant: "outline" })}
+      aria-disabled={busy}
+      className={cn(
+        buttonVariants({ variant: "outline" }),
+        busy && "pointer-events-none opacity-50",
+      )}
       href={exportHref(filters, view)}
       onClick={(event) => void save(event)}
     >
-      <Download aria-hidden="true" />
+      {busy ? (
+        <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+      ) : (
+        <Download aria-hidden="true" />
+      )}
       {isFiltered(filters) ? "Export filtered CSV" : "Export CSV"}
     </a>
   );

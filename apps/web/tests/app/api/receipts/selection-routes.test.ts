@@ -227,7 +227,7 @@ describe("/api/receipts/export", () => {
   });
 
   it("POST exports only the selected ids", async () => {
-    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], failedLeftOut: 2 }));
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 2 }));
     const res = await exporter.POST(
       post("/api/receipts/export", { organizationId: ORG, ids: [A] }),
     );
@@ -236,28 +236,28 @@ describe("/api/receipts/export", () => {
     expect(repo.exportRows).toHaveBeenCalledWith(owner, expect.objectContaining({ ids: [A] }), {
       limit: 5001,
       sort: undefined,
-      includeFailed: undefined,
+      includeUnread: undefined,
     });
     expect(res.headers.get("x-export-rows")).toBe("0");
-    expect(res.headers.get("x-export-failed-left-out")).toBe("2");
+    expect(res.headers.get("x-export-left-out")).toBe("2");
     expect([...new Uint8Array(await res.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   });
 
-  it("POST keeps failed scans for a selection made in the list of failed ones", async () => {
-    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], failedLeftOut: 0 }));
+  it("POST keeps receipts with no data for a selection made in a list of them", async () => {
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 0 }));
     await exporter.POST(
-      post("/api/receipts/export", { organizationId: ORG, ids: [A], includeFailed: true }),
+      post("/api/receipts/export", { organizationId: ORG, ids: [A], includeUnread: true }),
     );
     expect(repo.exportRows).toHaveBeenCalledWith(
       owner,
       expect.objectContaining({ ids: [A] }),
-      expect.objectContaining({ includeFailed: true }),
+      expect.objectContaining({ includeUnread: true }),
     );
   });
 
   it("History, delete all and export read one search the same way", async () => {
     const query = "q=1%2C180.50&category=Meals&from=2026-01-01";
-    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], failedLeftOut: 0 }));
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 0 }));
     repo.matchingIds.mockReturnValue(Effect.succeed([]));
     repo.removeMany.mockReturnValue(
       Effect.succeed({ kind: "deleted", deleted: [], skipped: 0, notFound: 0, jobId: null }),
@@ -275,7 +275,7 @@ describe("/api/receipts/export", () => {
 
   it("GET with ?org= from a selection is 409 for another workspace", async () => {
     expect((await exporter.GET(get("/api/receipts/export?org=org-2"))).status).toBe(409);
-    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], failedLeftOut: 0 }));
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 0 }));
     expect((await exporter.GET(get(`/api/receipts/export?org=${ORG}`))).status).toBe(200);
   });
 

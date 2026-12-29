@@ -15,6 +15,22 @@ export function splitsOnSemicolon(language: string): boolean {
   return decimal?.value === ",";
 }
 
+const TIP_KEY = "receiptocr:excel-tip-shown";
+
+/** Whether to show the Excel tip now: once per browser, and never on phones and tablets, whose Excel has no such menu. */
+function takeExcelTip(): boolean {
+  if (!splitsOnSemicolon(navigator.language)) return false;
+  if (window.matchMedia("(pointer: coarse), (max-width: 767px)").matches) return false;
+  try {
+    if (window.localStorage.getItem(TIP_KEY)) return false;
+    window.localStorage.setItem(TIP_KEY, "1");
+    return true;
+  } catch {
+    // Storage is blocked, so it could never be shown only once.
+    return false;
+  }
+}
+
 export type ExportNotice = {
   kind: "success" | "warning";
   title: string;
@@ -22,16 +38,15 @@ export type ExportNotice = {
 };
 
 /** What to say about a finished export: the rows in the file, and what isn't in it. */
-export function exportNotice(result: ExportResult, language: string): ExportNotice {
-  const { rows, failedLeftOut, truncated } = result;
-  const leftOut =
-    failedLeftOut > 0 &&
-    `${receiptCount(failedLeftOut)} left out: ${failedLeftOut === 1 ? "it couldn't be scanned, so it has" : "they couldn't be scanned, so they have"} no data`;
+export function exportNotice(result: ExportResult, excelTip: boolean): ExportNotice {
+  const { rows, leftOut, truncated } = result;
+  const missing =
+    leftOut > 0 && `${receiptCount(leftOut)} left out: still being scanned, or couldn't be scanned`;
   if (rows === 0) {
     return {
       kind: "warning",
       title: "Nothing to export",
-      description: sentence([leftOut || "There are no receipts in this list"]),
+      description: sentence([missing || "There are no receipts in this list"]),
     };
   }
   return {
@@ -39,8 +54,8 @@ export function exportNotice(result: ExportResult, language: string): ExportNoti
     title: `Exported ${receiptCount(rows)}`,
     description: sentence([
       truncated && `Only the first ${receiptCount(rows)} that match are in the file`,
-      leftOut,
-      splitsOnSemicolon(language) &&
+      missing,
+      excelTip &&
         "If Excel shows everything in one column, go to Data, From Text/CSV in Excel and choose the file",
     ]),
   };
@@ -51,7 +66,10 @@ export function notifyExport(result: ApiResult<ExportResult>) {
     notify.error("Couldn't export the receipts", { description: result.error, id: "export-error" });
     return;
   }
-  const { kind, title, description } = exportNotice(result.data, navigator.language);
+  const { kind, title, description } = exportNotice(
+    result.data,
+    result.data.rows > 0 && takeExcelTip(),
+  );
   notify[kind](title, {
     description,
     ...(description ? { timeout: TOAST_TIMEOUT.long } : {}),

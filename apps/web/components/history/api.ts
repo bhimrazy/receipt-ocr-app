@@ -29,18 +29,27 @@ export function matchingIdsRequest(organizationId: string, filters: HistoryFilte
   );
 }
 
-export type ExportResult = { rows: number; failedLeftOut: number; truncated: boolean };
+export type ExportResult = { rows: number; leftOut: number; truncated: boolean };
+
+const EXPORT_TIMEOUT_MS = 60_000;
+/** Safari on iPhone is reported to lose the save when the file is revoked right after the click. */
+const REVOKE_AFTER_MS = 60_000;
 
 /** Fetches a CSV from the export route and saves it through a temporary link; nothing is saved when it has no rows. */
-async function saveExport(url: string, init?: RequestInit): Promise<ApiResult<ExportResult>> {
+async function saveExport(url: string, init: RequestInit = {}): Promise<ApiResult<ExportResult>> {
+  const signal = AbortSignal.timeout(EXPORT_TIMEOUT_MS);
   let res: Response;
   let file: Blob;
   try {
-    res = await fetch(url, init);
+    res = await fetch(url, { ...init, signal });
     file = await res.blob();
   } catch {
-    return { ok: false, error: OFFLINE_MESSAGE };
+    return {
+      ok: false,
+      error: signal.aborted ? "The export took too long. Try again." : OFFLINE_MESSAGE,
+    };
   }
+  if (res.status === 401) return { ok: false, error: "Your session ended. Sign in again." };
   if (!res.ok) {
     const json = await file
       .text()
@@ -51,18 +60,23 @@ async function saveExport(url: string, init?: RequestInit): Promise<ApiResult<Ex
       error: (json as { error?: string } | null)?.error ?? "Try again in a minute.",
     };
   }
+  const rows = res.headers.get("x-export-rows");
+  if (rows === null || !res.headers.get("content-type")?.startsWith("text/csv")) {
+    return { ok: false, error: "The export didn't finish. Try again." };
+  }
   const data = {
-    rows: Number(res.headers.get("x-export-rows")),
-    failedLeftOut: Number(res.headers.get("x-export-failed-left-out")),
+    rows: Number(rows),
+    leftOut: Number(res.headers.get("x-export-left-out")),
     truncated: res.headers.has("x-export-truncated"),
   };
   if (data.rows > 0) {
     const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1];
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(file);
+    const blobUrl = URL.createObjectURL(file);
+    link.href = blobUrl;
     link.download = name ?? "receipts.csv";
     link.click();
-    URL.revokeObjectURL(link.href);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), REVOKE_AFTER_MS);
   }
   return { ok: true, data };
 }
@@ -75,7 +89,7 @@ export function exportMatching(filters: HistoryFilters, view: ListView, organiza
   return saveExport(`${href}${href.includes("?") ? "&" : "?"}${org}`);
 }
 
-/** Saves the CSV of the selected receipts; failed scans only when the list is filtered to them. */
+/** Saves the CSV of the selected receipts; failed or unfinished scans only when the list is filtered to them. */
 export const exportSelected = (
   organizationId: string,
   ids: readonly string[],
@@ -89,6 +103,8 @@ export const exportSelected = (
       organizationId,
       ids,
       ...(sort ? { sort } : {}),
-      ...(filters.status === "failed" ? { includeFailed: true } : {}),
+      ...(filters.status === "failed" || filters.status === "processing"
+        ? { includeUnread: true }
+        : {}),
     }),
   });
