@@ -2,7 +2,7 @@
 
 The public `/receipt-to-csv` page reads a receipt photo in the visitor's browser and offers its text and a one-row CSV
 of four guessed fields. It never calls our API or a server model. No request carries the photo, its text or its
-results; page counts and consented analytics run as on the rest of the public site, and browser Sentry is off on this
+results. Visits are counted as on the rest of the public site, but PostHog gets page views only, never clicks; browser Sentry is off on this
 path (`lib/telemetry/sentry-paths.ts`: it never starts here, and drops events raised here after an in-app navigation).
 The reader's own requests are same-origin static files: the sample image, the worker script, the runtime WASM and the
 model files. Design: [spec](../../archive/design/receipt-to-csv-spec.md), [second opinion](../../archive/design/receipt-to-csv-spec-review.md)
@@ -12,8 +12,7 @@ and [decisions](../../archive/design/receipt-to-csv-decisions.md), which win whe
 
 `RECEIPT_TO_CSV_PAGE` ([`lib/receipt-to-csv/enabled.ts`](../../../apps/web/lib/receipt-to-csv/enabled.ts)) gates the
 page and every link to it: the sitemap, `llms.txt` and `llms-full.txt`, the landing hero button ("Try the free
-reader" in place of "See how it works"), the landing FAQ entry, the footer's Product column and the cookie policy's
-list of pages with analytics. `1` turns it on and
+reader" in place of "See how it works"), the landing FAQ entry and the footer's Product column. `1` turns it on and
 `0` off; unset, it is on under `next dev` and off in any production build. With it off the route is a 404 (not a
 redirect), so previews and production never index it. The pages that read it are static or revalidated, so a change
 needs a redeploy; the Docker image takes it as a build argument. CI's e2e build sets it; the Turnstile job's build does not and checks the 404 and the missing links

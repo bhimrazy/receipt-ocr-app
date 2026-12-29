@@ -212,20 +212,22 @@ Pages follow the same path without the HTTP mapping: server components call help
 ## Consent and analytics
 
 Analytics runs on an allowlist of public pages only (`isAnalyticsPath` in
-[`lib/consent/config.ts`](../../apps/web/lib/consent/config.ts): `/`, `/sign-in`, `/sign-up`, `/privacy`, `/terms`,
-`/cookies`). `/app` and `/admin` URLs and titles carry receipt and workspace ids, so nothing runs there.
+[`lib/consent/config.ts`](../../apps/web/lib/consent/config.ts): home, pricing, use cases, receipt-to-CSV, sign-in,
+sign-up and the legal pages). `/app` and `/admin` URLs and titles carry receipt and workspace ids, so nothing runs there.
 
-| Tool                 | When it runs                                           | Consent                                          |
-| -------------------- | ------------------------------------------------------ | ------------------------------------------------ |
-| Vercel Web Analytics | Vercel builds (`VERCEL=1`), allowlisted pages          | Opt-out; with GA configured, only after a choice |
-| Google Analytics 4   | `NEXT_PUBLIC_GA_MEASUREMENT_ID` set, allowlisted pages | Opt-in; Consent Mode v2, basic mode              |
-| Browser signals      | GPC and DNT turn both GA and page counts off           | Can't be overridden in the dialog                |
+| Tool                 | When it runs                                           | Consent                                           |
+| -------------------- | ------------------------------------------------------ | ------------------------------------------------- |
+| Vercel Web Analytics | Vercel builds (`VERCEL=1`), allowlisted pages          | Visit counts: opt-out                             |
+| PostHog              | `POSTHOG_KEY` set at build, allowlisted pages          | Visit counts: opt-out, kept in memory             |
+| PostHog visitor ID   | The same                                               | Analytics cookies: opt-in                         |
+| Google Analytics 4   | `NEXT_PUBLIC_GA_MEASUREMENT_ID` set, allowlisted pages | Analytics cookies: opt-in; Consent Mode v2, basic |
+| Browser signals      | GPC and DNT turn all of it off, and nobody is asked    | Can't be overridden in the dialog                 |
 
 ```mermaid
 flowchart TD
   L[Root layout] --> M[ConsentManager]
   M --> S[(consent cookie)]
-  M -->|GA set, no choice, no GPC or DNT, public page| B[Banner: Accept all, Reject all, Customise]
+  M -->|PostHog or GA set, no answer, no GPC or DNT, public page| B[Consent card: Accept, Decline, Cookie settings]
   B --> D[Cookie settings dialog]
   F[Footer: Cookie settings] --> D
   B -->|choice| W[saveConsent]
@@ -233,23 +235,36 @@ flowchart TD
   W --> S
   W -->|POST /api/consent, same origin| R[Route sets the same cookie server-side]
   M -->|allowed + public page| G[gtag.js, page views with stripped URL]
-  M -->|allowed + public page| V[Vercel Analytics, beforeSend strips query, drops non-public]
+  M -->|counts allowed + public page| V[Vercel Analytics, beforeSend strips query, drops non-public]
+  M -->|counts allowed + public page, after load and idle| P[posthog-js, before_send filters every event]
+  M -->|cookie accepted| K[(ph_* cookie and storage)]
+  M -->|not accepted, withdrawn or expired| X[Delete ph_*]
 ```
 
 - **Referrer.** Allowlisted pages send `Referrer-Policy: origin` (`next.config.ts`), so the same-origin `/view` fetch and Google never see a path or query. gtag's `page_location` and `page_referrer` are set in `config` and `set` so its automatic hits are stripped too. Withdrawing deletes `_ga*` in `saveConsent` even when gtag never loaded.
 - **Choice.** The `consent` cookie holds version, timestamp and one flag per category (6 months, `SameSite=Lax`,
-  `Secure` on HTTPS). A different `CONSENT_VERSION` or an older timestamp means no choice, so the banner asks again.
+  `Secure` on HTTPS). An older timestamp means no choice, so the card asks again. A record of an earlier
+  `CONSENT_VERSION` keeps its objection to visit counts, but its analytics answer is asked again.
   [`lib/consent/state.ts`](../../apps/web/lib/consent/state.ts) holds the pure rules;
   [`lib/consent/store.ts`](../../apps/web/lib/consent/store.ts) is the browser store. `POST /api/consent` re-sets the
   cookie from the server because Safari caps script-written cookies at 7 days.
-- **GA.** [`lib/consent/gtag.ts`](../../apps/web/lib/consent/gtag.ts) queues `consent default` (all four signals
+- **Card and switches.** Accept allows both categories. Decline refuses the cookie and leaves visit counts on, as the
+  card says; Reject all in the dialog turns both off. The two switches are linked: without visit counts there is no
+  returning-visitor cookie. All the wording is in [`lib/consent/copy.ts`](../../apps/web/lib/consent/copy.ts), shared by the card, the dialog, `/cookies` and `/privacy`.
+- **PostHog.** Until someone accepts, the ID lives in memory and a reload counts as a new visitor. Accepting moves the
+  same ID to PostHog's cookie (this host only) and browser storage, expiring with the consent. Withdrawing, a new GPC
+  or DNT signal, or an expired consent deletes `ph_*` ([`visitor-id.ts`](../../apps/web/lib/consent/visitor-id.ts)) on
+  the next page, `/app` included, and later counts get a new ID. What is sent:
+  [observability](flows/observability.md#visitor-analytics-in-the-browser).
+- **GA.** With GA configured nothing runs before a choice, visit counts included, and Decline turns everything off.
+  [`lib/consent/gtag.ts`](../../apps/web/lib/consent/gtag.ts) queues `consent default` (all four signals
   denied) before `config`, then grants only `analytics_storage`. `send_page_view` is off and page views carry
   `origin + pathname`. gtag.js can't be unloaded, so `ga-disable-<id>` is set during render whenever the page leaves
   the allowlist or consent is withdrawn. Withdrawing also deletes the `_ga*` cookies.
 - **Cookie list.** [`lib/consent/cookies.ts`](../../apps/web/lib/consent/cookies.ts) lists every cookie and storage
   key; `/cookies` renders it, and `cookies.test.ts` scans the code for cookie, `localStorage`, Cache Storage and
   IndexedDB names that have no entry.
-- **CSP.** `buildContentSecurityPolicy` adds Google's origins only when GA is on. Vercel's script is same-origin. Paddle's origins (`cdn.paddle.com` script, `buy.paddle.com` and `sandbox-buy.paddle.com` frames, `*.paddle.com` connect) are added only when `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` is set at build time, so changing it needs a redeploy.
+- **CSP.** `buildContentSecurityPolicy` adds Google's origins only when GA is on, and PostHog's host (`connect-src` only) when its key is set at build. Vercel's script is same-origin. Paddle's origins (`cdn.paddle.com` script, `buy.paddle.com` and `sandbox-buy.paddle.com` frames, `*.paddle.com` connect) are added only when `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` is set at build time, so changing it needs a redeploy.
 
 ## Search indexing and hosts
 
@@ -390,7 +405,7 @@ flowchart TD
   (`viewport-fit=cover`). The install card sits in the result page's flow, so it never covers the tab bar.
 - **Install offers wait for value.** In the app, a card under the first read receipt (snoozed 30 days, then for
   good) and permanent menu rows; on the home page, a timed sheet for Android phones that never stacks with the
-  cookie banner or support panel (one bottom slot, `lib/bottom-slot.ts`). See the
+  consent card or support panel (one bottom slot, `lib/bottom-slot.ts`). See the
   [UX decisions plan](../archive/plans/2026-11-07-ux-decisions.md#as-built-2026-11-08).
 - **Home-screen launches** open `/app?source=pwa`: proxy.ts sends a signed-out first launch (no `has_account`
   cookie) to sign-up, and `page.render` records `launch_source: pwa`.

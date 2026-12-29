@@ -171,7 +171,8 @@ Errors only, and only with a valid `SENTRY_DSN` (`parseSentryDsn`; anything else
 
 ## PostHog
 
-Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a personal `phx_` key leaves it off).
+Product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a personal `phx_` key leaves it off): named events
+from the server, described here, and [visits to the public pages](#visitor-analytics-in-the-browser) from the browser.
 `register()` loads [`posthog.ts`](../../../apps/web/lib/telemetry/posthog.ts) (`posthog-node`) as an event sink.
 
 - **Events are projections of wide events** ([`analytics.ts`](../../../apps/web/lib/telemetry/analytics.ts),
@@ -216,7 +217,37 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
   `plan_limit_hit`; the rest of a burst are routine (sampled), flagged `quota_repeat`, and send nothing.
 - **Failures.** A failed send logs `telemetry.export_failed` (`kind: posthog`) on stdout at most once a minute, never
   through the sinks.
-- Not built: browser PostHog (page views, landing funnels) waits on a consent decision; `$ai_generation` events.
+- Not built: `$ai_generation` events.
+
+### Visitor analytics in the browser
+
+`posthog-js` counts visits to the public pages, signed in or not. When it runs, the consent card and the
+returning-visitor cookie are in [web.md](../web.md#consent-and-analytics).
+
+- **Loading.** `VisitorAnalytics` imports [`visitor-analytics.ts`](../../../apps/web/lib/consent/visitor-analytics.ts)
+  after the page's `load` event and an idle callback, so it is never in a page's first scripts. It is the slim build
+  with autocapture, history page views and web vitals bundled in: no recorder, surveys or feature flags, and it can't
+  load a script. `advanced_disable_flags` means the project's remote settings aren't read either.
+- **Key and host** are the server's `POSTHOG_KEY` and `POSTHOG_HOST`, fixed at build (`next.config.ts`), because the
+  CSP header and the policy pages are built then too. The Docker image is built without them, so it never loads this.
+- **One filter for every event** ([`visitor-events.ts`](../../../apps/web/lib/consent/visitor-events.ts), the library's
+  `before_send`): only `$pageview`, `$pageleave`, `$autocapture`, `$rageclick` and `$web_vitals`, only while a public
+  page is open and allowed; `/receipt-to-csv` sends page views and leaves only. Events go out one at a time, so
+  nothing waits in a queue when someone objects.
+- **No link to accounts.** No `identify()`, no person profile, and the server's events use the user id, not this one.
+
+| Sent from the browser                        | Source                  | Personal data                                                                          |
+| -------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------- |
+| Page address and path                        | `location`              | No: public pages only, cut to the path                                                 |
+| Referrer                                     | `document.referrer`     | No: cut to the path; dropped when it is an app page                                    |
+| `utm_*` tags                                 | Page address            | No, unless a campaign link puts some in; ad click ids and other parameters are dropped |
+| Clicked element: tag, class, text, link      | Autocapture             | No: never in forms, dialogs or the pricing question, and no typed values               |
+| Visitor, device, session and window ids      | Random, made in browser | A pseudonymous id: per page load, or up to 6 months with the returning-visitor cookie  |
+| Browser, OS, screen size, language, timezone | `navigator`             | Device details                                                                         |
+| Loading times                                | `web-vitals`            | No                                                                                     |
+| IP address                                   | The connection          | Yes: PostHog derives the location, then discards it (project setting)                  |
+
+The page title is never sent: just after leaving the app it can still name a merchant.
 
 ## Readiness
 
