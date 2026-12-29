@@ -547,7 +547,8 @@ PostHog once there are users to learn from.
 4. Alerts and quota protection: see [9e](#9e-provider-privacy-and-alert-settings).
 5. Check: `curl -s https://<host>/api/health` shows the commit; issues carry the same 7-character release.
 
-What is sent: server 5xx and defects (from `failureResponse` and `onRequestError`), uncaught exceptions, unhandled
+What is sent: server 5xx and defects (from `failureResponse` and `onRequestError`), every error-level log event (one
+issue per event name, at most one event per name every 6 hours in each process), uncaught exceptions, unhandled
 rejections, dead jobs, and browser errors outside or inside error boundaries. Errors only: no tracing, Replay,
 Feedback or Logs. Each event is rebuilt from an allowlist (see [observability](architecture/flows/observability.md#sentry)).
 
@@ -626,7 +627,8 @@ Set once per provider; recheck after creating a new project. Why each one, and t
       **User Settings → Notifications → Spike Protection** on. It needs a month of baseline.
 - [ ] **Sentry → Alerts → Create Alert → Issues:** "A new issue is created" OR "The issue changes state from
       resolved to unresolved", filter `environment` = `production`, email, every 30 minutes. Delete the default
-      every-new-issue rule.
+      every-new-issue rule. This one rule covers every error-level log event (`backup.overdue`, `email.send_failed`...).
+      Resolve an issue once it is fixed: only a resolved issue emails again when it comes back.
 - [ ] **Sentry → Projects → receipt-ocr → Client Keys (DSN) → Configure:** Allowed Domains as above; **Rate limits**
       30 per minute if the field is editable on the free plan.
 - [ ] **Axiom → Monitors → New → Threshold**, notifier Email (the free plan's 3; confirm the attribute path from
@@ -642,7 +644,8 @@ Set once per provider; recheck after creating a new project. Why each one, and t
       → `receipt_scanned` → `csv_exported` (7-day window, breakdown by `method`), weekly active uploaders, 8-week
       `receipt_uploaded` retention, `plan_limit_hit` by `plan`. **⋯ → Subscribe**, weekly, Monday morning.
 - [ ] **Uptime:** a free external check (UptimeRobot, Better Stack or similar) on `GET /api/health/ready` every
-      5 minutes, email after 2 failures. Healthy answers aren't logged, so the pinger costs no log volume.
+      5 minutes, alert on any status other than 200, email after 2 failures. It covers the database, storage and the
+      queue drain (`"queue":"down"` once due jobs have waited 17 minutes with no drain). Healthy answers aren't logged, so the pinger costs no log volume.
 
 ---
 

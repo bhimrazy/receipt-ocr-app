@@ -11,11 +11,13 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
 
    ```bash
    curl -s https://<domain>/api/health        # liveness: {"ok":true,"commit":"abc1234"}
-   curl -s https://<domain>/api/health/ready  # readiness: database and storage
+   curl -s https://<domain>/api/health/ready  # readiness: database, storage and queue
    ```
 
-   `/api/health/ready` answers 503 when a check fails, with `checks.database` and `checks.storage` set to `ok`,
-   `down` or `not_configured`. Each check has a 2 second timeout. Results are cached for 5 seconds per instance.
+   `/api/health/ready` answers 503 when a check fails, with `checks.database`, `checks.storage` and
+   `checks.queue` set to `ok`, `down` or `not_configured`. `queue` is `down` when the drain has stopped
+   ([below](#queue-drain-stopped)), or with `database` when that is down. Each check has a 2 second timeout. Results are
+   cached for 5 seconds per instance.
    Storage counts as up when the bucket answers a HEAD for `health/probe` with 200 or 404; on AWS S3 the token needs
    `s3:ListBucket` for a missing key to return 404.
 
@@ -53,7 +55,8 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    | `page.render` with `level:error`      | A server render failed; `error.digest` matches the error page the user saw                     |
    | `request.error`                       | Next.js caught an unhandled render, route or action error                                      |
    | `route.failure`                       | A server action's core call failed with a 5xx or a defect                                      |
-   | `health.not_ready`                    | A readiness check failed (logged once per fresh check)                                         |
+   | `health.not_ready`                    | A readiness check failed (logged once per fresh check); `checks` says which                    |
+   | `db.timeouts_missing`                 | The app's database role has no server-side timeout; `checks` says which ([fix][role-settings]) |
    | `email.send_failed`                   | Resend rejected or could not be reached; `error.kind` is Resend's error name                   |
    | `auth.email_rate_limited`             | An address hit 3 emails of one `kind` (reset, verification, deletion...) an hour               |
    | `auth.sign_in_locked`                 | An address reached 10 failed sign-ins in 15 minutes; sign-in answers 429 until the window ends |
@@ -63,6 +66,11 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    | `csp.violation`                       | The report-only CSP would have blocked something                                               |
    | `http.client_ip_unresolved`           | Rate limits can't see client IPs; check `TRUSTED_*` settings                                   |
    | an event with `dropped_fields`        | Code tried to log a field the schema doesn't allow; fix the call site                          |
+
+   Every error-level event also opens a Sentry issue named after it (at most one event per name, per server process,
+   every 6 hours; count them in the logs).
+
+   [role-settings]: production-environment.md#database-role-settings
 
 ## Incidents
 
@@ -176,6 +184,20 @@ Symptoms: receipts stay "processing", or the **Dead, last 24 hours** tile on **A
 
 Past about 1M `jobs` rows, build new `jobs` indexes by hand with `CREATE INDEX CONCURRENTLY` and keep a no-op migration
 so the journal stays in step.
+
+### Queue drain stopped
+
+Symptoms: `/api/health/ready` answers 503 with `"queue":"down"`: a job has been due for more than 17 minutes and nothing
+drained the queue in that time. The drain is called every 5 minutes, so at least three calls in a row did not get
+through. Retries, queued emails, billing events and the backup check are all waiting. A paused queue, a backlog and
+jobs in backoff don't cause this.
+
+1. Run the two queries under **Check it works** in
+   [production environment, step 8b](production-environment.md#8b-supabase-every-5-minutes): did cron fire, and what
+   did the app answer?
+2. `401`: the Vault secret and `CRON_SECRET` differ, or `CRON_SECRET` is unset. Set both to one value and redeploy.
+   No runs: the job or an extension is missing; run step 8b again. 5xx or timeouts: look for `jobs.drain` in the logs.
+3. The check turns `ok` at the first call that gets through.
 
 ### Migration failed
 
@@ -354,13 +376,88 @@ Use the newest copy taken before the damage. Copies are on the page (Kept copies
    same major's tools: `pg_restore --dbname=<new url> --no-owner --no-privileges --single-transaction
 --exit-on-error restore.dump` (if it stops at `schema "public" already exists`, restore with a list that leaves
    that line out: `pg_restore -l restore.dump | grep -v 'SCHEMA - public' > list` and add `--use-list=list`).
-5. Run the role settings for the new database ([Database role settings](production-environment.md#database-role-settings))
-   and compare row counts with the manifest's `tables`.
+5. Compare row counts with the manifest's `tables`, then recreate what a copy doesn't hold
+   ([below](#what-a-copy-does-not-hold)). Do it before the app uses the database.
 6. Delete again what step 2 found, then point `DATABASE_URL` and `DIRECT_URL` at the new database and redeploy.
    Everyone signs in again: sessions are not in backups. The restored database also holds the run that made the copy,
    still marked running; the page shows it as failed ("No result after 60 minutes"), which is expected.
-7. Rerun `scripts/db-backup-role.sql` on the new database, and update `BACKUP_DATABASE_URL` if its host changed.
-8. Write down what happened in `docs/reviews/`.
+7. Check `/api/health/ready`. `"queue":"down"` is expected until the first drain, at most 5 minutes: the restored jobs
+   have been due since the copy. They run again, so a few emails may be sent twice. If the old project still runs, stop
+   its schedule there: `select cron.unschedule('drain-jobs');`.
+8. Rerun `scripts/db-backup-role.sql` on the new database, and update `BACKUP_DATABASE_URL` if its host changed.
+9. Keep `STORAGE_ORPHAN_SWEEP_DELETE` unset until the files uploaded after the copy are dealt with: their rows are gone,
+   so the sweep would delete them.
+10. Write down what happened, and how long it took, in `docs/reviews/`.
+
+#### What a copy does not hold
+
+A copy has the `public` and `drizzle` schemas only, restored without privileges. A new database needs the rest by hand.
+Run these as `postgres`; the checks change nothing. The last two are for Supabase only.
+
+1. **Role timeouts.** Run the two `ALTER ROLE` lines from
+   [db.md](architecture/db.md#design-principles-and-invariants), then in a new session:
+
+   ```sql
+   select current_setting('statement_timeout'), current_setting('idle_in_transaction_session_timeout');
+   ```
+
+   Expect `10s` and `15s`. With either at `0` the app logs `db.timeouts_missing`.
+
+2. **Data API lock-down.** The restored migration history says `0010_data_api_grants` was applied, so it never runs
+   again, but its grants were not restored: a project that grants its API roles by default gives them every restored
+   table, and `service_role` bypasses row-level security. Run the file by hand (or paste it into the SQL Editor), and
+   switch the Data API off ([deployment.md, step 1](deployment.md#1-database); enforce SSL there too):
+
+   ```bash
+   psql "<new url>" -v ON_ERROR_STOP=1 --single-transaction -f apps/web/drizzle/0010_data_api_grants.sql
+   ```
+
+   Both of these must return no rows:
+
+   ```sql
+   -- Tables, views and sequences an API role can use
+   select r.rolname, c.relname
+   from pg_class c cross join pg_roles r
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'S')
+     and r.rolname in ('anon', 'authenticated', 'service_role')
+     and has_table_privilege(r.oid, c.oid, 'select, insert, update, delete');
+
+   -- Grants that tables created later would get
+   select defaclobjtype, defaclacl from pg_default_acl
+   where defaclrole = 'postgres'::regrole and defaclnamespace = 'public'::regnamespace
+     and defaclacl::text ~ '(anon|authenticated|service_role)=';
+   ```
+
+3. **Queue drain.** Run all of [production environment, step 8b](production-environment.md#8b-supabase-every-5-minutes):
+   the `pg_cron` and `pg_net` extensions, the `cron_secret` Vault secret and the `drain-jobs` schedule. The secret must
+   equal `CRON_SECRET` in Vercel; if nobody has that value, make a new one and set it in both places.
+
+   ```sql
+   select extname from pg_extension where extname in ('pg_cron', 'pg_net');        -- 2 rows
+   select name from vault.secrets where name = 'cron_secret';                      -- 1 row
+   select schedule, active from cron.job where jobname = 'drain-jobs';             -- */5 * * * *, true
+   select created, status_code from net._http_response order by created desc limit 3;  -- 200, after the redeploy
+   ```
+
+#### Restore rehearsal
+
+The automatic drill proves a copy restores, not that the app runs on it. Once before relying on backups, and again after
+a change to this section, restore into a scratch project. Use a copy of staging (test data), and a preview that has
+staging's own bucket and no `RESEND_API_KEY`.
+
+- [ ] Note the start time. Restore the copy (steps 3 and 4) and compare its row counts.
+- [ ] Empty the queue before any app connects, so old jobs don't send email or delete files:
+      `delete from jobs where state in ('queued', 'running');`
+- [ ] Do the three steps above. In the `drain-jobs` schedule use the preview's URL, **not production's**, and the
+      preview's `CRON_SECRET`. Vercel's deployment protection answers `pg_net` with 401: allow the preview through it.
+- [ ] Point the preview at the scratch database and redeploy it.
+- [ ] Run every check above. `/api/health/ready` answers 200 with all checks `ok`, and the logs have no
+      `db.timeouts_missing`.
+- [ ] Sign in, open a receipt and its photo, upload one, and see it read.
+- [ ] After 10 minutes, `net._http_response` shows 200s and **Admin, Operations** a recent drain.
+- [ ] Note the end time. Record the total here as the time a restore takes: _not rehearsed yet_.
+- [ ] Unschedule `drain-jobs`, put the preview's database settings back, then delete the scratch project and the
+      decrypted dump.
 
 ### Monthly owner-key check
 

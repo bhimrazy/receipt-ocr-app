@@ -159,6 +159,9 @@ killed at its time limit. Two things cover that until a worker or cron drain exi
    keep running, so its receipt reads as processing and its round keeps holding quota. An orphaned job's receipt
    reads as failed, its round frees the quota, and the user's retry cancels the old job.
 
+`/api/health/ready` applies a similar rule to the whole queue, later (17 minutes) and ignoring paused work, so an uptime
+check hears about a stopped drain ([observability](observability.md#readiness)).
+
 ## Other job kinds
 
 `email.welcome` ([`kinds/welcome-email.ts`](../../../packages/core/src/jobs/kinds/welcome-email.ts)) sends a new user's
