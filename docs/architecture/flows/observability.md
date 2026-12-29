@@ -137,7 +137,8 @@ Errors only, and only with a valid `SENTRY_DSN` (`parseSentryDsn`; anything else
   every error-level record into an issue named after its `event`, so one alert rule covers `backup.overdue`,
   `email.send_failed` and any event added later.
   - A unit (request, page, job) that is an error only because of `Effect.logError` is named by that notice
-    (`error_notices`), wherever it ran. A dead `job.attempt` is `job_dead:<kind>:<error>`.
+    (`error_notices`), wherever it ran. A dead `job.attempt` is `job_dead:<kind>:<error>`, also when the reaper ended
+    the job (`lease-expired`).
   - Left out: what `reportError` already sent (`request.error`, `route.failure`, requests and pages with an `error`), and
     `health.ready`, which `health.not_ready` covers. A 5xx a handler answers itself, such as Better Auth's, has no
     `error` and is sent.
@@ -178,7 +179,7 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
   first time), `receipt.export` becomes `csv_exported` with `source: list`, a `receipt.update` that corrected fields
   becomes `receipt_edited` (which fields, never their values; marking a receipt reviewed or not a duplicate sends
   nothing), a `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a
-  `job.attempt` that succeeded or died becomes `receipt_scanned` or `receipt_scan_failed`. They start from the record that
+  receipt `job.attempt` that succeeded or died becomes `receipt_scanned` or `receipt_scan_failed`. They start from the record that
   already passed the allowlist, so PostHog can't see a field the logs don't. A `job.attempt` an admin started
   (`trigger: admin_rerun`) isn't the user's scan and sends nothing.
 - **The rest go through `track()`**, which schedules the sinks' `after()` flush itself (`scheduleFlush`), so it doesn't

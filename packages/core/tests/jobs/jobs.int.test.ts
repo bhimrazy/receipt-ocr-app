@@ -18,7 +18,7 @@ import {
   user,
 } from "@receipt-ocr/db";
 import { Effect, Layer, ManagedRuntime } from "effect";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AppLayer } from "../../src/index";
 import { OcrError } from "../../src/errors";
@@ -51,9 +51,10 @@ import {
 import { enqueueNewsletterOptIn, newsletterOptIn } from "../../src/jobs/kinds/newsletter-opt-in";
 import { NewsletterGateway } from "../../src/newsletter";
 import { tickScope } from "../../src/jobs/live";
-import { JobQueue } from "../../src/jobs/queue";
+import { JobQueue, POLL_KICK_AFTER_MS } from "../../src/jobs/queue";
 import { drainOnce } from "../../src/jobs/drain";
 import { cancelJob, resetTickMarks, tick, type JobRunRecord } from "../../src/jobs/runner";
+import { addEventSink, type EventRecord } from "../../src/telemetry/logger";
 
 const enabled = process.env.INTEGRATION === "1";
 const tag = `jobs-${Date.now()}`;
@@ -400,6 +401,51 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     expect(ids.every((id) => counts.get(id) === 1)).toBe(true);
   });
 
+  it("a drain that overlaps a longer one leaves its leases and its user's running cap alone", async () => {
+    const c = await createUser("overlap");
+    const rows = await db((d) =>
+      d
+        .insert(jobs)
+        .values(
+          Array.from({ length: 6 }, () => ({
+            kind: SLOW,
+            // Past the kind's 1 s lease, so only the first drain's heartbeat keeps the reaper off.
+            payload: { ms: 1_500 },
+            maxAttempts: 2,
+            userId: c.userId,
+          })),
+        )
+        .returning({ id: jobs.id }),
+    );
+    const ids = rows.map((row) => row.id);
+    const states = () =>
+      db((d) =>
+        d
+          .select({ state: jobs.state, attempts: jobs.attempts })
+          .from(jobs)
+          .where(inArray(jobs.id, ids)),
+      );
+    const runningNow = async () => (await states()).filter((j) => j.state === "running").length;
+    const pass = (worker: string) =>
+      run(
+        drainOnce({
+          worker: `${tag}-${worker}`,
+          trigger: "drain",
+          registry: testRegistry,
+          budgetMs: 30_000,
+          stopClaimingBeforeMs: 2_000,
+          maxJobs: 100,
+          concurrency: 3,
+        }),
+      );
+    const long = pass("overlap-long");
+    await vi.waitFor(async () => expect(await runningNow()).toBeGreaterThanOrEqual(2), 5_000);
+    // The rest is due, but its user already has two running: the next call finds nothing to do.
+    expect(await pass("overlap-next")).toMatchObject({ claimed: 0, reaped: 0 });
+    expect(await long).toMatchObject({ claimed: 6, succeeded: 6, lost: 0 });
+    expect(await states()).toEqual(ids.map(() => ({ state: "succeeded", attempts: 1 })));
+  });
+
   it("a drain reclaims a job whose worker died mid-run, without anyone touching the receipt", async () => {
     // Only this test's job may be due, so the counts below are exact.
     await db((d) =>
@@ -566,10 +612,28 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
         .set({ lockedUntil: new Date(Date.now() - 1000) })
         .where(eq(jobs.id, jobId)),
     );
-    await drain([jobId]);
+    const records: EventRecord[] = [];
+    const remove = addEventSink({
+      write: (record) => void records.push(record),
+      flush: async () => {},
+      shutdown: async () => {},
+    });
+    await drain([jobId]).finally(remove);
     expect((await jobsOf(receipt.id))[0]).toMatchObject({
       state: "dead",
       lastErrorKind: "lease-expired",
+    });
+    // Its worker is gone, so the tick that reaped it says it died, once.
+    const deaths = records.filter((r) => r.event === "job.attempt" && r.job_id === jobId);
+    expect(deaths).toHaveLength(1);
+    expect(deaths[0]).toMatchObject({
+      level: "error",
+      unit: "job_attempt",
+      outcome: "dead",
+      receipt_id: receipt.id,
+      attempt: 4,
+      max_attempts: 4,
+      queue: { kind: "receipt.extract", outcome: "dead", error_kind: "lease-expired" },
     });
     expect(await receiptOf(receipt.id, a)).toMatchObject({
       status: "failed",
@@ -1090,6 +1154,56 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     expect(await queue((q) => q.dueReceiptJob(receipt.id))).toBe(jobId);
     await drain([jobId]);
     expect((await receiptOf(receipt.id, a))?.status).toBe("completed");
+  });
+
+  it("finds a workspace's longest-stalled receipt job for a list's poll, and nothing else's", async () => {
+    const c = await createUser("list");
+    const other = await createUser("list-other");
+    const [first, second] = [await upload(c), await upload(c)];
+    const elsewhere = await upload(other);
+    const stalled = () => queue((q) => q.stalledReceiptJob(c.organizationId));
+    const dueFor = (jobId: string, ms: number) =>
+      db((d) =>
+        d
+          .update(jobs)
+          .set({ runAt: new Date(Date.now() - ms) })
+          .where(eq(jobs.id, jobId)),
+      );
+    // Just due: left to whatever drain is about to claim it.
+    expect(await stalled()).toBeNull();
+    await dueFor(elsewhere.jobId, 10 * POLL_KICK_AFTER_MS);
+    // A maintenance job of this workspace, named like a receipt job.
+    await db((d) =>
+      d.insert(jobs).values({
+        kind: "receipt.recheck",
+        payload: {},
+        maxAttempts: 1,
+        organizationId: c.organizationId,
+        runAt: new Date(0),
+      }),
+    );
+    expect(await stalled()).toBeNull();
+    await dueFor(first.jobId, 2 * POLL_KICK_AFTER_MS);
+    await dueFor(second.jobId, 3 * POLL_KICK_AFTER_MS);
+    expect(await stalled()).toBe(second.jobId);
+
+    // Running: not again until its lease runs out.
+    const kinds = [{ kind: "receipt.extract", leaseSeconds: 90 }];
+    await queue((q) =>
+      q.claim({ worker: `${tag}-l`, kinds, n: 1, ownerCap: 9, ids: [second.jobId] }),
+    );
+    expect(await stalled()).toBe(first.jobId);
+    await dueFor(first.jobId, 0);
+    expect(await stalled()).toBeNull();
+    await db((d) =>
+      d
+        .update(jobs)
+        .set({ lockedUntil: new Date(Date.now() - 1000) })
+        .where(eq(jobs.id, second.jobId)),
+    );
+    expect(await stalled()).toBe(second.jobId);
+    await db((d) => d.delete(jobs).where(eq(jobs.organizationId, c.organizationId)));
+    await db((d) => d.delete(jobs).where(eq(jobs.organizationId, other.organizationId)));
   });
 
   it.each(["queued", "running"] as const)(

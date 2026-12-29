@@ -219,8 +219,8 @@ kind decides the rest:
   - a key removed from the environment: the chain skips that model, so the next one counts as first;
   - `timeout`, `refused` or `invalid-output` while only one person is scanning.
 
-**Settings fail closed.** A missing, invalid or unreadable `app_settings` row falls back to code defaults, never to
-"unlimited". See [Settings cache](flows/settings-cache.md).
+**Settings fail closed.** A missing `app_settings` row means the code defaults; an unreadable one the last value the
+process read, then what is still safe of the row, then the defaults. Never "unlimited". See [Settings cache](flows/settings-cache.md).
 
 **Admin writes are atomic with their audit row.** `transact` runs the change and `insertAudit` in one transaction;
 throwing `Conflict`, `NotFound` or `InvalidInput` inside rolls it back. Member changes lock all member rows of the
