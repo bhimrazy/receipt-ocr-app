@@ -29,7 +29,7 @@ export function NewsletterSignup({ list = "product_updates" }: { list?: Newslett
   const turnstile = useTurnstile();
 
   // On the home page the form is far below the fold, and Turnstile downloads over a megabyte, so it
-  // mounts only once the form is near or focused.
+  // loads only once the form is near or focused.
   const formRef = useRef<HTMLFormElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -135,7 +135,7 @@ export function NewsletterSignup({ list = "product_updates" }: { list?: Newslett
         </Button>
       </div>
       <p className="mt-3 text-sm text-muted-foreground">{copy.note}</p>
-      {near ? <Turnstile className="mt-3" controller={turnstile} /> : null}
+      <Turnstile className="mt-3" controller={turnstile} load={near} />
       {error ? (
         <p className="mt-3 text-sm leading-6 text-destructive" id={`${ids}-error`} role="alert">
           {error}

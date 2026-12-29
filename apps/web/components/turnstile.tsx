@@ -97,13 +97,17 @@ export function useTurnstile(): TurnstileController {
  *
  * The wrapper is a plain block, so while the widget is invisible it has no height and a margin
  * given in `className` collapses into its neighbours': nothing moves when the script loads.
+ *
+ * With `load` false only the wrapper renders, for a form that may never be reached.
  */
 export function Turnstile({
   controller,
   className,
+  load = true,
 }: {
   controller: TurnstileController;
   className?: string;
+  load?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -141,7 +145,9 @@ export function Turnstile({
   if (!SITE_KEY) return null;
   return (
     <div className={className}>
-      <Script onError={() => setBroken(true)} onReady={() => setReady(true)} src={SCRIPT_SRC} />
+      {load ? (
+        <Script onError={() => setBroken(true)} onReady={() => setReady(true)} src={SCRIPT_SRC} />
+      ) : null}
       {/* Until it shows a challenge, Cloudflare's iframe is `position: fixed` at 0,0. Containing it here
           keeps its move into place from counting as a page-tall layout shift. Not `contain`, which
           would stop the margin above collapsing. */}
