@@ -10,6 +10,8 @@ const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3004";
 const clientIp = `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}.${process.pid % 255}`;
 
 const nowSeconds = Math.floor(Date.now() / 1000);
+// An hour old: the install sheet waits 10 seconds after a choice, which a worker's first test would hit.
+const answeredAt = nowSeconds - 3600;
 
 // Black-box suite against a built app: `next build` first, then this starts `next start`
 // (or reuses a server already on the port).
@@ -35,7 +37,7 @@ export default defineConfig({
       cookies: [
         {
           name: CONSENT_COOKIE,
-          value: encodeURIComponent(serializeConsent(makeRecord(REJECT_ALL, nowSeconds))),
+          value: encodeURIComponent(serializeConsent(makeRecord(REJECT_ALL, answeredAt))),
           domain: new URL(baseURL).hostname,
           path: "/",
           expires: nowSeconds + 86_400,
