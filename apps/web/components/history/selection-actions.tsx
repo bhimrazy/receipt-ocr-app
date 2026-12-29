@@ -216,7 +216,7 @@ function useExport(organizationId: string, filters: HistoryFilters, view: ListVi
 }
 
 /**
- * Desktop: a bar that appears once something is selected and stays in reach while scrolling.
+ * From md: a bar that appears once something is selected and stays in reach while scrolling.
  * Phones, in selection mode: a bar over the tab bar, so the actions sit under the thumb.
  */
 export function SelectionBars({
@@ -249,7 +249,7 @@ export function SelectionBars({
         <div
           aria-label="Selected receipts"
           data-slot="selection-bar"
-          className="sticky bottom-4 z-30 mt-4 hidden items-center gap-2 rounded-xl border border-border bg-popover/95 py-2 pr-2 pl-4 shadow-2xl backdrop-blur md:flex"
+          className="sticky bottom-4 z-30 mt-4 hidden flex-wrap items-center justify-end gap-2 rounded-xl border border-border bg-popover/95 py-2 pr-2 pl-4 shadow-2xl backdrop-blur max-lg:[&_button]:h-11 md:flex"
           role="toolbar"
         >
           <span className="mr-auto text-sm font-medium">{receiptCount(n)} selected</span>

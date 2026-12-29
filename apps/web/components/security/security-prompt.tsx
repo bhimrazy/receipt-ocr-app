@@ -24,7 +24,7 @@ export function SecurityPrompt() {
   return (
     <aside
       aria-label="Protect your receipts"
-      className="mx-auto mb-6 flex max-w-5xl flex-col gap-3 rounded-lg border border-primary/30 bg-primary/10 p-4 text-sm sm:flex-row sm:items-center"
+      className="mx-auto mb-6 flex max-w-5xl flex-col gap-3 rounded-lg border border-primary/30 bg-primary/10 p-4 text-sm lg:flex-row lg:items-center"
     >
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -32,7 +32,7 @@ export function SecurityPrompt() {
           Five receipts in. Add a passkey so a stolen password alone can&apos;t open them.
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-2 pl-7 sm:pl-0">
+      <div className="flex shrink-0 items-center gap-2 pl-7 lg:pl-0">
         <Link
           className={buttonVariants({ size: "sm" })}
           href="/app/settings/security#passkeys-heading"
@@ -47,7 +47,7 @@ export function SecurityPrompt() {
         </Link>
         <Button
           aria-label="Don't show this again"
-          className="ml-auto sm:ml-0"
+          className="ml-auto lg:ml-0"
           onClick={dismiss}
           size="icon-sm"
           variant="ghost"
