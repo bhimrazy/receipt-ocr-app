@@ -1,5 +1,6 @@
 import type { ReceiptExportRow } from "@receipt-ocr/core";
 import { receiptsToCsv } from "@/lib/csv";
+import { CSV_BOM } from "@/lib/csv-cells";
 import type { ContentExample } from "./types";
 
 // Fixed so the sample CSV is the same on every render.
@@ -10,7 +11,7 @@ const SAMPLE_IDS = [
 ];
 const SAMPLE_CREATED = new Date("2026-10-29T09:12:00Z");
 
-/** The example as Receipts CSV rows: the receipt shown, then `historyRows`. */
+/** The example as Receipts CSV rows: the receipt shown, then `historyRows`. Page text, so without the BOM. */
 export function exampleCsv(example: ContentExample): string {
   const { items, ...head } = example.extraction;
   const rows = [
@@ -18,7 +19,7 @@ export function exampleCsv(example: ContentExample): string {
     ...(example.historyRows ?? []),
   ];
   const money = (n: number | null) => (n === null ? null : n.toFixed(2));
-  return receiptsToCsv(
+  const csv = receiptsToCsv(
     rows.map((row, i): ReceiptExportRow => ({
       id: SAMPLE_IDS[i % SAMPLE_IDS.length]!,
       status: "completed",
@@ -46,4 +47,5 @@ export function exampleCsv(example: ContentExample): string {
       createdAt: SAMPLE_CREATED,
     })),
   );
+  return csv.slice(CSV_BOM.length);
 }

@@ -1,6 +1,7 @@
 import type { ReceiptExportRow, ReceiptWithItems } from "@receipt-ocr/core";
 import { bsDotted, printedBsDate } from "@receipt-ocr/calendar";
-import { csvFilename, row } from "./csv-cells";
+import { CSV_BOM, csvFilename, row } from "./csv-cells";
+import { receiptStatusLabel } from "./receipt-labels";
 
 /** Group names are typed by members: neutralise formula prefixes before they are joined into one cell. */
 const guardFormula = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
@@ -39,8 +40,7 @@ const RECEIPT_HEADERS = [
   "groups",
   "file_name",
   "created_at",
-  // Appended, so importers that read columns by position keep working. `review_reasons` is above.
-  "uploaded_at",
+  // New columns go at the end, so importers that read by position keep working.
   "uploaded_by",
   "reviewed_at",
   "reviewed_by",
@@ -55,7 +55,7 @@ export function receiptsToCsv(receipts: ReceiptExportRow[]): string {
     lines.push(
       row([
         receipt.id,
-        receipt.status,
+        receiptStatusLabel(receipt),
         receipt.merchant,
         receipt.receiptDate,
         receiptDateBs(receipt),
@@ -75,14 +75,13 @@ export function receiptsToCsv(receipts: ReceiptExportRow[]): string {
         receipt.groups.map(guardFormula).join("; "),
         receipt.fileName,
         iso(receipt.createdAt),
-        iso(receipt.createdAt),
         receipt.uploaderName,
         iso(receipt.reviewedAt),
         receipt.reviewedAt ? receipt.reviewerName : null,
       ]),
     );
   }
-  return `${lines.join("\n")}\n`;
+  return `${CSV_BOM}${lines.join("\n")}\n`;
 }
 
 const ITEM_HEADERS = [
@@ -117,7 +116,7 @@ export function receiptItemsToCsv(receipt: ReceiptWithItems): string {
   ] as const) {
     lines.push(row([...head, label, "", "", amount, ""]));
   }
-  return `${lines.join("\n")}\n`;
+  return `${CSV_BOM}${lines.join("\n")}\n`;
 }
 
 export { csvFilename };
