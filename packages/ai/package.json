@@ -14,15 +14,15 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.112",
-    "@ai-sdk/google": "4.0.129",
-    "@ai-sdk/groq": "4.0.89",
-    "@ai-sdk/openai": "4.0.126",
-    "ai": "7.0.185",
+    "@ai-sdk/anthropic": "4.0.127",
+    "@ai-sdk/google": "4.0.148",
+    "@ai-sdk/groq": "4.0.101",
+    "@ai-sdk/openai": "4.0.143",
+    "ai": "7.1.17",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "25.9.1",
+    "@types/node": "25.9.13",
     "typescript": "6.0.3"
   }
 }
