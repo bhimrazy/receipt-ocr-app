@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { choosePasswordAction } from "@/app/confirm-email/actions";
 import { confirmClaim } from "@/lib/signup-proof";
 
-const mocks = vi.hoisted(() => ({ inspect: vi.fn(), verify: vi.fn() }));
+const mocks = vi.hoisted(() => ({ inspect: vi.fn(), verify: vi.fn(), allow: vi.fn() }));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => ({ auth: { api: { verifyEmail: mocks.verify } } }));
 vi.mock("@/lib/confirm-email", () => ({ inspectConfirmationLink: mocks.inspect }));
+vi.mock("@/lib/email-limits", () => ({ allowPasswordChoice: mocks.allow }));
 
 const pending = { state: "pending", email: "owner@example.com" };
 const callbackURL = "/sign-in?link=1&redirect=%2Faccept-invitation%2Fabc";
@@ -23,6 +24,7 @@ describe("choosePasswordAction", () => {
   beforeEach(() => {
     mocks.inspect.mockReset().mockResolvedValue(pending);
     mocks.verify.mockReset().mockImplementation(async () => takeOver());
+    mocks.allow.mockReset().mockResolvedValue(true);
   });
 
   it("confirms with the chosen password and a name from the address, then opens the kept page", async () => {
@@ -53,6 +55,27 @@ describe("choosePasswordAction", () => {
       expect(await save()).toEqual({ ok: false, link: state });
     }
     expect(mocks.verify).not.toHaveBeenCalled();
+    // Only a working link counts, against the address it was mailed to.
+    expect(mocks.allow).not.toHaveBeenCalled();
+  });
+
+  it("stops before the password is hashed once the link's address is over the limit", async () => {
+    mocks.allow.mockResolvedValue(false);
+    expect(await save()).toEqual({
+      ok: false,
+      error: "Too many attempts. Try again in 15 minutes.",
+    });
+    expect(mocks.allow).toHaveBeenCalledWith("owner@example.com");
+    expect(mocks.verify).not.toHaveBeenCalled();
+  });
+
+  it("opens the app when the link's return page isn't one of ours", async () => {
+    const saved = await choosePasswordAction({
+      token: "t",
+      password: "chosen-password",
+      callbackURL: "/sign-in?redirect=%2Fapi%2Fauth%2Fsign-out",
+    });
+    expect(saved).toEqual({ ok: true, redirectTo: "/app" });
   });
 
   it("reports the link's state when the account was confirmed in the meantime", async () => {

@@ -7,6 +7,7 @@ import { signInAfterVerification } from "@/lib/auth-verify-email";
 import { confirmationPage } from "@/lib/confirmation-return";
 import { inspectConfirmationLink, type ConfirmationLink } from "@/lib/confirm-email";
 import { cleanDisplayName, DISPLAY_NAME_MAX } from "@/lib/display-name";
+import { allowPasswordChoice } from "@/lib/email-limits";
 import { errorFields, logger } from "@/lib/log";
 import { confirmClaim, type ConfirmClaim } from "@/lib/signup-proof";
 
@@ -17,6 +18,7 @@ export type ChoosePasswordResult =
 
 const TOO_SHORT = "Use at least 8 characters for your password.";
 const TOO_LONG = "Use 128 characters or fewer for your password.";
+const TOO_MANY = "Too many attempts. Try again in 15 minutes.";
 
 /** The stored name may be a stranger's; start from the address instead (changeable in Settings). */
 const nameFromEmail = (email: string) =>
@@ -37,6 +39,7 @@ export async function choosePasswordAction(input: {
   if (password.length > 128) return { ok: false, error: TOO_LONG };
   const link = await inspectConfirmationLink(input?.token);
   if (link.state !== "pending") return { ok: false, link: link.state };
+  if (!(await allowPasswordChoice(link.email))) return { ok: false, error: TOO_MANY };
 
   const claim: ConfirmClaim = { password, name: nameFromEmail(link.email), tookOver: false };
   try {

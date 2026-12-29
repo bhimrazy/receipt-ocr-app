@@ -94,6 +94,9 @@ sequenceDiagram
 - **`/confirm-email`** ([`app/confirm-email`](../../../apps/web/app/confirm-email)) is where a link opened elsewhere
   lands. Opening it (a GET, as mail scanners do) writes nothing; only the form's POST confirms. It shows separate
   screens for a used, an expired and a broken link. The display name there is the part of the address before the @.
+  Saving is limited to 10 passwords per 15 minutes, counted before the password is hashed and only for a working link,
+  against the address it was mailed to (`allowPasswordChoice` in
+  [`email-limits.ts`](../../../apps/web/lib/email-limits.ts)).
 - **The first admin** is an `ADMIN_EMAILS` address confirmed by a new account: its sign-up link, `/confirm-email`, a
   password reset on a never-confirmed account, or a Google or GitHub sign-up with a confirmed address. Moving an
   existing account to a listed address by an email change grants nothing. `takeOverUnverified` writes the role in the

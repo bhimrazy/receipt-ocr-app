@@ -23,10 +23,12 @@ const {
   AUTH_EMAILS_PER_HOUR,
   CONTACT_REPLY_LIMITS,
   PASSWORD_CHANGES_PER_WINDOW,
+  PASSWORD_CHOICES_PER_WINDOW,
   SIGN_IN_ATTEMPTS_PER_WINDOW,
   allowAuthEmail,
   allowContactReply,
   allowPasswordChange,
+  allowPasswordChoice,
   allowSignInAttempt,
   clearSignInAttempts,
 } = await import("@/lib/email-limits");
@@ -173,5 +175,18 @@ describe("allowPasswordChange", () => {
     }
     expect(await allowPasswordChange("u1")).toBe(false);
     expect(await allowPasswordChange("u2")).toBe(true);
+  });
+});
+
+describe("password choices on /confirm-email", () => {
+  it("counts per address, on a hash, apart from sign-in attempts", async () => {
+    for (let i = 0; i < SIGN_IN_ATTEMPTS_PER_WINDOW; i++) await allowSignInAttempt("a@example.com");
+    const results = [];
+    for (let i = 0; i <= PASSWORD_CHOICES_PER_WINDOW; i++) {
+      results.push(await allowPasswordChoice("a@example.com"));
+    }
+    expect(results).toEqual([...Array(PASSWORD_CHOICES_PER_WINDOW).fill(true), false]);
+    expect(await allowPasswordChoice("b@example.com")).toBe(true);
+    expect(hitRateLimit.mock.lastCall![0]).toMatch(/^confirm-email:[0-9a-f]{64}$/);
   });
 });
