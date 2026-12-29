@@ -1,5 +1,5 @@
 name: Next.js build cache
-description: Restore and save apps/web/.next/cache (Turbopack's build cache) between runs.
+description: Restore apps/web/.next/cache (Turbopack's build cache); pushes to main save it.
 
 inputs:
   scope:
@@ -9,12 +9,18 @@ inputs:
 runs:
   using: composite
   steps:
-    # A hit on the exact source hash saves nothing new; otherwise the newest cache for the lockfile is
-    # restored and Turbopack rebuilds only what changed.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # A few hundred MB per scope and the repository's caches share 10 GB, so only main writes, once per
+    # lockfile, and PRs read main's. Turbopack rebuilds whatever changed since.
+    - if: github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: apps/web/.next/cache
-        key: next-${{ runner.os }}-${{ inputs.scope }}-${{ hashFiles('bun.lock') }}-${{ hashFiles('apps/web/app/**', 'apps/web/components/**', 'apps/web/lib/**', 'packages/*/src/**', 'apps/web/next.config.ts') }}
-        restore-keys: |
-          next-${{ runner.os }}-${{ inputs.scope }}-${{ hashFiles('bun.lock') }}-
-          next-${{ runner.os }}-${{ inputs.scope }}-
+        key: next-${{ runner.os }}-${{ inputs.scope }}-${{ hashFiles('bun.lock') }}
+        restore-keys: next-${{ runner.os }}-${{ inputs.scope }}-
+
+    - if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/web/.next/cache
+        key: next-${{ runner.os }}-${{ inputs.scope }}-${{ hashFiles('bun.lock') }}
+        restore-keys: next-${{ runner.os }}-${{ inputs.scope }}-

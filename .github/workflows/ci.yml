@@ -44,7 +44,7 @@ jobs:
               # `|| true`: grep -v exits 1 when every file is filtered out.
               rest=$(echo "$files" | grep -vE '^docs/|\.md$' || true)
               [ -n "$rest" ] || code=false
-              rest=$(echo "$files" | grep -vE '^(docs|packages/bench)/|\.md$|^\.github/(workflows/(db-migrate|load|preview|production)\.yml|vercel-cli/|dependabot\.yml|ISSUE_TEMPLATE/)' || true)
+              rest=$(echo "$files" | grep -vE '^(docs|packages/bench|tools/deploy-cli)/|\.md$|^\.github/(workflows/(db-migrate|load|preview|production)\.yml|dependabot\.yml|ISSUE_TEMPLATE/)' || true)
               [ -n "$rest" ] || app=false
               rest=$(echo "$files" | grep -E '^\.github/' || true)
               [ -n "$rest" ] || workflows=false
@@ -174,8 +174,8 @@ jobs:
           --health-cmd "pg_isready -U postgres -d receipt_ocr"
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
-        # rustfs/rustfs:1.0.6, same digest as docker-compose.yml.
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        # Same image as docker-compose.yml.
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin
@@ -230,9 +230,14 @@ jobs:
           INTEGRATION: "1"
 
   e2e:
-    name: E2E (Playwright)
+    name: E2E (Playwright ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.app == 'true'
+    # Each shard has its own database, storage and server.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     services:
@@ -249,8 +254,8 @@ jobs:
           --health-cmd "pg_isready -U postgres -d receipt_ocr"
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
-        # rustfs/rustfs:1.0.6, same digest as docker-compose.yml.
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        # Same image as docker-compose.yml.
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin
@@ -308,28 +313,23 @@ jobs:
           scope: e2e
       - uses: ./.github/actions/playwright
       - run: bun run build
-      - run: bun run test:e2e
-      # The GA id is inlined at build time, so the consent flow with GA needs its own build.
-      - name: Build with a test GA measurement id
-        run: bun run build
-        env:
-          NEXT_PUBLIC_GA_MEASUREMENT_ID: G-E2ETEST01
-      - name: Consent e2e (GA build; Google is stubbed)
+      # The total comes from the matrix, so every test runs whatever the number of shards.
+      - name: Playwright shard
         working-directory: apps/web
-        run: bunx playwright test e2e/consent-ga.spec.ts
+        run: bunx playwright test --shard="$SHARD"
         env:
-          E2E_GA: "1"
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             apps/web/playwright-report/
             apps/web/test-results/
           retention-days: 7
 
   e2e-turnstile:
-    name: E2E (Turnstile test keys)
+    name: E2E (Turnstile and analytics builds)
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-26.04
@@ -348,8 +348,8 @@ jobs:
           --health-cmd "pg_isready -U postgres -d receipt_ocr"
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
-        # rustfs/rustfs:1.0.6, same digest as docker-compose.yml.
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        # Same image as docker-compose.yml.
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin
@@ -419,6 +419,19 @@ jobs:
           # The server refuses to boot with a site key and no secret.
           TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
           E2E_RECEIPT_TO_CSV_OFF: "1"
+      # The GA id is inlined at build time, so the consent flow with GA needs its own build. Without
+      # the Turnstile key, because one of its tests signs up.
+      - name: Build with a test GA measurement id
+        run: bun run build
+        env:
+          NEXT_PUBLIC_GA_MEASUREMENT_ID: G-E2ETEST01
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ""
+      - name: Consent e2e (GA build; Google is stubbed)
+        working-directory: apps/web
+        run: bunx playwright test e2e/consent-ga.spec.ts
+        env:
+          E2E_GA: "1"
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ""
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -450,8 +463,8 @@ jobs:
           --health-cmd "pg_isready -U postgres -d receipt_ocr"
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
-        # rustfs/rustfs:1.0.6, same digest as docker-compose.yml.
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        # Same image as docker-compose.yml.
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin
@@ -528,8 +541,8 @@ jobs:
         if: failure()
         run: docker logs web || true
 
-  # The one check to require: a skipped job (docs-only PR) passes, a failed or cancelled one fails.
-  # A matrix job reports failure when any leg fails, so both Postgres majors must pass.
+  # The one check to require. Every job must succeed; one may be skipped only when `changes` said the
+  # PR doesn't need it. A matrix job reports failure or cancelled when any leg does.
   ci-ok:
     name: CI OK
     needs: [changes, static, audit, zizmor, checks, integration, e2e, e2e-turnstile, docker]
@@ -538,7 +551,14 @@ jobs:
     timeout-minutes: 2
     steps:
       - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac
+          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<< "$NEEDS"
+          jq -e '
+            .changes.outputs as $run
+            | { zizmor: $run.workflows, checks: $run.code, docker: $run.code,
+                integration: $run.app, e2e: $run.app, "e2e-turnstile": $run.app } as $needed
+            | all(to_entries[];
+                .value.result == "success" or
+                (.value.result == "skipped" and $needed[.key] == "false"))
+          ' <<< "$NEEDS"
