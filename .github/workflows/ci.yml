@@ -298,8 +298,6 @@ jobs:
       PADDLE_PRICE_PRO_YEARLY: pri_e2e_year
       CI: "true"
     steps:
-      - if: matrix.shard == 2
-        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
