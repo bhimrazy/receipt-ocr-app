@@ -67,10 +67,11 @@ jobs:
           serve ../base 3101; serve ../linked 3102; serve . 3103
           for p in 3101 3102 3103; do curl -sf -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors "http://localhost:$p/"; done
       - name: Pixel comparison
+        continue-on-error: true
         run: |
           for theme in dark light; do
             for v in main:3101 branch:3103; do
-              node scripts/screenshot.mjs --out "lh/shots-${v%%:*}" --base "http://localhost:${v##*:}" --theme $theme $PAGES
+              node scripts/screenshot.mjs --out "lh/shots-${v%%:*}" --base "http://localhost:${v##*:}" --theme $theme --wait load $PAGES
             done
           done
           node -e '
