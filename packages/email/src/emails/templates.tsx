@@ -197,7 +197,7 @@ const ocrFailing: EmailDefinition = {
       html: (
         <Layout
           shared={shared}
-          preheader="Check the API key, the credit balance and model access."
+          preheader="How its calls failed, since when, and what to check."
           heading={heading}
           reason={reason}
           replyNote={replyNote}

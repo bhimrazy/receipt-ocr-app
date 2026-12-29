@@ -427,6 +427,13 @@ describe("ocrFailingEmail", () => {
     expect(subject).toBe("[ReceiptOCR] The first OCR model keeps failing");
     for (const value of Object.values(ocrFailure)) expect(text).toContain(value);
   });
+
+  it("mentions the key and credit only when that is what to check", () => {
+    const whatToCheck = "Check the provider's status page.";
+    const { html, text } = ocrFailingEmail(withSupport, { ...ocrFailure, whatToCheck });
+    expect(text).toContain(whatToCheck);
+    expect(html + text).not.toMatch(/API key|credit/);
+  });
 });
 
 describe("invitationEmail workspace name", () => {
