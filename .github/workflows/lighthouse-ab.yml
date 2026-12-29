@@ -52,20 +52,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - run: bun run db:migrate
-      - name: Build main, the branch without inlined CSS, and the branch
+      - name: Build main and the branch
         run: |
           git worktree add ../base origin/main
-          git worktree add ../linked HEAD
-          sed -i 's/inlineCss: true/inlineCss: false/' ../linked/apps/web/next.config.ts
-          for v in base linked; do (cd ../$v && bun install --frozen-lockfile >/dev/null); done
+          (cd ../base && bun install --frozen-lockfile >/dev/null)
           build() { (cd "$1" && BETTER_AUTH_URL="http://localhost:$2" bun run build 2>&1 | tail -5); }
-          build ../base 3101; build ../linked 3102; build . 3103
+          build ../base 3101; build . 3103
       - uses: ./.github/actions/playwright
       - name: Start the servers
         run: |
           serve() { (cd "$1/apps/web" && BETTER_AUTH_URL="http://localhost:$2" PORT=$2 nohup bun run start >"/tmp/$2.log" 2>&1 &) ; }
-          serve ../base 3101; serve ../linked 3102; serve . 3103
-          for p in 3101 3102 3103; do curl -sf -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors "http://localhost:$p/"; done
+          serve ../base 3101; serve . 3103
+          for p in 3101 3103; do curl -sf -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors "http://localhost:$p/"; done
       - name: Pixel comparison
         continue-on-error: true
         run: |
@@ -85,10 +83,8 @@ jobs:
       - name: Measure
         run: |
           run() { echo "## $1"; bun run bench:lighthouse --base "$2" --out "$PWD/lh/$1" $3 || true; }
-          run linked-css http://localhost:3102 "/ /pricing /sign-in"
           run main http://localhost:3101 "$PAGES"
           run branch http://localhost:3103 "$PAGES"
-          run production https://receipt-ocr.bhimraj.com.np "/ /pricing /sign-in"
           # Same length test key that forces a visible challenge; the site key is inlined in the chunks.
           for d in ../base .; do grep -rlF 1x00000000000000000000AA "$d/apps/web/.next" --include='*.js' --include='*.html' | xargs sed -i 's/1x00000000000000000000AA/3x00000000000000000000FF/g'; done
           run main-challenge http://localhost:3101 "/sign-in /sign-up"
