@@ -142,8 +142,11 @@ export function Turnstile({
   return (
     <div className={className}>
       <Script onError={() => setBroken(true)} onReady={() => setReady(true)} src={SCRIPT_SRC} />
+      {/* Until it shows a challenge, Cloudflare's iframe is `position: fixed` at 0,0. Containing it here
+          keeps its move into place from counting as a page-tall layout shift. Not `contain`, which
+          would stop the margin above collapsing. */}
       <div
-        className="w-full empty:hidden"
+        className="w-full will-change-transform empty:hidden"
         data-turnstile={controller.blocker ? "pending" : "ready"}
         ref={container}
       />
