@@ -5,6 +5,7 @@ import {
   OPS_RANGES,
   type OpsOverview,
 } from "@receipt-ocr/core";
+import { errorFields, logger } from "@receipt-ocr/core/telemetry";
 import { Effect } from "effect";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -231,7 +232,20 @@ export default async function AdminOperationsPage({
     load(range, compare),
     // The backup and OCR alarms are side notes here: if one can't load, the rest of the page still shows.
     runtime.runPromise(backupStatus().pipe(Effect.orElseSucceed(() => null))),
-    runtime.runPromise(currentFirstModelFailure.pipe(Effect.orElseSucceed(() => null))),
+    runtime.runPromise(
+      currentFirstModelFailure.pipe(
+        Effect.catchAll((error) =>
+          Effect.sync(() => {
+            logger.error({
+              event: "ocr.model_check_failed",
+              unit: "log",
+              error: errorFields(error),
+            });
+            return null;
+          }),
+        ),
+      ),
+    ),
   ]);
   const prev = data.previous;
   const reads = data.volume.totals.ok + data.volume.totals.failed + data.volume.totals.inFlight;
