@@ -37,9 +37,11 @@ flowchart TD
 ### A saved row that can't be read
 
 A release that adds a field without a default, a model taken off the list or a hand-edited row can leave a row that no
-longer parses. Every read then logs `settings.invalid_row` at error level (`kind` is the key, `settings.source` what is
-used instead, `settings.invalid_paths` the fields that failed), and **Admin, Settings** says so above the form, which
-can then be saved unchanged to replace the row. What is used, first that applies:
+longer parses. Each load from the database then logs `settings.invalid_row` at error level: `kind` is the key,
+`settings.source` what is used instead, `settings.invalid_paths` the fields that failed, never a value. That is at most
+once per key and process every 30 s (a save reloads sooner), and Sentry gets one event per process every 6 hours.
+**Admin, Settings** also says so above the form, which can then be saved unchanged to replace the row. What is used,
+first that applies:
 
 | Key     | In use                                                                                     | Why                                                                                                                                 |
 | ------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |

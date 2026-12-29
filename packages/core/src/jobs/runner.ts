@@ -92,9 +92,9 @@ export type TickStats = { reaped: number; runs: JobRunRecord[] };
  * once. Never fails: job failures are recorded on the job, and a database
  * outage ends the tick early (the jobs stay queued for the next one).
  *
- * Each attempt writes one `job.attempt` event. A tick that can claim any job
- * (not one filtered to a few ids), or that reaped or hit a problem, also
- * writes one `job.tick` summary; an idle one is routine and sampled.
+ * Each attempt writes one `job.attempt` event; for a last attempt whose lease ran out, the tick
+ * that reaps it does. A tick that can claim any job (not one filtered to a few ids), or that
+ * reaped or hit a problem, also writes one `job.tick` summary; an idle one is routine and sampled.
  */
 export const tick = <R>(options: TickOptions<R>) =>
   Effect.gen(function* () {
@@ -162,8 +162,10 @@ const runTick = <R>(options: TickOptions<R>) =>
       Effect.orElseSucceed((): Job[] => []),
     );
     for (const job of reaped) {
-      if (job.state === "dead")
-        yield* finalFailure(options.registry[job.kind], job, "lease-expired");
+      if (job.state !== "dead") continue;
+      // First, because no later tick reaps this job again: a hook cut short must not hide the death.
+      yield* emitEvent(reapedDeath(job, options.context));
+      yield* finalFailure(options.registry[job.kind], job, "lease-expired");
     }
     const start = options.startedAt ?? (yield* Clock.currentTimeMillis);
     const stopClaimingAt =
@@ -232,6 +234,32 @@ const impersonation = (payload: unknown): { impersonated_by?: string } => {
   return typeof by === "string" && by.length > 0 ? { impersonated_by: by } : {};
 };
 
+const attemptEvent = (job: Job, context: WideEventFields | undefined): WideEvent => ({
+  ...context,
+  event: "job.attempt",
+  unit: "job_attempt",
+  job_id: job.id,
+  receipt_id: job.receiptId,
+  user_id: job.userId,
+  organization_id: job.organizationId,
+  attempt: job.attempts,
+  max_attempts: job.maxAttempts,
+  ...impersonation(job.payload),
+});
+
+/** For a last attempt whose worker is gone, so it wrote no event of its own. `context` is the reaping tick's. */
+const reapedDeath = (job: Job, context: WideEventFields | undefined): WideEvent => ({
+  ...attemptEvent(job, context),
+  outcome: "dead",
+  queue: {
+    kind: job.kind,
+    priority: job.priority,
+    outcome: "dead",
+    error_kind: "lease-expired",
+  },
+  error: { kind: "lease-expired" },
+});
+
 /** Runs one claimed job and writes its `job.attempt` event, from claim to settle. */
 const runClaimed = <R>(
   registry: JobRegistry<R>,
@@ -241,18 +269,9 @@ const runClaimed = <R>(
 ) =>
   Effect.gen(function* () {
     const event: WideEvent = {
-      ...context,
-      event: "job.attempt",
-      unit: "job_attempt",
-      job_id: job.id,
-      receipt_id: job.receiptId,
-      user_id: job.userId,
-      organization_id: job.organizationId,
-      attempt: job.attempts,
-      max_attempts: job.maxAttempts,
+      ...attemptEvent(job, context),
       worker,
       queue: { kind: job.kind, priority: job.priority, wait_ms: job.waitMs },
-      ...impersonation(job.payload),
     };
     const run: JobRunRecord = yield* attempt(registry, job, worker).pipe(withWideEvent(event));
     const now = yield* Clock.currentTimeMillis;

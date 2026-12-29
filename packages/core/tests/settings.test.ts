@@ -303,8 +303,8 @@ describe("Settings with a saved row that can't be read", () => {
           : Effect.succeed(rows.current as never),
     });
     const runtime = ManagedRuntime.make(Settings.Live.pipe(Layer.provide(db)));
-    return async () => {
-      vi.setSystemTime(Date.now() + 31_000);
+    return async (laterMs = 31_000) => {
+      vi.setSystemTime(Date.now() + laterMs);
       return runtime.runPromise(Effect.flatMap(Settings, (s) => s.get));
     };
   };
@@ -333,6 +333,16 @@ describe("Settings with a saved row that can't be read", () => {
       settings: { source: "defaults", invalid_paths: ["free.receiptsPerDay"] },
     });
     expect(lines()[0]).not.toHaveProperty("dropped_fields");
+  });
+
+  it("is logged once per key and cache period, however many requests read the settings", async () => {
+    const lines = errorLines();
+    const get = changing({ current: [row("plans", badPlans), row("ocr", { chain: [] })] });
+    await Promise.all(Array.from({ length: 50 }, () => get(0)));
+    await get(29_000);
+    expect(lines().map((line) => line.kind)).toEqual(["plans", "ocr"]);
+    await get(1_001);
+    expect(lines()).toHaveLength(4);
   });
 
   it("keeps the last limits this process read, then reads a repaired row again", async () => {

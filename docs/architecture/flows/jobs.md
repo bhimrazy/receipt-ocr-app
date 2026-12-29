@@ -121,7 +121,9 @@ sequenceDiagram
   keeps its own guard (`status = 'processing' and attempts = round`), so a job for an older round can't overwrite a
   newer one.
 - **Reaper**, at the start of every tick: running jobs past their lease go back to `queued`, or to `dead` on their
-  last attempt (then the receipt is settled, with one `timeout` row for the attempt that never reported).
+  last attempt (then the receipt is settled, with one `timeout` row for the attempt that never reported). The worker of
+  a job that dies this way is gone, so the reaping tick writes its dead `job.attempt` event (`lease-expired`), under
+  that tick's request id and trigger.
 - Everything is plain statements and transactions: no LISTEN, no session advisory locks, no prepared statements. It
   works through Supabase's transaction pooler.
 

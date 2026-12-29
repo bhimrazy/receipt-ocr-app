@@ -137,7 +137,8 @@ Errors only, and only with a valid `SENTRY_DSN` (`parseSentryDsn`; anything else
   every error-level record into an issue named after its `event`, so one alert rule covers `backup.overdue`,
   `email.send_failed` and any event added later.
   - A unit (request, page, job) that is an error only because of `Effect.logError` is named by that notice
-    (`error_notices`), wherever it ran. A dead `job.attempt` is `job_dead:<kind>:<error>`.
+    (`error_notices`), wherever it ran. A dead `job.attempt` is `job_dead:<kind>:<error>`, also when the reaper ended
+    the job (`lease-expired`).
   - Left out: what `reportError` already sent (`request.error`, `route.failure`, requests and pages with an `error`), and
     `health.ready`, which `health.not_ready` covers. A 5xx a handler answers itself, such as Better Auth's, has no
     `error` and is sent.

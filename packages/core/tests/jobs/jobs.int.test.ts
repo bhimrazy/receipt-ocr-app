@@ -54,6 +54,7 @@ import { tickScope } from "../../src/jobs/live";
 import { JobQueue, POLL_KICK_AFTER_MS } from "../../src/jobs/queue";
 import { drainOnce } from "../../src/jobs/drain";
 import { cancelJob, resetTickMarks, tick, type JobRunRecord } from "../../src/jobs/runner";
+import { addEventSink, type EventRecord } from "../../src/telemetry/logger";
 
 const enabled = process.env.INTEGRATION === "1";
 const tag = `jobs-${Date.now()}`;
@@ -611,10 +612,28 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
         .set({ lockedUntil: new Date(Date.now() - 1000) })
         .where(eq(jobs.id, jobId)),
     );
-    await drain([jobId]);
+    const records: EventRecord[] = [];
+    const remove = addEventSink({
+      write: (record) => void records.push(record),
+      flush: async () => {},
+      shutdown: async () => {},
+    });
+    await drain([jobId]).finally(remove);
     expect((await jobsOf(receipt.id))[0]).toMatchObject({
       state: "dead",
       lastErrorKind: "lease-expired",
+    });
+    // Its worker is gone, so the tick that reaped it says it died, once.
+    const deaths = records.filter((r) => r.event === "job.attempt" && r.job_id === jobId);
+    expect(deaths).toHaveLength(1);
+    expect(deaths[0]).toMatchObject({
+      level: "error",
+      unit: "job_attempt",
+      outcome: "dead",
+      receipt_id: receipt.id,
+      attempt: 4,
+      max_attempts: 4,
+      queue: { kind: "receipt.extract", outcome: "dead", error_kind: "lease-expired" },
     });
     expect(await receiptOf(receipt.id, a)).toMatchObject({
       status: "failed",
