@@ -2,13 +2,14 @@ import { Badge } from "@receipt-ocr/ui/components/badge";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { CircleAlert, CircleCheck, Copy, Eye, Loader2, TriangleAlert } from "lucide-react";
 import { confidenceLevel, formatConfidence, type ConfidenceLevel } from "@/lib/format";
+import { REVIEW_LABELS, STATUS_LABELS, type ReviewState } from "@/lib/receipt-labels";
 import type { ReceiptStatus } from "@/lib/receipts";
 
 const STATUS = {
-  completed: { label: "Done", variant: "success", icon: CircleCheck },
-  processing: { label: "Scanning", variant: "secondary", icon: Loader2 },
-  uploaded: { label: "Scanning", variant: "secondary", icon: Loader2 },
-  failed: { label: "Couldn't scan", variant: "destructive", icon: CircleAlert },
+  completed: { label: STATUS_LABELS.completed, variant: "success", icon: CircleCheck },
+  processing: { label: STATUS_LABELS.processing, variant: "secondary", icon: Loader2 },
+  uploaded: { label: STATUS_LABELS.uploaded, variant: "secondary", icon: Loader2 },
+  failed: { label: STATUS_LABELS.failed, variant: "destructive", icon: CircleAlert },
 } as const;
 
 export function isInFlight(status: ReceiptStatus) {
@@ -45,20 +46,6 @@ export const CONFIDENCE = {
   },
 } as const satisfies Record<ConfidenceLevel, unknown>;
 
-export type ReviewState = "needs-review" | "not-reviewed" | "reviewed";
-
-/**
- * A completed receipt's review state, as the list filter and Home count it: Reviewed once someone
- * vouched for it, Needs review while a check failed, else Not reviewed. Never blank.
- */
-export function reviewState(receipt: {
-  reviewReasons: readonly string[];
-  reviewedAt: Date | string | null;
-}): ReviewState {
-  if (receipt.reviewedAt) return "reviewed";
-  return receipt.reviewReasons.length > 0 ? "needs-review" : "not-reviewed";
-}
-
 /**
  * The review state as shown everywhere. Colour is kept for Needs review, the state that needs the
  * person; Reviewed and Not reviewed are muted text.
@@ -77,7 +64,7 @@ export function ReviewStatus({
     return (
       <Badge className={className} variant="warning">
         <TriangleAlert aria-hidden="true" />
-        Needs review
+        {REVIEW_LABELS[state]}
       </Badge>
     );
   }
@@ -91,14 +78,14 @@ export function ReviewStatus({
         title={by ? `Reviewed by ${by}` : undefined}
       >
         <CircleCheck aria-hidden="true" className="size-3.5 text-primary" />
-        <span aria-hidden={by ? true : undefined}>Reviewed</span>
+        <span aria-hidden={by ? true : undefined}>{REVIEW_LABELS[state]}</span>
         {by ? <span className="sr-only">Reviewed by {by}</span> : null}
       </span>
     );
   }
   return (
     <span className={cn("shrink-0 text-xs whitespace-nowrap text-muted-foreground", className)}>
-      Not reviewed
+      {REVIEW_LABELS[state]}
     </span>
   );
 }
