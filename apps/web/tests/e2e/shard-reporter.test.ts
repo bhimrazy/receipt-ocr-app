@@ -10,8 +10,9 @@ const run = promisify(execFile);
 async function listed(...args: string[]) {
   const { stdout } = await run("bunx", ["playwright", "test", "--list", ...args], {
     cwd: path.join(import.meta.dirname, "../.."),
-    // As CI's e2e job: without it the upload and camera tests are skipped, and count for nothing.
-    env: { ...process.env, CI: "true", E2E_UPLOAD: "1" },
+    // Without E2E_UPLOAD the upload and camera tests are skipped, and count for nothing. Without CI
+    // there is no HTML report, which these runs side by side would write to one folder.
+    env: { ...process.env, CI: "", E2E_UPLOAD: "1" },
   });
   const tests = stdout.split("\n").filter((line) => line.startsWith("  ["));
   expect(stdout).toContain(`Total: ${tests.length} tests in`);
