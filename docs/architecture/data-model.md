@@ -232,8 +232,8 @@ stored: it is `adToBs(receipt_date)` from the vendored month table in `@receipt-
 ("9 Shrawan 2080 · 25 Jul 2023") and exported as `receipt_date_bs` (`2080.04.09`) only for BS receipts. At
 completion the date resolver (`resolveReceiptDate`) turns what was printed into that one day, bounded by the
 2000-01-01 to upload day + 1 window the CHECK enforces
-([research](../reviews/2026-11-12-dates-and-fields-research.md),
-[decision table](../reviews/2026-11-12-extraction-review.md#decision-table-resolver-packagescore-pure)).
+([research](../archive/reviews/2026-11-12-dates-and-fields-research.md),
+[decision table](../archive/reviews/2026-11-12-extraction-review.md#decision-table-resolver-packagescore-pure)).
 
 **Fields.** `invoice_number` (EN 16931 BT-1) and `merchant_tax_id` (BT-31) are kept as printed, not unique, and
 never logged (a sole trader's PAN is personal data). `discount` (BT-107) and `service_charge` (BT-108) are positive

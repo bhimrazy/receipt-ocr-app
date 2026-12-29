@@ -71,7 +71,7 @@ test's receipt) are skipped.
 - **Prep** (`--prep`, comma-separated, default `none`; [`prep.ts`](prep.ts), unit-tested). Images are prepared in
   memory; sources are only read. PDFs are always sent as is, as in the app (`prepApplied: false`).
   - `none`: the file as is.
-  - `app`: the app's own shrinking from [`apps/web/lib/upload-prep.ts`](../apps/web/lib/upload-prep.ts) (`planSize`:
+  - `app`: the app's own shrinking from [`apps/web/lib/upload-prep.ts`](../../apps/web/lib/upload-prep.ts) (`planSize`:
     ~3 MP budget, short edge kept at 1000 px or more, long edge at most 6000 px; `encodeToTarget`: ~500 KB target,
     quality steps 0.85 / 0.72 / 0.6, then scaling), with sharp 0.35 in place of the browser canvas. Differences from a
     browser: sharp resamples with Lanczos-3 where Chrome's canvas uses Skia's high-quality smoothing, and libvips'
@@ -254,7 +254,7 @@ Caveats: k6, the app, Postgres and RustFS share one Docker host, so a busy lapto
 numbers; the report prints the host load average per run. A failed run on a loaded host is worth repeating before
 believing it. The fixture model costs a timer, not CPU or tokens, so real extractions will use somewhat more memory and
 socket time than measured here. Postgres runs locally, so round trips cost microseconds; with Supabase in another
-region every one of the 10-12 sequential round trips per upload ([CTO review](../docs/reviews/2026-11-06-cto.md))
+region every one of the 10-12 sequential round trips per upload ([CTO review](../../docs/archive/reviews/2026-11-06-cto.md))
 adds its network latency.
 
-How the benchmark and tooling fit the rest of the repo: [docs/architecture/tooling.md](../docs/architecture/tooling.md).
+How the benchmark and tooling fit the rest of the repo: [docs/architecture/tooling.md](../../docs/architecture/tooling.md).

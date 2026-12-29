@@ -15,7 +15,7 @@ Read from the code on `main` at `66b9446`: `components/usage-meter.tsx`, `app/ap
 `components/landing-page.tsx` and `packages/db/src/index.ts`. No screenshots were taken: no server was running, and
 four builds were queued on the build lock with 1.9 GB of memory free, so starting one more would have slowed or
 endangered the tracks building. The current card's look is covered by the 1440 and 390 captures in
-[the 2026-11-13 billing review](2026-11-13-billing-design.md), and its later fixes (badge, one-line note, amber on
+[the 2026-11-13 billing review](../archive/reviews/2026-11-13-billing-design.md), and its later fixes (badge, one-line note, amber on
 the bar and icon only) are in the code. The engineer who builds this spec takes the screenshots for every state
 below.
 

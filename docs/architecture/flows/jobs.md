@@ -3,7 +3,7 @@
 How a receipt gets read after it is accepted: a durable `receipt.extract` job in Postgres, claimed by whatever runs
 the queue, retried with backoff, and only then allowed to fail the receipt. The code is in
 [`packages/core/src/jobs`](../../../packages/core/src/jobs); the decision and the alternatives are in the
-[jobs plan](../../plans/2026-11-06-jobs-queue.md).
+[jobs plan](../../archive/plans/2026-11-06-jobs-queue.md).
 
 ## Contents
 
