@@ -179,7 +179,7 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
   first time), `receipt.export` becomes `csv_exported` with `source: list`, a `receipt.update` that corrected fields
   becomes `receipt_edited` (which fields, never their values; marking a receipt reviewed or not a duplicate sends
   nothing), a `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a
-  `job.attempt` that succeeded or died becomes `receipt_scanned` or `receipt_scan_failed`. They start from the record that
+  receipt `job.attempt` that succeeded or died becomes `receipt_scanned` or `receipt_scan_failed`. They start from the record that
   already passed the allowlist, so PostHog can't see a field the logs don't. A `job.attempt` an admin started
   (`trigger: admin_rerun`) isn't the user's scan and sends nothing.
 - **The rest go through `track()`**, which schedules the sinks' `after()` flush itself (`scheduleFlush`), so it doesn't
