@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib";
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { entryCovers, storageEntries } from "../lib/consent/cookies";
+import { SENT_PROPERTIES, SENT_VITAL_PROPERTIES } from "../lib/consent/visitor-events";
 import { seedReceipts, signOut, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 // Needs a build with a made-up POSTHOG_KEY and this POSTHOG_HOST, which doesn't exist (CI's e2e job
@@ -23,6 +24,15 @@ function decode(request: Request): Sent[] {
   return batch ?? [body as Sent];
 }
 
+/** Names outside the lists in visitor-events.ts, which is what the policy pages rest on. */
+const unlisted = ({ properties }: Sent) =>
+  Object.entries(properties).flatMap(([key, value]) => [
+    ...(SENT_PROPERTIES.has(key) ? [] : [key]),
+    ...(value && typeof value === "object"
+      ? Object.keys(value).filter((name) => !SENT_VITAL_PROPERTIES.has(name))
+      : []),
+  ]);
+
 /**
  * Collects what the browser sends PostHog. The library drops events from automated browsers, so
  * the page is made to look like an ordinary one; without this every "sends nothing" test passes
@@ -33,7 +43,9 @@ async function collect(page: Page) {
   const requests: string[] = [];
   await page.route(`${HOST}/**`, async (route) => {
     requests.push(route.request().url());
-    sent.push(...decode(route.request()));
+    const events = decode(route.request());
+    sent.push(...events);
+    expect.soft(events.flatMap(unlisted)).toEqual([]);
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -187,6 +199,29 @@ test("loads after the page, apart from its own scripts", async ({ page }) => {
   expect(size).toBeLessThan(95_000);
 });
 
+test("reports time and scrolling, and page speed", async ({ page }, testInfo) => {
+  const { sent, named, started } = await collect(page);
+  await page.goto("/");
+  await started();
+  await page.mouse.wheel(0, 1200);
+  await settle(page);
+  await leave(page);
+  await expect.poll(() => named("$pageleave").length).toBe(1);
+  await expect.poll(() => named("$web_vitals").length).toBeGreaterThan(0);
+  const [left] = named("$pageleave");
+  expect(left!.properties).toMatchObject({ $prev_pageview_pathname: "/" });
+  expect(left!.properties.$prev_pageview_duration).toBeGreaterThan(1);
+  expect(left!.properties.$prev_pageview_max_scroll).toBeGreaterThan(0);
+  await testInfo.attach("leave and web vitals", {
+    body: JSON.stringify(
+      sent.filter((e) => e.event !== "$pageview"),
+      null,
+      2,
+    ),
+    contentType: "application/json",
+  });
+});
+
 test("sends nothing from the app, nor its titles and addresses after leaving it", async ({
   page,
 }) => {
@@ -209,6 +244,9 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   await page.evaluate(() => (document.title = "Cafe Merchant · ReceiptOCR"));
   await signOut(page);
   await expect.poll(paths).toEqual(["/sign-up", "/"]);
+  // Nor how long they spent on the receipt, or how far they scrolled.
+  const back = Object.keys(named("$pageview").at(-1)!.properties);
+  expect(back.filter((key) => key.startsWith("$prev_pageview_"))).toEqual([]);
 
   // A full load whose referrer is an app page.
   const second = uniqueEmail("visitor");
@@ -291,11 +329,19 @@ test.describe("when the visitor objects", () => {
       expect(requests).toEqual([]);
       await expect(card(page)).toHaveCount(0);
       const dialog = await openSettings(page);
-      await expect(dialog).toContainText(`Your browser sends ${signal}, so analytics is off`);
+      await expect(dialog).toContainText(
+        `Your browser sends ${signal}, so analytics is off and no cookie is set for it.`,
+      );
       for (const toggle of await dialog.getByRole("switch").all()) {
         await expect(toggle).toBeDisabled();
         await expect(toggle).not.toBeChecked();
       }
+      // Nothing to accept, so nothing can say it was: Close, and the X in the corner.
+      await expect(dialog.getByRole("button")).toHaveText(["Close", "Close"]);
+      await dialog.getByRole("button", { name: "Close" }).first().click();
+      await expect(dialog).toBeHidden();
+      await expect(card(page)).toHaveCount(0);
+      expect(await kept(page)).toEqual(nothingKept);
     });
   }
 
@@ -304,7 +350,7 @@ test.describe("when the visitor objects", () => {
     await page.goto("/pricing");
     await started();
     const dialog = await openSettings(page);
-    const counts = dialog.getByRole("switch", { name: "Cookie-free visit counts" });
+    const counts = dialog.getByRole("switch", { name: "Visit counts" });
     const cookie = dialog.getByRole("switch", { name: "Returning-visitor cookie" });
     await expect(counts).toBeChecked();
     await expect(cookie).not.toBeChecked();
@@ -313,7 +359,7 @@ test.describe("when the visitor objects", () => {
     // The cookie is no use without the counts.
     await expect(cookie).not.toBeChecked();
     await expect(cookie).toBeDisabled();
-    await expect(dialog).toContainText("Needs visit counts");
+    await expect(dialog).toContainText("Turn on visit counts to use this.");
     const before = requests.length;
     await dialog.getByRole("button", { name: "Save choices" }).click();
     await expect(dialog).toBeHidden();
@@ -401,7 +447,7 @@ test.describe("the returning-visitor cookie", () => {
     await page.goto("/");
     await started();
     await card(page).getByRole("button", { name: "Decline" }).click();
-    await expect(card(page)).toContainText("No analytics cookie set");
+    await expect(card(page)).toContainText("No returning-visitor cookie is set. Visits are still");
     await page.goto("/pricing");
     await expect.poll(paths).toEqual(["/", "/pricing"]);
     await settle(page);
@@ -428,6 +474,61 @@ test.describe("the returning-visitor cookie", () => {
     expect(await kept(page)).toEqual(nothingKept);
     const [before, after] = named("$pageview");
     expect(after!.properties.distinct_id).not.toBe(before!.properties.distinct_id);
+  });
+
+  test.describe("in two windows", () => {
+    /** Accepts in the first, then opens the second, which goes on with the same ID. */
+    async function twoWindows(first: Page) {
+      await collect(first);
+      await first.goto("/");
+      await card(first).getByRole("button", { name: "Accept" }).click();
+      await expect.poll(() => visitorCookie(first)).toBeDefined();
+      const second = await first.context().newPage();
+      const events = await collect(second);
+      await second.goto("/pricing");
+      await events.started();
+      return { second, ...events };
+    }
+    /** From the page's own code, so the window gets no focus event to notice the change by. */
+    const goElsewhere = (page: Page) =>
+      page
+        .getByRole("contentinfo")
+        .getByRole("link", { name: "Terms" })
+        .evaluate((link: HTMLElement) => link.click());
+
+    test("Reject all in one stops the other and brings nothing back", async ({ page }) => {
+      const { second, sent } = await twoWindows(page);
+      const dialog = await openSettings(page);
+      await dialog.getByRole("button", { name: "Reject all" }).click();
+      await expect.poll(() => kept(page)).toEqual(nothingKept);
+
+      const before = sent.length;
+      await goElsewhere(second);
+      await expect(second).toHaveURL("/terms");
+      await leave(second);
+      await settle(second);
+      expect(sent).toHaveLength(before);
+      expect(await kept(second)).toEqual(nothingKept);
+      expect(await kept(page)).toEqual(nothingKept);
+    });
+
+    test("turning off the cookie in one gives the other a new ID", async ({ page }) => {
+      const { second, sent, named } = await twoWindows(page);
+      const withdrawn = named("$pageview")[0]!.properties.distinct_id;
+      const dialog = await openSettings(page);
+      await dialog.getByRole("switch", { name: "Returning-visitor cookie" }).click();
+      await dialog.getByRole("button", { name: "Save choices" }).click();
+      await expect.poll(() => kept(page)).toEqual(nothingKept);
+
+      const before = sent.length;
+      await goElsewhere(second);
+      await expect.poll(() => named("$pageview").length).toBe(2);
+      await settle(second);
+      for (const event of sent.slice(before)) {
+        expect(event.properties.distinct_id).not.toBe(withdrawn);
+      }
+      expect(await kept(second)).toEqual(nothingKept);
+    });
   });
 
   test("Reject all from inside the app deletes it and stops the counts", async ({ page }) => {
@@ -526,6 +627,82 @@ test.describe("the consent card", () => {
       );
       expect(largestInCard, path).toBe(false);
       expect(shift, path).toBe(0);
+    }
+  });
+
+  for (const width of [390, 768]) {
+    test(`at ${width} px the footer of the sign-in pages scrolls clear of it`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 1024 });
+      for (const path of ["/sign-in", "/sign-up"]) {
+        await page.goto(path);
+        await expect(card(page)).toBeVisible();
+        const footer = page.getByRole("contentinfo");
+        const controls = [
+          ...(await footer.getByRole("link").all()),
+          footer.getByRole("button", { name: "Cookie settings" }),
+        ];
+        const top = (await card(page).boundingBox())!.y;
+        const isClear = async (control: Locator) => {
+          const box = await control.boundingBox();
+          return box!.y >= 0 && box!.y + box!.height <= top;
+        };
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        for (const control of controls) expect(await isClear(control), path).toBe(true);
+
+        // From the keyboard, focus alone brings each one into view.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.getByRole("main").getByRole("link").last().focus();
+        for (const control of controls) {
+          await page.keyboard.press("Tab");
+          await expect(control).toBeFocused();
+          await expect.poll(() => isClear(control), path).toBe(true);
+        }
+      }
+    });
+  }
+
+  test("its dialog keeps every answer in view, and hands focus to the confirmation", async ({
+    page,
+  }) => {
+    for (const [width, height] of [
+      [390, 664],
+      [320, 640],
+      [844, 390],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.context().clearCookies();
+      await page.goto("/pricing");
+      const settings = card(page).getByRole("button", { name: "Cookie settings" });
+      expect(Math.round((await settings.boundingBox())!.height)).toBe(44);
+      await settings.click();
+      const dialog = page.getByRole("dialog", { name: "Cookie settings" });
+      const answers = ["Reject all", "Accept all", "Save choices"].map((name) =>
+        dialog.getByRole("button", { name }),
+      );
+      const size = `${width}x${height}`;
+      for (const answer of answers) await expect(answer, size).toBeInViewport({ ratio: 1 });
+      // It opens at its top, with focus on the title.
+      await expect(dialog.getByRole("heading", { name: "Cookie settings" })).toBeFocused();
+      await expect(dialog.getByText("Choose what ReceiptOCR may use")).toBeInViewport({ ratio: 1 });
+      const [reject, accept, save] = await Promise.all(answers.map((a) => a.boundingBox()));
+      expect(accept!.y).toBe(reject!.y);
+      expect(Math.round(accept!.width)).toBe(Math.round(reject!.width));
+      expect(save!.width).toBeGreaterThan(accept!.width * 2);
+
+      // The middle scrolls to its end behind them.
+      const policy = dialog.getByRole("link", { name: "Read the cookie policy" });
+      await policy.scrollIntoViewIfNeeded();
+      await expect(policy, size).toBeInViewport({ ratio: 1 });
+      for (const answer of answers) await expect(answer, size).toBeInViewport({ ratio: 1 });
+
+      // Leaving without a choice goes back to the card; a choice leaves on its confirmation.
+      await page.keyboard.press("Escape");
+      await expect(settings).toBeFocused();
+      await settings.click();
+      await answers[2]!.click();
+      const saved = page.getByText("Your cookie choices are saved.").and(page.locator("p[id]"));
+      await expect(saved).toBeFocused();
     }
   });
 

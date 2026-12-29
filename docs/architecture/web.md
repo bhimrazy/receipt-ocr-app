@@ -249,10 +249,12 @@ flowchart TD
   `CONSENT_VERSION` keeps its objection to visit counts, but its analytics answer is asked again.
   [`lib/consent/state.ts`](../../apps/web/lib/consent/state.ts) holds the pure rules;
   [`lib/consent/store.ts`](../../apps/web/lib/consent/store.ts) is the browser store. `POST /api/consent` re-sets the
-  cookie from the server because Safari caps script-written cookies at 7 days.
+  cookie from the server because Safari caps script-written cookies at 7 days. `currentConsent()` reads the cookie
+  each time and passes a change on to React, so a withdrawal in one window stops the others and clears `ph_*` there.
 - **Card and switches.** Accept allows both categories. Decline refuses the cookie and leaves visit counts on, as the
   card says; Reject all in the dialog turns both off. The two switches are linked: without visit counts there is no
-  returning-visitor cookie. All the wording is in [`lib/consent/copy.ts`](../../apps/web/lib/consent/copy.ts), shared by the card, the dialog, `/cookies` and `/privacy`.
+  returning-visitor cookie. With GPC or DNT the dialog explains why and offers only Close. While the card is up,
+  `--site-bottom-inset` pads the end of the page so the footer scrolls clear of it (`globals.css`). All the wording is in [`lib/consent/copy.ts`](../../apps/web/lib/consent/copy.ts), shared by the card, the dialog, `/cookies` and `/privacy`.
 - **PostHog.** Until someone accepts, the ID lives in memory and a reload counts as a new visitor. Accepting moves the
   same ID to PostHog's cookie (this host only) and browser storage, expiring with the consent. Withdrawing, a new GPC
   or DNT signal, or an expired consent deletes `ph_*` ([`visitor-id.ts`](../../apps/web/lib/consent/visitor-id.ts)) on

@@ -18,7 +18,7 @@ test("a visitor who has answered isn't asked, and the footer opens cookie settin
   await settings.click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
   // playwright.config.ts saves a "Reject all" for every test.
-  for (const name of ["Cookie-free visit counts", "Returning-visitor cookie"]) {
+  for (const name of ["Visit counts", "Returning-visitor cookie"]) {
     await expect(dialog.getByRole("switch", { name })).not.toBeChecked();
   }
   await page.keyboard.press("Escape");
