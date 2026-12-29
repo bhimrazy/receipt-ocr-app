@@ -48,7 +48,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "eslint": "10.17.0",
-    "eslint-config-next": "16.4.6",
+    "eslint-config-next": "16.5.3",
     "knip": "6.56.0",
     "sharp": "0.35.6",
     "turbo": "2.11.14",

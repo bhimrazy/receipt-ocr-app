@@ -202,6 +202,8 @@ export const EVENT_SCHEMA = {
       calls: "int",
       /** A fallback model was called. */
       fallback: "bool",
+      /** With `fallback`: why the chain's first model didn't answer (an `OcrFailureKind`). A closed set, no PII. */
+      primary_failure_kind: "token",
       /** The extraction prompt version (`v2`), from `@receipt-ocr/ai`'s `PROMPT_VERSION`. Our constant, no PII. */
       prompt_version: "token",
       tokens_in: "int",

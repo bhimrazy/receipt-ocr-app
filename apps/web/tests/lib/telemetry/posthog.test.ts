@@ -1,8 +1,8 @@
 import { flushEventSinks, logger, shutdownEventSinks } from "@receipt-ocr/core/telemetry";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  noteLocation,
-  setLocationSender,
+  noteCaller,
+  setPersonSender,
   setProductEventSender,
   track,
 } from "@/lib/telemetry/analytics";
@@ -29,7 +29,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   setProductEventSender(undefined);
-  setLocationSender(undefined);
+  setPersonSender(undefined);
   await shutdownEventSinks();
   vi.restoreAllMocks();
 });
@@ -123,11 +123,25 @@ describe("PostHog send failures", () => {
     expect(emit).toHaveBeenCalledTimes(2);
     emit.mockRestore();
   });
+});
 
-  it("sets a signed-in user's location as person properties, once per change", () => {
+describe("person properties", () => {
+  const from = (country?: string, region?: string, city?: string) =>
+    new Headers({
+      ...(country ? { "x-vercel-ip-country": country } : {}),
+      ...(region ? { "x-vercel-ip-country-region": region } : {}),
+      ...(city ? { "x-vercel-ip-city": city } : {}),
+    });
+  const set = () => client.capture.mock.calls.map(([call]) => call.properties.$set);
+  beforeEach(() => {
     client.capture.mockClear();
-    noteLocation("u_loc", { country: "NP", region: "BA", city: "Kathmandu" });
-    noteLocation("u_loc", { country: "NP", region: "BA", city: "Kathmandu" });
+    vi.stubEnv("VERCEL", "1");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("sets a signed-in user's location once per change", () => {
+    noteCaller({ userId: "u_loc" }, from("NP", "BA", "Kathmandu"));
+    noteCaller({ userId: "u_loc" }, from("NP", "BA", "Kathmandu"));
     expect(client.capture).toHaveBeenCalledTimes(1);
     expect(client.capture).toHaveBeenCalledWith({
       distinctId: "u_loc",
@@ -141,18 +155,22 @@ describe("PostHog send failures", () => {
         $geoip_disable: true,
       },
     });
-    noteLocation("u_loc", { country: "IN" });
-    expect(client.capture).toHaveBeenCalledTimes(2);
-    expect(client.capture.mock.calls[1]?.[0].properties.$set).toEqual({
-      $geoip_country_code: "IN",
-    });
+    noteCaller({ userId: "u_loc" }, from("IN"));
+    expect(set()[1]).toEqual({ $geoip_country_code: "IN" });
   });
 
-  it("sends no location without a user or a location", () => {
-    client.capture.mockClear();
-    noteLocation(undefined, { country: "NP" });
-    noteLocation("u_loc2", null);
-    noteLocation("not an id!", { country: "NP" });
+  it("marks a platform admin as an internal user, with or without a location", () => {
+    noteCaller({ userId: "u_admin", platformAdmin: true }, from("NP"));
+    noteCaller({ userId: "u_admin2", platformAdmin: true }, from());
+    expect(set()).toEqual([
+      { $geoip_country_code: "NP", $internal_or_test_user: true },
+      { $internal_or_test_user: true },
+    ]);
+  });
+
+  it("sends nothing without a location or for something that isn't an id", () => {
+    noteCaller({ userId: "u_loc2" }, from());
+    noteCaller({ userId: "not an id!" }, from("NP"));
     expect(client.capture).not.toHaveBeenCalled();
   });
 });

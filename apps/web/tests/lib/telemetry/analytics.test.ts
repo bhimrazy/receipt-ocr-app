@@ -71,8 +71,8 @@ describe("fromRecord", () => {
       props: { mode: "queued", plan: "free", size_choice: "smaller" },
     });
     expect(
-      fromRecord(record({ ...base, event: "receipt.export", status_code: 200, count: 12 }))?.name,
-    ).toBe("csv_exported");
+      fromRecord(record({ ...base, event: "receipt.export", status_code: 200, count: 12 })),
+    ).toMatchObject({ name: "csv_exported", props: { count: 12, source: "list" } });
     const quota = (kind: string, flags?: Record<string, boolean>) =>
       fromRecord(
         record({
@@ -98,6 +98,43 @@ describe("fromRecord", () => {
     expect(quota("day", { quota_repeat: true })).toBeNull();
     expect(fromRecord(record({ ...base, event: "receipt.upload", status_code: 500 }))).toBeNull();
     expect(fromRecord(record({ ...base, event: "receipt.poll", status_code: 200 }))).toBeNull();
+  });
+
+  it("dates an upload from the start of its request, and doesn't count a replay again", () => {
+    const upload = {
+      unit: "request",
+      event: "receipt.upload",
+      user_id: "u_1",
+      status_code: 200,
+      duration_ms: 4_200,
+    };
+    expect(fromRecord(record(upload))?.at).toEqual(new Date("2026-11-07T23:59:55.800Z"));
+    expect(fromRecord(record({ ...upload, outcome: "replayed" }))).toBeNull();
+  });
+
+  it("maps a correction to the fields it changed, never their values", () => {
+    const update = {
+      unit: "request",
+      event: "receipt.update",
+      user_id: "u_1",
+      organization_id: "org_1",
+      status_code: 200,
+    };
+    const edited = (flags: Record<string, unknown>, status_code = 200) => {
+      const event = fromRecord(record({ ...update, status_code, flags }));
+      return event && checkEvent(event);
+    };
+    expect(edited({ merchant: true, receiptDate: true, total: true, extra: true })).toEqual({
+      name: "receipt_edited",
+      userId: "u_1",
+      workspaceId: "org_1",
+      props: { fields: 3, merchant: true, date: true, total: true, workspace_id: "org_1" },
+    });
+    // Reviewed and "not a duplicate" share the route but correct no reading.
+    expect(edited({ reviewed: true })).toBeNull();
+    expect(edited({ duplicate: false })).toBeNull();
+    expect(edited({ total: true }, 404)).toBeNull();
+    expect(edited({ total: true }, 409)).toBeNull();
   });
 
   it("maps a billing event that changed a workspace's plan to plan_changed, and nothing else", () => {
@@ -154,12 +191,25 @@ describe("fromRecord", () => {
         record({
           ...base,
           queue: { outcome: "succeeded" },
-          ocr: { model: "anthropic:claude-haiku", fallback: false, calls: 1 },
+          ocr: {
+            model: "anthropic:claude-haiku",
+            fallback: true,
+            calls: 2,
+            primary_failure_kind: "not-configured",
+          },
+          timings_ms: { "storage.get": 90, "ai.extract": 5_300 },
         }),
       ),
     ).toMatchObject({
       name: "receipt_scanned",
-      props: { trigger: "upload", model: "anthropic:claude-haiku", calls: 1 },
+      props: {
+        trigger: "upload",
+        model: "anthropic:claude-haiku",
+        fallback: true,
+        calls: 2,
+        reading_ms: 5_300,
+        primary_failure_kind: "not-configured",
+      },
     });
     expect(
       fromRecord(record({ ...base, queue: { outcome: "dead", error_kind: "timeout" } })),

@@ -4,7 +4,7 @@ import { PostHog } from "posthog-node";
 import {
   checkEvent,
   fromRecord,
-  setLocationSender,
+  setPersonSender,
   setProductEventSender,
   type ProductEvent,
 } from "./analytics";
@@ -12,10 +12,9 @@ import {
 /**
  * Server-side PostHog: named product events only (`analytics.ts`). No
  * autocapture, no session recording, no browser SDK and no GeoIP lookup:
- * PostHog never gets an IP address. The only person properties are a
- * signed-in user's approximate location (country, region, city) from the
- * host's geolocation headers (`geo.ts`), under PostHog's own `$geoip_*` names
- * so its location breakdowns and map work. Loaded by `register()` only when
+ * PostHog never gets an IP address. The only person properties are the ones
+ * `noteCaller` builds: approximate location (country, region, city) from the
+ * host's geolocation headers (`geo.ts`) and the internal-user mark. Loaded by `register()` only when
  * POSTHOG_KEY is a project key; importing this module is what loads the SDK.
  *
  * Events are queued in memory and sent by the event-sink flush, one `after()`
@@ -57,20 +56,14 @@ export function startPostHog(
       event: event.name,
       properties: { ...event.props, $geoip_disable: true },
       ...(event.workspaceId ? { groups: { workspace: event.workspaceId } } : {}),
+      ...(event.at ? { timestamp: event.at } : {}),
     });
   };
-  setLocationSender((userId, location) => {
+  setPersonSender((userId, properties) => {
     client.capture({
       distinctId: userId,
       event: "$set",
-      properties: {
-        $set: {
-          $geoip_country_code: location.country,
-          ...(location.region ? { $geoip_subdivision_1_code: location.region } : {}),
-          ...(location.city ? { $geoip_city_name: location.city } : {}),
-        },
-        $geoip_disable: true,
-      },
+      properties: { $set: properties, $geoip_disable: true },
     });
   });
   // Every failed send, from a sink flush or the SDK's own timer.

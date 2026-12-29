@@ -171,6 +171,8 @@ const ACTIONS: Record<string, string> = {
   dismissSecurityPromptAction: "checks impersonation",
   recordUpgradeOpened: "checks impersonation",
   dismissUpgradeOffer: "checks impersonation",
+  recordReceiptExported: "checks impersonation",
+  recordAppOpened: "checks impersonation",
   recordInstallOffer: "checks impersonation",
   stepUpOptionsAction: "reads the factors on offer; nothing changes",
   sendStepUpCodeAction: "checkStepUp refuses an impersonation session",

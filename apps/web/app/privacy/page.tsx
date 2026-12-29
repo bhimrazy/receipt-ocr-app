@@ -96,7 +96,7 @@ export default function PrivacyPage() {
               : []),
             ...(productAnalytics
               ? [
-                  "PostHog, to see which features people use: our servers (never your browser) send it a few named events, such as signing up (and, for a sign-up that began on our receipt-to-CSV page, that page's name, unless your browser sends Global Privacy Control or Do Not Track), uploading or scanning a receipt, exporting a CSV and reaching a plan limit, each with your account's random ID, your workspace's ID and details like the upload mode, plan and AI model. It also receives your approximate location (country, region and city), which our host works out from your connection. It never receives your name, email address, IP address, cookies, receipts or what's on them, and nothing is sent while an administrator is signed in as you for support.",
+                  "PostHog, to see which features people use: our servers (never your browser) send it a few named events, such as signing up (and, for a sign-up that began on our receipt-to-CSV page, that page's name, unless your browser sends Global Privacy Control or Do Not Track), opening the app (at most once a day, and not if your browser sends either of those signals), uploading or scanning a receipt, correcting one (which fields you changed, never what they say), exporting a CSV and reaching a plan limit, each with your account's random ID, your workspace's ID and details like the upload mode, plan and AI model. It also receives your approximate location (country, region and city), which our host works out from your connection. It never receives your name, email address, IP address, cookies, receipts or what's on them, and nothing is sent while an administrator is signed in as you for support.",
                 ]
               : []),
             "Google and GitHub, only if you choose to sign in with them.",
@@ -144,7 +144,7 @@ export default function PrivacyPage() {
             googleAnalytics
               ? "We use necessary cookies to run the service, and Google Analytics cookies only if you accept them in the cookie banner or Cookie settings."
               : "We use only necessary cookies, which keep you signed in, protect sign-in and remember your choices. We don't use advertising or tracking cookies.",
-            "Analytics never runs inside the app or the admin area. We honour Global Privacy Control (which turns off Google Analytics and page counts) as a request not to sell or share your data, and Do Not Track as a request not to be measured.",
+            `Google Analytics and page counts never run inside the app or the admin area. We honour Global Privacy Control as a request not to sell or share your data, and Do Not Track as a request not to be measured: either one turns off Google Analytics${productAnalytics ? ", page counts and the PostHog event for opening the app" : " and page counts"}.`,
             "You can change or withdraw your choice at any time with Cookie settings in the footer, the sign-in pages and the account menu. The cookie policy lists every cookie and storage key, what it does and how long it lasts.",
           ],
           links: [{ label: "Cookie policy", href: "/cookies" }],
