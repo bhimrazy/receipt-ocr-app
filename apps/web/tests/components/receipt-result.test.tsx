@@ -96,21 +96,22 @@ describe("ReceiptResult", () => {
 
   it("marks lines whose numbers disagree until the receipt is reviewed", () => {
     const off = { ...item, totalPrice: "20.00", needsCheck: true };
-    const unreviewed = render(receipt({ items: [off] }));
+    const imageUrl = "https://files.test/r1.jpg";
+    const unreviewed = render(receipt({ imageUrl, items: [off] }));
     expect(unreviewed).toContain("Check this line against the photo");
     expect(unreviewed).toContain("Marked lines don&#x27;t add up.");
 
     const reviewed = render(
       receipt({ items: [off], reviewedAt: new Date(), reviewer: { name: "Test User" } }),
     );
-    expect(reviewed).not.toContain("Check this line against the photo");
+    expect(reviewed).not.toContain("Check this line against");
     expect(reviewed).not.toContain("Marked lines don&#x27;t add up.");
     expect(reviewed).not.toContain("bg-warning/5");
   });
 
   it("does not mark a line that adds up, whatever the model's confidence", () => {
     const html = render(receipt());
-    expect(html).not.toContain("Check this line against the photo");
+    expect(html).not.toContain("Check this line against");
     expect(html).not.toContain("Marked lines");
   });
 
@@ -148,8 +149,12 @@ describe("ReceiptResult", () => {
       .filter(([, classes]) => classes!.split(" ").includes("bg-primary"))
       .map(([, , content]) => content!.replace(/<[^>]*>/g, ""));
 
-  it("fills Looks right while flagged and Export CSV otherwise, never both", () => {
-    expect(filled(render(receipt()))).toEqual(["Looks right"]);
+  it("fills the likely answer while flagged and Export CSV otherwise, never both", () => {
+    expect(filled(render(receipt()))).toEqual(["Correct details"]);
+    expect(filled(render(receipt({ reviewReasons: ["date_conflict"] })))).toEqual(["Looks right"]);
+    expect(filled(render(receipt({ reviewReasons: ["totals_mismatch"], total: "99.00" })))).toEqual(
+      [],
+    );
     // Once per breakpoint: beside the title on desktop, below the checks on phones.
     const exports = ["Export CSV", "Export CSV"];
     expect(filled(render(receipt({ reviewReasons: [] })))).toEqual(exports);
@@ -188,6 +193,26 @@ describe("ReceiptResult", () => {
     expect(flagged.match(/Not found/g)).toHaveLength(1);
     expect(flagged).toContain("text-warning");
     expect(field(render(receipt({ merchant: null, reviewReasons: [] })))).not.toContain("<svg");
+  });
+
+  it("shows the end of the photo on phones when only the total needs a check", () => {
+    const crop = (reviewReasons: string[]) =>
+      render(receipt({ reviewReasons, imageUrl: "https://files.test/r1.jpg" })).match(
+        /object-(top|bottom)/,
+      )?.[1];
+    expect(crop(["totals_mismatch"])).toBe("bottom");
+    expect(crop(["totals_mismatch", "no_date"])).toBe("top");
+    expect(crop([])).toBe("top");
+  });
+
+  it("sends people to the paper receipt when the file can't be shown", () => {
+    const flagged = { reviewReasons: ["date_conflict"], items: [{ ...item, needsCheck: true }] };
+    const gone = render(receipt(flagged));
+    expect(gone).toContain("Check the date against the paper receipt.");
+    expect(gone).toContain("Check this line against the paper receipt");
+    expect(render(receipt({ ...flagged, imageUrl: "https://files.test/r1.jpg" }))).toContain(
+      "Check the date against the photo.",
+    );
   });
 
   it("tells someone who can't edit who can, and offers them no controls", () => {

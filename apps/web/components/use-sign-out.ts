@@ -19,7 +19,7 @@ export function useSignOut(onError?: (message: string) => void) {
   async function signOut() {
     if (running.current) return;
     running.current = true;
-    if (!(await confirmLeave())) {
+    if (!(await confirmLeave("sign-out"))) {
       running.current = false;
       return;
     }

@@ -34,7 +34,8 @@ test("marking a receipt reviewed replaces its checks with who reviewed it, and U
   await card.getByRole("button", { name: "Looks right" }).click();
   await expect(card).toBeHidden();
   await expect(page.getByText("Reviewed by E2E User")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Undo review" })).toBeFocused();
+  // Not on Undo, where a second Enter would take the review back.
+  await expect(page.locator("#review-status")).toBeFocused();
   expect((await firstSave).ok()).toBe(true);
   await expect(checked).toBeAttached();
   await expect(flag).toHaveCount(0);
@@ -90,7 +91,7 @@ test("saving a correction marks the receipt reviewed and clears its line warning
     await sql.end();
   }
   const card = page.getByRole("region", { name: "Check before you use this" });
-  const lineWarning = page.getByText("Check this line against the photo");
+  const lineWarning = page.getByText("Check this line against the paper receipt");
   const lineNote = page.getByText("Marked lines don't add up.");
 
   await page.goto("/app/receipts?status=needs-review");
@@ -176,17 +177,81 @@ test("a total that doesn't match shows the sum and the difference, and a queue o
   await expect(page.getByText("$1.20", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Looks right" }).click();
-  await page.getByRole("link", { name: "Review the next receipt" }).click();
+  const nextLink = page.getByRole("link", { name: "Review the next receipt" });
+  await expect(nextLink).toHaveClass(/(^| )bg-primary( |$)/);
+  await expect(page.getByRole("button", { name: "Export CSV" })).not.toHaveClass(
+    /(^| )bg-primary( |$)/,
+  );
+  await nextLink.click();
   await expect(page).toHaveURL(new RegExp(`/app/receipts/${older}$`));
   await expect(page).toHaveTitle(/^Older Shop · /);
 
   // A saved correction counts as a review too, and leads back up to the outcome.
   await page.getByRole("button", { name: "Correct details" }).click();
-  await page.getByLabel("Total", { exact: true }).fill("10.80");
+  const total = page.getByLabel("Total", { exact: true });
+  await expect(total).toBeFocused();
+  await expect(total).toHaveAccessibleDescription(
+    /^Doesn't match the other amounts Subtotal \+ tax/,
+  );
+  await total.fill("10.80");
+  await expect(page.getByText("Doesn't match the other amounts")).toHaveCount(0);
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Nothing left for you to review.")).toBeInViewport();
+  await expect(page.getByText("All done. Nothing left for you to review.")).toBeInViewport();
   await expect(page.locator("#review-status")).toBeFocused();
   await expect(page.getByText("Doesn't match the other amounts")).toHaveCount(0);
+  await page.getByRole("link", { name: "Go to Receipts" }).click();
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+});
+
+test("a correction that still doesn't add up says so when it is saved", async ({ page }) => {
+  const email = uniqueEmail("still-off");
+  await signUp(page, email);
+  const [id] = await seedReceipts(email, ["Still Off Shop"]);
+  await flagTotals([id!]);
+  await page.goto(`/app/receipts/${id}`);
+  await page.getByRole("button", { name: "Correct details" }).click();
+  await page.getByLabel("Total", { exact: true }).fill("42.80");
+  await expect(page.locator("#total-sum")).toContainText("Total is higher by$32.00");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  const toasts = page.getByRole("region", { name: "Notifications" });
+  await expect(toasts.getByText("Saved and marked reviewed")).toBeVisible();
+  await expect(
+    toasts.getByText("The total is still $32.00 higher than the other amounts."),
+  ).toBeVisible();
+  await expect(page.getByText("Reviewed by E2E User")).toBeVisible();
+});
+
+test("Not a duplicate leads on to the next receipt, or to the checks this one still has", async ({
+  page,
+}) => {
+  const email = uniqueEmail("dup-next");
+  await signUp(page, email);
+  const [flagged, copy] = await seedReceipts(email, ["Next Shop", "Copy Shop"]);
+  await withSql(async (sql) => {
+    await sql`update receipts set review_reasons = '{no_date}', receipt_date = null where id = ${flagged!}`;
+    await sql`update receipts set review_reasons = '{possible_duplicate}' where id = ${copy!}`;
+  });
+  const settle = page.getByRole("button", { name: "Not a duplicate" });
+
+  await page.goto(`/app/receipts/${copy}`);
+  await settle.click();
+  await expect(page.locator("#review-status")).toBeFocused();
+  await expect(page.getByRole("region", { name: "Possible duplicate" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Review the next receipt" })).toHaveAttribute(
+    "href",
+    `/app/receipts/${flagged}`,
+  );
+
+  // This one has its own checks left, so it isn't sent away from them.
+  await withSql(
+    (sql) =>
+      sql`update receipts set review_reasons = '{no_date,possible_duplicate}' where id = ${flagged!}`,
+  );
+  await page.goto(`/app/receipts/${flagged}`);
+  await settle.click();
+  await expect(page.getByRole("heading", { name: "Check before you use this" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Looks right" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Review the next receipt" })).toHaveCount(0);
 });
 
 test("the edit form checks a field when it is left, and never drops changes without asking", async ({
@@ -249,6 +314,76 @@ test("the edit form checks a field when it is left, and never drops changes with
   await page.getByRole("main").getByRole("link", { name: "Receipts", exact: true }).click();
   await page.getByRole("button", { name: "Leave", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/receipts$/);
+});
+
+test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a save in progress", async ({
+  page,
+}) => {
+  const email = uniqueEmail("edit-hold");
+  await signUp(page, email);
+  const [id] = await seedReceipts(email, ["Held Shop"]);
+  const other = `e2e-${id}`;
+  await withSql(async (sql) => {
+    await sql`insert into organization (id, name, slug, created_at) values (${other}, 'Second Space', ${other}, now())`;
+    await sql`insert into member (id, organization_id, user_id, role, created_at)
+              select ${other}, ${other}, id, 'member', now() from "user" where email = ${email}`;
+  });
+  await page.goto("/app/receipts");
+  await page.getByRole("link", { name: "Held Shop" }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(id!));
+  const total = page.getByLabel("Total", { exact: true });
+  const stay = page.getByRole("button", { name: "Keep editing" });
+  const asks = (name: string) => page.getByRole("alertdialog", { name });
+  const stillThere = async () => {
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(id!));
+    await expect(total).toHaveValue("99");
+  };
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await total.fill("99");
+
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(asks("Sign out without saving?")).toBeVisible();
+  await stay.click();
+  await stillThere();
+
+  await page.getByRole("button", { name: /Switch workspace$/ }).click();
+  await page.getByRole("menuitem", { name: "Second Space" }).click();
+  await expect(asks("Switch workspace without saving?")).toBeVisible();
+  await stay.click();
+  await page.keyboard.press("Escape");
+  await stillThere();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("link", { name: "Back to Receipts" }).click();
+  await expect(asks("Leave without saving?")).toBeVisible();
+  await stay.click();
+  await stillThere();
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Leaving during a save is asked about, so a save that then fails still has its form.
+  let fail = () => {};
+  const answered = new Promise<void>((resolve) => (fail = resolve));
+  await page.route(`**/api/receipts/${id}`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    await answered;
+    await route.fulfill({ status: 500, json: { error: "Couldn't save your changes." } });
+  });
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Receipts", exact: true }).click();
+  await expect(asks("Leave without saving?")).toContainText("still being saved");
+  fail();
+  await stay.click();
+  await expect(page.getByText("Couldn't save your changes.")).toBeVisible();
+  await stillThere();
+
+  // Going on does switch.
+  await page.getByRole("button", { name: /Switch workspace$/ }).click();
+  await page.getByRole("menuitem", { name: "Second Space" }).click();
+  await page.getByRole("button", { name: "Switch", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+  await expect(page.getByRole("button", { name: /^Workspace: Second Space/ })).toBeVisible();
 });
 
 test("a receipt keeps its Possible duplicate notice honest after a correction", async ({
@@ -323,6 +458,15 @@ test("help stays reachable on receipt pages without the floating button", async 
     );
   }
 
-  await page.goto("/app");
+  // It comes back when the app moves on without a page load; phones don't get it on Home.
+  const nav = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
+  await page.goto(`/app/receipts/${id}`);
+  await nav.getByRole("link", { name: "Spending" }).click();
+  await expect(page).toHaveURL(/\/app\/spending/);
+  await expect(launcher).toBeVisible();
+  await nav.getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(launcher).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 844 });
   await expect(launcher).toBeVisible();
 });

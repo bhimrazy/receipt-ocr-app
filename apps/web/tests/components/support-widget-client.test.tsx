@@ -10,7 +10,7 @@ const launcher = (html: string) =>
 
 describe("SupportWidgetClient launcher", () => {
   beforeEach(() => {
-    pathname = "/app";
+    pathname = "/app/spending";
   });
 
   it("carries the menus' name and draws the brand mark, not a photo", () => {
@@ -29,12 +29,17 @@ describe("SupportWidgetClient launcher", () => {
     expect(site).toContain("sm:size-12");
   });
 
-  it("stays off the Scan page on phones, and nowhere else", () => {
+  it("stays off Home and the Scan page on phones, and nowhere else", () => {
     expect(launcher(renderToStaticMarkup(<SupportWidgetClient inApp />))).not.toContain(
       "data-quiet",
     );
-    pathname = "/app/upload";
-    expect(launcher(renderToStaticMarkup(<SupportWidgetClient inApp />))).toContain("data-quiet");
+    for (const path of ["/app", "/app/upload"]) {
+      pathname = path;
+      const quiet = launcher(renderToStaticMarkup(<SupportWidgetClient inApp />));
+      expect(quiet, path).toContain("data-quiet");
+      expect(quiet, path).toContain("max-md:data-[quiet]:hidden");
+      expect(quiet, path).not.toContain("data-away");
+    }
     // The site never hides by route.
     expect(launcher(renderToStaticMarkup(<SupportWidgetClient />))).not.toContain("data-quiet");
   });

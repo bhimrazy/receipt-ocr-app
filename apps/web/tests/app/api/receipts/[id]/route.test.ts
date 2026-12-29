@@ -9,6 +9,7 @@ const repoWrite = vi.hoisted(() => ({
   setReviewed: vi.fn(),
   update: vi.fn(),
   nextToReview: vi.fn(),
+  setDuplicateDismissed: vi.fn(),
 }));
 
 vi.mock("@receipt-ocr/core", async () => ({
@@ -119,7 +120,7 @@ describe("PATCH /api/receipts/[id] answers the next receipt to review", async ()
     const res = await patch(JSON.stringify(body));
     return { status: res.status, body: await res.json() };
   };
-  const { setReviewed, update, nextToReview } = repoWrite;
+  const { setReviewed, update, nextToReview, setDuplicateDismissed } = repoWrite;
 
   it("after a review and after a correction, for the caller's scope", async () => {
     setReviewed.mockReturnValue(Effect.succeed(true));
@@ -135,8 +136,19 @@ describe("PATCH /api/receipts/[id] answers the next receipt to review", async ()
     expect((await send({ reviewed: true })).body).toEqual({ ok: true, next: null });
   });
 
+  it("after Not a duplicate", async () => {
+    setDuplicateDismissed.mockReturnValue(Effect.succeed(true));
+    nextToReview.mockReturnValue(Effect.succeed("r2"));
+    expect((await send({ duplicate: false })).body).toEqual({ ok: true, next: "r2" });
+    expect(setDuplicateDismissed).toHaveBeenLastCalledWith("r1", expect.anything(), true);
+  });
+
   it("not after an undo or a save that was refused", async () => {
     nextToReview.mockClear();
+    setDuplicateDismissed.mockReturnValue(Effect.succeed(true));
+    expect((await send({ duplicate: true })).body).toEqual({ ok: true });
+    setDuplicateDismissed.mockReturnValue(Effect.succeed(false));
+    expect((await send({ duplicate: false })).status).toBe(404);
     setReviewed.mockReturnValue(Effect.succeed(true));
     expect((await send({ reviewed: false })).body).toEqual({ ok: true });
     update.mockReturnValue(Effect.succeed(false));

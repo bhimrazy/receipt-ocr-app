@@ -1,6 +1,12 @@
 import type { ReceiptWithItems } from "@receipt-ocr/core";
 import { describe, expect, it } from "vitest";
-import { draftChanges, draftFrom, draftProblems, type ReceiptDraft } from "@/lib/receipt-draft";
+import {
+  draftChanges,
+  draftFrom,
+  draftGap,
+  draftProblems,
+  type ReceiptDraft,
+} from "@/lib/receipt-draft";
 
 const LATEST = "2026-11-02";
 const initial = draftFrom({
@@ -13,6 +19,21 @@ const initial = draftFrom({
   total: "12.00",
 } as ReceiptWithItems);
 const edit = (fields: Partial<ReceiptDraft>) => ({ ...initial, ...fields });
+
+describe("draftGap", () => {
+  const items = [{ totalPrice: "10.00" }] as ReceiptWithItems["items"];
+
+  it("checks the amounts as typed", () => {
+    expect(draftGap(initial, items)).toMatchObject({ sum: 10, total: 12 });
+    expect(draftGap(edit({ tax: "1" }), items)).toMatchObject({ sum: 11, total: 12 });
+    expect(draftGap(edit({ tax: "2,00" }), items)).toBeNull();
+    expect(draftGap(edit({ subtotal: "" }), items)).toMatchObject({ sum: 10 });
+  });
+
+  it("waits while an amount can't be read", () => {
+    expect(draftGap(edit({ tax: "1.5x" }), items)).toBeNull();
+  });
+});
 
 describe("draftChanges", () => {
   it("is empty for an untouched form, or a value typed back", () => {

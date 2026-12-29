@@ -5,34 +5,41 @@ import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { pageLinkClicked } from "@/lib/use-online";
 
-type Held =
-  { kind: "link"; link: HTMLAnchorElement } | { kind: "sign-out"; answer: (go: boolean) => void };
+type Action = "sign-out" | "switch-workspace";
 
-let asker: (() => Promise<boolean>) | null = null;
+/** What would leave the page: a link to another one, or an action elsewhere in the app. */
+export type Leaving = "link" | Action;
+
+type Held =
+  { kind: "link"; link: HTMLAnchorElement } | { kind: Action; answer: (go: boolean) => void };
+
+let asker: ((action: Action) => Promise<boolean>) | null = null;
 
 /**
- * Asks before an action that leaves the app (sign-out) while a page holds work that would be lost. True when nothing
- * is held or the user chose to go on.
+ * Asks before an action that takes the page away while it holds work that would be lost. True when nothing is held or
+ * the user chose to go on.
  */
-export function confirmLeave(): Promise<boolean> {
-  return asker ? asker() : Promise.resolve(true);
+export function confirmLeave(action: Action): Promise<boolean> {
+  return asker ? asker(action) : Promise.resolve(true);
 }
 
 /**
- * Asks before the page is left with work on it. While `holding`, a tap on a link to another page, or sign-out, opens
- * the dialog; while `guardUnload`, closing or reloading the tab gets the browser's own prompt. One at a time on a
+ * Asks before the page is left with work on it. While `holding`, a tap on a link to another page, sign-out or a
+ * workspace switch opens the dialog (`survivesSwitch`: the work isn't lost by a switch, so don't ask); while `guardUnload`, closing or reloading the tab gets the browser's own prompt. One at a time on a
  * page. Browser back is not held: the App Router has already moved to the previous entry when `popstate` fires, and
  * holding it would mean pushing extra history entries under the router.
  */
 export function LeaveGuard({
   holding,
   guardUnload = holding,
+  survivesSwitch = false,
   dialog,
 }: {
   holding: boolean;
   guardUnload?: boolean;
+  survivesSwitch?: boolean;
   dialog: (
-    signingOut: boolean,
+    leaving: Leaving,
   ) => Pick<ConfirmDialogProps, "title" | "description" | "confirmLabel" | "cancelLabel">;
 }) {
   const router = useRouter();
@@ -64,19 +71,22 @@ export function LeaveGuard({
       event.preventDefault();
       setHeld({ kind: "link", link });
     };
-    asker = () => new Promise((answer) => setHeld({ kind: "sign-out", answer }));
+    asker = (kind) =>
+      kind === "switch-workspace" && survivesSwitch
+        ? Promise.resolve(true)
+        : new Promise((answer) => setHeld({ kind, answer }));
     document.addEventListener("click", hold, true);
     return () => {
       asker = null;
       document.removeEventListener("click", hold, true);
     };
-  }, [holding]);
+  }, [holding, survivesSwitch]);
 
   function settle(go: boolean) {
     const current = heldRef.current;
     if (!current) return;
     setHeld(null);
-    if (current.kind === "sign-out") return current.answer(go);
+    if (current.kind !== "link") return current.answer(go);
     if (!go) return;
     const { link } = current;
     if (link.isConnected) {
@@ -95,18 +105,18 @@ export function LeaveGuard({
   useEffect(() => {
     if (!holding) released();
   }, [holding]);
-  // A sign-out still waiting on the dialog when the page goes away must not hang.
+  // An action still waiting on the dialog when the page goes away must not hang.
   useEffect(
     () => () => {
       const current = heldRef.current;
-      if (current?.kind === "sign-out") current.answer(false);
+      if (current && current.kind !== "link") current.answer(false);
     },
     [],
   );
 
   return (
     <ConfirmDialog
-      {...dialog(held?.kind === "sign-out")}
+      {...dialog(held?.kind ?? "link")}
       destructive
       onConfirm={() => settle(true)}
       onOpenChange={(open) => {

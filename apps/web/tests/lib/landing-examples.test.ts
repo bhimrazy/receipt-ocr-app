@@ -32,7 +32,7 @@ describe("Needs review example", () => {
     expect(checkedReceipt.reasons).toEqual(["totals_mismatch"]);
     expect(checkedReceipt.headline).toBe("Amounts don't add up");
     expect(checkedReceipt.checks).toEqual([
-      "The amounts add up to $23.60, but the total says $26.30. Rounding can explain a small gap; otherwise check the numbers against the photo.",
+      "The amounts add up to $23.60, but the total says $26.30. Check the numbers against the photo.",
     ]);
   });
 

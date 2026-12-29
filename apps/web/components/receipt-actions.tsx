@@ -42,6 +42,7 @@ import { DuplicateNotice, ReceiptChecks, useReview } from "@/components/receipt-
 import { useRetryReceipt } from "@/components/retry-receipt-button";
 import { AppBarActions } from "@/components/app-nav";
 import { downloadThenCount } from "@/lib/download-then-count";
+import { firstToCorrect, likelyAnswer } from "@/lib/receipt-checks";
 import { openSupportWidget } from "@/lib/support-widget";
 
 function downloadBlob(contents: string, filename: string, type: string) {
@@ -69,16 +70,25 @@ function useDeleteReceipt(receipt: ReceiptWithItems) {
   };
 }
 
-type Editing = { editing: boolean; startEditing: (focus?: boolean) => void; stop: () => void };
+type Editing = {
+  editing: boolean;
+  /** Focuses `field`; null leaves focus to the caller. */
+  startEditing: (field?: string | null) => void;
+  stop: () => void;
+};
 
 const EditingContext = createContext<Editing | null>(null);
 
 const EDIT_BUTTON_ID = "edit-details";
 
-/** Brings the whole form into view, then focuses it: focus alone would leave its top off screen on a phone. */
-function goToEditor() {
-  document.getElementById(EDITOR_ID)?.scrollIntoView({ block: "start" });
-  document.getElementById("merchant")?.focus({ preventScroll: true });
+const FIRST_FIELD = "merchant";
+
+/** Scrolls, then focuses: focus alone would leave the top of the form, or a field's label, off screen on a phone. */
+function goToEditor(field = FIRST_FIELD) {
+  const input = document.getElementById(field);
+  if (field === FIRST_FIELD) document.getElementById(EDITOR_ID)?.scrollIntoView({ block: "start" });
+  else input?.scrollIntoView({ block: "center" });
+  input?.focus({ preventScroll: true });
 }
 
 /**
@@ -89,10 +99,10 @@ export function ReceiptEditingProvider({ children }: { children: React.ReactNode
   const [editing, setEditing] = useState(false);
   const value: Editing = {
     editing,
-    startEditing(focus = true) {
+    startEditing(field = FIRST_FIELD) {
       setEditing(true);
       // Move focus into the form so keyboard and screen-reader users land on it.
-      if (focus) requestAnimationFrame(goToEditor);
+      if (field) requestAnimationFrame(() => goToEditor(field));
     },
     stop: () => setEditing(false),
   };
@@ -117,15 +127,16 @@ function exportReceipt(receipt: ReceiptWithItems) {
   );
 }
 
-/** The page's filled button, unless checking or saving the receipt comes first. */
+/** The page's filled button, unless checking or saving the receipt, or the next one to review, comes first. */
 function ExportButton({ receipt, className }: { receipt: ReceiptWithItems; className?: string }) {
-  const { needsReview } = useReview();
+  const { needsReview, next, nextPending } = useReview();
   const { editing } = useEditing();
+  const secondary = needsReview || editing || nextPending || Boolean(next);
   return (
     <Button
       className={className}
       onClick={() => exportReceipt(receipt)}
-      variant={needsReview || editing ? "outline" : "default"}
+      variant={secondary ? "outline" : "default"}
     >
       <Download aria-hidden="true" />
       Export CSV
@@ -222,7 +233,7 @@ export function ReceiptActions({
           if (!focusForm.current) return true;
           focusForm.current = false;
           // After the sheet has let go of focus and of the page's scroll.
-          setTimeout(goToEditor, 0);
+          setTimeout(() => goToEditor(), 0);
           return false;
         }}
       >
@@ -238,7 +249,7 @@ export function ReceiptActions({
               onClick={() => {
                 setSheetOpen(false);
                 focusForm.current = true;
-                editing.startEditing(false);
+                editing.startEditing(null);
               }}
             >
               <Pencil aria-hidden="true" />
@@ -408,7 +419,8 @@ export function ReceiptWorkspace({
       <ReceiptChecks
         canEdit={canEdit}
         checks={checks}
-        onCorrect={editing ? undefined : () => startEditing()}
+        likely={likelyAnswer(receipt.reviewReasons)}
+        onCorrect={editing ? undefined : () => startEditing(firstToCorrect(receipt))}
       />
       <ExportButton className="mb-6 w-full md:hidden" receipt={receipt} />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

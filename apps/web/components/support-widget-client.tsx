@@ -24,8 +24,8 @@ type PanelComponent = ComponentType<
 /** Below Tailwind's `lg`, where the launcher sits over page content rather than in the margin. */
 const NARROW = "(width < 64rem)";
 
-/** Focused phone flows in the app where the launcher would sit on the task. */
-const QUIET_IN_APP = new Set(["/app/upload"]);
+/** App pages where, on a phone, the launcher would sit on the task (Scan) or on an amount in the list (Home). */
+const QUIET_IN_APP = new Set(["/app", "/app/upload"]);
 
 /**
  * The receipts list and a receipt's page, whose right-aligned amounts the launcher would cover. Help and feedback
@@ -36,8 +36,8 @@ export const coversAmounts = (pathname: string) =>
 
 /**
  * Opens only when the visitor asks (the launcher, the menus' Help and feedback, Report a problem);
- * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on the Scan
- * page, and at every width on the receipts list and receipt pages (`coversAmounts`). With
+ * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on Home and
+ * the Scan page, and at every width on the receipts list and receipt pages (`coversAmounts`). With
  * `hideOver`, the closed launcher hides below `lg` while the element with that id is on screen. Off
  * the app, a few public pages get a rare nudge line beside it.
  */

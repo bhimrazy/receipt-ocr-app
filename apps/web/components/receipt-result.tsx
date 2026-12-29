@@ -39,9 +39,11 @@ import {
   ReceiptWorkspace,
 } from "@/components/receipt-actions";
 import { receiptTitle } from "@/components/receipt-list";
+import { Mark } from "@/components/receipt-mark";
 import { ReceiptReviewProvider, ReviewStateBadge } from "@/components/receipt-review";
 import { DuplicateBadge, StatusBadge, isInFlight } from "@/components/receipt-status";
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
+import { TotalsRows } from "@/components/totals-rows";
 
 const FAILED_FALLBACK = {
   photo: {
@@ -63,16 +65,6 @@ const WARNING_ROW = "bg-warning/5 shadow-[inset_3px_0_0_var(--warning)]";
 
 function NotFound() {
   return <span className="text-muted-foreground">Not found</span>;
-}
-
-/** What to check about a value, in the warning colour with an icon. */
-function Mark({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="mt-1 flex items-start gap-1 font-sans text-xs text-warning">
-      <TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-      {children}
-    </span>
-  );
 }
 
 function Field({
@@ -167,6 +159,9 @@ export function ReceiptResult({
 
   const noun = fileNoun(receipt);
   const isPdf = noun === "PDF";
+  // What the checks say to compare with: the file, when it can be seen.
+  const source = receipt.imageUrl ? noun : "paper receipt";
+  const flagged = completed ? fieldMarks(receipt) : {};
   const fallback = FAILED_FALLBACK[isPdf ? "pdf" : "photo"];
 
   const image = (
@@ -186,8 +181,14 @@ export function ReceiptResult({
           // eslint-disable-next-line @next/next/no-img-element -- a signed storage URL, not optimizable by next/image
           <img
             alt={`Photo of the receipt${completed && receipt.merchant ? ` from ${receipt.merchant}` : ""}`}
-            // On phones only the top of a long receipt shows (merchant and date); "Open full size" has the rest.
-            className="max-h-80 w-full rounded-md object-cover object-top sm:w-auto sm:object-contain lg:max-h-[70vh]"
+            // On phones only one end of a long receipt shows: the top (merchant and date), or the bottom when only the
+            // total needs a check. "Open full size" has the rest.
+            className={cn(
+              "max-h-80 w-full rounded-md object-cover sm:w-auto sm:object-contain lg:max-h-[70vh]",
+              flagged.total && !flagged.merchant && !flagged.receiptDate
+                ? "object-bottom"
+                : "object-top",
+            )}
             src={receipt.imageUrl}
           />
         ) : (
@@ -341,7 +342,7 @@ export function ReceiptResult({
   const isLowLine = (item: ReceiptWithItems["items"][number]) =>
     !reviewed && item.needsCheck === true;
   const lowLines = receipt.items.filter(isLowLine);
-  const marks = reviewed ? {} : fieldMarks(receipt);
+  const marks = reviewed ? {} : flagged;
   const totals = reviewed ? null : totalsView(receipt, money);
   // Printed on some receipts only, so the optional amounts and numbers show only when read.
   const optional: [string, string | null][] = [
@@ -405,19 +406,7 @@ export function ReceiptResult({
             {money(receipt.total) ?? (marks.total ? <Mark>{marks.total}</Mark> : <NotFound />)}
           </span>
         </div>
-        {totals ? (
-          <>
-            <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-sm">
-              <dt className="text-muted-foreground">{totals.sumLabel}</dt>
-              <dd className="text-right font-mono tabular-nums">{totals.sum}</dd>
-              <dt className="text-muted-foreground">{totals.gapLabel}</dt>
-              <dd className="text-right font-mono font-semibold tabular-nums">{totals.gap}</dd>
-            </dl>
-            {totals.note ? (
-              <p className="mt-2 text-xs text-muted-foreground">{totals.note}</p>
-            ) : null}
-          </>
-        ) : null}
+        {totals ? <TotalsRows className="mt-3" totals={totals} /> : null}
       </div>
     </Card>
   );
@@ -452,7 +441,7 @@ export function ReceiptResult({
                     {low ? (
                       <span className="mt-1 flex items-center gap-1 text-xs text-warning">
                         <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-                        Check this line against the {noun}
+                        Check this line against the {source}
                       </span>
                     ) : null}
                   </td>
@@ -490,7 +479,7 @@ export function ReceiptResult({
           {header}
           <ReceiptWorkspace
             canEdit={canEdit}
-            checks={checksFor(receipt, money)}
+            checks={checksFor(receipt, money, source)}
             details={details}
             footer={footer}
             image={image}

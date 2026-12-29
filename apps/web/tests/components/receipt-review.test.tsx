@@ -29,6 +29,7 @@ const render = (props: { receipt: ReceiptWithItems; checks?: string[]; canEdit?:
     <ReceiptChecks
       canEdit={props.canEdit ?? true}
       checks={props.checks ?? ["No date was found."]}
+      likely="confirm"
     />,
   );
 
@@ -59,6 +60,7 @@ describe("ReceiptChecks", () => {
     expect(html).toContain("Check before you use this");
     expect(html).toContain("No date was found.");
     expect(html).toContain("Looks right");
+    expect(html).toContain("Looks right marks this receipt reviewed.");
     expect(html).not.toContain("Mark as reviewed");
   });
 
@@ -95,7 +97,8 @@ describe("ReceiptChecks", () => {
 
 describe("DuplicateNotice", () => {
   it("links to the other receipt and offers Not a duplicate to editors", () => {
-    const html = renderToStaticMarkup(
+    const html = withReview(
+      receipt(),
       <DuplicateNotice canEdit duplicateOf="older-id" receiptId="r1" />,
     );
     expect(html).toContain("Possible duplicate");
@@ -104,7 +107,8 @@ describe("DuplicateNotice", () => {
   });
 
   it("says no receipt matches now, never why, and has no action for someone who can't edit", () => {
-    const html = renderToStaticMarkup(
+    const html = withReview(
+      receipt(),
       <DuplicateNotice canEdit={false} duplicateOf={null} receiptId="r1" />,
     );
     expect(html).toContain("None matches this one now.");
@@ -120,20 +124,28 @@ describe("the filled button", () => {
       .filter(([, classes]) => classes!.split(" ").includes("bg-primary"))
       .map(([, , content]) => content!.replace(/<[^>]*>/g, ""));
 
-  it("is Looks right on a flagged receipt, and none while the edit form is open", () => {
-    const card = (onCorrect?: () => void) =>
+  it("is the likely answer to the checks, and none while the edit form is open", () => {
+    const card = (likely: "correct" | "confirm" | null, onCorrect?: () => void) =>
       withReview(
         receipt(),
-        <ReceiptChecks canEdit checks={["No date was found."]} onCorrect={onCorrect} />,
+        <ReceiptChecks
+          canEdit
+          checks={["No date was found."]}
+          likely={likely}
+          onCorrect={onCorrect}
+        />,
       );
-    expect(filled(card(() => {}))).toEqual(["Looks right"]);
-    expect(filled(card())).toEqual([]);
+    expect(filled(card("confirm", () => {}))).toEqual(["Looks right"]);
+    expect(filled(card("correct", () => {}))).toEqual(["Correct details"]);
+    expect(filled(card(null, () => {}))).toEqual([]);
+    expect(filled(card("confirm"))).toEqual([]);
   });
 
   it("is the way to settle a possible duplicate when that is the only thing to check", () => {
     const notice = (duplicateOf: string | null, primary: boolean) =>
       filled(
-        renderToStaticMarkup(
+        withReview(
+          receipt(),
           <DuplicateNotice canEdit duplicateOf={duplicateOf} primary={primary} receiptId="r1" />,
         ),
       );

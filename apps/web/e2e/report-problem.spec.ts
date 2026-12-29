@@ -90,7 +90,7 @@ test("Report a problem opens the support form about that receipt, from the menu 
   ).toBeVisible();
 });
 
-test("on phones the launcher sits above the tab bar, and stays off the Scan page", async ({
+test("on phones the launcher sits above the tab bar, and stays off Home and the Scan page", async ({
   page,
 }) => {
   const email = uniqueEmail("launcher");
@@ -100,6 +100,10 @@ test("on phones the launcher sits above the tab bar, and stays off the Scan page
   const launcher = page.locator('[data-slot="support-launcher"]');
 
   await page.goto("/app");
+  await expect(page.getByRole("link", { name: "Launcher Test Shop" })).toBeVisible();
+  await expect(launcher).toBeHidden();
+
+  await page.goto("/app/spending");
   await expect(launcher).toBeVisible();
   const box = (await launcher.boundingBox())!;
   const bar = (await page.getByRole("navigation", { name: "Main" }).boundingBox())!;

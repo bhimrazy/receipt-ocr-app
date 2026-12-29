@@ -7,6 +7,7 @@ import {
   parseCurrencyField,
   type AmountField,
 } from "@receipt-ocr/core/receipt-fields";
+import { totalsGap, type TotalsGap } from "@receipt-ocr/core/review-reasons";
 
 /** The edit form's values, as typed. */
 export type ReceiptDraft = {
@@ -78,6 +79,17 @@ export function draftChanges(draft: ReceiptDraft, initial: ReceiptDraft, latest:
         (key !== "receiptDateCalendar" || final.receiptDate !== ""),
     ),
   ) as Partial<Omit<ReceiptDraft, "receiptDateBs">>;
+}
+
+/** The totals check on the amounts as typed; null when they add up or one of them can't be read yet. */
+export function draftGap(draft: ReceiptDraft, items: ReceiptWithItems["items"]): TotalsGap | null {
+  const amounts = {} as Record<AmountField, string | null>;
+  for (const key of AMOUNT_KEYS) {
+    const parsed = parseAmountField(key, draft[key]);
+    if ("error" in parsed) return null;
+    amounts[key] = parsed.value;
+  }
+  return totalsGap({ merchant: null, receiptDate: null, currency: null, ...amounts, items });
 }
 
 export type CheckedInput = AmountField | "currency";

@@ -7,6 +7,7 @@ import {
   AMOUNT_FIELDS,
   EARLIEST_RECEIPT_DATE,
   latestReceiptDate,
+  parseCurrencyField,
 } from "@receipt-ocr/core/receipt-fields";
 import { Button } from "@receipt-ocr/ui/components/button";
 import {
@@ -32,14 +33,18 @@ import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Loader2, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { LeaveGuard } from "@/components/leave-guard";
+import { LeaveGuard, type Leaving } from "@/components/leave-guard";
+import { Mark } from "@/components/receipt-mark";
+import { TotalsRows } from "@/components/totals-rows";
 import { apiRequest } from "@/lib/api-request";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatReceiptMoney } from "@/lib/format";
+import { fieldMarks, gapView, stillOff, TOTALS_MARK, type MarkedField } from "@/lib/receipt-checks";
 import {
   AMOUNT_KEYS,
   bsEntry,
   draftChanges,
   draftFrom,
+  draftGap,
   draftProblems,
   type CheckedInput,
   type ReceiptDraft,
@@ -47,6 +52,12 @@ import {
 
 /** The form's card, so the page can scroll to it. */
 export const EDITOR_ID = "receipt-editor";
+
+const LEAVE: Record<Leaving, { title: string; confirmLabel: string }> = {
+  link: { title: "Leave without saving?", confirmLabel: "Leave" },
+  "sign-out": { title: "Sign out without saving?", confirmLabel: "Sign out" },
+  "switch-workspace": { title: "Switch workspace without saving?", confirmLabel: "Switch" },
+};
 
 const labelClass = "text-xs text-muted-foreground";
 
@@ -70,6 +81,11 @@ const CALENDARS: { value: ReceiptCalendar; label: string; name: string }[] = [
 // The selected segment is told apart by its fill and edge, not by colour alone (as the theme toggle).
 const segmentClass =
   "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-background aria-checked:text-foreground aria-checked:inset-ring aria-checked:inset-ring-border md:min-h-7";
+
+const TOTALS_ID = "total-sum";
+
+const describedBy = (...ids: (string | false | null | undefined)[]) =>
+  ids.filter(Boolean).join(" ") || undefined;
 
 /** AD · BS as a radio group: arrow keys move and select, Tab leaves. */
 function CalendarToggle({
@@ -156,11 +172,34 @@ export function ReceiptEditor({
   const problems = draftProblems(draft, initial);
   const problem = (key: CheckedInput) => (left.has(key) ? problems[key] : undefined);
 
+  const parsedCurrency = parseCurrencyField(draft.currency);
+  const money = (value: string | null) =>
+    formatReceiptMoney(value, "value" in parsedCurrency ? parsedCurrency.value : null);
+  const gap = draftGap(draft, receipt.items);
+  const totals = gapView(gap, money);
+  const marks = receipt.reviewedAt ? {} : fieldMarks(receipt);
+  /** What the page marked, until it is changed; the total's mark follows the live check. */
+  const mark = (key: MarkedField) => {
+    if (key === "total" && totals) return TOTALS_MARK;
+    const read: readonly string[] = key === "total" ? AMOUNT_KEYS : [key];
+    return read.some((field) => field in changes) ? undefined : marks[key];
+  };
+  const markLine = (key: MarkedField) =>
+    mark(key) ? (
+      <Mark className="mt-0" id={`${key}-mark`}>
+        {mark(key)}
+      </Mark>
+    ) : null;
+
   const cancel = () => (dirty ? setConfirmOpen(true) : onCancel());
 
   /** What a checked input needs to say it's wrong; its `FieldError` has the matching id. */
   const checked = (key: CheckedInput) => ({
-    "aria-describedby": problem(key) ? `${key}-error` : undefined,
+    "aria-describedby": describedBy(
+      problem(key) && `${key}-error`,
+      (key === "currency" || key === "total") && mark(key) && `${key}-mark`,
+      key === "total" && totals && TOTALS_ID,
+    ),
     "aria-invalid": problem(key) !== undefined,
     onBlur: () => setLeft((now) => new Set(now).add(key)),
   });
@@ -214,14 +253,15 @@ export function ReceiptEditor({
       setError(result.error);
       return;
     }
-    // Saving a scanned receipt also marks it reviewed (core's updateReceipt), which shows only
-    // in the header, away from this form.
-    notify.success(
-      "Saved your changes",
+    // Saving a scanned receipt also marks it reviewed (core's updateReceipt), so its warnings go: a total that is
+    // still off is only said here.
+    const off = stillOff(gap, money);
+    const saved =
       receipt.status === "completed" && !receipt.reviewedAt
-        ? { description: "The receipt is marked reviewed." }
-        : undefined,
-    );
+        ? "Saved and marked reviewed"
+        : "Saved your changes";
+    if (off) notify.warning(saved, { description: off });
+    else notify.success(saved);
     onSaved(result.data.next);
     router.refresh();
   }
@@ -254,12 +294,14 @@ export function ReceiptEditor({
               Merchant
             </FieldLabel>
             <Input
+              aria-describedby={describedBy(mark("merchant") && "merchant-mark")}
               id="merchant"
               maxLength={200}
               onChange={(event) => set("merchant", event.target.value)}
               placeholder="Merchant name"
               value={draft.merchant}
             />
+            {markLine("merchant")}
           </Field>
 
           <Field className="sm:col-span-2">
@@ -272,7 +314,10 @@ export function ReceiptEditor({
             {bs ? (
               <>
                 <Input
-                  aria-describedby="receiptDate-preview"
+                  aria-describedby={describedBy(
+                    "receiptDate-preview",
+                    mark("receiptDate") && "receiptDate-mark",
+                  )}
                   aria-invalid={entry !== null && "error" in entry}
                   autoComplete="off"
                   id="receiptDate"
@@ -298,6 +343,7 @@ export function ReceiptEditor({
               </>
             ) : (
               <Input
+                aria-describedby={describedBy(mark("receiptDate") && "receiptDate-mark")}
                 id="receiptDate"
                 max={latest}
                 min={EARLIEST_RECEIPT_DATE}
@@ -307,6 +353,7 @@ export function ReceiptEditor({
                 value={draft.receiptDate}
               />
             )}
+            {markLine("receiptDate")}
           </Field>
 
           <Field>
@@ -347,6 +394,7 @@ export function ReceiptEditor({
             <FieldError className="text-xs" id="currency-error">
               {problem("currency")}
             </FieldError>
+            {markLine("currency")}
           </Field>
 
           <Field>
@@ -394,6 +442,12 @@ export function ReceiptEditor({
               <FieldError className="text-xs" id={`${key}-error`}>
                 {problem(key)}
               </FieldError>
+              {key === "total" ? (
+                <>
+                  {markLine("total")}
+                  {totals ? <TotalsRows id={TOTALS_ID} totals={totals} /> : null}
+                </>
+              ) : null}
             </Field>
           ))}
 
@@ -427,13 +481,14 @@ export function ReceiptEditor({
         title="Discard your changes?"
       />
       <LeaveGuard
-        dialog={(signingOut) => ({
-          title: signingOut ? "Sign out without saving?" : "Leave without saving?",
-          description: "Your changes to this receipt haven't been saved.",
-          confirmLabel: signingOut ? "Sign out" : "Leave",
+        dialog={(leaving) => ({
+          ...LEAVE[leaving],
+          description: saving
+            ? "Your changes to this receipt are still being saved. If that fails, you'll lose them."
+            : "Your changes to this receipt haven't been saved.",
           cancelLabel: "Keep editing",
         })}
-        holding={dirty && !saving}
+        holding={dirty}
       />
     </Card>
   );

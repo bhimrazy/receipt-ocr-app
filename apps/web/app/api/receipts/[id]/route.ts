@@ -81,7 +81,7 @@ async function poll(_request: Request, { params }: Params, event: WideEvent) {
  * drop), `{ reviewed: boolean }` on its own to mark it reviewed or not, or `{ duplicate: false }` on its own
  * for "Not a duplicate" (`true` undoes that). Only human-correctable fields are
  * accepted: never status, confidence, ownership or the raw extraction. Members may edit only their own uploads
- * (enforced in ReceiptRepo). A review or a correction also answers `next`: the id of the next receipt the caller
+ * (enforced in ReceiptRepo). A review, a correction or "Not a duplicate" also answers `next`: the id of the next receipt the caller
  * can review, or null when none is left.
  */
 export const PATCH = withRequestEvent(
@@ -133,8 +133,12 @@ async function update(request: Request, { params }: Params, event: WideEvent) {
     if (Object.keys(rest).length > 0) return jsonError(400, "Send duplicate on its own");
     event.flags = { duplicate };
     return runRoute(
-      Effect.flatMap(ReceiptRepo, (repo) => repo.setDuplicateDismissed(id, scope, !duplicate)),
-      (updated) => (updated ? NextResponse.json({ ok: true }) : notFound()),
+      Effect.gen(function* () {
+        const repo = yield* ReceiptRepo;
+        if (!(yield* repo.setDuplicateDismissed(id, scope, !duplicate))) return null;
+        return duplicate ? {} : yield* withNext(id, scope);
+      }),
+      (saved) => (saved ? NextResponse.json({ ok: true, ...saved }) : notFound()),
       event,
     );
   }
