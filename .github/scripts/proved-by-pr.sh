@@ -13,6 +13,9 @@ no() {
   exit 1
 }
 
+# "Re-run all jobs" is how someone checks a failure again: a proof then would skip the job that failed.
+[ "${GITHUB_RUN_ATTEMPT:-}" = 1 ] || no "This is a re-run, so every job runs."
+
 sha=$(git rev-parse HEAD)
 tree=$(git rev-parse 'HEAD^{tree}')
 parent=$(git rev-parse --verify --quiet 'HEAD^1') || no "The pushed commit has no parent here."
@@ -32,9 +35,6 @@ done
 [ "$(jq length <<< "$merged")" = 1 ] || no "Found $(jq length <<< "$merged") merged PRs for ${sha:0:12}, not one."
 pr=$(jq -er '.[0].number' <<< "$merged") || no "The merged PR has no number."
 head=$(jq -er '.[0].head.sha' <<< "$merged") || no "PR #$pr has no head commit."
-
-git fetch --quiet --no-tags --depth=1 origin "$head" || no "Can't fetch PR #$pr's head ${head:0:12}."
-[ "$(git rev-parse "$head^{tree}")" = "$tree" ] || no "main's files differ from PR #$pr's head (merged while behind main)."
 
 runs=$(gh api -X GET "repos/$repo/actions/workflows/ci.yml/runs" \
   -f head_sha="$head" -f event=pull_request -f per_page=100) || no "Can't list CI runs of PR #$pr."
@@ -56,10 +56,10 @@ jq -e '.total_count > 0 and .total_count == (.jobs | length)' <<< "$jobs" > /dev
 jq -e 'all(.jobs[]; .conclusion == "success"
     or (.conclusion == "skipped" and .name == "Workflow audit (zizmor)"))' <<< "$jobs" > /dev/null ||
   no "Not every job ran and passed in $url."
-# A PR's jobs test its merge with main at that moment, which can differ from its head. `CI OK` records
-# the tree they tested in a step's name.
+# A PR's jobs test its merge with main at that moment, not its head, and main may have moved since.
+# `CI OK` records the tree they tested in a step's name.
 jq -e --arg step "Tested tree $tree" '[.jobs[] | select(.name == "CI OK") | .steps[]
     | select(.name == $step and .conclusion == "success")] | length == 1' <<< "$jobs" > /dev/null ||
-  no "$url did not test exactly this tree."
+  no "$url did not test exactly this tree (did main move after it?)."
 
 echo "$pr $url"

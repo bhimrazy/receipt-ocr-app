@@ -47,6 +47,7 @@ let merged: string;
 
 type Job = { name: string; conclusion: string | null; steps?: object[] };
 type Fixture = {
+  runAttempt?: string;
   pushed: string;
   before: string;
   pulls: unknown[];
@@ -115,6 +116,7 @@ function prove() {
       PATH: `${bin}:${process.env.PATH}`,
       API: api,
       GITHUB_REPOSITORY: repo,
+      ...(fixture.runAttempt && { GITHUB_RUN_ATTEMPT: fixture.runAttempt }),
       PROOF_RETRY_SECONDS: "0",
     },
   });
@@ -131,7 +133,7 @@ beforeAll(() => {
   git(origin, "config", "user.name", "Test");
   git(origin, "config", "user.email", "test@example.com");
   git(origin, "config", "commit.gpgsign", "false");
-  // As GitHub does: any commit it holds can be fetched by hash.
+  // The commits these tests push are on no branch.
   git(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
   writeFileSync(path.join(origin, "bun.lock"), "lock 1");
   writeFileSync(path.join(origin, "app.ts"), "one");
@@ -163,6 +165,7 @@ beforeEach(() => {
   rmSync(api, { recursive: true, force: true });
   mkdirSync(api);
   fixture = {
+    runAttempt: "1",
     pushed: merged,
     before: base,
     pulls: [pull()],
@@ -185,6 +188,41 @@ describe("proved-by-pr.sh", () => {
   it("accepts a run whose only skipped job is the workflow audit, which main runs itself", () => {
     fixture.jobs.push({ name: "Workflow audit (zizmor)", conclusion: "skipped" });
     expect(prove().status).toBe(0);
+  });
+
+  it("a re-run, or an unknown attempt: a job that failed on main must run again", () => {
+    for (const runAttempt of ["2", undefined]) {
+      fixture.runAttempt = runAttempt;
+      expectFullRun("This is a re-run");
+    }
+    expect(existsSync(path.join(api, "calls"))).toBe(false);
+  });
+
+  describe("a PR that was behind main when it merged", () => {
+    /** main got `other.ts` after the PR's branch point, so the squash holds more than the PR's head. */
+    const mergeBehindMain = () => {
+      const newerMain = commit(base, { "other.ts": "new on main" });
+      const both = commit(newerMain, { "app.ts": "two" });
+      Object.assign(fixture, {
+        pushed: both,
+        before: newerMain,
+        pulls: [pull({ merge_commit_sha: both })],
+      });
+      return both;
+    };
+
+    it("is proved when its run tested the merge with main as it still was", () => {
+      const both = mergeBehindMain();
+      expect(treeOf(both)).not.toBe(treeOf(head));
+      fixture.jobs = jobs(ciOk(treeOf(both)));
+      expect(prove()).toMatchObject({ status: 0, stdout: "7 https://ci.test/runs/99\n" });
+    });
+
+    it("is not when main moved after its run, though its head is what the run was for", () => {
+      mergeBehindMain();
+      fixture.jobs = jobs(ciOk(treeOf(head)));
+      expectFullRun("did not test exactly this tree");
+    });
   });
 
   describe("the pushed commit", () => {
@@ -211,18 +249,6 @@ describe("proved-by-pr.sh", () => {
       expectFullRun("bun.lock changed");
       head = commit(base, { "app.ts": "two" });
       merged = squash(base, head);
-    });
-
-    it("merged while behind main, so main's files differ from the PR's head", () => {
-      const newerMain = commit(base, { "other.ts": "new on main" });
-      const both = commit(newerMain, { "app.ts": "two" });
-      Object.assign(fixture, {
-        pushed: both,
-        before: newerMain,
-        pulls: [pull({ merge_commit_sha: both })],
-        jobs: jobs(ciOk(treeOf(both))),
-      });
-      expectFullRun("differ from PR #7's head");
     });
   });
 
@@ -256,11 +282,6 @@ describe("proved-by-pr.sh", () => {
     it("two match", () => {
       fixture.pulls = [pull(), pull({ number: 8 })];
       expectFullRun("Found 2 merged PRs");
-    });
-
-    it("its head can't be fetched", () => {
-      fixture.pulls = [pull({ head: { sha: "1".repeat(40) } })];
-      expectFullRun("Can't fetch PR #7's head");
     });
   });
 
@@ -316,7 +337,7 @@ describe("proved-by-pr.sh", () => {
       expectFullRun("Can't list the jobs");
     });
 
-    it("they tested another tree: the PR's merge with a main that has since changed back", () => {
+    it("they tested other files than were pushed", () => {
       fixture.jobs = jobs(ciOk(treeOf(base)));
       expectFullRun("did not test exactly this tree");
     });

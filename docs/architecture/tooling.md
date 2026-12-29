@@ -158,12 +158,13 @@ A squash merge of an up-to-date PR puts the same files on `main` that the PR's C
 `checks`, `integration`, `e2e`, `e2e-turnstile` and `docker`; `static`, `audit`, `zizmor` and `ci-ok` always run.
 [`proved-by-pr.sh`](../../.github/scripts/proved-by-pr.sh) decides, and every one of these must hold:
 
+- It is the run's first attempt: "Re-run all jobs" always runs them all, so a job that failed on `main` can't turn into
+  a skipped one.
 - The push is one commit on top of the previous `main`, and it is the merge commit of exactly one merged PR.
 - `bun.lock` didn't change, because the jobs on `main` save the Next cache once per lockfile.
-- The commit's git tree is the PR head's tree.
 - The head's newest `ci.yml` run is a `pull_request` run in this repository, not from a fork, and it succeeded.
 - Every job in it ran and succeeded. Only the workflow audit may have been skipped, since `main` runs it.
-- That run tested this tree. A PR's jobs test its merge with `main` at that moment, which can differ from its head, so
+- That run tested exactly the pushed commit's git tree. A PR's jobs test its merge with `main` at that moment, so
   `ci-ok` records the tree in a step name (`Tested tree <hash>`) once every job has run, and the script reads it back.
 
 Anything else runs everything: an API error, an empty or cut-off answer, a direct push. The job summary of `CI OK` links
@@ -175,7 +176,7 @@ What it can't see:
 - A result that depends on something outside the tree, such as a newer runner image or an outside service, is as old as
   the PR's run. The audit, which depends on the day, always runs.
 - If GitHub evicts `main`'s Next cache, only the next full run on `main` saves it again.
-- A PR merged while behind `main` has no proof. Update the branch first to save the second run.
+- A PR whose run finished before `main` last moved has no proof. Update the branch first to save the second run.
 
 ### Vercel previews
 
