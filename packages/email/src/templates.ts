@@ -125,6 +125,24 @@ export function supportMessageEmail(
   return build("supportMessage", `[${BRAND} support] ${input.topicLabel}`, ctx, input);
 }
 
+/**
+ * Tells the support inbox that the first OCR model keeps failing. Every value is the app's own text:
+ * no receipt or user data, key or provider message. `url` must be on the app's origin.
+ */
+export function ocrFailingEmail(
+  ctx: EmailContext,
+  input: {
+    modelName: string;
+    scanCount: string;
+    since: string;
+    failure: string;
+    whatToCheck: string;
+    url: string;
+  },
+): EmailContent {
+  return build("ocrFailing", `[${BRAND}] The first OCR model keeps failing`, ctx, input);
+}
+
 const MAX_FIRST_NAME = 30;
 // Link-like: a scheme, "www.", an address, a path, or a dot followed by letters ("x.com"). An
 // ideographic full stop separates domain labels too (NFKC folds U+FF61 into it), and marks may sit

@@ -22,6 +22,7 @@ import {
   signInConnectedEmail,
   signInDisconnectedEmail,
   stepUpCodeEmail,
+  ocrFailingEmail,
   supportMessageEmail,
   testEmail,
   twoFactorDisabledEmail,
@@ -41,6 +42,15 @@ const token = "tok_9f8e7d6c5b4a39281706f5e4d3c2b1a0";
 const url = `https://app.example/api/auth/verify?token=${token}`;
 const resetUrl = "https://app.example/forgot-password";
 const hour = 3600;
+
+const ocrFailure = {
+  modelName: "Claude Haiku 5.5",
+  scanCount: "14 scans",
+  since: "3 Dec 2026, 09:12 UTC",
+  failure: "Not configured (the provider refused the calls)",
+  whatToCheck: "Check the API key, the credit balance and the key's access to this model.",
+  url: "https://app.example/admin/operations",
+};
 
 const hostile =
   'Acme</strong></a><script>alert(1)</script><h1 style="color:red">Locked</h1><a href="https://evil.example/login">Verify</a>\r\nBcc: x@evil.example {{url}}';
@@ -93,6 +103,10 @@ const cases: Record<
       messageRef: "0f8fad5b",
       url: "https://app.example/admin/support",
     },
+  },
+  ocrFailing: {
+    make: (ctx) => ocrFailingEmail(ctx, ocrFailure),
+    input: ocrFailure,
   },
   newsletterConfirm: {
     make: (ctx) =>
@@ -273,8 +287,8 @@ describe.each(Object.entries(cases))("%s email", (name, { make, input }) => {
     });
 
     it("shows the support inbox only when there is one", () => {
-      // The contact-form message goes to support itself; its footer points at the visitor.
-      if (name === "supportMessage") return;
+      // These two go to support itself.
+      if (name === "supportMessage" || name === "ocrFailing") return;
       if (ctx === withSupport) expect(mail.html).toContain('href="mailto:help@app.example"');
       else {
         expect(mail.html).not.toContain("mailto:");
@@ -404,6 +418,14 @@ describe("supportMessageEmail", () => {
         url: "https://evil.example/admin/support",
       }),
     ).toThrow(/must be on/);
+  });
+});
+
+describe("ocrFailingEmail", () => {
+  it("names the model, the failure, since when, how many scans and what to check", () => {
+    const { text, subject } = cases.ocrFailing.make(withSupport);
+    expect(subject).toBe("[ReceiptOCR] The first OCR model keeps failing");
+    for (const value of Object.values(ocrFailure)) expect(text).toContain(value);
   });
 });
 
