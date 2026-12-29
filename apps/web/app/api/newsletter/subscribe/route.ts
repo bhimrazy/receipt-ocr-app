@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { newsletterEnabled, newsletterListEnabled } from "@/lib/env";
 import { clientIp, crossOriginResponse, withRequestEvent } from "@/lib/http";
+import { ipLimiterKey } from "@/lib/ip-limiter-key";
 import { MAX_FORM_JSON_BYTES, readJson } from "@/lib/json-body";
 import type { WideEvent } from "@/lib/log";
 import { NewsletterGatewayLive } from "@/lib/newsletter";
@@ -46,7 +47,7 @@ async function subscribe(request: Request, _context: unknown, event: WideEvent) 
 
   const limit = await runtime.runPromise(
     hitRateLimit(
-      `newsletter:ip:${clientIp(request) ?? "unknown"}`,
+      ipLimiterKey("newsletter:ip", clientIp(request)),
       RATE_LIMIT.windowMs,
       RATE_LIMIT.max,
     ),
