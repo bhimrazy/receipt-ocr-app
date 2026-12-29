@@ -62,10 +62,4 @@ describe("SupportWidgetClient launcher", () => {
     expect(launcher(receipt)).toContain(" data-[away]:hidden");
     expect(receipt).toContain("data-launcher-away");
   });
-
-  it("in the app, hides at every width while a selection bar shows", () => {
-    const app = launcher(renderToStaticMarkup(<SupportWidgetClient inApp />))!;
-    expect(app).toContain("[:root:has([data-slot=selection-bar])_&amp;]:hidden");
-    expect(app).not.toContain("max-md:[:root:has");
-  });
 });

@@ -90,7 +90,7 @@ test("Report a problem opens the support form about that receipt, from the menu 
   ).toBeVisible();
 });
 
-test("on phones the launcher sits above the tab bar, and stays off the Scan page and selection", async ({
+test("on phones the launcher sits above the tab bar, and stays off the Scan page", async ({
   page,
 }) => {
   const email = uniqueEmail("launcher");
@@ -109,25 +109,4 @@ test("on phones the launcher sits above the tab bar, and stays off the Scan page
   await page.goto("/app/upload");
   await expect(page.getByRole("heading", { name: "Add receipts" })).toBeVisible();
   await expect(launcher).toBeHidden();
-
-  await page.goto("/app/receipts");
-  await expect(launcher).toBeVisible();
-  await page.getByRole("button", { name: "Select" }).click();
-  await expect(page.getByRole("toolbar", { name: "Selected receipts" })).toBeVisible();
-  await expect(launcher).toBeHidden();
-});
-
-test("on a wide screen the launcher stays off the selection bar", async ({ page }) => {
-  const email = uniqueEmail("launcher-wide");
-  await signUp(page, email);
-  await seedReceipts(email, ["Wide Shop 01", "Wide Shop 02"]);
-  const launcher = page.locator('[data-slot="support-launcher"]');
-
-  await page.goto("/app/receipts");
-  await expect(launcher).toBeVisible();
-  await page.getByRole("checkbox", { name: "Select Wide Shop 01" }).check();
-  await expect(page.getByRole("toolbar", { name: "Selected receipts" })).toBeVisible();
-  await expect(launcher).toBeHidden();
-  await page.getByRole("button", { name: "Clear" }).click();
-  await expect(launcher).toBeVisible();
 });

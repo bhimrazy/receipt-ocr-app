@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { seedReceipts, signUp, uniqueEmail } from "./helpers";
+import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 test("marking a receipt reviewed replaces its checks with who reviewed it, and Undo brings them back", async ({
   page,
@@ -299,11 +299,14 @@ test("help stays reachable on receipt pages without the floating button", async 
     for (const path of ["/app/receipts", `/app/receipts/${id}`]) {
       await page.goto(path);
       await expect(launcher, path).toBeHidden();
+      const account = page.getByRole("button", {
+        name: width === 390 ? "Account and workspace" : "Account menu",
+      });
+      await waitForHydrated(account);
+      await account.click();
       if (width === 390) {
-        await page.getByRole("button", { name: "Account and workspace" }).click();
         await page.getByRole("dialog").getByRole("button", { name: "Help and feedback" }).click();
       } else {
-        await page.getByRole("button", { name: "Account menu" }).click();
         await page.getByRole("menuitem", { name: "Help and feedback" }).click();
       }
       await expect(form, `${path} at ${width}`).toBeVisible();

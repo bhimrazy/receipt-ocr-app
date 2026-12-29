@@ -37,8 +37,9 @@ export const coversAmounts = (pathname: string) =>
 /**
  * Opens only when the visitor asks (the launcher, the menus' Help and feedback, Report a problem);
  * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on the Scan
- * page, and at every width on receipt pages (`coversAmounts`) and while a receipt selection bar shows. With `hideOver`, the closed launcher hides below `lg`
- * while the element with that id is on screen. Off the app, a few public pages get a rare nudge line beside it.
+ * page, and at every width on the receipts list and receipt pages (`coversAmounts`). With
+ * `hideOver`, the closed launcher hides below `lg` while the element with that id is on screen. Off
+ * the app, a few public pages get a rare nudge line beside it.
  */
 export function SupportWidgetClient({
   email,
@@ -256,9 +257,7 @@ export function SupportWidgetClient({
         aria-expanded={open}
         className={cn(
           "group flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground motion-safe:animate-fade-up",
-          inApp
-            ? "max-md:data-[quiet]:hidden data-[away]:hidden [:root:has([data-slot=selection-bar])_&]:hidden"
-            : "sm:size-12",
+          inApp ? "max-md:data-[quiet]:hidden data-[away]:hidden" : "sm:size-12",
         )}
       >
         {open ? (
