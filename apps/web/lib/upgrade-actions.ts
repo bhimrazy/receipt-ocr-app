@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { isProduction } from "./env";
 import { runtime } from "./runtime";
 import { track } from "./telemetry/analytics";
+import { noteActionCaller } from "./telemetry/action-caller";
 import { getActiveScope } from "./session";
 import {
   dismiss,
@@ -31,6 +32,7 @@ async function ownerOffer() {
   if (!allowed) return null;
   const offer = await getUpgradeOffer();
   if (!offer || offer.audience !== "owner") return null;
+  await noteActionCaller(scope);
   return { offer, scope };
 }
 

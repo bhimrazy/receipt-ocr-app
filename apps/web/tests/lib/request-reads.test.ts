@@ -104,6 +104,15 @@ describe("a signed-in render reads memberships once", () => {
     });
   });
 
+  it("marks a platform admin, but not an admin of the workspace", async () => {
+    (session.user as { role?: string }).role = "admin";
+    expect(await getActiveScope()).toMatchObject({ platformAdmin: true });
+    delete (session.user as { role?: string }).role;
+    const workspaceAdmin = await getActiveScope({ ...session } as never);
+    expect(workspaceAdmin?.role).toBe("admin");
+    expect(workspaceAdmin).not.toHaveProperty("platformAdmin");
+  });
+
   it("treats a refused impersonation session as signed out", async () => {
     (session.session as { impersonatedBy?: string }).impersonatedBy = "admin_1";
     impersonationOk = false;

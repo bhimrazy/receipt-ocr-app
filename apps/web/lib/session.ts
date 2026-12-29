@@ -124,6 +124,8 @@ export interface ActiveScope {
   organizationId: string;
   userId: string;
   role: string;
+  /** Holds the platform's admin role: product analytics leaves them out of its user counts. */
+  platformAdmin?: true;
   /** The admin's id when an admin is signed in as this user; their work never counts as the user's. */
   impersonatedBy?: string;
 }
@@ -144,6 +146,7 @@ export const getActiveScope = cache(async (known?: Session | null): Promise<Acti
     organizationId: active.id,
     userId: session.user.id,
     role: active.role,
+    ...(isAdmin(session) ? { platformAdmin: true } : {}),
   };
   const impersonatedBy = session.session.impersonatedBy;
   return impersonatedBy ? { ...scope, impersonatedBy } : scope;

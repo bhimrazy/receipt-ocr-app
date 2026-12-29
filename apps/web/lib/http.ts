@@ -7,9 +7,8 @@ import { authEnv } from "./env";
 import { errorFields, logger, type ErrorFields, type WideEvent } from "./log";
 import { REQUEST_ID_HEADER } from "./request-id";
 import { runtime } from "./runtime";
-import { noteLocation } from "./telemetry/analytics";
+import { noteCaller } from "./telemetry/analytics";
 import { reportError } from "./telemetry/errors";
-import { requestLocation } from "./telemetry/geo";
 
 const STATUS: Record<AppError["_tag"], number> = {
   InvalidInput: 400,
@@ -158,6 +157,9 @@ export function skipEvent(event: WideEvent): void {
   skipped.add(event);
 }
 
+/** Each request event's headers, for `annotateCaller`; never on the event itself. */
+const requestHeaders = new WeakMap<WideEvent, Headers>();
+
 /** Plan-quota rejections kept per user per minute; the rest of a burst is sampled. */
 export const QUOTA_REJECTIONS_KEPT = 3;
 
@@ -229,6 +231,7 @@ export function withRequestEvent<C = unknown>(
       method: request.method,
       request_id: crypto.randomUUID(),
     };
+    requestHeaders.set(event, request.headers);
     try {
       const response = await handler(request, context as C, event);
       event.status_code ??= response.status;
@@ -250,8 +253,6 @@ export function withRequestEvent<C = unknown>(
         event.outcome ??= status >= 500 ? "error" : status >= 400 ? "rejected" : "ok";
         const keptQuotaRejection = await keepQuotaRejection(event);
         logger.emit(event, { routine: isRoutine(spec, request, event, keptQuotaRejection) });
-        // Not while an admin is signed in as the user for support.
-        if (!event.impersonated_by) noteLocation(event.user_id, requestLocation(request.headers));
       }
     }
   };
@@ -261,18 +262,37 @@ export function withRequestEvent<C = unknown>(
  * The caller's ids on the event. Requests made while impersonating carry the
  * admin's id, from the scope or the session, so a route passing either one
  * keeps the admin's work out of product analytics.
+ *
+ * Also notes where the caller is for product analytics (`noteCaller`). Here
+ * rather than when the request ends, because work inside the request (an
+ * instant upload's scan) sends events of its own.
  */
 export function annotateCaller(
   event: WideEvent,
   caller: {
     session?: { user: { id: string }; session: { impersonatedBy?: string | null } } | null;
-    scope?: { userId: string; organizationId: string; impersonatedBy?: string } | null;
+    scope?: {
+      userId: string;
+      organizationId: string;
+      platformAdmin?: boolean;
+      impersonatedBy?: string;
+    } | null;
   },
 ): void {
   event.user_id = caller.scope?.userId ?? caller.session?.user.id ?? event.user_id;
   event.organization_id = caller.scope?.organizationId ?? event.organization_id;
   const impersonatedBy = caller.scope?.impersonatedBy ?? caller.session?.session.impersonatedBy;
-  if (impersonatedBy) event.impersonated_by = impersonatedBy;
+  if (impersonatedBy) {
+    event.impersonated_by = impersonatedBy;
+    return;
+  }
+  const headers = requestHeaders.get(event);
+  if (headers && event.user_id) {
+    noteCaller(
+      { userId: event.user_id, platformAdmin: caller.scope?.platformAdmin === true },
+      headers,
+    );
+  }
 }
 
 const appOrigins = new Set(authEnv.trustedOrigins);
