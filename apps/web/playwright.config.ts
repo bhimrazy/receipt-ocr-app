@@ -13,7 +13,12 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  reporter: [
+    ["list"],
+    ...(process.env.CI ? [["html", { open: "never" }] as const] : []),
+    // Picks the tests of `--shard`, so it must stay in every configuration that shards.
+    ["./e2e/shard-reporter.ts"],
+  ],
   use: {
     baseURL,
     trace: "retain-on-failure",
