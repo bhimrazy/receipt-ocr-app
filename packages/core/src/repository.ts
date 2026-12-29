@@ -1165,7 +1165,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
             ownUnlessManager(scope),
           );
           const newest = sql`order by ${receipts.createdAt} desc, ${receipts.id} desc limit 1`;
-          // Both walk `(organization_id, created_at)`; coalesce runs the second only when the first finds none.
+          // coalesce runs the second only when the first finds none.
           const found = await db.execute<{ id: string | null }>(
             sql`select coalesce(
               (select ${receipts.id} from ${receipts} where ${waiting}
