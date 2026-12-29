@@ -228,6 +228,11 @@ describe.skipIf(!enabled)("possible duplicates and the recheck job", () => {
     );
     expect(await next(newest, member)).toBe(oldest);
 
+    // The current receipt was deleted meanwhile: its place is lost, so from the top.
+    const gone = await receipt(f, { ...flagged, total: 10 });
+    await db((d) => d.delete(receipts).where(eq(receipts.id, gone)));
+    expect(await next(gone)).toBe(middle);
+
     await repo((r) => r.setReviewed(middle, f, true));
     await repo((r) => r.setReviewed(oldest, f, true));
     expect(await next(oldest)).toBeNull();

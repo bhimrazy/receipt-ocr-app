@@ -57,7 +57,7 @@ describe("totalsMismatch", () => {
     // 1000 - 100 discount + 10% service charge 90 + 13% VAT 128.70 = 1118.70
     const bill = { subtotal: "1000.00", discount: "100.00", serviceCharge: "90.00", tax: "128.70" };
     expect(totalsMismatch(fields({ ...bill, total: "1118.70" }))).toBe(null);
-    expect(totalsMismatch(fields({ ...bill, serviceCharge: null, total: "1118.70" }))).toBe(1028.7);
+    expect(totalsMismatch(fields({ ...bill, serviceCharge: null, total: "1018.70" }))).toBe(1028.7);
   });
 
   it("doesn't take a discount off twice when a discount line is already in the items", () => {
@@ -96,10 +96,10 @@ describe("totalsGap", () => {
         discount: "100.00",
         serviceCharge: "90.00",
         tax: "128.70",
-        total: "1200.55",
+        total: "1110.55",
       }),
     );
-    expect(gap).toMatchObject({ sum: 1118.7, total: 1200.55, unpricedItems: 0 });
+    expect(gap).toMatchObject({ sum: 1118.7, total: 1110.55, unpricedItems: 0 });
     expect(added(gap)).toEqual([
       ["subtotal", 1000],
       ["discount", -100],
@@ -114,14 +114,43 @@ describe("totalsGap", () => {
     ]);
   });
 
+  it("compares with the closest sum the total could be, not the one that adds everything", () => {
+    // Prices that include the tax: the total is above the lines, not 105.04 below lines plus tax.
+    const inclusive = { lines: ["1000.00"], tax: "115.04" };
+    const above = totalsGap(fields({ ...inclusive, total: "1010.00" }));
+    expect(added(above)).toEqual([["items", 1000]]);
+    expect(above).toMatchObject({ sum: 1000, total: 1010 });
+    // Two sums that disagree: the closest one wins, whichever it came from.
+    const lines = totalsGap(fields({ lines: ["30.00"], subtotal: "20.00", total: "31.50" }));
+    expect(added(lines)).toEqual([["items", 30]]);
+    // As close to both: the fuller one.
+    expect(added(totalsGap(fields({ lines: ["10.00"], tax: "2.00", total: "11.00" })))).toEqual([
+      ["items", 10],
+      ["tax", 2],
+    ]);
+  });
+
+  it("gives a direction only when every sum is on the same side of the total", () => {
+    const inclusive = { lines: ["1000.00"], tax: "115.04" };
+    const direction = (total: string) => totalsGap(fields({ ...inclusive, total }))?.direction;
+    expect(direction("990.00")).toBe("lower");
+    // Higher than prices that include tax, lower than prices that don't.
+    expect(direction("1080.00")).toBeNull();
+    expect(direction("1200.00")).toBe("higher");
+  });
+
   it("counts lines without a price, and has no base when none has one", () => {
     const lines = ["10.00", null] as unknown as string[];
     expect(totalsGap(fields({ lines, total: "12.50" }))).toMatchObject({
       sum: 10,
       unpricedItems: 1,
     });
-    // The subtotal covers them.
-    expect(totalsGap(fields({ lines, subtotal: "11.00", total: "12.50" }))?.unpricedItems).toBe(0);
+    // The subtotal covers them, even when the lines that have a price come closer.
+    expect(totalsGap(fields({ lines, subtotal: "15.00", total: "10.50" }))).toMatchObject({
+      sum: 15,
+      direction: "lower",
+      unpricedItems: 0,
+    });
     const none = totalsGap(
       fields({ lines: [null] as unknown as string[], tax: "1.00", total: "12.50" }),
     );
@@ -151,6 +180,7 @@ describe("totalsGap", () => {
               const sum = gap.parts.reduce((all, part) => all + Math.round(part.amount * 100), 0);
               expect(sum).toBe(Math.round(gap.sum * 100));
               expect(gap.sum).not.toBe(gap.total);
+              if (gap.direction) expect(gap.total > gap.sum).toBe(gap.direction === "higher");
             }
     expect(gaps).toBeGreaterThan(100);
   });
