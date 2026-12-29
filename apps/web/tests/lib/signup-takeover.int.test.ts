@@ -390,24 +390,62 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     expect(await signInStatus(email, ownerPassword)).toBe(200);
   });
 
-  it("answers a repeat sign-up like a new one: same status, body shape and headers", async () => {
-    const email = `${tag}-same-answer@example.com`;
-    const first = await signUp(email, ownerPassword, "A");
-    const again = await signUp(email, ownerPassword, "A");
-    expect(again.res.status).toBe(first.res.status);
-    const shape = async (res: Response) => {
-      const body = (await res.clone().json()) as { token: unknown; user: Record<string, unknown> };
-      return { token: body.token, keys: Object.keys(body.user).sort() };
+  it("answers a repeat sign-up like a new one: same status, headers and body values", async () => {
+    const confirmed = `${tag}-same-confirmed@example.com`;
+    const owner = await signUp(confirmed, ownerPassword);
+    await open(linkFor(confirmed), owner.jar);
+    expect((await row(confirmed))?.emailVerified).toBe(true);
+    const waiting = `${tag}-same-waiting@example.com`;
+    await signUp(waiting, ownerPassword);
+
+    /** The whole answer as text, so field order counts, without what differs between any two. */
+    const answer = async (email: string, input: object) => {
+      const res = await post("/sign-up/email", {
+        email,
+        password: ownerPassword,
+        callbackURL: "/sign-in",
+        ...input,
+      });
+      const body = (await res.json()) as { user: Record<string, unknown> };
+      const { id, createdAt, updatedAt, name } = body.user;
+      expect(id).toMatch(/^[A-Za-z0-9]{32}$/);
+      for (const at of [createdAt, updatedAt]) {
+        expect(new Date(at as string).toISOString()).toBe(at);
+      }
+      expect(body.user.email).toBe(email);
+      const same = {
+        id: "",
+        email: "",
+        createdAt: "",
+        updatedAt: "",
+        // An empty name falls back to the start of the address.
+        name: name === email.split("@")[0] ? "from the address" : name,
+      };
+      return {
+        status: res.status,
+        body: JSON.stringify({ ...body, user: { ...body.user, ...same } }),
+        headers: [...res.headers.keys()].sort(),
+        cookies: res.headers.getSetCookie().map((c) => c.replace(/=[^;]*/, "")),
+      };
     };
-    expect(await shape(again.res)).toEqual(await shape(first.res));
-    const names = (res: Response) => [...res.headers.keys()].sort();
-    expect(names(again.res)).toEqual(names(first.res));
-    const cookieNames = (res: Response) =>
-      res.headers
-        .getSetCookie()
-        .map((c) => c.split("=")[0])
-        .sort();
-    expect(cookieNames(again.res)).toEqual(cookieNames(first.res));
+    const inputs = [
+      { name: "Alice" },
+      { name: "Alice " },
+      { name: `  ${"long name ".repeat(40)}` },
+      { name: "" },
+      { name: "Al\ud800ice" },
+      { name: "Alice", image: "https://images.example.com/a.png" },
+      { name: "Alice", image: "a\u0000b" },
+      { name: "Alice", callbackURL: "/sign-in?redirect=\ud800" },
+    ];
+    for (const [i, input] of inputs.entries()) {
+      const label = JSON.stringify(input).slice(0, 60);
+      const fresh = await answer(`${tag}-same-new-${i}@example.com`, input);
+      expect(fresh.status, label).toBe(200);
+      for (const email of [waiting, confirmed]) {
+        expect(await answer(email, input), label).toEqual(fresh);
+      }
+    }
   });
 
   it("emails a confirmed address that it already has an account, and changes nothing", async () => {

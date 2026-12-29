@@ -104,7 +104,8 @@ sequenceDiagram
   (`refuseVerifyEmailSignInWithFactor` in [`lib/auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts),
   from `session.create.before`): the address is still confirmed, and the link lands on
   `/sign-in?verified=1`, where the factor is asked for.
-- **A repeat sign-up** looks the same as a new one. An unconfirmed address gets a fresh confirmation link; a confirmed
+- **A repeat sign-up** gets the same answer as a new one, values included (`customSyntheticUser` and
+  `emailSignUpFields`). An unconfirmed address gets a fresh confirmation link; a confirmed
   one gets "you already have an account" with a link to `/sign-in` (only an invitation is kept as the return page),
   under its own per-address cap (`account-exists` in [`email-limits.ts`](../../../apps/web/lib/email-limits.ts)).
 - **A password reset** on an unconfirmed account confirms it through the same `takeOverUnverified`, since the reset

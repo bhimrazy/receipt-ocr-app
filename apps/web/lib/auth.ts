@@ -84,7 +84,7 @@ import {
   refuseVerifyEmailSignInWithFactor,
   verificationGate,
 } from "./auth-verify-email";
-import { nameOnCreate, nameOnUpdate } from "./display-name";
+import { emailSignUpFields, nameOnCreate, nameOnUpdate } from "./display-name";
 import { ADMIN_ROLES } from "./step-up-paths";
 import {
   assertCanCreateWorkspace,
@@ -473,6 +473,14 @@ export const auth = betterAuth({
       }
       await notifyPasswordChanged(user, "reset");
     },
+    // The body of a repeat sign-up's answer, with what our create hook and the admin plugin set.
+    customSyntheticUser: ({ coreFields, additionalFields, id }) => ({
+      ...coreFields,
+      ...emailSignUpFields(coreFields),
+      role: "user",
+      ...additionalFields,
+      id,
+    }),
     // Better Auth answers a repeat sign-up like a new one and sends nothing; the inbox gets the
     // link again (unconfirmed) or a note that the account exists (confirmed), under the hourly caps.
     onExistingUserSignUp: async ({ user }, request) => {
@@ -758,7 +766,8 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (user) => nameOnCreate(user),
+        before: async (user, ctx) =>
+          ctx?.path === "/sign-up/email" ? { data: emailSignUpFields(user) } : nameOnCreate(user),
         after: async (user, ctx) => {
           // Personal workspace + owner membership, in one transaction.
           await runtime.runPromise(ensurePersonalWorkspace(user));
