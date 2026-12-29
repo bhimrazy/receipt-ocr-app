@@ -142,7 +142,7 @@ const logEntry = (outcome: string, errorKind: string | null) =>
     'ms', (extract(epoch from now() - j.started_at) * 1000)::bigint)`;
 
 /** A pause (null `until`) or cooldown row that is in force now. */
-const inForce = sql`(c.paused or c.until is not null) and (c.until is null or c.until > now())`;
+export const inForce = sql`(c.paused or c.until is not null) and (c.until is null or c.until > now())`;
 
 async function rows(db: Queryable, query: SQL): Promise<Job[]> {
   return (await db.execute<RawJob>(query).then((r) => r.rows)).map(toJob);

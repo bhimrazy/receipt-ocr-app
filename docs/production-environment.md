@@ -547,12 +547,13 @@ PostHog once there are users to learn from.
 4. Alerts and quota protection: see [9e](#9e-provider-privacy-and-alert-settings).
 5. Check: `curl -s https://<host>/api/health` shows the commit; issues carry the same 7-character release.
 
-What is sent: server 5xx and defects (from `failureResponse` and `onRequestError`), uncaught exceptions, unhandled
+What is sent: server 5xx and defects (from `failureResponse` and `onRequestError`), every error-level log event (one
+issue per event name and the action or check that failed, at most one event each every 6 hours in each process), uncaught exceptions, unhandled
 rejections, dead jobs, and browser errors outside or inside error boundaries. Errors only: no tracing, Replay,
 Feedback or Logs. Each event is rebuilt from an allowlist (see [observability](architecture/flows/observability.md#sentry)).
 
 Source maps (security plan M11): `production.yml` builds with `UPLOAD_SOURCE_MAPS=1`, which makes Next emit browser
-and server maps. A separate step then runs the pinned `sentry-cli` (`.github/vercel-cli`) on the files that deploy:
+and server maps. A separate step then runs the pinned `sentry-cli` (`tools/deploy-cli`) on the files that deploy:
 the browser bundles in `.vercel/output/static/_next` (not `public/`: `sw.js` must not change), and the server files, which `vercel build` doesn't copy (each function's
 `.vc-config.json` points at them in `apps/web/.next/server` through `filePathMap`, and `vercel deploy` reads them
 from there). Only bundles with a map on disk (by `sourceMappingURL`, else `<name>.map`) are passed, and the step refuses any `*-manifest.*` file
@@ -626,9 +627,11 @@ Set once per provider; recheck after creating a new project. Why each one, and t
       **User Settings → Notifications → Spike Protection** on. It needs a month of baseline.
 - [ ] **Sentry → Alerts → Create Alert → Issues:** "A new issue is created" OR "The issue changes state from
       resolved to unresolved", filter `environment` = `production`, email, every 30 minutes. Delete the default
-      every-new-issue rule.
+      every-new-issue rule. This one rule covers every error-level log event (`backup.overdue`, `email.send_failed`...).
+      Resolve an issue once it is fixed: only a resolved issue emails again when it comes back.
 - [ ] **Sentry → Projects → receipt-ocr → Client Keys (DSN) → Configure:** Allowed Domains as above; **Rate limits**
-      30 per minute if the field is editable on the free plan.
+      30 per minute if the field is editable on the free plan. With spike protection, this is the real cap on the
+      monthly quota: the app limits repeats per server instance only.
 - [ ] **Axiom → Monitors → New → Threshold**, notifier Email (the free plan's 3; confirm the attribute path from
       one event in **Stream** first): server errors (`severity_text == "error"`, not `job.attempt`, ≥ 3 in 10 min,
       every 5 min); scans retrying (`job.attempt` with `queue.outcome` `retry` or `lost`, ≥ 5 in 15 min); OCR
@@ -642,7 +645,8 @@ Set once per provider; recheck after creating a new project. Why each one, and t
       → `receipt_scanned` → `csv_exported` (7-day window, breakdown by `method`), weekly active uploaders, 8-week
       `receipt_uploaded` retention, `plan_limit_hit` by `plan`. **⋯ → Subscribe**, weekly, Monday morning.
 - [ ] **Uptime:** a free external check (UptimeRobot, Better Stack or similar) on `GET /api/health/ready` every
-      5 minutes, email after 2 failures. Healthy answers aren't logged, so the pinger costs no log volume.
+      5 minutes, alert on any status other than 200, email after 2 failures. It covers the database, storage and the
+      queue drain (`"queue":"down"` once due jobs have waited 17 minutes with no drain). Healthy answers aren't logged, so the pinger costs no log volume.
 
 ---
 
@@ -837,8 +841,9 @@ Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids
 ## 11. Database backups
 
 **Unlocks:** a daily encrypted copy of the database in its own bucket, checked by a restore every time, and the
-**Admin → Settings → Database backups** page. Off until every step below is done. How it works:
-[backups](architecture/flows/backups.md). Do it after the `0014_backup_runs` migration has run on the database.
+**Admin → Settings → Database backups** page. Off until every step below is done; until step 4 the nightly
+**Database Backup** run fails, because no copy exists. How it works: [backups](architecture/flows/backups.md). Do it after the
+`0014_backup_runs` migration has run on the database.
 
 <details>
 <summary><b>1. The bucket</b> (Cloudflare R2)</summary>
@@ -880,7 +885,7 @@ Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids
 <details>
 <summary><b>4. GitHub</b> (Settings → Environments → New environment `db-backup`)</summary>
 
-1. **Deployment branches and tags:** selected branches, `main` only.
+1. **Deployment branches and tags:** selected branches, `main` only. Do this before adding any secret.
 2. **Environment secrets:** `BACKUP_DATABASE_URL` (step 3), `BACKUP_S3_ENDPOINT`
    (`https://<account-id>.r2.cloudflarestorage.com`), `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`
    (the `backup-runner` token).

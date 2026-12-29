@@ -11,8 +11,8 @@
  *   BACKUP_RUN_ID                  the requested run to claim (Back up now); optional
  *   BACKUP_RUNNER_URL              this CI run's page, stored on the run; optional
  *
- * A scheduled run with no database configured exits 0, so the daily workflow stays green until
- * the owner sets backups up.
+ * A run with no database configured fails, scheduled or not: a green run must mean a copy was made
+ * or an admin turned the schedule off.
  */
 import { createDb, type DbClient } from "@receipt-ocr/db";
 import { Cause, Effect, Exit } from "effect";
@@ -50,7 +50,9 @@ export function poolUrl(url: string, sslCa: string | undefined) {
 
 function fail(message: string): never {
   // Messages here are ours, never a driver's: CI logs of this repository are public.
-  process.stderr.write(`backup: ${message}\n`);
+  // The annotation puts the line on the run's summary page, not only in its log.
+  const prefix = process.env.GITHUB_ACTIONS === "true" ? "::error::" : "";
+  process.stderr.write(`${prefix}backup: ${message}\n`);
   process.exit(1);
 }
 
@@ -67,11 +69,9 @@ async function main() {
   const trigger = env("BACKUP_TRIGGER") === "schedule" ? "schedule" : "manual";
   const databaseUrl = env("BACKUP_DATABASE_URL");
   if (!databaseUrl) {
-    if (trigger === "schedule") {
-      process.stdout.write("backup: not set up (no BACKUP_DATABASE_URL), nothing to do.\n");
-      return;
-    }
-    fail("BACKUP_DATABASE_URL is not set.");
+    fail(
+      "no backup exists for this run, because backups are not set up (BACKUP_DATABASE_URL is not set). Set-up steps: docs/production-environment.md, section 11.",
+    );
   }
   const requestedRunId = env("BACKUP_RUN_ID") ?? null;
   if (requestedRunId && !isUuidV4(requestedRunId)) fail("BACKUP_RUN_ID is not a run id.");

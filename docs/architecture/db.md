@@ -65,7 +65,8 @@ from `bun run db:generate`.
 `bun run db:migrate` ([`packages/db/src/migrate.ts`](../../packages/db/src/migrate.ts), drizzle-orm's migrator) records
 applied files in `drizzle.__drizzle_migrations`, so rerunning it only applies new ones. A file runs when its journal
 `when` is newer than the newest recorded one; the stored hash is never compared, so an unapplied file can still be
-edited, but one already applied anywhere must not be. On failure it prints the Postgres code, the failing statement's
+edited, but one already applied anywhere must not be. A file merged with an older `when` is skipped, so a unit test
+requires `when` to increase down the journal, and `migrate.ts` fails when an entry isn't recorded after a run. On failure it prints the Postgres code, the failing statement's
 first line and the object names, and the message only for error classes that quote neither row values nor the
 connection's user; never the URL (the workflow's log is public).
 It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
@@ -129,7 +130,9 @@ It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
     in a migration: on a self-hosted setup migrations may run as a different role than the app. New sessions pick it
     up; behind Supavisor, its backends recycle within minutes.
 
-  - Check: `select rolconfig from pg_roles where rolname = 'postgres'`.
+  - Check: `select rolconfig from pg_roles where rolname = 'postgres'`. The app checks too: its readiness probe logs
+    `db.timeouts_missing` once per process when either is `0` for the role it connects as
+    (deployed environments only).
   - Undo:
 
     ```sql

@@ -83,6 +83,7 @@ vi.mock("@/lib/log", () => ({
 }));
 
 const { POST } = await import("@/app/api/contact/route");
+const { setErrorReporter } = await import("@/lib/telemetry/errors");
 
 const post = (body: unknown) =>
   POST(new Request("http://localhost/api/contact", { method: "POST", body: JSON.stringify(body) }));
@@ -221,7 +222,11 @@ describe("POST /api/contact", () => {
 
   it("asks for a retry when the message can't be stored", async () => {
     store.fail = true;
+    const reported = vi.fn();
+    setErrorReporter(reported);
     const res = await post(valid);
+    setErrorReporter(undefined);
+    expect(reported).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(503);
     expect((await res.json()).error).toMatch(/couldn't save/);
     expect(enqueued).toEqual([]);
