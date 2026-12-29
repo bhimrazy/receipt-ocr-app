@@ -58,6 +58,8 @@ const EARLIEST = "2000-01-01";
 const OLD_AFTER_YEARS = 3;
 /** Disagreeing readings at most this many days apart keep the bill's calendar. */
 const MAX_DAY_SHIFT = 31;
+/** Characters of a printed date that are read, so no input makes the regular expressions slow. */
+const MAX_TEXT = 64;
 
 type Calendar = "ad" | "bs";
 /** Which part of an all-digit AD date comes first; `ymd` with a two-digit year is `26.12.05`. */
@@ -143,6 +145,8 @@ const MONTH_FIRST = new RegExp(
   `(?<!\\p{L})${MONTH}${GAP}(\\d{1,2})(?:st|nd|rd|th)?[^\\p{L}\\d]+(\\d{4}|\\d{2})(?!\\d)`,
   "u",
 );
+/** An all-digit date in any order. */
+const ALL_DIGIT = /(?<!\d)(\d{1,4})\s*[/\-.\s]\s*(\d{1,2})\s*[/\-.\s]\s*(\d{1,4})(?!\d)/;
 /** Three numbers with one separator: a whole date without a month name, or a time (`14.30.15`). */
 const THREE_NUMBERS = /(?<!\d)\d{1,4}(\s*[/\-.]\s*|\s+)\d{1,2}\1\d{1,4}(?!\d)/;
 
@@ -244,45 +248,57 @@ const valid = (readings: (Reading | null)[]) => readings.filter((r): r is Readin
 
 /**
  * The AD readings of a date with a month name in it, or null when no name stands where the month belongs: beside the
- * day and the year, with nothing else between. Empty when the text is not clear enough to read without the model.
+ * day and the year, with nothing else between. Empty when the text is not clear enough to read without the model,
+ * as for a range or a list of days: `Nov 20-25, 2026`.
  */
 function namedAdReadings(text: string, { bounds, currency }: Context): Reading[] | null {
+  const names = words(text).filter((word) => AD_MONTHS.has(word));
+  if (names.length === 0) return null;
   const found = MONTH_BETWEEN.exec(text);
   // A one-digit number on each side holds no year: `Mar 1 - Apr 5 2026`.
   const between = found && found[1]!.length + found[3]!.length > 2 ? found : null;
   const monthFirst = MONTH_FIRST.exec(text);
   const shape = between ?? monthFirst;
-  if (!shape) return null;
 
-  const digits = THREE_NUMBERS.exec(text);
-  if (digits) {
-    const whole = /\d{4}/.test(digits[0]);
-    // The word only labels an all-digit date: `mar. 05/12/2026` (a Tuesday), `Check out 12 05 2026`.
-    if (!between && digits.index < shape.index + shape[0].length)
-      return whole || /[/\-.]/.test(digits[0]) ? null : [];
-    // Two dates, unless the year is already read and this is a time.
-    if (whole || shape[3]!.length < 4) return [];
+  const three = THREE_NUMBERS.exec(text);
+  if (!shape && !three) return ALL_DIGIT.test(text) ? [] : null;
+  if (three) {
+    const whole = /\d{4}/.test(three[0]);
+    const spaced = !/[/\-.]/.test(three[0]);
+    // `mar. 05/12/2026` is a Tuesday and `Check out 12 05 2026` a label. `Mar 5 13 2026` could be a range in March.
+    if (!shape || (!between && three.index < shape.index + shape[0].length))
+      return names.every((name) => LABEL_WORDS.has(name) || (name === "mar" && !spaced)) &&
+        (whole || !spaced)
+        ? null
+        : [];
+    if (whole) return [];
   }
 
-  const names = words(text).filter((word) => AD_MONTHS.has(word));
   // `mar. 5 mai 2026` is a Tuesday (martes, mardi, martedi) in May.
   if (between && /(?<!\p{L})mar[^\p{L}\d]*$/u.test(text.slice(0, between.index))) names.shift();
   if (new Set(names.map((name) => AD_MONTHS.get(name))).size > 1) return [];
 
-  const read = (first: string, name: string, last: string) => {
+  const shapes: [match: RegExpExecArray, first: string, name: string, last: string][] = [];
+  if (between) shapes.push([between, between[1]!, between[2]!, between[3]!]);
+  if (monthFirst && !LABEL_WORDS.has(monthFirst[1]!))
+    shapes.push([monthFirst, monthFirst[2]!, monthFirst[1]!, monthFirst[3]!]);
+
+  const readings: Reading[] = [];
+  for (const [match, first, name, last] of shapes) {
     const [yearToken, day] = first.length === 4 ? [first, last] : [last, first];
     const year = printedYear(yearToken, currency);
-    const month = AD_MONTHS.get(name)!;
-    if (year === null) return null;
-    const shortYear = yearToken.length < 4 ? [Number(first), Number(last)] : undefined;
-    return adReading(year, month, Number(day), bounds, { shortYear });
-  };
-  const readings = valid([
-    between && read(between[1]!, between[2]!, between[3]!),
-    monthFirst && !LABEL_WORDS.has(monthFirst[1]!)
-      ? read(monthFirst[2]!, monthFirst[1]!, monthFirst[3]!)
-      : null,
-  ]);
+    if (year === null) continue;
+    const short = yearToken.length < 4;
+    const before = text.slice(0, match.index).match(/\d+/g) ?? [];
+    // Beside any other number, a two-digit year may be a second day or a time.
+    if (short && (before.length > 0 || /\d/.test(text.slice(match.index + match[0].length))))
+      return [];
+    // `20-25 Nov 2026`: the day read may be the last of a range.
+    if (before.some((n) => Number(n) >= 1 && Number(n) <= 31)) return [];
+    const shortYear = short ? [Number(first), Number(last)] : undefined;
+    const reading = adReading(year, AD_MONTHS.get(name)!, Number(day), bounds, { shortYear });
+    if (reading) readings.push(reading);
+  }
   // `1 Dec 25 2026` reads both ways.
   return new Set(readings.map((r) => r.iso)).size > 1 ? [] : readings;
 }
@@ -292,8 +308,10 @@ function namedAdReadings(text: string, { bounds, currency }: Context): Reading[]
  * the upload year) and a BS year (2056 on) can't overlap. Year-first is YMD; year-last is DMY or MDY in AD and DMY
  * in BS (no BS receipt we have prints MDY). A month name settles its calendar and the order.
  */
-function parsePrinted(text: string, label: string | null | undefined, context: Context): Parsed {
+function parsePrinted(full: string, label: string | null | undefined, context: Context): Parsed {
   const { bounds, currency, model } = context;
+  // A cut number is dropped, so it is never read as a year.
+  const text = full.length > MAX_TEXT ? full.slice(0, MAX_TEXT).replace(/\p{N}+$/u, "") : full;
   // Times (10:30, 10:30:15 pm, 14h30) go first, so their digits are never read as a day or a year.
   const normalised = normalise(text)
     .replace(/\d{1,2}[:h]\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?/g, " ")
@@ -323,7 +341,7 @@ function parsePrinted(text: string, label: string | null | undefined, context: C
     );
     const match =
       eastAsian ??
-      /(?<!\d)(\d{1,4})\s*[/\-.\s]\s*(\d{1,2})\s*[/\-.\s]\s*(\d{1,4})(?!\d)/.exec(normalised) ??
+      ALL_DIGIT.exec(normalised) ??
       /(?<!\d)(20[0-4]\d)(\d{2})(\d{2})(?!\d)/.exec(normalised);
     if (match) {
       const [a, b, c] = [match[1]!, match[2]!, match[3]!];

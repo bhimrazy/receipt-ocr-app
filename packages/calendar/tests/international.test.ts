@@ -36,7 +36,7 @@ const READ: [text: string, currency: string, day: string][] = [
   ["05 Des 2026", "IDR", "2026-12-05"],
   ["mar 15 dic 2026 14.30", "EUR", "2026-12-15"],
   ["2026 Dec 05", "USD", "2026-12-05"],
-  ["Bill 12 5 Dec 2026", "USD", "2026-12-05"],
+  ["Table 102 5 Dec 2026", "USD", "2026-12-05"],
   ["05 Dec 2026 14.30.15", "GBP", "2026-12-05"],
   // East Asian and compact forms.
   ["2026年12月5日", "JPY", "2026-12-05"],
@@ -59,7 +59,6 @@ const READ: [text: string, currency: string, day: string][] = [
   ["05-12-2026", "INR", "2026-12-05"],
   ["05.12.26", "EUR", "2026-12-05"],
   ["mar 05/05/26", "MXN", "2026-05-05"],
-  ["mar 05 12 2026", "EUR", "2026-12-05"],
   ["Check out 12 05 2026", "USD", "2026-12-05"],
   // Thai Buddhist years.
   ["14/09/2569", "THB", "2026-09-14"],
@@ -86,9 +85,23 @@ const FLAGGED: [text: string, currency: string | null, day: string][] = [
   ["Mag. 12 Nov 2026", "EUR", "2026-11-12"],
   ["Out 05 grudnia 2026", "PLN", "2026-12-05"],
   ["1 Dec 25 2026", "USD", "2026-12-25"],
+  ["Bill 12 5 Dec 2026", "USD", "2026-12-05"],
+  ["Dec 5 24.00", "USD", "2026-12-05"],
+  // Ranges and lists: the second day is not a year, and the first day is for the model to say.
+  ["Nov 20-25, 2026", "USD", "2026-11-20"],
+  ["Nov 20 - 25, 2026", "USD", "2026-11-20"],
+  ["Nov 20-24 2026", "USD", "2026-11-20"],
+  ["Nov 5-6 2026", "USD", "2026-11-05"],
+  ["Nov 20-25, 26", "USD", "2026-11-20"],
+  ["20 Nov - 25 Nov 2026", "GBP", "2026-11-20"],
+  ["20-25 Nov 2026", "GBP", "2026-11-20"],
+  ["Nov 24, 25 & 26 2026", "USD", "2026-11-24"],
   ["Mar 1 - Apr 5 2026", "USD", "2026-04-05"],
   ["28 Nov 2026 - 2 Dec 2026", "GBP", "2026-11-28"],
-  ["mar 05 12 2026", null, "2026-12-05"],
+  // `mar` is March or a Tuesday.
+  ["mar 05 12 2026", "EUR", "2026-12-05"],
+  ["Mar 5 13 2026", "USD", "2026-03-05"],
+  ["Mar 5-6 2026", "USD", "2026-03-05"],
   // No normal order: unknown currency, mixed conventions, or a year-first country printing the year last.
   ["12/05/2026", null, "2026-12-05"],
   ["12/05/2026", "CAD", "2026-12-05"],
@@ -169,6 +182,38 @@ describe("international dates", () => {
               wrong.push(`${text} ${currency} ${date}`);
           }
     expect(wrong).toEqual([]);
+  });
+
+  it("never reads the second day of a range or a list as a year or as the date", () => {
+    const wrong: string[] = [];
+    for (let first = 1; first <= 30; first++)
+      for (let second = first + 1; second <= 31; second++)
+        for (const text of [
+          `Oct ${first}-${second}, 2026`,
+          `Oct ${first} - ${second} 2026`,
+          `Oct ${first} - Oct ${second}, 2026`,
+          `Oct ${first}, ${second} & 31 2026`,
+          `${first}-${second} Oct 2026`,
+          `${first} Oct - ${second} Oct 2026`,
+          `${first}, ${second} & 31 Oct 26`,
+        ])
+          for (const currency of ["USD", "GBP"])
+            for (const modelReading of [`2026-10-${String(first).padStart(2, "0")}`, null]) {
+              const { date, reasons } = resolve(text, { currency, modelReading });
+              const right = date === `2026-10-${String(first).padStart(2, "0")}`;
+              if (!right && (modelReading || reasons.length === 0)) wrong.push(`${text} ${date}`);
+            }
+    expect(wrong).toEqual([]);
+  });
+
+  it("reads only the start of a long text", () => {
+    const long = `5 Dec 2026${" ".repeat(60)}7 Jan 2025`;
+    expect(resolve(long, { currency: "GBP" })).toMatchObject({ date: "2026-12-05", reasons: [] });
+    // Cut inside its year, a date is not read as an older one.
+    expect(resolve(`${" ".repeat(55)}5 Dec 2026`, { currency: "GBP" }).date).toBeNull();
+    const started = performance.now();
+    resolve(`dec${" ".repeat(40_000)}5${" ".repeat(40_000)}`);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 
   it("keeps an old printed date the model's reading shares no day and month with", () => {

@@ -73,12 +73,19 @@ decides.
 - **Month names.** One table holds the AD names and abbreviations in English, French, German, Spanish, Portuguese,
   Italian, Dutch and Indonesian, matched without accents or full stops. No spelling in it means two months, and none
   is a BS month. `jui` (juin or juillet) is left out.
-- **A word is the month only where the month belongs:** beside the day and the year, with nothing else between. Some
-  names are also ordinary words (`Check out 12/05/2026`, `Set 12`), and `mar` is Tuesday in French, Spanish and
-  Italian, so a word beside an all-digit date is a label. The seven in `LABEL_WORDS` don't count in front of the day
-  either (`Out 12 25`). Text that names two different months (`Check Out 5 Dec 2026`), or reads as two dates, gives no
-  printed reading, so the model's reading stands in, flagged. The one exception is `mar` just before a day and
-  another month (`mar. 5 mai 2026`), which is a Tuesday.
+- **A word is the month only where the month belongs:** beside the day and the year, with nothing else between. The
+  seven in `LABEL_WORDS` are also ordinary words (`Check out 12/05/2026`, `Set 12`), so in front of a day or beside an
+  all-digit date they are labels. `mar` is also Tuesday in French, Spanish and Italian: beside an all-digit date with
+  separators (`mar. 05/12/2026`), or just before a day and another month (`mar. 5 mai 2026`), it is a weekday. Any
+  other month name beside an all-digit date, text that names two different months (`Check Out 5 Dec 2026`), and text
+  that reads as two dates give no printed reading, so the model's reading stands in, flagged.
+- **Ranges and lists of days with a month name** (`Nov 20-25, 2026`, `20 Nov - 25 Nov 2026`) also give no printed
+  reading. A two-digit year counts only when the text has no other number, because the number may be a second day or a
+  time (`Dec 5 24.00`), and a day with a possible day before it is not read (`20-25 Nov 2026`). When both ends print
+  the four-digit year, day first, the first date is read.
+- **Known, wrong with no flag:** a label word standing exactly where the month would (`In 5 Out 26` is 5 October), and
+  `Mar 5.13.2026` or `Out 5 13 2026`, which are read as a weekday or a label beside 13 May.
+- **Length.** Only the first 64 characters of a printed date are read.
 - **Other written forms.** `2026年12月5日`, `2026년 12월 5일`, `令和8年12月5日` and `20261205`. The compact form is read
   for AD years only. On a bill in baht, a Thai Buddhist year (`2569`, or `69`) is its AD year.
 - **BS dates** are converted with the table. The calendar is `bikram-sambat` whenever a BS date was printed, even
