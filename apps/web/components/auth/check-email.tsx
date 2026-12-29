@@ -102,7 +102,7 @@ export function CheckEmail({
     redirectTo === DEFAULT_REDIRECT ? "" : `?redirect=${encodeURIComponent(redirectTo)}`;
   // Once a bad link's replacement is on its way, this is the ordinary "check your email".
   const asking = badLink && !resent;
-  const address = <span className="break-all font-medium text-foreground">{email}</span>;
+  const address = <span className="font-medium wrap-anywhere text-foreground">{email}</span>;
   return (
     <FocusHeading>
       <AuthMessage
