@@ -200,7 +200,7 @@ describe.skipIf(!enabled)("possible duplicates and the recheck job", () => {
   });
 
   it("nextToReview goes down the list, then to the top, within what the caller may review", async () => {
-    const f = await createUser("fay");
+    const f = await createUser("flo");
     const flagged = bill({ merchant: null, total: 5 });
     const other = await createUser("gus");
     await receipt(other, flagged);
