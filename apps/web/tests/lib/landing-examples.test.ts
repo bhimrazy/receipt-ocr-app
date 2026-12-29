@@ -1,11 +1,18 @@
+import path from "node:path";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { receiptsToCsv } from "@/lib/csv";
 import { checkedReceipt, heroCsvColumns, heroCsvRows, heroReceipt } from "@/lib/landing-examples";
 import { SAMPLE } from "@/lib/receipt-to-csv/view";
 
 describe("hero example", () => {
-  it("is the sample photo, and its parts add up to the total printed on it", () => {
-    expect(heroReceipt.photo.src).toBe(SAMPLE.src);
+  it("is the sample photo, and its parts add up to the total printed on it", async () => {
+    const pixels = (src: string) =>
+      sharp(path.join(import.meta.dirname, "../../public", src))
+        .removeAlpha()
+        .raw()
+        .toBuffer();
+    expect((await pixels(heroReceipt.photo.src)).equals(await pixels(SAMPLE.src))).toBe(true);
     expect(heroReceipt.lines.map((line) => line.price)).toEqual([
       "$22.00",
       "$29.50",

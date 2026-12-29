@@ -108,7 +108,8 @@ describe.skipIf(!enabled)("possible duplicates and the recheck job", () => {
           await new Promise((resolve) => setTimeout(resolve, 20));
           const { rows } = await tx.execute<{ n: number }>(
             sql`select count(*)::int as n from pg_locks
-                where locktype = 'advisory' and classid = ${LOCK_NAMESPACES.duplicates} and not granted`,
+                where database = (select oid from pg_database where datname = current_database())
+                  and locktype = 'advisory' and classid = ${LOCK_NAMESPACES.duplicates} and not granted`,
           );
           waiting = Number(rows[0]?.n ?? 0);
         }
