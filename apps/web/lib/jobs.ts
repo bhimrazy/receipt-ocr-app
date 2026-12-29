@@ -4,6 +4,7 @@ import {
   JOB_REGISTRY,
   scheduleBackupCheck,
   scheduleMaintenance,
+  scheduleOcrModelCheck,
   scheduleFileSizeBackfill,
   scheduleRecheck,
   tick,
@@ -100,14 +101,15 @@ const DRAIN_CONCURRENCY = 3;
 
 /**
  * One bounded pass over the queue for the cron route; never sleeps for backoff. The cron is the
- * only clock the app has, so it also queues the daily maintenance run and, once per deploy, the
- * review-reasons recheck and the file-size backfill first.
+ * only clock the app has, so it also queues the daily jobs (maintenance, backup check, OCR model
+ * check) and, once per deploy, the review-reasons recheck and the file-size backfill first.
  */
 export const drainQueue = (context: WideEventFields) =>
   Effect.zipRight(
     Effect.all([
       scheduleMaintenance(),
       scheduleBackupCheck(),
+      scheduleOcrModelCheck(),
       scheduleRecheck(),
       scheduleFileSizeBackfill(),
     ]),

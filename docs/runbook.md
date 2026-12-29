@@ -81,6 +81,10 @@ Symptoms: uploads end as failed, `job.attempt` events with `error.type: "OcrErro
 
 Quick check: in **Admin, Settings, Connections** press **Check now**. It says whether the key is accepted and the models are visible, or the key is rejected, rate-limited or unreachable. It does not check billing or credit, so a key that shows Working can still fail for lack of credit; check the provider's usage page.
 
+If scans still work but the owner got "The first OCR model keeps failing", or **Admin, Operations** shows that warning,
+the first model is down and the next one is reading. Fix what the notice names (for `not-configured`: the key, the credit
+balance, model access), then scan a receipt: the warning clears when the first model reads it.
+
 1. Check <https://aistudio.google.com/status> and the Gemini project's quota page.
 2. In **Admin, Settings**, change the OCR model chain to a model that is answering, or put a lighter model first.
    This takes effect on the next upload without a deploy.

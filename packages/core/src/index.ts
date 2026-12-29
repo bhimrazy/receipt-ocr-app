@@ -28,6 +28,7 @@ export * from "./impersonation";
 export * from "./jobs";
 export * from "./newsletter";
 export * from "./ocr";
+export * from "./ocr-health";
 export * from "./pipeline";
 export * from "./quota";
 export * from "./receipt-fields";

@@ -214,7 +214,7 @@ More help: [Domains](https://resend.com/docs/dashboard/domains/introduction),
   support-form messages go; those carry the visitor's address as Reply-To instead. Unset, no Reply-To is sent.
 - If you ever send marketing or newsletters, use a separate subdomain (for example
   `news.receipt-ocr.bhimraj.com.np`) so complaints there cannot hurt transactional deliverability.
-- `SUPPORT_EMAIL` is where support-form messages go, so it must be an inbox you read. Resend only sends mail; to
+- `SUPPORT_EMAIL` is where support-form messages and the "first OCR model keeps failing" notice go, so it must be an inbox you read. Resend only sends mail; to
   receive at that address, set up a mailbox or forwarding (for example Cloudflare Email Routing to your Gmail).
 - On Preview, only send to Resend's test address `delivered@resend.dev`.
 
