@@ -19,20 +19,35 @@ flowchart TD
   cache -- no --> load[SELECT * FROM app_settings]
   load -- "row valid (Zod)" --> value
   load -- "row missing" --> defaults[Code defaults]
-  load -- "row invalid" --> warn["Log settings.invalid_row,<br/>use defaults for that key"]
-  load -- "database error" --> err["Log settings.load_failed,<br/>use all defaults"]
+  load -- "row invalid" --> bad["Log settings.invalid_row (error),<br/>use what the table below says"]
+  load -- "database error" --> err["Log settings.load_failed,<br/>last values read, else defaults"]
   defaults --> value
-  warn --> value
+  bad --> value
   err --> value
 ```
 
 - The cache is `Effect.cachedInvalidateWithTTL(load, "30 seconds")`, one per server process (it lives in the
   `ManagedRuntime`). On Vercel each warm function instance has its own.
-- A failed load is cached like a successful one, so during a database outage the defaults are served for up to 30 s
-  before the next attempt.
+- A failed load is cached like a successful one, so during a database outage the last values this process read (the
+  defaults, if it has read none) are served for up to 30 s before the next attempt.
 - Defaults are never "unlimited". An unknown plan id gets the default plan's limits (`policyFor`).
 - The web app's `getPlanTable()` ([`lib/plan-limits.ts`](../../../apps/web/lib/plan-limits.ts)) wraps the read in a
   3 s timeout and also falls back to the defaults.
+
+### A saved row that can't be read
+
+A release that adds a field without a default, a model taken off the list or a hand-edited row can leave a row that no
+longer parses. Every read then logs `settings.invalid_row` at error level (`kind` is the key, `settings.source` what is
+used instead, `settings.invalid_paths` the fields that failed), and **Admin, Settings** says so above the form, which
+can then be saved unchanged to replace the row. What is used, first that applies:
+
+| Key     | In use                                                                                     | Why                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `plans` | The last limits this process read, else the defaults                                       | The last read ones are the admin's. The defaults are finite; saved and default numbers aren't mixed, as limits depend on each other |
+| `ocr`   | The last chain this process read, else the saved steps that still parse, else the defaults | A step stands alone, so the readable ones are still the admin's choice. A default model the row turns off stays off                 |
+
+A process started by the release that broke the row has read nothing before, so it gets the second choice. Give every
+new field of a stored schema a default; `settings.test.ts` parses rows as saved today.
 
 ## Saving
 

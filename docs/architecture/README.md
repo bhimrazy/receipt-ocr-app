@@ -198,7 +198,7 @@ several of them is in the [security audit](../reviews/2026-11-06-security-audit.
 7. **Missing configuration turns a feature off, not the app.** Each service reads its own config when used, so a
    missing key fails only that feature with `NotConfigured` ([`config.ts`](../../packages/core/src/config.ts)).
 8. **Fail closed on limits.** Unknown plans get the default plan's limits, and an unreadable settings row falls back
-   to code defaults, never to unlimited.
+   to the last value read or the code defaults, never to unlimited.
 
 ## What is planned, not built
 
