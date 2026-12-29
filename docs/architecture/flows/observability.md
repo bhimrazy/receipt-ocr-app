@@ -25,6 +25,7 @@ flowchart LR
   fmt["formatEvent<br/>sample, then allowlist"]
   out[("stdout / stderr<br/>JSON lines")]
   otlp[("OTLP/HTTP endpoint<br/>Axiom by default")]
+  sentry[("Sentry<br/>one issue per event name")]
 
   route -- "runRoute: withWideEvent" --> deep
   runner -- "withWideEvent" --> deep
@@ -38,6 +39,7 @@ flowchart LR
   email --> fmt
   fmt --> out
   fmt -. "only when OTEL_EXPORTER_OTLP_ENDPOINT is set<br/>batched, flushed in after()" .-> otlp
+  fmt -. "error level and dead jobs,<br/>only when SENTRY_DSN is set" .-> sentry
 ```
 
 | Event                              | Unit          | Written by                                                                | Sampled when routine                      |
@@ -128,10 +130,28 @@ Errors only, and only with a valid `SENTRY_DSN` (`parseSentryDsn`; anything else
   integrations: uncaught exceptions, unhandled rejections and what we report. `failureResponse` reports 5xx and
   defects (never expected 4xx, nor an `OcrError` the photo caused: `invalid-output`, `bad-image`, `refused`,
   `unsupported-file`) and `onRequestError` reports render, route and action failures, through
-  [`reportError`](../../../apps/web/lib/telemetry/errors.ts). A dead `job.attempt` becomes a `job_dead:<kind>:<error>`
-  issue. Reported errors are stand-ins: our `errorFields` as type and message plus the original's stack frames,
+  [`reportError`](../../../apps/web/lib/telemetry/errors.ts). Reported errors are stand-ins: our `errorFields` as type and message plus the original's stack frames,
   never its message or cause chain (security plan B1: AI SDK errors carry the receipt). Sending is flushed by the
   same `after()` as OTLP.
+- **Log events** ([`sentry-log-issues.ts`](../../../apps/web/lib/telemetry/sentry-log-issues.ts)): an event sink turns
+  every error-level record into an issue named after its `event`, so one alert rule covers `backup.overdue`,
+  `email.send_failed` and any event added later.
+  - A unit (request, page, job) that is an error only because of `Effect.logError` is named by that notice
+    (`error_notices`), wherever it ran. A dead `job.attempt` is `job_dead:<kind>:<error>`.
+  - Left out: what `reportError` already sent (`request.error`, `route.failure`, requests and pages with an `error`), and
+    `health.ready`, which `health.not_ready` covers. A 5xx a handler answers itself, such as Better Auth's, has no
+    `error` and is sent.
+  - Sent: the record's codes as tags (event, kind, action, error type, kind and code, route, status, request id, names of
+    failed checks), taken after the log allowlist. No user or workspace id.
+  - An event with an `action` or failed `checks` is one issue per action or set of checks
+    (`health.not_ready:queue`), so one failure doesn't hide another. A request's action comes from its URL, so only
+    the auth endpoints we mount count; anything else is `other`.
+  - At most one event per issue every 6 hours, or 5 minutes after a send that failed. An issue needs one event to open;
+    the logs have the counts. The limit is per process, and Vercel runs as many as traffic needs, so the real cap on the
+    free plan's 5,000 events a month is Sentry's own: spike protection and the DSN rate limit
+    ([setup](../../production-environment.md#9e-provider-privacy-and-alert-settings)).
+  - Sentry's own dedupe applies to exceptions only: it would drop a message equal to the last one sent, so an event that
+    came back would never reopen its issue.
 - **Browser** ([`sentry-client.ts`](../../../apps/web/lib/telemetry/sentry-client.ts)): `@sentry/browser`'s bare
   `BrowserClient` with global handlers, dedupe, event filters (Sentry's default ignore list, and `allowUrls` set to
   our own origin so third-party script errors from Turnstile or GA aren't sent) and navigation/fetch breadcrumbs, loaded in its own chunk from
@@ -196,6 +216,20 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
 - **Failures.** A failed send logs `telemetry.export_failed` (`kind: posthog`) on stdout at most once a minute, never
   through the sinks.
 - Not built: browser PostHog (page views, landing funnels) waits on a consent decision; `$ai_generation` events.
+
+## Readiness
+
+`GET /api/health/ready` ([`health.ts`](../../../packages/core/src/health.ts)) is what an outside uptime check watches. It
+answers `ok`, `down` or `not_configured` per check and nothing else, 503 when one is down.
+
+- **Queue** ([`stalled.ts`](../../../packages/core/src/jobs/stalled.ts)): down when work has been due for 17 minutes
+  (`DRAIN_STALLED_AFTER_MS`) **and** no tick drained the queue in that time. The cron calls every 5 minutes, so two calls
+  in a row can be missed (a deploy, a `pg_net` timeout) and the third still arrives in time, with 2 minutes of slack.
+  Time in backoff doesn't count: a retry is due from its `run_at`. An idle queue, a backlog, an owner at the running cap,
+  a paused queue or kind, and jobs waiting through a deploy are all `ok`.
+- **Role timeouts**: the database probe reads `statement_timeout` and `idle_in_transaction_session_timeout` instead of
+  `select 1`. When either is `0` it logs `db.timeouts_missing` once per process, and the check stays `ok`. Local and CI runs (an app on
+  localhost) don't log it.
 
 ## OTLP export
 

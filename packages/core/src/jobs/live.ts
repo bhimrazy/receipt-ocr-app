@@ -17,6 +17,14 @@ const DRAIN_CRON_PERIOD_MS = 5 * 60_000;
 export const STALE_AFTER_MS = 2 * DRAIN_CRON_PERIOD_MS + 2 * 60_000;
 
 /**
+ * How long due work may wait with no drain anywhere before `/api/health/ready` says the drain has
+ * stopped. Two calls in a row can be missed (a deploy, a pg_net timeout) and the third still arrives
+ * in time, with the same slack as above: an uptime alert must not go off for a blip. Backoff doesn't
+ * count, because a retry's wait starts at its `run_at`.
+ */
+export const DRAIN_STALLED_AFTER_MS = 3 * DRAIN_CRON_PERIOD_MS + 2 * 60_000;
+
+/**
  * `job_controls` rows `tick:<kind>` whose `updated_at` is the last time any
  * process ran an unfiltered tick serving that kind.
  */

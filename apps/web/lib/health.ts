@@ -13,7 +13,7 @@ export function commitSha(): string | null {
 const CACHE_MS = 5_000;
 let cached: { at: number; result: Promise<Readiness> } | null = null;
 
-const DOWN: Readiness = { ok: false, checks: { database: "down", storage: "down" } };
+const DOWN: Readiness = { ok: false, checks: { database: "down", storage: "down", queue: "down" } };
 
 export function readiness(now = Date.now()): Promise<Readiness> {
   if (!cached || now - cached.at >= CACHE_MS) {
