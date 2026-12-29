@@ -1,8 +1,5 @@
-import { csvFilename, row } from "../csv-cells";
+import { CSV_BOM, csvFilename, row } from "../csv-cells";
 import { normaliseAmount } from "@receipt-ocr/vision";
-
-/** Excel on Windows reads a UTF-8 file as ANSI without it (`Bäckerei` breaks); other readers skip it. */
-export const CSV_BOM = "﻿";
 
 export const RECEIPT_CSV_HEADERS = [
   "merchant",

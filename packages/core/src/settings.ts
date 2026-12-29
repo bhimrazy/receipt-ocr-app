@@ -16,12 +16,13 @@ import {
   type QuotaScope,
 } from "./plans";
 import { Db } from "./services";
+import { emitEvent } from "./telemetry/logger";
 import { errorFields } from "./telemetry/redact";
 
 /**
  * Runtime settings an admin can change: plan limits and the OCR model chain.
- * Stored as JSON in `app_settings`, validated on write and on read; a missing
- * or invalid row falls back to the code defaults (never to "unlimited").
+ * Stored as JSON in `app_settings`, validated on write and on read. A missing
+ * row means the code defaults; an unreadable one, see `UnreadableSource`.
  */
 
 const count = (max: number) => z.number().int().min(1).max(max);
@@ -141,11 +142,23 @@ export type OcrRouting = { chain: OcrStep[] };
 
 export type SettingKey = "plans" | "ocr";
 
+/**
+ * What a key uses while its saved row can't be read, in order of preference:
+ * - `last_read`: the last value this process read, which an admin chose.
+ * - `readable_steps` (`ocr` only): the saved steps that still parse, since each stands alone. Plan
+ *   limits aren't mixed field by field: saved and default numbers can break the rules between them.
+ * - `defaults`: the code defaults: finite limits, and the default models except any the row turns
+ *   off, even if that leaves none and uploads are refused.
+ */
+export type UnreadableSource = "last_read" | "readable_steps" | "defaults";
+
 export type SettingsSnapshot = {
   plans: PlanTable;
   ocr: OcrRouting;
   /** When each key was last saved, and by whom; absent while it still uses the defaults. */
   saved: Partial<Record<SettingKey, { updatedAt: Date; updatedBy: string | null }>>;
+  /** Keys whose saved row can't be read, and what is used instead. */
+  unreadable: Partial<Record<SettingKey, UnreadableSource>>;
 };
 
 const nonEmpty = (name: string) =>
@@ -198,11 +211,27 @@ const defaultOcrRouting: Effect.Effect<OcrRouting> = Config.string("OCR_PROVIDER
   })),
 );
 
-const parse = <T>(schema: z.ZodType<T>, value: unknown, fallback: T, key: string) => {
-  const result = schema.safeParse(value);
-  if (result.success) return Effect.succeed(result.data);
-  return Effect.logWarning("settings.invalid_row", { kind: key }).pipe(Effect.as(fallback));
-};
+const turnedOff = z.object({ model: z.string(), enabled: z.literal(false) });
+
+/** What a saved chain that doesn't parse still gives: its readable steps, else the defaults without the models it turns off. */
+function recoverChain(
+  value: unknown,
+  defaults: OcrRouting,
+): { source: UnreadableSource; routing: OcrRouting } {
+  const saved = z.object({ chain: z.array(z.unknown()) }).safeParse(value).data?.chain ?? [];
+  const steps = saved.flatMap(
+    (step) => storedOcrRoutingSchema.safeParse({ chain: [step] }).data?.chain ?? [],
+  );
+  const readable = storedOcrRoutingSchema.safeParse({ chain: steps }).data;
+  if (readable?.chain.some((step) => step.enabled)) {
+    return { source: "readable_steps", routing: readable as OcrRouting };
+  }
+  const off = new Set(saved.flatMap((step) => turnedOff.safeParse(step).data?.model ?? []));
+  const chain = defaults.chain.map((step) =>
+    off.has(step.model) ? { ...step, enabled: false } : step,
+  );
+  return { source: "defaults", routing: { chain } };
+}
 
 const firstIssue = (error: z.ZodError) => error.issues[0]?.message ?? "Those values aren't valid.";
 
@@ -233,8 +262,11 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
       const db = yield* Db;
       const { use } = db;
 
+      /** The last value of each key read from a good row (or from there being none). */
+      const lastRead: { plans?: PlanTable; ocr?: OcrRouting } = {};
+
       const load = Effect.gen(function* () {
-        const fallbackOcr = yield* defaultOcrRouting;
+        const defaultOcr = yield* defaultOcrRouting;
         const rows = yield* use((db: DbClient) => db.select().from(appSettings));
         const row = (key: SettingKey) => rows.find((r) => r.key === key);
         const plansRow = row("plans");
@@ -243,26 +275,49 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
         for (const r of [plansRow, ocrRow]) {
           if (r) saved[r.key as SettingKey] = { updatedAt: r.updatedAt, updatedBy: r.updatedBy };
         }
+        const unreadable: SettingsSnapshot["unreadable"] = {};
+        const reject = (key: SettingKey, error: z.ZodError, source: UnreadableSource) => {
+          unreadable[key] = source;
+          // An event of its own: as a notice on whichever request read it, it wouldn't name the key.
+          return emitEvent({
+            event: "settings.invalid_row",
+            unit: "log",
+            level: "error",
+            kind: key,
+            settings: {
+              source,
+              invalid_paths: [...new Set(error.issues.map((issue) => issue.path.join(".")))],
+            },
+          });
+        };
+
+        const plans = storedPlanTableSchema.safeParse(plansRow ? plansRow.value : DEFAULT_PLANS);
+        if (plans.success) lastRead.plans = plans.data;
+        else yield* reject("plans", plans.error, lastRead.plans ? "last_read" : "defaults");
+
+        const ocr = storedOcrRoutingSchema.safeParse(ocrRow ? ocrRow.value : defaultOcr);
+        const recovered = ocr.success ? null : recoverChain(ocrRow?.value, defaultOcr);
+        if (ocr.success) lastRead.ocr = ocr.data as OcrRouting;
+        else yield* reject("ocr", ocr.error, lastRead.ocr ? "last_read" : recovered!.source);
+
         return {
-          plans: plansRow
-            ? yield* parse(storedPlanTableSchema, plansRow.value, DEFAULT_PLANS, "plans")
-            : DEFAULT_PLANS,
-          ocr: ocrRow
-            ? ((yield* parse(
-                storedOcrRoutingSchema,
-                ocrRow.value,
-                fallbackOcr,
-                "ocr",
-              )) as OcrRouting)
-            : fallbackOcr,
+          plans: lastRead.plans ?? DEFAULT_PLANS,
+          ocr: lastRead.ocr ?? recovered?.routing ?? defaultOcr,
           saved,
+          unreadable,
         } satisfies SettingsSnapshot;
       }).pipe(
-        // A database blip must not lift the limits: serve the defaults, briefly.
+        // A database blip must not lift the limits or change the models: keep the last values
+        // read, or the defaults, briefly.
         Effect.catchAll((error) =>
           Effect.logError("settings.load_failed", { error: errorFields(error) }).pipe(
             Effect.zipRight(defaultOcrRouting),
-            Effect.map((ocr) => ({ plans: DEFAULT_PLANS, ocr, saved: {} })),
+            Effect.map((defaultOcr) => ({
+              plans: lastRead.plans ?? DEFAULT_PLANS,
+              ocr: lastRead.ocr ?? defaultOcr,
+              saved: {},
+              unreadable: {},
+            })),
           ),
         ),
       );

@@ -1,6 +1,9 @@
 // CSV quoting and file names with no imports, so a signed-out page can ship them to the browser
 // without pulling in the app's export code. `lib/csv.ts` builds on these.
 
+/** Starts every CSV we hand over: Excel on Windows reads a UTF-8 file as ANSI without it (`Bäckerei` breaks). */
+export const CSV_BOM = "\uFEFF";
+
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
 
 /**

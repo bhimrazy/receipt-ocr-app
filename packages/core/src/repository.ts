@@ -65,6 +65,7 @@ import {
   rowHasOlderCopy,
 } from "./duplicates";
 import { isTimeZone } from "./analytics/time-buckets";
+import { searchAmount } from "./search-amount";
 
 export type ReceiptStatus = Receipt["status"];
 
@@ -162,6 +163,7 @@ export const REVIEW_FILTERS = ["needs-review", "not-reviewed", "reviewed", "dupl
 export type ReviewFilter = (typeof REVIEW_FILTERS)[number];
 
 export type ReceiptFilters = {
+  /** Part of the merchant, file name, bill number or a group's name; or the exact total. */
   q?: string;
   category?: string;
   status?: ReceiptStatus | ReviewFilter;
@@ -336,11 +338,16 @@ function filterWhere(scope: ReceiptScope, filters: ReceiptFilters): SQL | undefi
   const q = filters.q?.trim();
   if (q) {
     const pattern = `%${escapeLike(q)}%`;
+    const total = searchAmount(q);
     // The key match finds every spelling the Spending page groups under one merchant.
     conditions.push(
       or(
         ilike(receipts.merchant, pattern),
         ilike(receipts.fileName, pattern),
+        ilike(receipts.invoiceNumber, pattern),
+        total === null ? undefined : eq(receipts.total, total),
+        // Not correlated, so Postgres reads the matching groups once rather than per receipt.
+        sql`${receipts.id} in (select m.receipt_id from receipt_group_members m join receipt_groups g on g.id = m.group_id where g.organization_id = ${scope.organizationId} and g.name ilike ${pattern})`,
         sql`strpos(${merchantKey(sql`${receipts.merchant}`)}, ${merchantKey(sql`${q}::text`)}) > 0`,
       ),
     );
@@ -606,12 +613,15 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       sort?: ReceiptSort,
     ) => Effect.Effect<string[], DbError>;
     readonly counts: (scope: ReceiptScope) => Effect.Effect<ReceiptCounts, DbError>;
+    /**
+     * The receipts matching `filters`, at most `limit`, without those that hold no data: failed, or
+     * still being scanned. `leftOut` counts them. A status filter, or `includeUnread`, keeps them.
+     */
     readonly exportRows: (
       scope: ReceiptScope,
       filters: ReceiptFilters,
-      limit: number,
-      sort?: ReceiptSort,
-    ) => Effect.Effect<ReceiptExportRow[], DbError>;
+      page: { limit: number; sort?: ReceiptSort; includeUnread?: boolean },
+    ) => Effect.Effect<{ rows: ReceiptExportRow[]; leftOut: number }, DbError>;
     /**
      * Applies user corrections and rechecks only the review reasons the changed fields affect (`editedReasons`),
      * `possible_duplicate` included unless someone dismissed it.
@@ -1028,9 +1038,12 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
           };
         }),
 
-      exportRows: (scope, filters, limit, sort = NEWEST_FIRST) =>
+      exportRows: (scope, filters, { limit, sort = NEWEST_FIRST, includeUnread = false }) =>
         use(async (db) => {
-          const rows = await db
+          const match = filterWhere(scope, filters);
+          // Any status filter already decides whether unread ones are in.
+          const leaveOut = !includeUnread && !filters.status;
+          const exported = db
             .select({
               ...summaryColumns,
               subtotal: receipts.subtotal,
@@ -1049,10 +1062,22 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
               >`array(select g.name from receipt_group_members m join receipt_groups g on g.id = m.group_id where m.receipt_id = receipts.id and g.organization_id = ${scope.organizationId} order by lower(g.name))`,
             })
             .from(receipts)
-            .where(filterWhere(scope, filters))
+            .where(leaveOut ? and(match, eq(receipts.status, "completed")) : match)
             .orderBy(...sortOrder(sort))
             .limit(limit);
-          return rows.map((row) => ({ ...row, ...toSummary(row) }));
+          const [rows, unread] = await Promise.all([
+            exported,
+            leaveOut
+              ? db
+                  .select({ value: count() })
+                  .from(receipts)
+                  .where(and(match, ne(receipts.status, "completed")))
+              : null,
+          ]);
+          return {
+            rows: rows.map((row) => ({ ...row, ...toSummary(row) })),
+            leftOut: unread?.[0]?.value ?? 0,
+          };
         }),
 
       update: (id, scope, patch) => {

@@ -219,8 +219,8 @@ kind decides the rest:
   - a key removed from the environment: the chain skips that model, so the next one counts as first;
   - `timeout`, `refused` or `invalid-output` while only one person is scanning.
 
-**Settings fail closed.** A missing, invalid or unreadable `app_settings` row falls back to code defaults, never to
-"unlimited". See [Settings cache](flows/settings-cache.md).
+**Settings fail closed.** A missing `app_settings` row means the code defaults; an unreadable one the last value the
+process read, then what is still safe of the row, then the defaults. Never "unlimited". See [Settings cache](flows/settings-cache.md).
 
 **Admin writes are atomic with their audit row.** `transact` runs the change and `insertAudit` in one transaction;
 throwing `Conflict`, `NotFound` or `InvalidInput` inside rolls it back. Member changes lock all member rows of the
@@ -268,6 +268,10 @@ A group is a named collection of receipts in a workspace; a receipt can be in se
   validates with the same Zod schemas the routes use.
 - **History and export.** `ReceiptFilters.groups` matches receipts in any of the given groups; `exportRows` adds the
   receipt's group names.
+- **Search.** `ReceiptFilters.q` matches part of the merchant, file name, bill number or a group's name, or the exact
+  total (`searchAmount`). It lives in `filterWhere`, so the list, "select all that match", export and bulk delete pick the
+  same receipts; `exportRows` then leaves out failed and unfinished scans and counts them. No index serves it: it reads the workspace's
+  rows, about 32 ms at 20,000 receipts (measured 2026-12-29).
 - **Audit.** Group changes are workspace actions, not platform admin actions, so they write no `admin_audit_log` rows.
 
 ## How to test it
