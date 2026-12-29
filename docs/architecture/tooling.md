@@ -113,13 +113,13 @@ starts only Postgres, RustFS and the bucket one-shot: `migrate` is in the `app` 
 
 ## CI workflows
 
-| Workflow                                                   | Trigger                                                  | Jobs                                                                                                                                                                                                                                                                                                                                                                                     |
-| ---------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`ci.yml`](../../.github/workflows/ci.yml)                 | Every PR, every push to `main`                           | `changes` (which files the PR touched), `static` (format, lint, deps, knip, audit), `checks` (typecheck, unit tests, build), `integration` (migrations and the integration suites, on Postgres 17 and 18), `e2e` (Postgres 17 and RustFS services, migrations, build, Playwright), `e2e-turnstile`, `docker` (builds and starts the production image whenever code changed), and `ci-ok` |
-| [`preview.yml`](../../.github/workflows/preview.yml)       | PR opened, pushed, ready for review or labelled          | Vercel preview deploy and a PR comment with its URL, only when the PR needs one (see below)                                                                                                                                                                                                                                                                                              |
-| [`production.yml`](../../.github/workflows/production.yml) | CI succeeded on a push to `main`, or by hand from `main` | Deploys the exact commit CI tested to Vercel production; the automatic run skips when migrations changed since the commit `/api/health` reports, or when the tested commit is not newer than it                                                                                                                                                                                          |
-| [`db-migrate.yml`](../../.github/workflows/db-migrate.yml) | By hand from `main` only                                 | `bun run db:migrate` against `staging-db` or `production-db` (GitHub environments holding `DIRECT_URL`) once CI passed on the commit, one run per database at a time                                                                                                                                                                                                                     |
-| [`load.yml`](../../.github/workflows/load.yml)             | By hand only (workflow_dispatch)                         | Builds the image, runs `scripts/load.sh` with the chosen scenarios and limits, uploads the report. No secrets                                                                                                                                                                                                                                                                            |
+| Workflow                                                   | Trigger                                                  | Jobs                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ci.yml`](../../.github/workflows/ci.yml)                 | Every PR, every push to `main`                           | `changes` (which files the PR touched), `static` (format, lint, deps, knip, audit), `checks` (typecheck, unit tests, build), `integration` (migrations and the integration suites, on Postgres 17 and 18), `e2e` (Postgres 17 and RustFS services, migrations, build, Playwright; three shards), `e2e-turnstile` (the Turnstile and analytics builds), `docker` (builds and starts the production image whenever code changed), and `ci-ok` |
+| [`preview.yml`](../../.github/workflows/preview.yml)       | PR opened, pushed, ready for review or labelled          | Vercel preview deploy and a PR comment with its URL, only when the PR needs one (see below)                                                                                                                                                                                                                                                                                                                                                 |
+| [`production.yml`](../../.github/workflows/production.yml) | CI succeeded on a push to `main`, or by hand from `main` | Deploys the exact commit CI tested to Vercel production; the automatic run skips when migrations changed since the commit `/api/health` reports, or when the tested commit is not newer than it                                                                                                                                                                                                                                             |
+| [`db-migrate.yml`](../../.github/workflows/db-migrate.yml) | By hand from `main` only                                 | `bun run db:migrate` against `staging-db` or `production-db` (GitHub environments holding `DIRECT_URL`) once CI passed on the commit, one run per database at a time                                                                                                                                                                                                                                                                        |
+| [`load.yml`](../../.github/workflows/load.yml)             | By hand only (workflow_dispatch)                         | Builds the image, runs `scripts/load.sh` with the chosen scenarios and limits, uploads the report. No secrets                                                                                                                                                                                                                                                                                                                               |
 
 ### CI speed
 
@@ -127,9 +127,12 @@ starts only Postgres, RustFS and the bucket one-shot: `migrate` is in the `app` 
   whose CI succeeded.
 - `changes` lists the PR's files (merge commit against its base). Docs and Markdown only: just `static`. Also
   `packages/bench/` and unrelated workflows: `static` and `checks` but no e2e. Pushes to `main` run everything.
-- Skipped jobs report success. `ci-ok` is the one job to require: it fails if any job failed or was cancelled.
+- `ci-ok` is the one job to require: every job must succeed, and one may be skipped only when `changes` said the PR
+  doesn't need it. A failed or cancelled shard fails it. The shard total comes from the matrix, so changing the number
+  of shards can't drop tests.
 - [`next-cache`](../../.github/actions/next-cache/action.yml) keeps `apps/web/.next/cache` (Turbopack's build cache) per
-  job, keyed by lockfile and source hash. [`playwright`](../../.github/actions/playwright/action.yml) caches the
+  job, keyed by lockfile. Only `main` saves it, once per lockfile; PRs restore it. The repository's caches share 10 GB,
+  and going over evicts the Chromium download too. [`playwright`](../../.github/actions/playwright/action.yml) caches the
   Chromium download by Playwright version; system libraries are installed every time.
 - `integration` is a matrix over Postgres 17 (Supabase's major) and 18 (self-hosted Docker); `ci-ok` fails if
   either leg fails. The e2e jobs run on 17 only.
@@ -152,12 +155,15 @@ labels other than `preview` don't. Docs, Markdown, tests, `packages/bench/`, `sc
 count as shipping.
 
 All third-party actions are pinned to a commit SHA. [`.github/actions/setup-bun`](../../.github/actions/setup-bun/action.yml)
-installs the pinned Bun and runs `bun install --frozen-lockfile` with a cache. The Vercel CLI has its own pinned
-lockfile in [`.github/vercel-cli`](../../.github/vercel-cli).
+installs the pinned Bun and runs `bun install --frozen-lockfile` with a cache. The Vercel and Sentry CLIs have
+their own pinned lockfile in [`tools/deploy-cli`](../../tools/deploy-cli), outside `.github/` because Dependabot opens
+PRs there only for GitHub Actions.
 
 ## Dependency rules
 
 - Exact versions only, one version per package, checked by `check:deps`.
 - Releases must be at least 7 days old: `minimumReleaseAge = 604800` (seconds) in [`bunfig.toml`](../../bunfig.toml).
 - Installs use `--frozen-lockfile` in CI and Docker.
+- Dependabot groups minors and patches in one weekly PR and opens each major on its own; majors that need a planned
+  migration are ignored in [`dependabot.yml`](../../.github/dependabot.yml), with the reason beside each.
 - `bun audit --audit-level=high` fails CI on high or critical advisories.

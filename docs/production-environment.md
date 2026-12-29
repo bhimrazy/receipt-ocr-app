@@ -552,7 +552,7 @@ rejections, dead jobs, and browser errors outside or inside error boundaries. Er
 Feedback or Logs. Each event is rebuilt from an allowlist (see [observability](architecture/flows/observability.md#sentry)).
 
 Source maps (security plan M11): `production.yml` builds with `UPLOAD_SOURCE_MAPS=1`, which makes Next emit browser
-and server maps. A separate step then runs the pinned `sentry-cli` (`.github/vercel-cli`) on the files that deploy:
+and server maps. A separate step then runs the pinned `sentry-cli` (`tools/deploy-cli`) on the files that deploy:
 the browser bundles in `.vercel/output/static/_next` (not `public/`: `sw.js` must not change), and the server files, which `vercel build` doesn't copy (each function's
 `.vc-config.json` points at them in `apps/web/.next/server` through `filePathMap`, and `vercel deploy` reads them
 from there). Only bundles with a map on disk (by `sourceMappingURL`, else `<name>.map`) are passed, and the step refuses any `*-manifest.*` file
@@ -837,8 +837,9 @@ Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids
 ## 11. Database backups
 
 **Unlocks:** a daily encrypted copy of the database in its own bucket, checked by a restore every time, and the
-**Admin → Settings → Database backups** page. Off until every step below is done. How it works:
-[backups](architecture/flows/backups.md). Do it after the `0014_backup_runs` migration has run on the database.
+**Admin → Settings → Database backups** page. Off until every step below is done; until step 4 the nightly
+**Database Backup** run fails, because no copy exists. How it works: [backups](architecture/flows/backups.md). Do it after the
+`0014_backup_runs` migration has run on the database.
 
 <details>
 <summary><b>1. The bucket</b> (Cloudflare R2)</summary>
@@ -880,7 +881,7 @@ Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids
 <details>
 <summary><b>4. GitHub</b> (Settings → Environments → New environment `db-backup`)</summary>
 
-1. **Deployment branches and tags:** selected branches, `main` only.
+1. **Deployment branches and tags:** selected branches, `main` only. Do this before adding any secret.
 2. **Environment secrets:** `BACKUP_DATABASE_URL` (step 3), `BACKUP_S3_ENDPOINT`
    (`https://<account-id>.r2.cloudflarestorage.com`), `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`
    (the `backup-runner` token).

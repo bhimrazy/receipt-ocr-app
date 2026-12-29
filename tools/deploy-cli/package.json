@@ -1,5 +1,5 @@
 {
-  "name": "vercel-cli",
+  "name": "deploy-cli",
   "private": true,
   "description": "Pinned Vercel and Sentry CLIs for the deploy workflows. Kept out of the app lockfile so `bun audit` covers what ships.",
   "devDependencies": {

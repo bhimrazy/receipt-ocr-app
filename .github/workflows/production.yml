@@ -11,11 +11,6 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
-    inputs:
-      allow_rollback:
-        description: Deploy even if production runs a newer commit (a deliberate rollback).
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -130,7 +125,7 @@ jobs:
     permissions:
       contents: read
     env:
-      VERCEL_BIN: ${{ github.workspace }}/.github/vercel-cli/node_modules/.bin/vercel
+      VERCEL_BIN: ${{ github.workspace }}/tools/deploy-cli/node_modules/.bin/vercel
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
@@ -148,7 +143,6 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-          ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
         run: |
           refuse() {
             printf '### Production deploy refused\n\n%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
@@ -168,23 +162,14 @@ jobs:
           if [ "$rc" -eq 0 ]; then
             exit 0
           fi
-          if [ "$rc" -eq 1 ] && [ "$EVENT" = "workflow_dispatch" ] && [ "$ALLOW_ROLLBACK" = "true" ]; then
-            msg="Rolling production back from ${last:0:12} to ${HEAD_SHA:0:12} (allow_rollback)."
-            printf '### Production rollback\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::$msg"
-            exit 0
-          fi
-          if [ "$rc" -eq 1 ]; then
-            refuse "$reason Not deployed. For a deliberate rollback, run this workflow by hand with allow_rollback."
-          fi
-          refuse "$reason Not deployed."
+          refuse "$reason Not deployed. To roll back on purpose, promote an older deployment in Vercel (docs/runbook.md, Rollback)."
       - uses: ./.github/actions/setup-bun
 
       - name: Install Vercel and Sentry CLIs (pinned, own lockfile)
         id: cli
         run: |
-          bun install --frozen-lockfile --cwd .github/vercel-cli
-          echo "manifest_sha=$(cat .github/vercel-cli/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          bun install --frozen-lockfile --cwd tools/deploy-cli
+          echo "manifest_sha=$(cat tools/deploy-cli/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Pull Vercel environment
         env:
@@ -192,7 +177,7 @@ jobs:
         run: |
           "$VERCEL_BIN" pull --yes --environment=production
 
-      # No token for the build step: it runs repository code, which only needs the pulled settings.
+      # Runs repository code with the pulled settings. The token is passed only to the steps that call Vercel.
       # UPLOAD_SOURCE_MAPS makes Next emit browser and server maps (next.config.ts). GIT_COMMIT_SHA
       # is the release the browser bundle reports when the pulled VERCEL_GIT_COMMIT_SHA is empty;
       # the server reads VERCEL_GIT_COMMIT_SHA, which the deploy sets from the same checkout.
@@ -209,23 +194,23 @@ jobs:
         env:
           MANIFEST_SHA: ${{ steps.cli.outputs.manifest_sha }}
         run: |
-          src=.github/vercel-cli
+          src=tools/deploy-cli
           now=$(cat "$src"/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)
           if [ "$now" != "$MANIFEST_SHA" ]; then
             echo "::error::$src changed during the build; not deploying."
             exit 1
           fi
-          dir="$RUNNER_TEMP/vercel-cli"
+          dir="$RUNNER_TEMP/deploy-cli"
           rm -rf "$dir"
           mkdir "$dir"
           cp "$src"/{package.json,bun.lock,bunfig.toml} "$dir"/
           # A fresh cache: the shared one is writable by the build.
           BUN_INSTALL_CACHE_DIR=$(mktemp -d) bun install --frozen-lockfile --cwd "$dir"
 
-      # Runs no repository code: only the reinstalled Sentry CLI reads the build output while the
-      # token is set. Debug IDs tie each file to its map; the release (the short commit the SDK reports)
-      # only groups the upload. A missing setting or a failed upload warns and the deploy goes on
-      # with unreadable stack traces, never with maps. The org token carries the Sentry URL.
+      # Reads the build output with the reinstalled Sentry CLI. Debug IDs tie each file to its map; the
+      # release (the short commit the SDK reports) only groups the upload. A missing setting or a failed
+      # upload warns and the deploy goes on with unreadable stack traces, never with maps. The org token
+      # carries the Sentry URL.
       - name: Upload source maps to Sentry
         id: sentry
         continue-on-error: true
@@ -294,7 +279,7 @@ jobs:
             exit 0
           fi
           echo "Uploading $(( ${#files[@]} / 2 )) files with their maps."
-          sentry="$RUNNER_TEMP/vercel-cli/node_modules/.bin/sentry-cli"
+          sentry="$RUNNER_TEMP/deploy-cli/node_modules/.bin/sentry-cli"
           "$sentry" sourcemaps inject --ignore '*-manifest.*' "${files[@]}"
           "$sentry" sourcemaps upload --ignore '*-manifest.*' \
             --release "${COMMIT_SHA:0:7}" "${files[@]}"
@@ -319,7 +304,7 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          "$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" deploy --prebuilt --prod --archive=tgz
+          "$RUNNER_TEMP/deploy-cli/node_modules/.bin/vercel" deploy --prebuilt --prod --archive=tgz
 
       # After a Vercel rollback, Vercel stops pointing the production domain at new deploys until a
       # deployment is promoted, and the deploy above still succeeds. Fail instead of staying green.
@@ -341,5 +326,29 @@ jobs:
           done
           msg="Deployed $want, but production still serves ${live:-an unreadable commit}. If production was rolled back in Vercel, promote this deployment (docs/runbook.md, Rollback)."
           printf '### Production did not move\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$msg"
+          exit 1
+
+      # The commit check reaches no dependency. A setting changed in Vercel takes effect with this
+      # deploy, so a wrong database URL or storage key first shows here.
+      - name: Check production is ready
+        timeout-minutes: 3
+        env:
+          COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          want=${COMMIT_SHA:0:7}
+          for try in $(seq 1 6); do
+            # No -f: a 503 carries the failing check in its body. Storage is checked by name, because the
+            # app counts as ready without storage settings and production needs them.
+            body=$(curl -sS --max-time 10 "$PRODUCTION_HEALTH_URL/ready?commit=$want&try=$try" || true)
+            if jq -e --arg want "$want" '.ok and .commit == $want and .checks.storage == "ok"' <<< "$body" > /dev/null 2>&1; then
+              echo "Production is ready on $want."
+              exit 0
+            fi
+            sleep 10
+          done
+          checks=$(jq -r '.checks | to_entries | map("\(.key) \(.value)") | join(", ")' <<< "$body" 2> /dev/null || true)
+          msg="$want is live but not ready (${checks:-no readable answer from /api/health/ready}). See docs/runbook.md, Production is not ready."
+          printf '### Production is not ready\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
           echo "::error::$msg"
           exit 1

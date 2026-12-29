@@ -31,7 +31,12 @@ describe.skipIf(!enabled)("migrate.ts (integration)", () => {
     for (const { tag } of entries) {
       writeFileSync(path.join(folder, `${tag}.sql`), `CREATE TABLE "${tag}" (id int);`);
     }
-    const journal = entries.map((entry, idx) => ({ idx, version: "7", breakpoints: true, ...entry }));
+    const journal = entries.map((entry, idx) => ({
+      idx,
+      version: "7",
+      breakpoints: true,
+      ...entry,
+    }));
     writeFileSync(
       path.join(folder, "meta/_journal.json"),
       JSON.stringify({ version: "7", dialect: "postgresql", entries: journal }),
