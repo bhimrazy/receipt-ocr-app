@@ -41,6 +41,7 @@ const runtime = ManagedRuntime.make(
       NewsletterGateway.Disabled,
       Layer.succeed(SupportNotifyMailer, {
         send: (notice) => Effect.sync(() => (notices.push(notice), "delivered" as const)),
+        sendOcrAlert: () => Effect.succeed("delivered" as const),
       }),
     ),
   ),
