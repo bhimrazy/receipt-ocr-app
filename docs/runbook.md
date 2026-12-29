@@ -247,7 +247,8 @@ taking the production domain. Promote the new deployment (below), and check `/ap
 ### Production is not ready
 
 `deploy-production` is red at **Check production is ready**: the new commit is live, but `/api/health/ready` didn't
-report the database and storage as working for about a minute. The message names the failing check.
+report the database and storage as working for about two minutes. The message names the failing check. Any other part
+that is down, such as the queue, only adds a warning to the run's summary.
 
 1. A variable changed in Vercel since the last deploy takes effect with this one, so check that first
    (`DATABASE_URL`, `S3_*`). Fix it and run **Vercel Production Deployment** by hand.

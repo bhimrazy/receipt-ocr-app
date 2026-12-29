@@ -330,25 +330,32 @@ jobs:
           exit 1
 
       # The commit check reaches no dependency. A setting changed in Vercel takes effect with this
-      # deploy, so a wrong database URL or storage key first shows here.
+      # deploy, so a wrong database URL or storage key first shows here. Only those two fail the run:
+      # the endpoint also answers 503 for a stopped queue, and the deploy that repairs it must pass.
       - name: Check production is ready
-        timeout-minutes: 3
+        timeout-minutes: 5
         env:
           COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           want=${COMMIT_SHA:0:7}
-          for try in $(seq 1 6); do
-            # No -f: a 503 carries the failing check in its body. Storage is checked by name, because the
-            # app counts as ready without storage settings and production needs them.
+          for try in $(seq 1 10); do
+            # No -f: a 503 carries the checks in its body.
             body=$(curl -sS --max-time 10 "$PRODUCTION_HEALTH_URL/ready?commit=$want&try=$try" || true)
-            if jq -e --arg want "$want" '.ok and .commit == $want and .checks.storage == "ok"' <<< "$body" > /dev/null 2>&1; then
+            if jq -e --arg want "$want" '.commit == $want and .checks.database == "ok" and .checks.storage == "ok"' \
+              <<< "$body" > /dev/null 2>&1; then
               echo "Production is ready on $want."
+              down=$(jq -r '[.checks | to_entries[] | select(.value == "down") | .key] | join(", ")' <<< "$body")
+              if [ -n "$down" ]; then
+                msg="$want is live and serving, but /api/health/ready reports $down down. If it doesn't clear within 10 minutes, see docs/runbook.md."
+                printf '### Production needs a look\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+                echo "::warning::$msg"
+              fi
               exit 0
             fi
             sleep 10
           done
           checks=$(jq -r '.checks | to_entries | map("\(.key) \(.value)") | join(", ")' <<< "$body" 2> /dev/null || true)
-          msg="$want is live but not ready (${checks:-no readable answer from /api/health/ready}). See docs/runbook.md, Production is not ready."
-          printf '### Production is not ready\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+          msg="$want is already live, but not ready: ${checks:-no readable answer from /api/health/ready}. Fix the setting in Vercel and run this workflow by hand, or promote the previous deployment (docs/runbook.md, Production is not ready)."
+          printf '### Production is live but not ready\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
           echo "::error::$msg"
           exit 1
