@@ -66,10 +66,10 @@ bun run test:int
 # `next start` that is the live site's state, checkout for platform admins only (upgrade.spec.ts).
 export PADDLE_ENV=sandbox NEXT_PUBLIC_PADDLE_CLIENT_TOKEN=test_e2e_not_a_real_token
 export PADDLE_PRICE_PRO_MONTHLY=pri_e2e_month PADDLE_PRICE_PRO_YEARLY=pri_e2e_year
-# Visitor analytics on, with a host that doesn't exist (e2e/visitor-analytics.spec.ts).
-export POSTHOG_KEY=phc_e2eNotARealProjectKey POSTHOG_HOST=https://posthog.invalid
-bun run build
-bun run test:e2e
+# Visitor analytics on in the browser build only, with a host that doesn't exist
+# (e2e/visitor-analytics.spec.ts).
+POSTHOG_KEY=phc_e2eNotARealProjectKey POSTHOG_HOST=https://posthog.invalid bun run build
+E2E_VISITOR_ANALYTICS=1 bun run test:e2e
 
 # `bun run start` forks next, so stop the server by its port rather than by PID.
 stop_server() { lsof -tiTCP:"$port" -sTCP:LISTEN | xargs kill 2>/dev/null || true; }

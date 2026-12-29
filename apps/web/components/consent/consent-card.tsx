@@ -47,9 +47,11 @@ export function ConsentCard({
       className="pointer-events-none fixed bottom-0 left-0 z-40 w-full pt-2 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:w-auto md:pb-5 md:pl-5"
       ref={shellRef}
     >
+      {/* On short pages this text would be the largest paint. Chrome doesn't count text that is first
+          painted transparent, and will-change keeps the fade from painting it again. */}
       <Card
         aria-label={cardCopy.label}
-        className="pointer-events-auto rounded-xl bg-popover p-4 text-popover-foreground shadow-2xl shadow-black/50 light:shadow-float motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200 sm:w-96"
+        className="pointer-events-auto rounded-xl bg-popover p-4 text-popover-foreground shadow-2xl shadow-black/50 light:shadow-float animate-in fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200 will-change-[opacity,transform] sm:w-96"
         role="region"
       >
         {saved ? (

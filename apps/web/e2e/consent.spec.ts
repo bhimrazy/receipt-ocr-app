@@ -33,7 +33,7 @@ test("the cookie policy lists what the app stores", async ({ page }) => {
   for (const name of ["better-auth.session_token", "signed_in_hint", "consent"]) {
     await expect(page.getByText(name, { exact: true })).toBeVisible();
   }
-  await expect(page.getByText("ph_*_posthog", { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/^ph_\*_posthog/)).toHaveCount(3);
   // GA isn't configured in this build, so its cookies aren't listed.
   await expect(page.getByText("_ga", { exact: true })).toHaveCount(0);
   await page.goto("/privacy");

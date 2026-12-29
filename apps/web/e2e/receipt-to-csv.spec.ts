@@ -71,7 +71,9 @@ async function expectOnlyStaticFiles(page: Page, requests: Request[]) {
 }
 
 async function expectNothingStored(page: Page) {
-  expect(await page.context().cookies()).toEqual([]);
+  // The saved "Reject all" from playwright.config.ts.
+  const cookies = (await page.context().cookies()).filter((c) => c.name !== "consent");
+  expect(cookies).toEqual([]);
   expect(
     await page.evaluate(async () => ({
       local: localStorage.length,

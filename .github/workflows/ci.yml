@@ -136,10 +136,11 @@ jobs:
             echo "React Email reached the server bundle (see the files above)." >&2
             exit 1
           fi
-      # CI builds with no SENTRY_DSN, so no Sentry code may ship to the browser.
+      # CI builds with no SENTRY_DSN, so no Sentry code may ship to the browser. PostHog's lazy chunk
+      # links to sentry.io, so this looks for names only Sentry's SDK has.
       - name: No Sentry in the browser bundle without a DSN
         run: |
-          if grep -rlE --include='*.js' 'sentry\.io|BrowserClient|__SENTRY' apps/web/.next/static; then
+          if grep -rlE --include='*.js' 'sentry\.javascript|__SENTRY' apps/web/.next/static; then
             echo "Sentry code reached the browser bundle without a DSN (see the files above)." >&2
             exit 1
           fi
@@ -296,9 +297,6 @@ jobs:
       NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: test_e2e_not_a_real_token
       PADDLE_PRICE_PRO_MONTHLY: pri_e2e_month
       PADDLE_PRICE_PRO_YEARLY: pri_e2e_year
-      # Turns visitor analytics on with a host that doesn't exist (e2e/visitor-analytics.spec.ts).
-      POSTHOG_KEY: phc_e2eNotARealProjectKey
-      POSTHOG_HOST: https://posthog.invalid
       CI: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -315,13 +313,19 @@ jobs:
         with:
           scope: e2e
       - uses: ./.github/actions/playwright
+      # Turns visitor analytics on, with a host that doesn't exist. Not set when the server runs, so
+      # its own events stay off.
       - run: bun run build
+        env:
+          POSTHOG_KEY: phc_e2eNotARealProjectKey
+          POSTHOG_HOST: https://posthog.invalid
       # The total comes from the matrix, so every test runs whatever the number of shards.
       - name: Playwright shard
         working-directory: apps/web
         run: bunx playwright test --shard="$SHARD"
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          E2E_VISITOR_ANALYTICS: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

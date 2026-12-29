@@ -253,7 +253,7 @@ export const storageEntries: StorageEntry[] = [
     duration: "Removed once picked up",
   },
   {
-    name: "ph_*_posthog",
+    name: "ph_*_posthog, ph_*_posthog_cpm",
     kind: "cookie",
     setBy: "PostHog",
     category: "analytics",
@@ -273,7 +273,7 @@ export const storageEntries: StorageEntry[] = [
     feature: "postHog",
   },
   {
-    name: "ph_*_posthog, ph_*_window_id, ph_*_primary_window_exists",
+    name: "ph_*_posthog, ph_*_session_registered_properties, ph_*_window_id, ph_*_primary_window_exists",
     kind: "sessionStorage",
     setBy: "PostHog",
     category: "analytics",
@@ -310,9 +310,9 @@ export function entriesFor(features: Record<NonNullable<StorageEntry["feature"]>
 /** Matches a name found in code (where `*` stands for a runtime part) against an entry. */
 export function entryCovers(entry: StorageEntry, name: string): boolean {
   return entry.name.split(", ").some((pattern) => {
-    if (pattern === name) return true;
-    if (!pattern.endsWith("*")) return false;
-    const prefix = pattern.slice(0, -1);
-    return name.startsWith(prefix);
+    const [start, ...rest] = pattern.split("*");
+    const end = rest.at(-1) ?? "";
+    if (rest.length === 0) return pattern === name;
+    return name.length >= pattern.length - 1 && name.startsWith(start!) && name.endsWith(end);
   });
 }
