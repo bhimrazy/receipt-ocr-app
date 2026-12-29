@@ -263,6 +263,50 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     expect(await signInStatus(email, strangerPassword)).toBe(401);
   });
 
+  it("opens only a page of ours after a confirmation, whatever the request or the link asked for", async () => {
+    const invitation = "/accept-invitation/aB3dE6gH9jK2mN5pQ8sT1vW4xY7zA0cD";
+    const other = "/api/auth/sign-out";
+    for (const [name, asked, carried, page] of [
+      ["page", other, "/app", "/app"],
+      [
+        "signin",
+        `/sign-in?link=1&redirect=${encodeURIComponent(other)}`,
+        "/sign-in?link=1",
+        "/app",
+      ],
+      [
+        "invited",
+        `/sign-in?link=1&redirect=${encodeURIComponent(invitation)}`,
+        `/sign-in?link=1&redirect=${encodeURIComponent(invitation)}`,
+        invitation,
+      ],
+    ] as const) {
+      const email = `${tag}-return-${name}@example.com`;
+      const { jar } = await signUp(email, ownerPassword, "Owner", asked);
+      const callbackOf = (url: string) => new URL(url, origin).searchParams.get("callbackURL");
+      expect(callbackOf(linkFor(email)), "sign-up email").toBe(carried);
+      sent.length = 0;
+      await post("/send-verification-email", { email, callbackURL: asked });
+      expect(callbackOf(linkFor(email)), "resent email").toBe(carried);
+      sent.length = 0;
+      await post("/sign-in/email", { email, password: ownerPassword, callbackURL: asked });
+      expect(callbackOf(linkFor(email)), "sign-in email").toBe(carried);
+
+      // A link whose return page was changed after it was mailed.
+      const link = new URL(linkFor(email));
+      link.searchParams.set("callbackURL", asked);
+      const elsewhere = await open(link.toString());
+      expect(callbackOf(elsewhere.headers.get("location")!), "/confirm-email").toBe(carried);
+      const { signInAfterVerification } = await import("@/lib/auth-verify-email");
+      expect(new URL(signInAfterVerification(asked), origin).searchParams.get("redirect")).toBe(
+        page,
+      );
+      const here = await open(link.toString(), jar);
+      expect(here.headers.get("location"), "same browser").toBe(carried);
+      expect(hasSession(jarFrom(here))).toBe(true);
+    }
+  });
+
   it("a mail scanner's GET before the owner's own click changes nothing", async () => {
     const email = `${tag}-scanner@example.com`;
     const owner = await signUp(email, ownerPassword);

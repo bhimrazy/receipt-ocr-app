@@ -3,7 +3,8 @@
 import { isAPIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { afterConfirmation, signInAfterVerification } from "@/lib/auth-verify-email";
+import { signInAfterVerification } from "@/lib/auth-verify-email";
+import { confirmationPage } from "@/lib/confirmation-return";
 import { inspectConfirmationLink, type ConfirmationLink } from "@/lib/confirm-email";
 import { cleanDisplayName, DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { errorFields, logger } from "@/lib/log";
@@ -54,5 +55,5 @@ export async function choosePasswordAction(input: {
     const now = await inspectConfirmationLink(input.token);
     return { ok: false, link: now.state === "pending" ? "broken" : now.state };
   }
-  return { ok: true, redirectTo: afterConfirmation(input.callbackURL) };
+  return { ok: true, redirectTo: confirmationPage(input.callbackURL) };
 }

@@ -2,8 +2,8 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { parseCookies } from "better-auth/cookies";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
+import { confirmationCallback } from "./confirmation-return";
 import { DISPLAY_NAME_MAX } from "./display-name";
-import { safeRedirect } from "./redirect";
 
 /**
  * What a browser typed when it signed up (or entered the right password for an account whose
@@ -26,16 +26,16 @@ export interface SignUpProof {
   email: string;
   name: string;
   passwordHash: string;
-  /** The page sign-up asked to return to (its `callbackURL`), always a same-origin path. */
+  /** The page sign-up asked to return to (its `callbackURL`), as `confirmationCallback` allows it. */
   returnTo: string;
 }
 
 const RETURN_TO_MAX = 512;
 
-function sealedReturnTo(value: unknown) {
-  if (typeof value !== "string" || value.length > RETURN_TO_MAX) return safeRedirect(undefined);
-  return safeRedirect(value);
-}
+const sealedReturnTo = (value: unknown) =>
+  confirmationCallback(
+    typeof value === "string" && value.length <= RETURN_TO_MAX ? value : undefined,
+  );
 
 export function sealSignUpProof(
   key: SealKey,

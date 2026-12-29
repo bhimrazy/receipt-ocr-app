@@ -4,7 +4,7 @@ import type { GenericEndpointContext } from "better-auth";
 import { APIError, isAPIError } from "better-auth/api";
 import { eq, passkey, user, type DbClient } from "@receipt-ocr/db";
 import { logger } from "./log";
-import { safeRedirect } from "./redirect";
+import { confirmationCallback, confirmationPage } from "./confirmation-return";
 import { cleanDisplayName } from "./display-name";
 import {
   confirmClaim,
@@ -19,14 +19,7 @@ import {
  * the page the link was going to send them to after sign-in.
  */
 export function signInAfterVerification(callbackURL: unknown): string {
-  const target = safeRedirect(typeof callbackURL === "string" ? callbackURL : undefined);
-  const url = new URL(target, "http://local.invalid");
-  const params =
-    url.pathname === "/sign-in"
-      ? url.searchParams
-      : new URLSearchParams({ redirect: `${url.pathname}${url.search}` });
-  params.delete("link");
-  params.set("verified", "1");
+  const params = new URLSearchParams({ redirect: confirmationPage(callbackURL), verified: "1" });
   return `/sign-in?${params.toString()}`;
 }
 
@@ -112,18 +105,27 @@ export async function verificationGate(
   const link = request ? new URL(request.url).searchParams : new URLSearchParams();
   const next = new URLSearchParams({ token: link.get("token") ?? "" });
   const callbackURL = link.get("callbackURL");
-  if (callbackURL) next.set("callbackURL", callbackURL);
+  if (callbackURL) next.set("callbackURL", confirmationCallback(callbackURL));
   throw new APIError("FOUND", undefined, { Location: `${CONFIRM_EMAIL_PATH}?${next.toString()}` });
 }
 
+/** A confirmation email's link with its return page passed through `confirmationCallback`. */
+export function confirmationLinkUrl(link: string): string {
+  const url = new URL(link);
+  url.searchParams.set("callbackURL", confirmationCallback(url.searchParams.get("callbackURL")));
+  return url.toString();
+}
+
 /**
- * Where to go once the account is confirmed: the page the link was going to show after sign-in.
+ * In `hooks.before` for the endpoints that build a confirmation link or open one. Better Auth uses
+ * `callbackURL` as the request has it, so it passes through `confirmationCallback` first.
  */
-export function afterConfirmation(callbackURL: string | null | undefined): string {
-  const target = safeRedirect(callbackURL ?? undefined);
-  const url = new URL(target, "http://local.invalid");
-  if (url.pathname !== "/sign-in") return target;
-  return safeRedirect(url.searchParams.get("redirect") ?? undefined);
+export function ownReturnPage(ctx: GenericEndpointContext) {
+  const where = ctx.path === "/verify-email" ? "query" : "body";
+  const input = ctx[where] as { callbackURL?: unknown } | undefined;
+  if (typeof input?.callbackURL !== "string") return;
+  const callbackURL = confirmationCallback(input.callbackURL);
+  return { context: { [where]: { ...input, callbackURL } } };
 }
 
 /** Whether /verify-email went through: not on to /confirm-email, and not back with an error. */
@@ -247,7 +249,7 @@ export async function refuseUnconfirmedMove(
  * its return page, so only an invitation is kept; anything else opens plain /sign-in.
  */
 export function accountExistsPath(callbackURL: string): string {
-  const page = afterConfirmation(callbackURL);
+  const page = confirmationPage(callbackURL);
   return page.startsWith("/accept-invitation/")
     ? `/sign-in?redirect=${encodeURIComponent(page)}`
     : "/sign-in";
@@ -257,7 +259,7 @@ export function accountExistsPath(callbackURL: string): string {
 export async function signUpCallbackURL(request: Request | undefined): Promise<string> {
   try {
     const body = (await request?.json()) as { callbackURL?: unknown } | undefined;
-    if (typeof body?.callbackURL === "string") return safeRedirect(body.callbackURL);
+    if (typeof body?.callbackURL === "string") return confirmationCallback(body.callbackURL);
   } catch {
     // An unreadable body falls back to the default page.
   }

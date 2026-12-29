@@ -2,9 +2,10 @@ import { APIError } from "better-auth/api";
 import { describe, expect, it, vi } from "vitest";
 import {
   accountExistsPath,
-  afterConfirmation,
+  confirmationLinkUrl,
   confirmedLink,
   isEmailChangeToken,
+  ownReturnPage,
   proveSignUpBrowser,
   refuseUnconfirmedMove,
   refuseVerifyEmailSignInWithFactor,
@@ -56,9 +57,9 @@ describe("signInAfterVerification", () => {
 
   it("falls back to the app for a missing or off-site target", () => {
     expect(signInAfterVerification(undefined)).toBe("/sign-in?redirect=%2Fapp&verified=1");
-    expect(signInAfterVerification("https://evil.example/x")).toBe(
-      "/sign-in?redirect=%2Fapp&verified=1",
-    );
+    for (const page of ["https://evil.example/x", "/sign-in?redirect=%2F%2Fevil.example"]) {
+      expect(signInAfterVerification(page)).toBe("/sign-in?redirect=%2Fapp&verified=1");
+    }
   });
 });
 
@@ -120,6 +121,13 @@ describe("verificationGate", () => {
     expect(calls).toEqual([]);
   });
 
+  it("passes only a page of ours on to /confirm-email", async () => {
+    const elsewhere = new Request(link.replace("%2Fsign-in", "%2Fapi%2Fauth%2Fsign-out"));
+    await expect(verificationGate(target, elsewhere, deps().deps)).rejects.toMatchObject({
+      headers: { Location: "/confirm-email?token=t.k.n&callbackURL=%2Fapp" },
+    });
+  });
+
   it("hands the account over with the sealed password in the browser that signed up", async () => {
     const { calls, deps: d } = deps();
     const sealed = await sealSignUpProof(key, {
@@ -179,13 +187,38 @@ describe("verificationGate", () => {
   });
 });
 
-describe("afterConfirmation", () => {
-  it("opens the page the sign-in link was keeping", () => {
-    expect(afterConfirmation("/sign-in?redirect=%2Faccept-invitation%2Fabc")).toBe(
-      "/accept-invitation/abc",
+describe("the return page in a confirmation link", () => {
+  const link = (callbackURL: string) =>
+    `https://app.example/api/auth/verify-email?token=t.k.n&callbackURL=${encodeURIComponent(callbackURL)}`;
+  const invitation = "/sign-in?link=1&redirect=%2Faccept-invitation%2Fabc";
+
+  it("is ours or an invitation when the email is built", () => {
+    expect(confirmationLinkUrl(link(invitation))).toBe(link(invitation));
+    expect(confirmationLinkUrl(link("/app/settings/security"))).toBe(
+      link("/app/settings/security"),
     );
-    expect(afterConfirmation("/sign-in")).toBe("/app");
-    expect(afterConfirmation("https://evil.example/")).toBe("/app");
+    for (const other of ["/", "/api/auth/sign-out", "https://other.example/"]) {
+      expect(confirmationLinkUrl(link(other)), other).toBe(link("/app"));
+    }
+  });
+
+  it("is checked in the request that asks for the email", () => {
+    const ask = (body: object) => ownReturnPage({ path: "/sign-up/email", body } as never);
+    expect(ask({ email: "a@example.com", callbackURL: "/api/auth/sign-out" })).toEqual({
+      context: { body: { email: "a@example.com", callbackURL: "/app" } },
+    });
+    expect(ask({ email: "a@example.com" })).toBeUndefined();
+  });
+
+  it("is checked again when the link is opened, with the token untouched", () => {
+    const open = (query: object) => ownReturnPage({ path: "/verify-email", query } as never);
+    expect(open({ token: "t", callbackURL: invitation })).toEqual({
+      context: { query: { token: "t", callbackURL: invitation } },
+    });
+    expect(open({ token: "t", callbackURL: "/api/auth/sign-out" })).toEqual({
+      context: { query: { token: "t", callbackURL: "/app" } },
+    });
+    expect(open({ token: "t" })).toBeUndefined();
   });
 });
 

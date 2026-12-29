@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { auth, authEnabled } from "./auth";
-import { afterConfirmation } from "./auth-verify-email";
+import { confirmationPage } from "./confirmation-return";
 import { requireEmailVerification } from "./env";
 import { openSignUpProof } from "./signup-proof";
 
@@ -17,6 +17,6 @@ export async function signUpInThisBrowser() {
   return {
     email: proof.email,
     callbackURL: proof.returnTo,
-    redirectTo: afterConfirmation(proof.returnTo),
+    redirectTo: confirmationPage(proof.returnTo),
   };
 }

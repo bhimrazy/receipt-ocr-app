@@ -74,8 +74,10 @@ import {
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
 import {
   accountExistsPath,
+  confirmationLinkUrl,
   confirmedLink,
   isEmailChangeToken,
+  ownReturnPage,
   proveSignUpBrowser,
   refuseUnconfirmedMove,
   signUpCallbackURL,
@@ -503,7 +505,10 @@ export const auth = betterAuth({
       const content = isEmailChangeToken(token) ? verificationEmail : signUpConfirmationEmail;
       await deliver({
         to: user.email,
-        ...content(emailContext, { url, expiresInSeconds: VERIFY_LINK_SECONDS }),
+        ...content(emailContext, {
+          url: confirmationLinkUrl(url),
+          expiresInSeconds: VERIFY_LINK_SECONDS,
+        }),
       });
     },
     beforeEmailVerification: async (user, request): Promise<void> =>
@@ -569,7 +574,10 @@ export const auth = betterAuth({
       const passed = await stepUpGate(ctx);
       if (ctx.path === "/verify-email") {
         if (requireEmailVerification) await refuseUnconfirmedMove(db, ctx);
-        return;
+        return ownReturnPage(ctx);
+      }
+      if (ctx.path === "/sign-up/email" || ctx.path === "/send-verification-email") {
+        return ownReturnPage(ctx);
       }
       if (ctx.path === "/sign-in/email") {
         // Counted here, atomically, before the password check; a correct sign-in clears it in `after`.

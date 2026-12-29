@@ -27,12 +27,15 @@ describe("sign-up proof", () => {
     });
   });
 
-  it("keeps only a same-origin return page, and a short one", async () => {
+  it("keeps only a return page in the app or an invitation, and a short one", async () => {
     const open = async (returnTo: string) =>
       (await openSignUpProof(cookie(await sealSignUpProof(key, { ...proof, returnTo })), key))
         ?.returnTo;
     expect(await open("https://evil.example.com/")).toBe("/app");
     expect(await open("//evil.example.com")).toBe("/app");
+    expect(await open("/api/auth/sign-out")).toBe("/app");
+    const invitation = "/sign-in?link=1&redirect=%2Faccept-invitation%2Fabc";
+    expect(await open(invitation)).toBe(invitation);
     expect(await open(`/app?q=${"x".repeat(600)}`)).toBe("/app");
   });
 
