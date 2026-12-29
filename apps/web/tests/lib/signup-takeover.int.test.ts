@@ -24,6 +24,7 @@ const ownerPassword = "owner-password-123";
 const adminAddress = `${tag}-admin@example.com`;
 const adminAddressTwo = `${tag}-admin2@example.com`;
 const resetAdminAddress = `${tag}-admin3@example.com`;
+const stoppedAdminAddress = `${tag}-admin4@example.com`;
 
 let ip = 0;
 const nextIp = () => `10.77.${Math.floor(++ip / 250)}.${ip % 250}`;
@@ -55,7 +56,10 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
   beforeAll(async () => {
     // Read once when lib/env.ts loads, so they are set before the first import.
     vi.stubEnv("AUTH_REQUIRE_EMAIL_VERIFICATION", "true");
-    vi.stubEnv("ADMIN_EMAILS", [adminAddress, adminAddressTwo, resetAdminAddress].join(","));
+    vi.stubEnv(
+      "ADMIN_EMAILS",
+      [adminAddress, adminAddressTwo, resetAdminAddress, stoppedAdminAddress].join(","),
+    );
     vi.stubEnv("GOOGLE_CLIENT_ID", "test-client");
     vi.stubEnv("GOOGLE_CLIENT_SECRET", "test-secret");
     ({ auth } = await import("@/lib/auth"));
@@ -521,6 +525,26 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     expect(after).toMatchObject({ emailVerified: true, role: "admin" });
     expect(await sessionsOf(after!.id)).toBe(1);
     expect(await signInStatus(adminAddress, strangerPassword)).toBe(401);
+  });
+
+  it("grants a listed address admin with the confirmation, even if nothing after it runs", async () => {
+    const { internalAdapter } = await auth.$context;
+    for (const [email, role] of [
+      [stoppedAdminAddress, "admin"],
+      [`${tag}-stopped@example.com`, "user"],
+    ] as const) {
+      const { jar } = await signUp(email, ownerPassword);
+      // Better Auth's next step after the takeover commits.
+      const stopped = vi
+        .spyOn(internalAdapter, "updateUserByEmail")
+        .mockRejectedValueOnce(new Error("stopped"));
+      onTestFinished(() => stopped.mockRestore());
+      await open(linkFor(email), jar).catch(() => undefined);
+      expect(stopped).toHaveBeenCalledOnce();
+      stopped.mockRestore();
+      expect(await row(email)).toMatchObject({ emailVerified: true, role });
+      expect(await signInStatus(email, ownerPassword)).toBe(200);
+    }
   });
 
   it("an unconfirmed account keeps its address, and a reset confirms only that one", async () => {

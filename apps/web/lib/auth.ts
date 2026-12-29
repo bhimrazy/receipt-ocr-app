@@ -17,6 +17,7 @@ import {
   findProviderLink,
   releaseMemberGroups,
   takeOverUnverified,
+  type TakeOverInput,
 } from "@receipt-ocr/core";
 import { and, createDb, eq, member, schema, user as userTable } from "@receipt-ocr/db";
 import {
@@ -314,6 +315,21 @@ async function promoteIfBootstrapAdmin(user: {
 }
 
 /**
+ * `takeOverUnverified`, which writes the admin role with the confirmation when the address is in
+ * ADMIN_EMAILS.
+ */
+const takeOver = (input: Omit<TakeOverInput, "grantAdmin">) =>
+  runtime.runPromise(
+    takeOverUnverified({
+      ...input,
+      grantAdmin: isBootstrapAdmin(
+        { email: input.email, emailVerified: true },
+        authEnv.adminEmails,
+      ),
+    }),
+  );
+
+/**
  * Deletes the workspace through core, which queues its stored files' deletion in the same
  * transaction. Better Auth's own delete runs after this hook and finds nothing left to delete.
  */
@@ -456,9 +472,11 @@ export const auth = betterAuth({
       // A reset proves the inbox as a confirmation link does, so it confirms a never-confirmed
       // account the same way; it is that account's first password, so no change notice.
       if (requireEmailVerification && !user.emailVerified) {
-        const confirmed = await runtime.runPromise(
-          takeOverUnverified({ userId: user.id, email: user.email, password: "keep" }),
-        );
+        const confirmed = await takeOver({
+          userId: user.id,
+          email: user.email,
+          password: "keep",
+        });
         if (confirmed) {
           logger.info({
             event: "auth.signup_claimed",
@@ -466,7 +484,6 @@ export const auth = betterAuth({
             user_id: user.id,
             kind: "reset",
           });
-          await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
           await queueWelcomeEmail(user.id);
           return;
         }
@@ -524,15 +541,17 @@ export const auth = betterAuth({
         key: (await auth.$context).secretConfig,
         required: requireEmailVerification,
         hash: hashPassword,
-        takeOver: (input) => runtime.runPromise(takeOverUnverified(input)),
+        takeOver,
       }),
     afterEmailVerification: async (user, request) => {
       // Verifying a changed address is not a new account. Nor is it a bootstrap: the account,
       // with its password and factors, was set up by whoever asked to move it to this address.
       const link = confirmedLink(request);
       if (link === "email-change") return;
-      // Only a link known to be a sign-up's grants the role.
-      if (link === "sign-up") await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
+      // Only a link known to be a sign-up's grants the role; `takeOver` already has where required.
+      if (link === "sign-up" && !requireEmailVerification) {
+        await promoteIfBootstrapAdmin({ ...user, emailVerified: true });
+      }
       await queueWelcomeEmail(user.id);
     },
   },

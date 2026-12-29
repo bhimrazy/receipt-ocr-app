@@ -34,6 +34,8 @@ export interface TakeOverInput {
   password: { hash: string } | "keep";
   /** A new display name; omitted keeps the current one. */
   name?: string;
+  /** `email` is listed as a first admin: the role is written with the confirmation. */
+  grantAdmin?: boolean;
 }
 
 /**
@@ -96,6 +98,7 @@ export const takeOverUnverified = (input: TakeOverInput) =>
         // A sign-up can carry an image URL; it goes with the rest of what was there before.
         image: null,
         ...(input.name ? { name: input.name } : {}),
+        ...(input.grantAdmin ? { role: "admin" } : {}),
         updatedAt: new Date(),
       })
       .where(eq(user.id, row.id));

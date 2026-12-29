@@ -243,6 +243,27 @@ describe.skipIf(!enabled)("unconfirmed accounts against Postgres", () => {
     }
   });
 
+  it("writes the admin role only when asked, and only on the row it confirms", async () => {
+    const roleOf = async (id: string) =>
+      (await db((d) => d.select({ role: user.role }).from(user).where(eq(user.id, id))))[0]?.role;
+    const password = { hash: "new" };
+    const take = (row: { id: string; email: string }, grantAdmin?: boolean) =>
+      run(takeOverUnverified({ userId: row.id, email: row.email, password, grantAdmin }));
+
+    const plain = await claimedRow("role-plain");
+    expect(await take(plain)).toBe(true);
+    expect(await roleOf(plain.id)).toBe("user");
+    const listed = await claimedRow("role-listed");
+    expect(await take(listed, true)).toBe(true);
+    expect(await roleOf(listed.id)).toBe("admin");
+
+    const confirmed = await claimedRow("role-confirmed", true);
+    expect(await take(confirmed, true)).toBe(false);
+    const moved = await claimedRow("role-moved");
+    expect(await take({ id: moved.id, email: "else@example.com" }, true)).toBe(false);
+    for (const { id } of [confirmed, moved]) expect(await roleOf(id)).toBe("user");
+  });
+
   it("lets only one of two concurrent take-overs through", async () => {
     const row = await claimedRow("race");
     const results = await Promise.all(

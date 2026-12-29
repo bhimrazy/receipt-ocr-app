@@ -68,8 +68,8 @@ sequenceDiagram
     H->>BA: verifyEmail with the chosen password
     BA->>H: beforeEmailVerification: takeOverUnverified(chosen password)
   end
-  H->>DB: one transaction: strip sessions, sign-in methods, passkeys, 2FA; set password; email_verified = true
-  BA->>H: afterEmailVerification: promote if in ADMIN_EMAILS
+  H->>DB: one transaction: strip sessions, sign-in methods, passkeys, 2FA; set password; email_verified = true; admin role if in ADMIN_EMAILS
+  BA->>H: afterEmailVerification: queue the welcome email
   BA->>DB: create session (hook sets active workspace)
   BA-->>B: redirect to the return page
 ```
@@ -96,9 +96,15 @@ sequenceDiagram
   screens for a used, an expired and a broken link. The display name there is the part of the address before the @.
 - **The first admin** is an `ADMIN_EMAILS` address confirmed by a new account: its sign-up link, `/confirm-email`, a
   password reset on a never-confirmed account, or a Google or GitHub sign-up with a confirmed address. Moving an
-  existing account to a listed address by an email change grants nothing. `afterEmailVerification` tells the two links
-  apart with `confirmedLink` ([`lib/auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts)); when it can't
-  read the link, the address is confirmed and no role is granted.
+  existing account to a listed address by an email change grants nothing. `takeOverUnverified` writes the role in the
+  transaction that confirms the address. Where verification isn't required there is no takeover, and
+  `afterEmailVerification` grants it instead: it tells the two links apart with `confirmedLink`
+  ([`lib/auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts)), and when it can't read the link, the
+  address is confirmed and no role is granted.
+- **The page after a confirmation** is one in the app (`/app…`) or an invitation, asked for directly or in `/sign-in`'s
+  `redirect`; anything else opens `/app`. [`confirmation-return.ts`](../../../apps/web/lib/confirmation-return.ts)
+  decides, and it runs on the request that asks for the email, on the link in the email, on opening the link, on
+  `/confirm-email` and on the page kept in the sign-up cookie.
 - Where verification is required, the first confirmation removes any authenticator app or passkey with the rest. Where
   it isn't, a link still confirms, and its auto sign-in is skipped for a user with an authenticator app or a passkey
   (`refuseVerifyEmailSignInWithFactor` in [`lib/auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts),
