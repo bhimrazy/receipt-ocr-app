@@ -2,13 +2,15 @@ import { sql } from "@receipt-ocr/db";
 import { probeBucket } from "@receipt-ocr/storage";
 import { Duration, Effect } from "effect";
 import { loadStorageConfig } from "./config";
+import { drainStalled } from "./jobs/stalled";
 import { Db } from "./services";
+import { logger } from "./telemetry/logger";
 
 export type CheckStatus = "ok" | "down" | "not_configured";
 
 export interface Readiness {
   ok: boolean;
-  checks: { database: CheckStatus; storage: CheckStatus };
+  checks: { database: CheckStatus; storage: CheckStatus; queue: CheckStatus };
 }
 
 /** Each dependency gets this long; an uptime monitor wants a fast answer, not a hung request. */
@@ -21,9 +23,43 @@ const status = <E, R>(check: Effect.Effect<unknown, E, R>): Effect.Effect<CheckS
     Effect.orElseSucceed(() => "down" as const),
   );
 
+type Timeouts = { statement: string; idle: string };
+
+let timeoutsReported = false;
+
+/**
+ * Logs `db.timeouts_missing` once per process when the app's role has no server-side limit (a
+ * restored or new database whose `ALTER ROLE` step was skipped, docs/architecture/db.md).
+ */
+function checkTimeouts(row: Timeouts | undefined) {
+  if (!row || timeoutsReported || (row.statement !== "0" && row.idle !== "0")) return;
+  timeoutsReported = true;
+  logger.error({
+    event: "db.timeouts_missing",
+    unit: "log",
+    checks: {
+      statement_timeout: row.statement !== "0",
+      idle_in_transaction_session_timeout: row.idle !== "0",
+    },
+  });
+}
+
+/** The probe reads the role's timeouts instead of `select 1`, so checking them costs no extra query. */
 const database = status(
-  Effect.flatMap(Db, ({ use }) => use((db) => db.execute(sql`select 1`).then((r) => r.rows))),
+  Effect.flatMap(Db, ({ use }) =>
+    use((db) =>
+      db
+        .execute<Timeouts>(
+          sql`select current_setting('statement_timeout') as statement,
+            current_setting('idle_in_transaction_session_timeout') as idle`,
+        )
+        .then((r) => r.rows),
+    ),
+  ).pipe(Effect.tap((rows) => Effect.sync(() => checkTimeouts(rows[0])))),
 );
+
+/** Down when due jobs wait and nothing drains them. A failed read is down too: it can't tell. */
+const queue = status(Effect.filterOrFail(drainStalled, (stalled) => !stalled));
 
 /** Storage is reported but optional: without storage config it is `not_configured`, not down. */
 const storage = Effect.option(loadStorageConfig).pipe(
@@ -35,15 +71,15 @@ const storage = Effect.option(loadStorageConfig).pipe(
 );
 
 /**
- * Readiness: can this instance serve requests? Database and storage are checked in
- * parallel. Only statuses come back, never error text, hosts or versions.
+ * Readiness: can this instance serve requests, and is background work moving? Everything is
+ * checked in parallel. Only statuses come back, never error text, hosts or versions.
  */
 export const checkReadiness: Effect.Effect<Readiness, never, Db> = Effect.all(
-  { database, storage },
+  { database, storage, queue },
   { concurrency: "unbounded" },
 ).pipe(
   Effect.map((checks) => ({
-    ok: checks.database === "ok" && checks.storage !== "down",
+    ok: checks.database === "ok" && checks.storage !== "down" && checks.queue === "ok",
     checks,
   })),
 );
