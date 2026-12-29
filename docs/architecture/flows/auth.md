@@ -111,7 +111,8 @@ sequenceDiagram
   link proves the inbox. Every reset also ends the sessions that account started as another user.
 - The sign-up email and the new-address email of an email change are different templates: the second says an existing
   account asked to move to this address.
-- Without verification required (local dev, CI), sign-up returns a session at once and none of the above applies.
+- Without verification required (local dev, CI), sign-up returns a session at once, and the takeover, the sign-up cookie
+  and `/confirm-email` are not used.
 - The welcome email is an `email.welcome` job ([jobs](jobs.md#other-job-kinds)), queued by `queueWelcomeEmail` in
   [`lib/welcome.ts`](../../../apps/web/lib/welcome.ts): from `afterEmailVerification` for email sign-ups, and from the
   user-create hook when the account is already verified (Google, GitHub) or verification is off. Invited users take
