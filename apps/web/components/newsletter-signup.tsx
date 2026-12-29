@@ -4,7 +4,7 @@ import type { NewsletterList } from "@receipt-ocr/core";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Input } from "@receipt-ocr/ui/components/input";
 import { Check } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 
 type Status = "idle" | "sending" | "sent" | "error";
@@ -27,6 +27,21 @@ export function NewsletterSignup({ list = "product_updates" }: { list?: Newslett
   const [error, setError] = useState<string | null>(null);
   const ids = useId();
   const turnstile = useTurnstile();
+
+  // On the home page the form is far below the fold, and Turnstile downloads over a megabyte, so it
+  // mounts only once the form is near or focused.
+  const formRef = useRef<HTMLFormElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const form = formRef.current;
+    if (near || !form) return;
+    const observer = new IntersectionObserver(
+      (entries) => entries.some((entry) => entry.isIntersecting) && setNear(true),
+      { rootMargin: "800px 0px" },
+    );
+    observer.observe(form);
+    return () => observer.disconnect();
+  }, [near]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -75,7 +90,13 @@ export function NewsletterSignup({ list = "product_updates" }: { list?: Newslett
   }
 
   return (
-    <form className="w-full" noValidate onSubmit={submit}>
+    <form
+      className="w-full"
+      noValidate
+      onFocus={() => setNear(true)}
+      onSubmit={submit}
+      ref={formRef}
+    >
       <label className="sr-only" htmlFor={`${ids}-email`}>
         Email address
       </label>
@@ -114,7 +135,7 @@ export function NewsletterSignup({ list = "product_updates" }: { list?: Newslett
         </Button>
       </div>
       <p className="mt-3 text-sm text-muted-foreground">{copy.note}</p>
-      <Turnstile className="mt-3" controller={turnstile} />
+      {near ? <Turnstile className="mt-3" controller={turnstile} /> : null}
       {error ? (
         <p className="mt-3 text-sm leading-6 text-destructive" id={`${ids}-error`} role="alert">
           {error}
