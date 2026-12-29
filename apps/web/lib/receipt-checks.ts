@@ -1,5 +1,5 @@
 import type { ReceiptWithItems } from "@receipt-ocr/core";
-import { totalsMismatch } from "@receipt-ocr/core/review-reasons";
+import { totalsGap, type TotalsGap, type TotalsPart } from "@receipt-ocr/core/review-reasons";
 import { formatConfidence } from "@/lib/format";
 
 type CheckedReceipt = Pick<
@@ -47,6 +47,104 @@ export function shortReason(reasons: readonly string[]): string | null {
   return null;
 }
 
+/** Without a subtotal or a priced line there is no real sum to show, only the tax or tip. */
+const hasBase = (gap: TotalsGap) =>
+  gap.parts.some((part) => part.field === "subtotal" || part.field === "items");
+
+const PART_NAMES: Record<TotalsPart["field"], string> = {
+  subtotal: "Subtotal",
+  items: "Line items",
+  discount: "discount",
+  serviceCharge: "service charge",
+  tax: "tax",
+  tip: "tip",
+};
+
+export type TotalsView = {
+  /** What was added: "Subtotal − discount + tax". */
+  sumLabel: string;
+  sum: string;
+  /** "Total is higher by" or "Total is lower by". */
+  gapLabel: string;
+  gap: string;
+  note: string | null;
+};
+
+/**
+ * The sum and the difference to show beside the total, from the check that raised `totals_mismatch`. Null unless the
+ * receipt has that reason and the numbers still disagree.
+ */
+export function totalsView(
+  receipt: CheckedReceipt,
+  money: (value: string | null) => string | null,
+): TotalsView | null {
+  if (!receipt.reviewReasons.includes("totals_mismatch")) return null;
+  const gap = totalsGap(receipt);
+  if (!gap || !hasBase(gap)) return null;
+  const difference = gap.total - gap.sum;
+  const sum = money(gap.sum.toFixed(2));
+  const by = money(Math.abs(difference).toFixed(2));
+  if (sum === null || by === null) return null;
+  return {
+    sumLabel: gap.parts
+      .map(({ field, amount }, i) =>
+        i === 0 ? PART_NAMES[field] : `${amount < 0 ? "−" : "+"} ${PART_NAMES[field]}`,
+      )
+      .join(" "),
+    sum,
+    gapLabel: difference > 0 ? "Total is higher by" : "Total is lower by",
+    gap: by,
+    note:
+      gap.unpricedItems > 0
+        ? `${gap.unpricedItems} ${gap.unpricedItems === 1 ? "line has" : "lines have"} no price and ${gap.unpricedItems === 1 ? "isn't" : "aren't"} counted.`
+        : null,
+  };
+}
+
+export type MarkedField = "merchant" | "receiptDate" | "currency" | "total" | "items";
+
+/**
+ * A few words for each field a stored reason is about, to show on the field itself. Reasons about the whole receipt
+ * (low confidence, a possible duplicate, codes this version doesn't know) mark none.
+ */
+export function fieldMarks(receipt: CheckedReceipt): Partial<Record<MarkedField, string>> {
+  const marks: Partial<Record<MarkedField, string>> = {};
+  for (const reason of receipt.reviewReasons) {
+    const [field, mark] = markFor(reason, receipt) ?? [];
+    if (field && mark) marks[field] ??= mark;
+  }
+  return marks;
+}
+
+function markFor(reason: string, receipt: CheckedReceipt): [MarkedField, string] | null {
+  switch (reason) {
+    case "no_merchant":
+      return ["merchant", "Not found"];
+    case "no_date":
+      return ["receiptDate", "Not found"];
+    case "date_implausible":
+      return ["receiptDate", "Not a possible date"];
+    case "date_ambiguous":
+      return ["receiptDate", "Check this date"];
+    case "date_conflict":
+      return ["receiptDate", "Printed dates don't agree"];
+    case "no_currency":
+      return ["currency", "Not found"];
+    case "no_total":
+      return ["total", "Not found"];
+    case "zero_total":
+      return ["total", "Read as zero"];
+    case "totals_mismatch": {
+      const gap = totalsGap(receipt);
+      return ["total", gap && hasBase(gap) ? "Doesn't match the other amounts" : "Check the total"];
+    }
+    case "repeated_items":
+      return ["items", "The same lines repeat"];
+    default:
+      return null;
+  }
+}
+
 /**
  * The receipt's stored review reasons in plain words, one line each: the same list that puts it in Needs review.
  * A reason this version doesn't know gets a generic line rather than none. A possible duplicate has its own
@@ -69,10 +167,11 @@ export function checksFor(receipt: CheckedReceipt, money: (value: string | null)
       case "no_currency":
         return `No currency was found. Amounts show without a currency symbol until you set it.`;
       case "totals_mismatch": {
-        const expected = totalsMismatch(receipt);
-        return expected === null
-          ? `The amounts don't add up to the total. Check them against the ${noun}.`
-          : `The amounts add up to ${money(expected.toFixed(2))}, but the total says ${money(receipt.total)}. Rounding can explain a small gap; otherwise check the numbers against the ${noun}.`;
+        const gap = totalsGap(receipt);
+        if (!gap) return `The amounts need a check. Compare them with the ${noun}.`;
+        if (!hasBase(gap))
+          return `The line items have no prices, so the total couldn't be checked. Compare it with the ${noun}.`;
+        return `The amounts add up to ${money(gap.sum.toFixed(2))}, but the total says ${money(receipt.total)}. Rounding can explain a small gap; otherwise check the numbers against the ${noun}.`;
       }
       case "repeated_items":
         return `The same line items are listed many times in a row, which can happen when the ${noun} is misread. Line items can't be edited, so check that the total matches the ${noun}.`;

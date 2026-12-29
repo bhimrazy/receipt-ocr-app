@@ -17,8 +17,10 @@ function toNumber(value?: string | number | null): number | null {
 // Intl constructors are slow; build each formatter once per process.
 const currencyFormatters = new Map<string, Intl.NumberFormat | null>();
 
-function currencyFormatter(currency: string) {
-  const cached = currencyFormatters.get(currency);
+/** `decimals` overrides how many the currency prints. */
+function currencyFormatter(currency: string, decimals?: number) {
+  const key = decimals === undefined ? currency : `${currency}:${decimals}`;
+  const cached = currencyFormatters.get(key);
   if (cached !== undefined) return cached;
   let formatter: Intl.NumberFormat | null;
   try {
@@ -26,12 +28,13 @@ function currencyFormatter(currency: string) {
       style: "currency",
       currency,
       currencyDisplay: "narrowSymbol",
+      minimumFractionDigits: decimals,
     });
   } catch {
     // An unknown code from OCR or a manual edit; fall back to the code itself.
     formatter = null;
   }
-  currencyFormatters.set(currency, formatter);
+  currencyFormatters.set(key, formatter);
   return formatter;
 }
 
@@ -83,12 +86,21 @@ export function formatAmount(value: string | number | null | undefined): string 
   return amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** A receipt's amount: with its currency's symbol when one was read, else the bare number. */
+/**
+ * A receipt's amount: with its currency's symbol when one was read, else the bare number. Decimals read on a currency
+ * that has none (¥10.50) are shown, not rounded away: they are what is stored and exported.
+ */
 export function formatReceiptMoney(
   value: string | number | null | undefined,
   currency: string | null,
 ): string | null {
-  return currency ? formatMoney(value, currency) : formatAmount(value);
+  if (!currency) return formatAmount(value);
+  const amount = toNumber(value);
+  const whole = amount === null || Number.isInteger(amount);
+  const exact = whole ? null : currencyFormatter(currency.toUpperCase(), 2);
+  return exact && (exact.resolvedOptions().maximumFractionDigits ?? 2) === 2
+    ? exact.format(amount!)
+    : formatMoney(value, currency);
 }
 
 /** Legacy: 0–1 confidence as a percentage, missing as 0%. */

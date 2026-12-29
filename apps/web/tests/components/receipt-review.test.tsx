@@ -8,7 +8,13 @@ const { DuplicateNotice, ReceiptChecks, ReceiptReviewProvider, ReviewStateBadge,
   await import("@/components/receipt-review");
 
 const receipt = (fields: Partial<ReceiptWithItems> = {}) =>
-  ({ id: "r1", reviewedAt: null, reviewer: null, ...fields }) as ReceiptWithItems;
+  ({
+    id: "r1",
+    reviewReasons: ["no_date"],
+    reviewedAt: null,
+    reviewer: null,
+    ...fields,
+  }) as ReceiptWithItems;
 
 const withReview = (receipt: ReceiptWithItems, children: React.ReactNode) =>
   renderToStaticMarkup(
@@ -28,20 +34,20 @@ const render = (props: { receipt: ReceiptWithItems; checks?: string[]; canEdit?:
 
 describe("ReviewStateBadge", () => {
   it("shows Needs review until the receipt is reviewed, then Reviewed", () => {
-    const unreviewed = withReview(receipt(), <ReviewStateBadge needsReview />);
+    const unreviewed = withReview(receipt(), <ReviewStateBadge />);
     expect(unreviewed).toContain("Needs review");
     expect(unreviewed).not.toContain("Reviewed");
 
     const reviewed = withReview(
       receipt({ reviewedAt: new Date("2026-11-10T09:00:00Z"), reviewer: { name: "Test User" } }),
-      <ReviewStateBadge needsReview />,
+      <ReviewStateBadge />,
     );
     expect(reviewed).toContain(">Reviewed</span>");
     expect(reviewed).not.toContain("Needs review");
   });
 
   it("says Not reviewed for a receipt that passed its checks", () => {
-    expect(withReview(receipt(), <ReviewStateBadge needsReview={false} />)).toContain(
+    expect(withReview(receipt({ reviewReasons: [] }), <ReviewStateBadge />)).toContain(
       "Not reviewed",
     );
   });
@@ -97,13 +103,44 @@ describe("DuplicateNotice", () => {
     expect(html).toContain("Not a duplicate");
   });
 
-  it("says when the other receipt is gone, and has no action for someone who can't edit", () => {
+  it("says no receipt matches now, never why, and has no action for someone who can't edit", () => {
     const html = renderToStaticMarkup(
       <DuplicateNotice canEdit={false} duplicateOf={null} receiptId="r1" />,
     );
-    expect(html).toContain("since been deleted");
+    expect(html).toContain("None matches this one now.");
+    expect(html).not.toContain("deleted");
     expect(html).not.toContain("href=");
     expect(html).not.toContain("Not a duplicate");
+  });
+});
+
+describe("the filled button", () => {
+  const filled = (html: string) =>
+    [...html.matchAll(/<(?:button|a)[^>]*class="([^"]*)"[^>]*>(.*?)<\/(?:button|a)>/g)]
+      .filter(([, classes]) => classes!.split(" ").includes("bg-primary"))
+      .map(([, , content]) => content!.replace(/<[^>]*>/g, ""));
+
+  it("is Looks right on a flagged receipt, and none while the edit form is open", () => {
+    const card = (onCorrect?: () => void) =>
+      withReview(
+        receipt(),
+        <ReceiptChecks canEdit checks={["No date was found."]} onCorrect={onCorrect} />,
+      );
+    expect(filled(card(() => {}))).toEqual(["Looks right"]);
+    expect(filled(card())).toEqual([]);
+  });
+
+  it("is the way to settle a possible duplicate when that is the only thing to check", () => {
+    const notice = (duplicateOf: string | null, primary: boolean) =>
+      filled(
+        renderToStaticMarkup(
+          <DuplicateNotice canEdit duplicateOf={duplicateOf} primary={primary} receiptId="r1" />,
+        ),
+      );
+    expect(notice("older-id", true)).toEqual(["Open the other receipt"]);
+    expect(notice(null, true)).toEqual(["Not a duplicate"]);
+    expect(notice("older-id", false)).toEqual([]);
+    expect(notice(null, false)).toEqual([]);
   });
 });
 

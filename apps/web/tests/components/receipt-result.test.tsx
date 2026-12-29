@@ -142,4 +142,64 @@ describe("ReceiptResult", () => {
     for (const label of ["Subtotal", "Tax", "Bill number"]) expect(full).toContain(`>${label}<`);
     expect(full).not.toContain(">Tip<");
   });
+
+  const filled = (html: string) =>
+    [...html.matchAll(/<(?:button|a)[^>]*class="([^"]*)"[^>]*>(.*?)<\/(?:button|a)>/g)]
+      .filter(([, classes]) => classes!.split(" ").includes("bg-primary"))
+      .map(([, , content]) => content!.replace(/<[^>]*>/g, ""));
+
+  it("fills Looks right while flagged and Export CSV otherwise, never both", () => {
+    expect(filled(render(receipt()))).toEqual(["Looks right"]);
+    // Once per breakpoint: beside the title on desktop, below the checks on phones.
+    const exports = ["Export CSV", "Export CSV"];
+    expect(filled(render(receipt({ reviewReasons: [] })))).toEqual(exports);
+    expect(filled(render(receipt({ reviewedAt: new Date() })))).toEqual(exports);
+    expect(filled(render(receipt(), true, false))).toEqual([]);
+  });
+
+  it("puts the checks above Export CSV on phones", () => {
+    const html = render(receipt());
+    const phoneExport = html.search(
+      /<button[^>]*[" ]md:hidden[^>]*>(?:(?!<\/button>).)*Export CSV/,
+    );
+    expect(phoneExport).toBeGreaterThan(html.indexOf("Check before you use this"));
+  });
+
+  it("shows the sum and the difference by a total that doesn't match, until it is reviewed", () => {
+    const off = { subtotal: "10.00", tax: "0.80", total: "12.00" };
+    const html = render(receipt({ ...off, reviewReasons: ["totals_mismatch"] }));
+    expect(html).toContain("Doesn&#x27;t match the other amounts");
+    expect(html).toContain("Subtotal + tax");
+    expect(html).toContain("$10.80");
+    expect(html).toContain("Total is higher by");
+    expect(html).toContain("$1.20");
+
+    const reviewed = render(
+      receipt({ ...off, reviewReasons: ["totals_mismatch"], reviewedAt: new Date() }),
+    );
+    expect(reviewed).not.toContain("Total is higher by");
+    expect(reviewed).not.toContain("Doesn&#x27;t match the other amounts");
+  });
+
+  it("marks a missing field with an icon and words only when that is a reason to check", () => {
+    const field = (html: string) => html.match(/>Merchant<\/dt><dd[^>]*>(.*?)<\/dd>/)?.[1];
+    const flagged = field(render(receipt({ merchant: null, reviewReasons: ["no_merchant"] })))!;
+    expect(flagged).toContain("<svg");
+    expect(flagged.match(/Not found/g)).toHaveLength(1);
+    expect(flagged).toContain("text-warning");
+    expect(field(render(receipt({ merchant: null, reviewReasons: [] })))).not.toContain("<svg");
+  });
+
+  it("tells someone who can't edit who can, and offers them no controls", () => {
+    const html = render(receipt({ uploader: { name: "Asha" } }), true, false);
+    expect(html).toContain(
+      "Only Asha, or a workspace owner or admin, can change or review this receipt.",
+    );
+    expect(html).not.toContain("Edit details");
+    expect(html).not.toContain("Looks right");
+    expect(render(receipt({ uploader: null }), true, false)).toContain(
+      "Only a workspace owner or admin can change or review this receipt.",
+    );
+    expect(render(receipt({ uploader: { name: "Asha" } }), true)).not.toContain("Only Asha");
+  });
 });

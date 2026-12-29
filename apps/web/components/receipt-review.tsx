@@ -3,7 +3,15 @@
 import type { ReceiptWithItems } from "@receipt-ocr/core";
 import { Button, buttonVariants } from "@receipt-ocr/ui/components/button";
 import { notify } from "@receipt-ocr/ui/components/toast";
-import { Check, CircleCheck, Copy, ExternalLink, Pencil, TriangleAlert } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  CircleCheck,
+  Copy,
+  ExternalLink,
+  Pencil,
+  TriangleAlert,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -23,9 +31,17 @@ export function reviewFailure(status: number | null) {
 const fromReceipt = (receipt: ReceiptWithItems): Review =>
   receipt.reviewedAt ? { at: receipt.reviewedAt, name: receipt.reviewer?.name ?? null } : null;
 
+/** The next receipt to review by id, null when none is left, undefined until a save has answered. */
+type Next = string | null | undefined;
+
 type ReviewState = {
   review: Review;
+  /** It has reasons to check and nobody has reviewed it. */
+  needsReview: boolean;
+  next: Next;
   setReviewed: (reviewed: boolean) => Promise<void>;
+  /** A correction was saved, which also marks the receipt reviewed. */
+  corrected: (next: Next) => void;
   /** Where focus goes after the person's own review or undo. */
   undoRef: React.RefObject<HTMLButtonElement | null>;
   looksRightRef: React.RefObject<HTMLButtonElement | null>;
@@ -33,14 +49,16 @@ type ReviewState = {
 
 const ReviewContext = createContext<ReviewState | null>(null);
 
-function useReview() {
+export function useReview() {
   const value = useContext(ReviewContext);
   if (!value) throw new Error("useReview needs ReceiptReviewProvider");
   return value;
 }
 
+const STATUS_LINE_ID = "review-status";
+
 /**
- * Review state shared by the header badge and the checks card, which sit in
+ * Review state shared by the header badge, the export button and the checks card, which sit in
  * different parts of the page. Marking reviewed shows at once, rolls back if the
  * save fails, and refreshes the page once it succeeds.
  */
@@ -59,6 +77,7 @@ export function ReceiptReviewProvider({
   const serverKey = `${server ? new Date(server.at).toISOString() : ""}|${server?.name ?? ""}`;
   const [review, setReview] = useState(server);
   const [syncedKey, setSyncedKey] = useState(serverKey);
+  const [next, setNext] = useState<Next>();
   if (serverKey !== syncedKey) {
     setSyncedKey(serverKey);
     setReview(server);
@@ -84,13 +103,17 @@ export function ReceiptReviewProvider({
     const previous = review;
     focusFor.current = reviewed;
     setReview(reviewed ? { at: new Date(), name: viewerName } : null);
-    const status = await fetch(`/api/receipts/${receipt.id}`, {
+    setNext(undefined);
+    const { status, body } = await fetch(`/api/receipts/${receipt.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reviewed }),
     })
-      .then((res) => res.status)
-      .catch(() => null);
+      .then(async (res) => ({
+        status: res.status,
+        body: (await res.json().catch(() => null)) as { next?: string | null } | null,
+      }))
+      .catch(() => ({ status: null, body: null }));
     saving.current = false;
     if (status === null || status >= 400) {
       focusFor.current = Boolean(previous);
@@ -101,11 +124,23 @@ export function ReceiptReviewProvider({
       });
       return;
     }
+    setNext(body?.next);
     router.refresh();
   }
 
+  function corrected(following: Next) {
+    setReview({ at: new Date(), name: viewerName });
+    setNext(following);
+    // The form that had focus is gone, and on a phone the line it leads to is off screen.
+    requestAnimationFrame(() => document.getElementById(STATUS_LINE_ID)?.focus());
+  }
+
+  const needsReview = receipt.reviewReasons.length > 0 && !review;
+
   return (
-    <ReviewContext.Provider value={{ review, setReviewed, undoRef, looksRightRef }}>
+    <ReviewContext.Provider
+      value={{ review, needsReview, next, setReviewed, corrected, undoRef, looksRightRef }}
+    >
       {children}
     </ReviewContext.Provider>
   );
@@ -115,8 +150,8 @@ export function ReceiptReviewProvider({
  * The header's review state: Reviewed, Needs review while it has reasons, else Not reviewed. Who
  * reviewed it is on the line under the header.
  */
-export function ReviewStateBadge({ needsReview }: { needsReview: boolean }) {
-  const { review } = useReview();
+export function ReviewStateBadge() {
+  const { review, needsReview } = useReview();
   return (
     <ReviewStatus state={review ? "reviewed" : needsReview ? "needs-review" : "not-reviewed"} />
   );
@@ -130,11 +165,14 @@ export function DuplicateNotice({
   receiptId,
   duplicateOf,
   canEdit,
+  primary = false,
 }: {
   receiptId: string;
-  /** The older receipt; null when it was deleted since the check ran. */
+  /** The older receipt; null when none matches now: it was deleted, or either one was corrected. */
   duplicateOf: string | null;
   canEdit: boolean;
+  /** The only thing to check, so its first action is the page's filled button. */
+  primary?: boolean;
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -177,12 +215,12 @@ export function DuplicateNotice({
         <p className="mt-2 text-sm text-muted-foreground">
           {duplicateOf
             ? "A receipt added earlier has the same bill number and seller, or the same merchant, date and total. Check it isn't counted twice."
-            : "A receipt added earlier looked like the same bill. It has since been deleted."}
+            : "A receipt added earlier looked like the same bill. None matches this one now."}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           {duplicateOf ? (
             <Link
-              className={buttonVariants({ size: "sm", variant: "outline" })}
+              className={buttonVariants({ size: "sm", variant: primary ? "default" : "outline" })}
               href={`/app/receipts/${duplicateOf}`}
             >
               <ExternalLink aria-hidden="true" />
@@ -194,7 +232,7 @@ export function DuplicateNotice({
               disabled={saving}
               onClick={() => void setDismissed(true)}
               size="sm"
-              variant="ghost"
+              variant={duplicateOf ? "ghost" : primary ? "default" : "outline"}
             >
               <Check aria-hidden="true" />
               Not a duplicate
@@ -208,7 +246,8 @@ export function DuplicateNotice({
 
 /**
  * The "check before you use this" card, or once someone has marked the receipt
- * reviewed, one line saying who and when. Editors can mark it reviewed and undo that.
+ * reviewed, one line saying who and when, with a link to the next one after the viewer's own
+ * review. Editors can mark it reviewed and undo that.
  */
 export function ReceiptChecks({
   checks,
@@ -217,38 +256,59 @@ export function ReceiptChecks({
 }: {
   checks: string[];
   canEdit: boolean;
-  /** Opens the edit form; omitted while it is already open. */
+  /** Opens the edit form; omitted while it is open, when Save changes is the filled button instead. */
   onCorrect?: () => void;
 }) {
-  const { review, setReviewed, undoRef, looksRightRef } = useReview();
+  const { review, next, setReviewed, undoRef, looksRightRef } = useReview();
 
   if (review) {
     const date = formatDate(review.at);
     return (
-      <p className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-        <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-primary" />
-        <span>{review.name ? `Reviewed by ${review.name}` : "Reviewed"}</span>
-        {date ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>{date}</span>
-          </>
-        ) : null}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <p
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          id={STATUS_LINE_ID}
+          tabIndex={-1}
+        >
+          <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          <span>{review.name ? `Reviewed by ${review.name}` : "Reviewed"}</span>
+          {date ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{date}</span>
+            </>
+          ) : null}
+          {canEdit ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <button
+                aria-label="Undo review"
+                className="rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                onClick={() => void setReviewed(false)}
+                ref={undoRef}
+                type="button"
+              >
+                Undo
+              </button>
+            </>
+          ) : null}
+        </p>
         {canEdit ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <button
-              aria-label="Undo review"
-              className="rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
-              onClick={() => void setReviewed(false)}
-              ref={undoRef}
-              type="button"
-            >
-              Undo
-            </button>
-          </>
+          <div aria-live="polite" className="text-sm max-md:w-full">
+            {next ? (
+              <Link
+                className={buttonVariants({ variant: "outline", className: "max-md:w-full" })}
+                href={`/app/receipts/${next}`}
+              >
+                Review the next receipt
+                <ArrowRight aria-hidden="true" />
+              </Link>
+            ) : next === null ? (
+              <span className="text-muted-foreground">Nothing left for you to review.</span>
+            ) : null}
+          </div>
         ) : null}
-      </p>
+      </div>
     );
   }
 
@@ -278,13 +338,13 @@ export function ReceiptChecks({
               onClick={() => void setReviewed(true)}
               ref={looksRightRef}
               size="sm"
-              variant="outline"
+              variant={onCorrect ? "default" : "outline"}
             >
               <Check aria-hidden="true" />
               Looks right
             </Button>
             {onCorrect ? (
-              <Button onClick={onCorrect} size="sm" variant="ghost">
+              <Button onClick={onCorrect} size="sm" variant="outline">
                 <Pencil aria-hidden="true" />
                 Correct details
               </Button>

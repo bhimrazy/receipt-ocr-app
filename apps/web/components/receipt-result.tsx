@@ -28,7 +28,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { formatLocalDateTime, formatReceiptMoney } from "@/lib/format";
-import { checksFor, fileNoun } from "@/lib/receipt-checks";
+import { checksFor, fieldMarks, fileNoun, totalsView } from "@/lib/receipt-checks";
+import { onlyTheyCan } from "@/lib/receipt-permissions";
 import { ReceiptDate } from "@/components/receipt-date";
 import { InstallOfferCard } from "@/components/install-offer";
 import { ProcessingPoller } from "@/components/processing-poller";
@@ -57,24 +58,42 @@ const FAILED_FALLBACK = {
 const withoutRetryAdvice = (message: string) =>
   message.replace("Try again, or upload", "You can upload").replace(/ Try again\.$/, "");
 
+/** A row to check: tinted, with a bar at its edge. */
+const WARNING_ROW = "bg-warning/5 shadow-[inset_3px_0_0_var(--warning)]";
+
 function NotFound() {
   return <span className="text-muted-foreground">Not found</span>;
+}
+
+/** What to check about a value, in the warning colour with an icon. */
+function Mark({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="mt-1 flex items-start gap-1 font-sans text-xs text-warning">
+      <TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+      {children}
+    </span>
+  );
 }
 
 function Field({
   label,
   children,
   mono,
+  mark,
 }: {
   label: string;
+  /** Nothing when the value wasn't found: the mark then stands in its place. */
   children: React.ReactNode;
   mono?: boolean;
+  /** Why the value needs a check. */
+  mark?: string;
 }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className={cn("mt-1 text-sm break-words", mono && "font-mono tabular-nums")}>
-        {children}
+        {children ?? (mark ? null : <NotFound />)}
+        {mark ? <Mark>{mark}</Mark> : null}
       </dd>
     </div>
   );
@@ -132,7 +151,7 @@ export function ReceiptResult({
                 />
               </span>
               {receipt.category ? <Badge variant="secondary">{receipt.category}</Badge> : null}
-              <ReviewStateBadge needsReview={receipt.reviewReasons.length > 0} />
+              <ReviewStateBadge />
               {receipt.reviewReasons.includes("possible_duplicate") ? <DuplicateBadge /> : null}
             </>
           ) : (
@@ -258,7 +277,7 @@ export function ReceiptResult({
                 {canRetry
                   ? `${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left for this ${noun}. Your first ${FREE_FAILED_ROUNDS} failed scans each day don't count toward your daily limit.`
                   : triesLeft > 0
-                    ? `Only ${receipt.uploader ? `${receipt.uploader.name}, or ` : ""}a workspace owner or admin${receipt.uploader ? "," : ""} can try this ${noun} again.`
+                    ? onlyTheyCan(receipt.uploader, `try this ${noun} again`)
                     : `This ${noun} was tried ${MAX_EXTRACTION_ATTEMPTS} times. Upload a clearer one instead.`}
               </p>
             </div>
@@ -322,6 +341,8 @@ export function ReceiptResult({
   const isLowLine = (item: ReceiptWithItems["items"][number]) =>
     !reviewed && item.needsCheck === true;
   const lowLines = receipt.items.filter(isLowLine);
+  const marks = reviewed ? {} : fieldMarks(receipt);
+  const totals = reviewed ? null : totalsView(receipt, money);
   // Printed on some receipts only, so the optional amounts and numbers show only when read.
   const optional: [string, string | null][] = [
     ["Bill number", receipt.invoiceNumber],
@@ -343,19 +364,23 @@ export function ReceiptResult({
       </div>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 p-5 sm:grid-cols-4">
         <div className="col-span-2">
-          <Field label="Merchant">{receipt.merchant ?? <NotFound />}</Field>
+          <Field label="Merchant" mark={marks.merchant}>
+            {receipt.merchant}
+          </Field>
         </div>
-        <Field label="Date">
-          <ReceiptDate
-            calendar={receipt.receiptDateCalendar}
-            date={receipt.receiptDate}
-            fallback={<NotFound />}
-            stacked
-          />
+        <Field label="Date" mark={marks.receiptDate}>
+          {receipt.receiptDate ? (
+            <ReceiptDate
+              calendar={receipt.receiptDateCalendar}
+              date={receipt.receiptDate}
+              fallback={<NotFound />}
+              stacked
+            />
+          ) : null}
         </Field>
-        <Field label="Category">{receipt.category ?? <NotFound />}</Field>
-        <Field label="Currency" mono>
-          {currency ?? <NotFound />}
+        <Field label="Category">{receipt.category}</Field>
+        <Field label="Currency" mark={marks.currency} mono>
+          {currency}
         </Field>
         {optional.map(([label, value]) =>
           value ? (
@@ -365,11 +390,34 @@ export function ReceiptResult({
           ) : null,
         )}
       </dl>
-      <div className="flex items-baseline justify-between gap-3 border-t border-border px-5 py-4">
-        <span className="text-sm font-medium">Total</span>
-        <span className="font-mono text-xl font-semibold text-primary tabular-nums">
-          {money(receipt.total) ?? <NotFound />}
-        </span>
+      <div className={cn("border-t border-border px-5 py-4", marks.total && WARNING_ROW)}>
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-sm font-medium">Total</span>
+            {marks.total && receipt.total ? <Mark>{marks.total}</Mark> : null}
+          </div>
+          <span
+            className={cn(
+              "font-mono text-xl font-semibold tabular-nums",
+              marks.total ? "text-foreground" : "text-primary",
+            )}
+          >
+            {money(receipt.total) ?? (marks.total ? <Mark>{marks.total}</Mark> : <NotFound />)}
+          </span>
+        </div>
+        {totals ? (
+          <>
+            <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-sm">
+              <dt className="text-muted-foreground">{totals.sumLabel}</dt>
+              <dd className="text-right font-mono tabular-nums">{totals.sum}</dd>
+              <dt className="text-muted-foreground">{totals.gapLabel}</dt>
+              <dd className="text-right font-mono font-semibold tabular-nums">{totals.gap}</dd>
+            </dl>
+            {totals.note ? (
+              <p className="mt-2 text-xs text-muted-foreground">{totals.note}</p>
+            ) : null}
+          </>
+        ) : null}
       </div>
     </Card>
   );
@@ -377,7 +425,10 @@ export function ReceiptResult({
   const items = (
     <Card className="overflow-hidden">
       <div className="flex items-baseline justify-between gap-3 border-b border-border px-5 py-4">
-        <h2 className="text-sm font-medium">Line items</h2>
+        <div className="min-w-0">
+          <h2 className="text-sm font-medium">Line items</h2>
+          {marks.items ? <Mark>{marks.items}</Mark> : null}
+        </div>
         <span className="font-mono text-xs text-muted-foreground tabular-nums">
           {receipt.items.length} {receipt.items.length === 1 ? "line" : "lines"}
         </span>
@@ -395,10 +446,7 @@ export function ReceiptResult({
             {receipt.items.map((item) => {
               const low = isLowLine(item);
               return (
-                <tr
-                  className={cn(low && "bg-warning/5 shadow-[inset_3px_0_0_var(--warning)]")}
-                  key={item.id}
-                >
+                <tr className={cn(low && WARNING_ROW)} key={item.id}>
                   <td className="py-3 pr-3 pl-5 align-top">
                     <span className="block break-words">{item.name}</span>
                     {low ? (
@@ -448,6 +496,7 @@ export function ReceiptResult({
             image={image}
             items={items}
             receipt={receipt}
+            whoCanEdit={onlyTheyCan(receipt.uploader, "change or review this receipt")}
           />
         </div>
       </ReceiptEditingProvider>

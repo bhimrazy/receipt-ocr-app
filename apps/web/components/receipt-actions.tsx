@@ -26,6 +26,7 @@ import {
   Download,
   LifeBuoy,
   Loader2,
+  Lock,
   MoreHorizontal,
   Pencil,
   RotateCw,
@@ -36,8 +37,8 @@ import { createContext, useContext, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api-request";
 import { recordReceiptExported } from "@/lib/app-use-actions";
 import { csvFilename, receiptItemsToCsv } from "@/lib/csv";
-import { ReceiptEditor } from "@/components/receipt-editor";
-import { DuplicateNotice, ReceiptChecks } from "@/components/receipt-review";
+import { EDITOR_ID, ReceiptEditor } from "@/components/receipt-editor";
+import { DuplicateNotice, ReceiptChecks, useReview } from "@/components/receipt-review";
 import { useRetryReceipt } from "@/components/retry-receipt-button";
 import { AppBarActions } from "@/components/app-nav";
 import { downloadThenCount } from "@/lib/download-then-count";
@@ -72,6 +73,14 @@ type Editing = { editing: boolean; startEditing: (focus?: boolean) => void; stop
 
 const EditingContext = createContext<Editing | null>(null);
 
+const EDIT_BUTTON_ID = "edit-details";
+
+/** Brings the whole form into view, then focuses it: focus alone would leave its top off screen on a phone. */
+function goToEditor() {
+  document.getElementById(EDITOR_ID)?.scrollIntoView({ block: "start" });
+  document.getElementById("merchant")?.focus({ preventScroll: true });
+}
+
 /**
  * Edit state shared by the header actions (the phone sheet's "Edit details") and the
  * Details card, which sit in different parts of the page.
@@ -83,7 +92,7 @@ export function ReceiptEditingProvider({ children }: { children: React.ReactNode
     startEditing(focus = true) {
       setEditing(true);
       // Move focus into the form so keyboard and screen-reader users land on it.
-      if (focus) requestAnimationFrame(() => document.getElementById("merchant")?.focus());
+      if (focus) requestAnimationFrame(goToEditor);
     },
     stop: () => setEditing(false),
   };
@@ -96,10 +105,39 @@ function useEditing() {
   return value;
 }
 
+function exportReceipt(receipt: ReceiptWithItems) {
+  downloadThenCount(
+    () =>
+      downloadBlob(
+        receiptItemsToCsv(receipt),
+        csvFilename("receipt", receipt.merchant),
+        "text/csv;charset=utf-8",
+      ),
+    recordReceiptExported,
+  );
+}
+
+/** The page's filled button, unless checking or saving the receipt comes first. */
+function ExportButton({ receipt, className }: { receipt: ReceiptWithItems; className?: string }) {
+  const { needsReview } = useReview();
+  const { editing } = useEditing();
+  return (
+    <Button
+      className={className}
+      onClick={() => exportReceipt(receipt)}
+      variant={needsReview || editing ? "outline" : "default"}
+    >
+      <Download aria-hidden="true" />
+      Export CSV
+    </Button>
+  );
+}
+
 /**
  * Header actions. Desktop: Export CSV, with Report a problem and Delete in the overflow
  * menu (editing lives on the Details card); failed or still reading: Delete, and Report a problem
- * in the menu. Phones get the same choices plus Edit and Try again in a bottom sheet. Edit and
+ * in the menu. Phones get the same choices plus Edit and Try again in a bottom sheet, and Export
+ * CSV below the checks (`ReceiptWorkspace`). Edit and
  * Delete need `canEdit`. Report a problem needs `SupportWidget` on the page.
  */
 export function ReceiptActions({
@@ -130,18 +168,6 @@ export function ReceiptActions({
   // the form returns focus to that trigger.
   const reportProblem = (returnFocus: HTMLElement | null) =>
     setTimeout(() => openSupportWidget("problem", { receiptId: receipt.id, returnFocus }), 0);
-
-  function exportCsv() {
-    downloadThenCount(
-      () =>
-        downloadBlob(
-          receiptItemsToCsv(receipt),
-          csvFilename("receipt", receipt.merchant),
-          "text/csv;charset=utf-8",
-        ),
-      recordReceiptExported,
-    );
-  }
 
   /** Runs a sheet row's action after closing the sheet. */
   const fromSheet = (action: () => void) => () => {
@@ -195,7 +221,9 @@ export function ReceiptActions({
           }
           if (!focusForm.current) return true;
           focusForm.current = false;
-          return document.getElementById("merchant") ?? true;
+          // After the sheet has let go of focus and of the page's scroll.
+          setTimeout(goToEditor, 0);
+          return false;
         }}
       >
         <DrawerHeader>
@@ -229,7 +257,7 @@ export function ReceiptActions({
           ) : null}
           {completed ? (
             <>
-              <DrawerAction onClick={fromSheet(exportCsv)}>
+              <DrawerAction onClick={fromSheet(() => exportReceipt(receipt))}>
                 <Download aria-hidden="true" />
                 Export CSV
               </DrawerAction>
@@ -313,11 +341,8 @@ export function ReceiptActions({
   }
 
   return (
-    <div className="flex w-full gap-2 md:w-auto">
-      <Button className="max-md:flex-1" onClick={exportCsv}>
-        <Download aria-hidden="true" />
-        Export CSV
-      </Button>
+    <div className="flex gap-2">
+      <ExportButton className="max-md:hidden" receipt={receipt} />
       {sheet}
       <DropdownMenu>
         {moreTrigger}
@@ -343,6 +368,7 @@ export function ReceiptActions({
 export function ReceiptWorkspace({
   receipt,
   canEdit,
+  whoCanEdit,
   checks,
   image,
   details,
@@ -351,6 +377,8 @@ export function ReceiptWorkspace({
 }: {
   receipt: ReceiptWithItems;
   canEdit: boolean;
+  /** Shown to a viewer who can't edit, in place of the controls they don't get. */
+  whoCanEdit: string;
   /** Plain-words reasons to check this receipt; empty when there are none. */
   checks: string[];
   image: React.ReactNode;
@@ -359,13 +387,27 @@ export function ReceiptWorkspace({
   footer?: React.ReactNode;
 }) {
   const { editing, startEditing, stop } = useEditing();
+  const { needsReview, corrected } = useReview();
+
+  /** Closes the form and puts focus back on the button that opens it. */
+  function cancel() {
+    stop();
+    requestAnimationFrame(() => document.getElementById(EDIT_BUTTON_ID)?.focus());
+  }
 
   return (
     <>
+      {canEdit ? null : (
+        <p className="mb-6 flex items-start gap-2 text-sm text-muted-foreground">
+          <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {whoCanEdit}
+        </p>
+      )}
       {receipt.reviewReasons.includes("possible_duplicate") ? (
         <DuplicateNotice
           canEdit={canEdit}
           duplicateOf={receipt.duplicateOf ?? null}
+          primary={needsReview && checks.length === 0 && !editing}
           receiptId={receipt.id}
         />
       ) : null}
@@ -374,11 +416,19 @@ export function ReceiptWorkspace({
         checks={checks}
         onCorrect={editing ? undefined : () => startEditing()}
       />
+      <ExportButton className="mb-6 w-full md:hidden" receipt={receipt} />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         {image}
         <div className="flex min-w-0 flex-col gap-5">
           {editing && canEdit ? (
-            <ReceiptEditor onClose={stop} receipt={receipt} />
+            <ReceiptEditor
+              onCancel={cancel}
+              onSaved={(next) => {
+                stop();
+                corrected(next);
+              }}
+              receipt={receipt}
+            />
           ) : !canEdit ? (
             details
           ) : (
@@ -387,6 +437,7 @@ export function ReceiptWorkspace({
               <Button
                 aria-label="Edit details"
                 className="absolute top-3 right-3"
+                id={EDIT_BUTTON_ID}
                 onClick={() => startEditing()}
                 size="sm"
                 variant="outline"
