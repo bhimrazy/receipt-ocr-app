@@ -9,6 +9,7 @@
     "encode": "bun encode.mjs",
     "quality": "bun quality.ts",
     "segment": "bun segment.ts",
+    "lighthouse": "bun lighthouse.ts",
     "typecheck": "bun check"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "25.9.1",
+    "lighthouse": "13.9.1",
     "typescript": "6.0.3"
   }
 }
