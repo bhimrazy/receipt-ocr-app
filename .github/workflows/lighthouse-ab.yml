@@ -88,6 +88,10 @@ jobs:
           run main http://localhost:3101 "$PAGES"
           run branch http://localhost:3103 "$PAGES"
           run production https://receipt-ocr.bhimraj.com.np "/ /pricing /sign-in"
+          # Same length test key that forces a visible challenge; the site key is inlined in the chunks.
+          for d in ../base .; do grep -rlF 1x00000000000000000000AA "$d/apps/web/.next" --include='*.js' --include='*.html' | xargs sed -i 's/1x00000000000000000000AA/3x00000000000000000000FF/g'; done
+          run main-challenge http://localhost:3101 "/sign-in /sign-up"
+          run branch-challenge http://localhost:3103 "/sign-in /sign-up"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
