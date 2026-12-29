@@ -294,8 +294,10 @@ Gemini 3.5 Flash-Lite, then Qwen 3.8 27B on Groq; a step whose provider has no k
 - Sign up with email and confirm the verification email arrives.
 - Upload a receipt and confirm it is read, appears in History and exports to CSV.
 - Open `/admin` and confirm the receipt shows on the overview.
-- `curl https://<your domain>/api/health/ready` returns `"ok":true`. Point an uptime monitor at it. When something
-  breaks, see the [runbook](runbook.md).
+- `curl https://<your domain>/api/health/ready` returns `"ok":true`. Point an uptime monitor at it: it also
+  answers 503 when due jobs have waited 17 minutes and nothing drains the queue, so it needs the
+  [drain cron](production-environment.md#8-queue-drain-cron). For a container's liveness probe use `/api/health`, since a
+  restart doesn't fix a stopped drain. When something breaks, see the [runbook](runbook.md).
 
 ### Upload size limit
 

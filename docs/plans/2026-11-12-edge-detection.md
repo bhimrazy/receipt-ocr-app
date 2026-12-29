@@ -600,7 +600,7 @@ and the one new telemetry field goes through `packages/core/src/telemetry/schema
 
 ## 6. Build plan
 
-Each PR is small, carries its harness numbers in the description, and updates `docs/STATUS.md`.
+Each PR is small, carries its harness numbers in the description, and updates `docs/status.md`.
 
 | PR  | What                                                                                                                                                                                            | Behaviour change | Gate                                                                              |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | --------------------------------------------------------------------------------- |

@@ -3,10 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const lists = vi.hoisted(() => ({ on: new Set<string>(["product_updates", "on_device"]) }));
 const requested = vi.hoisted(() => [] as { email: string; list: string }[]);
 const events = vi.hoisted(() => [] as Record<string, unknown>[]);
+const limiterKeys = vi.hoisted(() => [] as string[]);
 
 vi.mock("@receipt-ocr/core", () => ({
   NEWSLETTER_LISTS: ["product_updates", "on_device"],
-  hitRateLimit: () => ({ limit: true }),
+  hitRateLimit: (key: string) => {
+    limiterKeys.push(key);
+    return { limit: true };
+  },
   isNewsletterEmail: (email: string) => email.includes("@"),
   requestNewsletterSubscription: (email: string, list: string) => {
     requested.push({ email, list });
@@ -21,6 +25,7 @@ vi.mock("@/lib/runtime", () => ({
 }));
 vi.mock("@/lib/env", () => ({
   newsletterEnabled: true,
+  newsletterSecrets: () => ["test-secret"],
   newsletterListEnabled: (list: string) => lists.on.has(list),
 }));
 vi.mock("@/lib/newsletter", () => ({ NewsletterGatewayLive: {} }));
@@ -78,5 +83,13 @@ describe("POST /api/newsletter/subscribe lists", () => {
     const res = await post({ email: "a@b.co", list: "on_device" });
     expect(res.status).toBe(404);
     expect(requested).toHaveLength(0);
+  });
+});
+
+describe("POST /api/newsletter/subscribe rate-limit key", () => {
+  it("stores a keyed hash of the IP, never the address", async () => {
+    limiterKeys.length = 0;
+    await post({ email: "a@b.co" });
+    expect(limiterKeys).toEqual([expect.stringMatching(/^newsletter:ip:[0-9a-f]{64}$/)]);
   });
 });

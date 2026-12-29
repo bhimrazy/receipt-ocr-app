@@ -1,5 +1,5 @@
 import { ConfigProvider, Effect, Fiber, Layer, TestClock, TestContext } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DbError } from "../src/errors";
 import { checkReadiness } from "../src/health";
 import { Db } from "../src/services";
@@ -33,11 +33,16 @@ const run = (db: Layer.Layer<Db>, config = noStorage) =>
     ),
   );
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
 describe("checkReadiness", () => {
   it("is ok when the database answers and storage is not configured", async () => {
     expect(await run(dbWith(() => Effect.succeed([])))).toEqual({
       ok: true,
-      checks: { database: "ok", storage: "not_configured" },
+      checks: { database: "ok", storage: "not_configured", queue: "ok" },
     });
   });
 
@@ -45,7 +50,10 @@ describe("checkReadiness", () => {
     const result = await run(
       dbWith(() => Effect.fail(new DbError({ message: "password authentication failed" }))),
     );
-    expect(result).toEqual({ ok: false, checks: { database: "down", storage: "not_configured" } });
+    expect(result).toEqual({
+      ok: false,
+      checks: { database: "down", storage: "not_configured", queue: "down" },
+    });
     expect(JSON.stringify(result)).not.toContain("password");
   });
 
@@ -69,6 +77,54 @@ describe("checkReadiness", () => {
       dbWith(() => Effect.succeed([])),
       withStorage,
     );
-    expect(down).toEqual({ ok: false, checks: { database: "ok", storage: "down" } });
+    expect(down).toEqual({ ok: false, checks: { database: "ok", storage: "down", queue: "ok" } });
+  });
+
+  it("is not ready when only the queue is stalled, and says no more than down", async () => {
+    // Both database reads get this row: the timeouts are set, the drain has stopped.
+    const row = { statement: "10s", idle: "15s", stalled: true };
+    const db = { execute: async () => ({ rows: [row] }) };
+    const stalled = Layer.succeed(Db, {
+      client: {} as never,
+      use: (query) => Effect.promise(() => query(db as never)),
+    });
+    expect(await run(stalled)).toEqual({
+      ok: false,
+      checks: { database: "ok", storage: "not_configured", queue: "down" },
+    });
+  });
+
+  it("says nothing about role timeouts on a local or CI run of the production build", async () => {
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const row = { statement: "0", idle: "0", stalled: false };
+    const db = { execute: async () => ({ rows: [row] }) };
+    const layer = Layer.succeed(Db, {
+      client: {} as never,
+      use: (query) => Effect.promise(() => query(db as never)),
+    });
+    expect((await run(layer)).ok).toBe(true);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("logs missing role timeouts once per process, with no query of its own", async () => {
+    // A self-hosted deployment: no VERCEL_ENV.
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BETTER_AUTH_URL", "https://receipts.example.com");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const execute = vi.fn(async () => ({ rows: [{ statement: "0", idle: "0", stalled: false }] }));
+    const db = Layer.succeed(Db, {
+      client: {} as never,
+      use: (query) => Effect.promise(() => query({ execute } as never)),
+    });
+    expect((await run(db)).ok).toBe(true);
+    await run(db);
+    const lines = error.mock.calls.map(([line]) => JSON.parse(String(line)).event);
+    expect(lines).toEqual(["db.timeouts_missing"]);
+    // Per check: the database probe and the queue read.
+    expect(execute).toHaveBeenCalledTimes(4);
   });
 });

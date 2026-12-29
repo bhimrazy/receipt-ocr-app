@@ -3,7 +3,7 @@
 How a receipt gets read after it is accepted: a durable `receipt.extract` job in Postgres, claimed by whatever runs
 the queue, retried with backoff, and only then allowed to fail the receipt. The code is in
 [`packages/core/src/jobs`](../../../packages/core/src/jobs); the decision and the alternatives are in the
-[jobs plan](../../plans/2026-11-06-jobs-queue.md).
+[jobs plan](../../archive/plans/2026-11-06-jobs-queue.md).
 
 ## Contents
 
@@ -159,6 +159,9 @@ killed at its time limit. Two things cover that until a worker or cron drain exi
    keep running, so its receipt reads as processing and its round keeps holding quota. An orphaned job's receipt
    reads as failed, its round frees the quota, and the user's retry cancels the old job.
 
+`/api/health/ready` applies a similar rule to the whole queue, later (17 minutes) and ignoring paused work, so an uptime
+check hears about a stopped drain ([observability](observability.md#readiness)).
+
 ## Other job kinds
 
 `email.welcome` ([`kinds/welcome-email.ts`](../../../packages/core/src/jobs/kinds/welcome-email.ts)) sends a new user's
@@ -223,6 +226,30 @@ reads the row at send time and succeeds without sending if the row is gone (the 
 through `SupportNotifyMailer` (`lib/support-notify-mailer.ts`), 10 attempts with backoff from 1 minute doubling to 1
 hour (about four hours of a provider outage). In production a missing `SUPPORT_EMAIL` counts as a failed send, so the
 job ends dead and shows in the jobs admin.
+
+`ocr.model_check` ([`kinds/ocr-model-check.ts`](../../../packages/core/src/jobs/kinds/ocr-model-check.ts)) runs daily
+at 03:00 UTC, scheduled a day ahead by `drainQueue` like the purge. When the
+[first OCR model keeps failing](../core.md#design-principles-and-invariants) it logs `ocr.first_model_failing` (warn) and queues
+`email.ocr-alert` ([`kinds/ocr-alert.ts`](../../../packages/core/src/jobs/kinds/ocr-alert.ts)), which mails
+`SUPPORT_EMAIL` through `SupportNotifyMailer`. The payload is the model id, failure kind, number of scans and start time:
+no user or receipt data.
+
+- **Once per incident:** nothing is queued while a notice for that model, created since the current run of failures
+  began, exists in any state but `dead`. Succeeded jobs are deleted after 30 days, so an incident that lasts longer is
+  announced again then.
+- **Retries** (10 attempts over about four hours) send the same payload under the same provider key, `job:<id>`, so the
+  owner gets one mail. A notice that ends dead is replaced at the next daily check.
+
+```mermaid
+flowchart LR
+  drain[drainQueue] -->|"queues tomorrow's"| check[ocr.model_check]
+  calls[(ocr_calls)] --> rule{First model<br/>keeps failing?}
+  saved[(app_settings)] --> rule
+  check --> rule
+  rule -->|yes, not announced yet| alert[email.ocr-alert] --> owner[SUPPORT_EMAIL]
+  page[Operations page] --> rule
+  rule -->|yes| banner[Warning banner]
+```
 
 `maintenance.purge` ([`kinds/maintenance-purge.ts`](../../../packages/core/src/jobs/kinds/maintenance-purge.ts))
 deletes data past its retention period, each table in turn:

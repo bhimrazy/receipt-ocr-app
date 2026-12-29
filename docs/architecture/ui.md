@@ -50,7 +50,7 @@ flowchart LR
 ## Feedback messages
 
 How the app says that something happened. The audit and the reasons are in the
-[2026-12-03 review](../reviews/2026-12-03-feedback-messages.md).
+[2026-12-03 review](../archive/reviews/2026-12-03-feedback-messages.md).
 
 - **Form and field errors stay inline**, next to the field (`FieldError`) or at the form edge (`Alert
 variant="destructive"`), and are read at once. An error inside an open dialog, sheet or picker is a form error.
@@ -84,4 +84,4 @@ variant="destructive"`), and are read at once. An error inside an open dialog, s
 - **Add a token.** Define the variable on `:root` in `styles.css`, map it in `@theme inline`, then use the class.
 
 **Planned:** more shared primitives (Spinner, Meter, Checkbox, Avatar, Empty, Pagination) and one form system on
-`Field`, from the [shadcn/UI review](../reviews/2026-11-06-shadcn-ui.md).
+`Field`, from the [shadcn/UI review](../archive/reviews/2026-11-06-shadcn-ui.md).

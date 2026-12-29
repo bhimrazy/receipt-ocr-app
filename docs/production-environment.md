@@ -204,7 +204,7 @@ More help: [Domains](https://resend.com/docs/dashboard/domains/introduction),
 
 - `RESEND_NEWSLETTER_SEGMENT_ID` turns on the product-updates signup (home page form, sign-up checkbox). It needs a
   **full-access** `RESEND_API_KEY`: opt-outs are read from the contacts before any mail, so with a sending-only key no
-  confirmation mail goes out. Unset, the signup is hidden. See [the plan](plans/2026-11-08-newsletter.md).
+  confirmation mail goes out. Unset, the signup is hidden. See [the plan](archive/plans/2026-11-08-newsletter.md).
 - `RESEND_ON_DEVICE_SEGMENT_ID` turns on "Email me if you build it" under the pricing page question, a separate list
   with its own confirmation mail. It needs the product-updates list above to be on as well.
 - `EMAIL_FROM` must use the domain you verified (`receipt-ocr.bhimraj.com.np`).
@@ -214,7 +214,7 @@ More help: [Domains](https://resend.com/docs/dashboard/domains/introduction),
   support-form messages go; those carry the visitor's address as Reply-To instead. Unset, no Reply-To is sent.
 - If you ever send marketing or newsletters, use a separate subdomain (for example
   `news.receipt-ocr.bhimraj.com.np`) so complaints there cannot hurt transactional deliverability.
-- `SUPPORT_EMAIL` is where support-form messages go, so it must be an inbox you read. Resend only sends mail; to
+- `SUPPORT_EMAIL` is where support-form messages and the "first OCR model keeps failing" notice go, so it must be an inbox you read. Resend only sends mail; to
   receive at that address, set up a mailbox or forwarding (for example Cloudflare Email Routing to your Gmail).
 - On Preview, only send to Resend's test address `delivered@resend.dev`.
 
@@ -547,7 +547,8 @@ PostHog once there are users to learn from.
 4. Alerts and quota protection: see [9e](#9e-provider-privacy-and-alert-settings).
 5. Check: `curl -s https://<host>/api/health` shows the commit; issues carry the same 7-character release.
 
-What is sent: server 5xx and defects (from `failureResponse` and `onRequestError`), uncaught exceptions, unhandled
+What is sent: server 5xx and defects (from `failureResponse` and `onRequestError`), every error-level log event (one
+issue per event name and the action or check that failed, at most one event each every 6 hours in each process), uncaught exceptions, unhandled
 rejections, dead jobs, and browser errors outside or inside error boundaries. Errors only: no tracing, Replay,
 Feedback or Logs. Each event is rebuilt from an allowlist (see [observability](architecture/flows/observability.md#sentry)).
 
@@ -598,12 +599,12 @@ carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the
 including the scans of receipts they upload. Platform admins carry the person property `$internal_or_test_user`, so keep the
 project's **Filter out internal and test users** on. The mark is never cleared by the app: when someone stops being an
 admin, remove it from their person in PostHog. Browser PostHog (page views, landing-page funnels) needs a consent
-decision first and is not built (see `docs/STATUS.md`).
+decision first and is not built (see `docs/status.md`).
 
 ### 9e. Provider privacy and alert settings
 
 Set once per provider; recheck after creating a new project. Why each one, and the free-plan limits:
-[observability on free plans](reviews/2026-11-08-observability-free-tier.md).
+[observability on free plans](archive/reviews/2026-11-08-observability-free-tier.md).
 
 **Privacy** (done for production on 2026-11-08):
 
@@ -626,9 +627,11 @@ Set once per provider; recheck after creating a new project. Why each one, and t
       **User Settings → Notifications → Spike Protection** on. It needs a month of baseline.
 - [ ] **Sentry → Alerts → Create Alert → Issues:** "A new issue is created" OR "The issue changes state from
       resolved to unresolved", filter `environment` = `production`, email, every 30 minutes. Delete the default
-      every-new-issue rule.
+      every-new-issue rule. This one rule covers every error-level log event (`backup.overdue`, `email.send_failed`...).
+      Resolve an issue once it is fixed: only a resolved issue emails again when it comes back.
 - [ ] **Sentry → Projects → receipt-ocr → Client Keys (DSN) → Configure:** Allowed Domains as above; **Rate limits**
-      30 per minute if the field is editable on the free plan.
+      30 per minute if the field is editable on the free plan. With spike protection, this is the real cap on the
+      monthly quota: the app limits repeats per server instance only.
 - [ ] **Axiom → Monitors → New → Threshold**, notifier Email (the free plan's 3; confirm the attribute path from
       one event in **Stream** first): server errors (`severity_text == "error"`, not `job.attempt`, ≥ 3 in 10 min,
       every 5 min); scans retrying (`job.attempt` with `queue.outcome` `retry` or `lost`, ≥ 5 in 15 min); OCR
@@ -642,7 +645,8 @@ Set once per provider; recheck after creating a new project. Why each one, and t
       → `receipt_scanned` → `csv_exported` (7-day window, breakdown by `method`), weekly active uploaders, 8-week
       `receipt_uploaded` retention, `plan_limit_hit` by `plan`. **⋯ → Subscribe**, weekly, Monday morning.
 - [ ] **Uptime:** a free external check (UptimeRobot, Better Stack or similar) on `GET /api/health/ready` every
-      5 minutes, email after 2 failures. Healthy answers aren't logged, so the pinger costs no log volume.
+      5 minutes, alert on any status other than 200, email after 2 failures. It covers the database, storage and the
+      queue drain (`"queue":"down"` once due jobs have waited 17 minutes with no drain). Healthy answers aren't logged, so the pinger costs no log volume.
 
 ---
 
@@ -653,7 +657,7 @@ Set once per provider; recheck after creating a new project. Why each one, and t
 | `RECEIPT_TO_CSV_PAGE` | `1`     | Config |
 
 Off (unset) in Production until the launch gate in the
-[decisions](design/receipt-to-csv-decisions.md) passes. `1` shows the signed-out `/receipt-to-csv` page and its links
+[decisions](archive/design/receipt-to-csv-decisions.md) passes. `1` shows the signed-out `/receipt-to-csv` page and its links
 (sitemap, `llms.txt`, landing hero and FAQ, footer); unset or `0`, the page is a 404 and nothing links to it. To try it
 on a preview, set it for **Preview** only and redeploy: the pages that read it are built ahead, so a change needs a
 deploy. The Docker image reads it at build, not at run: `docker build --build-arg RECEIPT_TO_CSV_PAGE=1 ...`.
@@ -695,7 +699,7 @@ Also set `OCR_DAILY_CAP` to about `1000`. It is the emergency fuse across all pl
 Do these in the dashboard **before the first checkout, in the sandbox and again in live**: the two accounts share no
 settings, products, keys or destinations. Menu names are the ones in Paddle's
 [go-live checklist](https://developer.paddle.com/build/go-live-checklist); older dashboards call some of them
-"Developer tools". The [Paddle docs review](reviews/2026-11-09-paddle-docs-review.md) has the reasons and sources.
+"Developer tools". The [Paddle docs review](archive/reviews/2026-11-09-paddle-docs-review.md) has the reasons and sources.
 
 1. **Default payment link (required).** Paddle → **Checkout → Checkout settings** (the docs call it "Checkout
    configuration") → **Default payment link**; direct links:

@@ -184,6 +184,50 @@ const supportMessage: EmailDefinition = {
   },
 };
 
+const ocrFailing: EmailDefinition = {
+  slots: ["modelName", "scanCount", "since", "failure", "whatToCheck", "url", "urlLabel"],
+  render(v, shared) {
+    const heading = "The first OCR model keeps failing";
+    const failure = `Most common failure: ${v.failure}.`;
+    const next =
+      "Scans go to the next model in the list, if there is one, so people may not notice. The warning on the Operations page clears when this model reads a scan, or when the OCR models are saved.";
+    const reason = `You're receiving this because this address gets the support messages of ${shared.appHost}.`;
+    const replyNote = "This is an automatic notice. No reply is needed.";
+    return {
+      html: (
+        <Layout
+          shared={shared}
+          preheader="How its calls failed, since when, and what to check."
+          heading={heading}
+          reason={reason}
+          replyNote={replyNote}
+        >
+          <P>
+            <Strong>{v.modelName}</Strong> is first in the OCR model list. It failed on{" "}
+            <Strong>{v.scanCount}</Strong> since {v.since} and read none.
+          </P>
+          <P>{failure}</P>
+          <P>{v.whatToCheck}</P>
+          <P>{next}</P>
+          <Action label="Open Operations" url={v.url} urlLabel={v.urlLabel} />
+        </Layout>
+      ),
+      text: plainText(shared, {
+        heading,
+        body: [
+          `${v.modelName} is first in the OCR model list. It failed on ${v.scanCount} since ${v.since} and read none.`,
+          failure,
+          v.whatToCheck!,
+          next,
+        ],
+        action: { label: "Open Operations", url: v.url },
+        reason,
+        replyNote,
+      }),
+    };
+  },
+};
+
 const test: EmailDefinition = {
   slots: [],
   render(_v, shared) {
@@ -623,6 +667,7 @@ export const definitions = {
   passwordReset,
   invitation,
   supportMessage,
+  ocrFailing,
   test,
   deleteAccount,
   passwordChanged,

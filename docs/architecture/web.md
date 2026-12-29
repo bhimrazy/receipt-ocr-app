@@ -391,7 +391,7 @@ flowchart TD
 - **Install offers wait for value.** In the app, a card under the first read receipt (snoozed 30 days, then for
   good) and permanent menu rows; on the home page, a timed sheet for Android phones that never stacks with the
   cookie banner or support panel (one bottom slot, `lib/bottom-slot.ts`). See the
-  [UX decisions plan](../plans/2026-11-07-ux-decisions.md#as-built-2026-11-08).
+  [UX decisions plan](../archive/plans/2026-11-07-ux-decisions.md#as-built-2026-11-08).
 - **Home-screen launches** open `/app?source=pwa`: proxy.ts sends a signed-out first launch (no `has_account`
   cookie) to sign-up, and `page.render` records `launch_source: pwa`.
 

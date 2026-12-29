@@ -481,6 +481,8 @@ describe("annotateEvent and the Effect logger", () => {
       ),
     );
     expect(failed.level).toBe("error");
+    // Only the error is one: the warning beside it must not read as a failure.
+    expect(failed.error_notices).toEqual(["billing.orphan_charging"]);
 
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     logger.emit(warned);

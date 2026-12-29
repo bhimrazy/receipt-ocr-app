@@ -5,8 +5,8 @@ of four guessed fields. It never calls our API or a server model. No request car
 results; page counts and consented analytics run as on the rest of the public site, and browser Sentry is off on this
 path (`lib/telemetry/sentry-paths.ts`: it never starts here, and drops events raised here after an in-app navigation).
 The reader's own requests are same-origin static files: the sample image, the worker script, the runtime WASM and the
-model files. Design: [spec](../../design/receipt-to-csv-spec.md), [second opinion](../../design/receipt-to-csv-spec-review.md)
-and [decisions](../../design/receipt-to-csv-decisions.md), which win where they differ.
+model files. Design: [spec](../../archive/design/receipt-to-csv-spec.md), [second opinion](../../archive/design/receipt-to-csv-spec-review.md)
+and [decisions](../../archive/design/receipt-to-csv-decisions.md), which win where they differ.
 
 ## Flag
 
@@ -80,7 +80,7 @@ our own printed sample exists (D1). Sign-up links carry `?from=receipt-to-csv`, 
 
 ## Before launch
 
-The launch gate in the [decisions](../../design/receipt-to-csv-decisions.md): a budget Android phone and an iPhone 11
+The launch gate in the [decisions](../../archive/design/receipt-to-csv-decisions.md): a budget Android phone and an iPhone 11
 or newer on a flagged preview, WASM compression on every deployment that will show the page, and field-guess accuracy
 on the private set. The comparison's "Also Devanagari and other scripts" row is checked against the private set or
 reworded. `FIRST_VISIT_SIZE_COPY` stays `null` until the size is confirmed, so the page states no download size.
