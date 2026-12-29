@@ -44,7 +44,7 @@ run=$(jq -c 'select(.total_count == (.workflow_runs | length)) | .workflow_runs 
 jq -e --arg head "$head" --arg repo "$repo" '
   .event == "pull_request" and .path == ".github/workflows/ci.yml" and .head_sha == $head
   and .repository.full_name == $repo and .head_repository.full_name == $repo
-  and .status == "completed" and .conclusion == "success"' <<< "$run" > /dev/null ||
+  and .conclusion == "success"' <<< "$run" > /dev/null ||
   no "PR #$pr's newest CI run on ${head:0:12} did not succeed, or isn't this repository's."
 id=$(jq -er .id <<< "$run") || no "PR #$pr's CI run has no id."
 url=$(jq -er .html_url <<< "$run") || no "PR #$pr's CI run has no URL."
