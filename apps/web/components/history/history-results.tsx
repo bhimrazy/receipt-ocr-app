@@ -279,6 +279,7 @@ export function HistoryResults({
       <>
         <EmptyState
           filtered={isFiltered(filters)}
+          searched={Boolean(filters.q)}
           firstPage={page > 1 && total > 0 ? historyHref(filters, 1, view) : null}
         />
         {actions}
@@ -561,7 +562,15 @@ export function HistoryResults({
 }
 
 /** `firstPage` is set on a page past the end (its last rows were just deleted). */
-function EmptyState({ filtered, firstPage }: { filtered: boolean; firstPage: string | null }) {
+function EmptyState({
+  filtered,
+  searched,
+  firstPage,
+}: {
+  filtered: boolean;
+  searched: boolean;
+  firstPage: string | null;
+}) {
   const pastEnd = firstPage !== null;
   return (
     <Card className="flex flex-col items-center gap-3 px-6 py-14 text-center">
@@ -583,9 +592,11 @@ function EmptyState({ filtered, firstPage }: { filtered: boolean; firstPage: str
         <p className="mt-1 text-sm text-muted-foreground">
           {pastEnd
             ? "The list is shorter than this page."
-            : filtered
-              ? "Try a different search, category or date range."
-              : "Receipts uploaded to this workspace appear here, newest first."}
+            : searched
+              ? "Search looks at the merchant, exact total, bill number, group and file name."
+              : filtered
+                ? "Try a different search, category or date range."
+                : "Receipts uploaded to this workspace appear here, newest first."}
         </p>
       </div>
       {firstPage ? (

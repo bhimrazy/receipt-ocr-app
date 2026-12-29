@@ -410,8 +410,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     expect(receipt?.status).toBe("completed");
     expect(receipt?.items.length).toBeGreaterThan(0);
     expect(receipt?.fileName).toBe("lunch.jpg");
-    const [exported] = await run(Effect.flatMap(ReceiptRepo, (repo) => repo.exportRows(a, {}, 10)));
-    expect(exported?.itemCount).toBe(receipt?.items.length);
+    const exported = await run(
+      Effect.flatMap(ReceiptRepo, (repo) => repo.exportRows(a, {}, { limit: 10 })),
+    );
+    expect(exported.rows[0]?.itemCount).toBe(receipt?.items.length);
   });
 
   it("an impersonated upload's job carries the admin into its attempt event", async () => {
@@ -454,7 +456,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     const recent = await repo((r) => r.list(a, {}, { limit: 50, offset: 0, total: false }));
     expect(recent.total).toBeNull();
     expect(recent.rows.map((row) => row.id)).toContain(receiptId);
-    expect(await repo((r) => r.exportRows(b, {}, 50))).toEqual([]);
+    expect(await repo((r) => r.exportRows(b, {}, { limit: 50 }))).toEqual({
+      rows: [],
+      leftOut: 0,
+    });
     expect(await repo((r) => r.update(receiptId, b, { merchant: "pwned" }))).toBe(false);
     expect(await repo((r) => r.claimRetry(receiptId, b, g))).toEqual({ kind: "not-found" });
     const deleted = await runExit(deleteReceipt({ receiptId, scope: b }));

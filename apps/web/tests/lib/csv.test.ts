@@ -1,6 +1,7 @@
 import type { ReceiptExportRow, ReceiptWithItems } from "@receipt-ocr/core";
 import { describe, expect, it } from "vitest";
 import { csvFilename, receiptItemsToCsv, receiptsToCsv } from "@/lib/csv";
+import { CSV_BOM } from "@/lib/csv-cells";
 
 function receipt(overrides: Partial<ReceiptWithItems> = {}): ReceiptWithItems {
   return {
@@ -76,7 +77,41 @@ function row(overrides: Partial<ReceiptExportRow> = {}): ReceiptExportRow {
   };
 }
 
+/** The file as the browser saves it: the text encoded as UTF-8. */
+const firstBytes = (csv: string) => [...new TextEncoder().encode(csv).slice(0, 3)];
+
 describe("receiptsToCsv", () => {
+  it("starts with the UTF-8 byte-order mark, once, so Excel reads names in any script", () => {
+    const csv = receiptsToCsv([row({ merchant: "हिमाल चिया पसल" })]);
+    expect(firstBytes(csv)).toEqual([0xef, 0xbb, 0xbf]);
+    expect(csv.split(CSV_BOM)).toHaveLength(2);
+    expect(csv).toContain("हिमाल चिया पसल");
+  });
+
+  it("gives the status in the app's words, never the database's", () => {
+    const csv = receiptsToCsv([
+      row(),
+      row({ reviewReasons: ["no_date"] }),
+      row({ reviewReasons: ["no_date"], reviewedAt: new Date("2026-08-02T08:30:00Z") }),
+      row({ status: "failed" }),
+      row({ status: "processing" }),
+      row({ status: "uploaded" }),
+    ]);
+    const statuses = csv
+      .trimEnd()
+      .split("\n")
+      .slice(1)
+      .map((line) => line.split(",")[1]);
+    expect(statuses).toEqual([
+      "Not reviewed",
+      "Needs review",
+      "Reviewed",
+      "Couldn't scan",
+      "Scanning",
+      "Scanning",
+    ]);
+  });
+
   it("emits a header plus one row per receipt", () => {
     const lines = receiptsToCsv([row(), row({ id: "r2" })])
       .trimEnd()
@@ -146,7 +181,7 @@ describe("receiptsToCsv", () => {
     expect(value("review_reasons")).toBe('"no_date; totals_mismatch"');
   });
 
-  it("appends who added and reviewed each receipt, and when, after the existing columns", () => {
+  it("ends with when it was added, by whom, and who reviewed it and when", () => {
     const csv = receiptsToCsv([
       row({
         userId: "u1",
@@ -158,13 +193,7 @@ describe("receiptsToCsv", () => {
     ]);
     const [header, reviewed, open] = csv.trimEnd().split("\n");
     const columns = header!.split(",");
-    expect(columns.slice(-5)).toEqual([
-      "created_at",
-      "uploaded_at",
-      "uploaded_by",
-      "reviewed_at",
-      "reviewed_by",
-    ]);
+    expect(columns.slice(-4)).toEqual(["created_at", "uploaded_by", "reviewed_at", "reviewed_by"]);
     expect(columns.filter((name) => name === "review_reasons")).toHaveLength(1);
     expect(reviewed!.split(",").slice(-4)).toEqual([
       "2026-08-01T10:00:00.000Z",
@@ -207,6 +236,10 @@ describe("receiptsToCsv", () => {
 });
 
 describe("receiptItemsToCsv", () => {
+  it("starts with the UTF-8 byte-order mark", () => {
+    expect(firstBytes(receiptItemsToCsv(receipt()))).toEqual([0xef, 0xbb, 0xbf]);
+  });
+
   it("includes every line item and the totals rows", () => {
     const csv = receiptItemsToCsv(receipt());
     expect(csv).toContain("Milk");
@@ -221,7 +254,7 @@ describe("receiptItemsToCsv", () => {
     )
       .trimEnd()
       .split("\n");
-    expect(lines[0]).toMatch(/^receipt_id,merchant,receipt_date,receipt_date_bs,item,/);
+    expect(lines[0]).toMatch(/^\uFEFFreceipt_id,merchant,receipt_date,receipt_date_bs,item,/);
     for (const line of lines.slice(1)) expect(line).toContain(",2023-07-25,2080.04.09,");
   });
 
