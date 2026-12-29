@@ -179,7 +179,9 @@ production count in its page analytics.
 
 Reading the numbers: the load metrics are simulated (slow 4G on mobile), but from the server and CDN timings each run
 measures, so compare builds only from the same machine and network. A perf difference inside the printed range is noise.
-SEO drops to about 66 on pages and hosts that are noindex on purpose (sign-in on some builds, previews, localhost).
+SEO reads 63 to 66 wherever a page is noindex on purpose: sign-in and sign-up everywhere, and every page on localhost
+and previews. Headless browsers also get a visible Turnstile challenge on production's sign-in and sign-up, which most
+visitors never see.
 
 ## Load test (small server)
 
