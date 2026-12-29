@@ -82,8 +82,7 @@ Open PRs (2026-12-29):
 - Sign-up and sign-in: [#392](https://github.com/bhimrazy/receipt-ocr-app/pull/392) the first email confirmation finishes the account, and Google and GitHub connect from
   Settings.
 - Dates: [#407](https://github.com/bhimrazy/receipt-ocr-app/pull/407) international receipt dates.
-- Reliability: [#408](https://github.com/bhimrazy/receipt-ocr-app/pull/408) scans that were cut short recover sooner. [#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410) honest backup, migration and
-  deploy checks, and faster e2e.
+- Reliability: [#408](https://github.com/bhimrazy/receipt-ocr-app/pull/408) scans that were cut short recover sooner.
 - Receipts: [#413](https://github.com/bhimrazy/receipt-ocr-app/pull/413) exports that open correctly in Excel, and search by total, bill number and group. [#414](https://github.com/bhimrazy/receipt-ocr-app/pull/414) the
   receipt screen helps with reviewing.
 - Speed: [#406](https://github.com/bhimrazy/receipt-ocr-app/pull/406) faster first paint on the public pages.
@@ -95,6 +94,8 @@ Merged since 2026-12-19, by area:
 
 - Failures reach a person: error-level events open Sentry issues, readiness covers the job queue, and the restore
   runbook has a rehearsal ([#409](https://github.com/bhimrazy/receipt-ocr-app/pull/409)); admins are warned when the first OCR model keeps failing ([#405](https://github.com/bhimrazy/receipt-ocr-app/pull/405)).
+- CI and releases: missing backups, skipped migrations and an unready production fail loudly, and e2e runs in three
+  shards ([#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410)). The nightly backup run stays red until backups are set up.
 - Analytics: accurate PostHog events, app opens, edits and single exports ([#404](https://github.com/bhimrazy/receipt-ocr-app/pull/404)), approximate location ([#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381)).
 - Security: [#385](https://github.com/bhimrazy/receipt-ocr-app/pull/385), [#386](https://github.com/bhimrazy/receipt-ocr-app/pull/386), [#388](https://github.com/bhimrazy/receipt-ocr-app/pull/388), [#389](https://github.com/bhimrazy/receipt-ocr-app/pull/389), [#390](https://github.com/bhimrazy/receipt-ocr-app/pull/390), [#391](https://github.com/bhimrazy/receipt-ocr-app/pull/391), [#393](https://github.com/bhimrazy/receipt-ocr-app/pull/393), [#395](https://github.com/bhimrazy/receipt-ocr-app/pull/395), [#398](https://github.com/bhimrazy/receipt-ocr-app/pull/398), [#399](https://github.com/bhimrazy/receipt-ocr-app/pull/399), [#411](https://github.com/bhimrazy/receipt-ocr-app/pull/411).
 - Capture and fields: rotated photos are turned upright on the phone ([#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362)); missing fields stay empty, with no
@@ -448,7 +449,7 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
   schema, admin settings and admin actions).
 - Bot protection: shipped, optional by env (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY`). Turnstile guards
   sign-up, sign-in, password reset, resend confirmation (Better Auth `captcha` plugin) and `/api/contact`.
-  `scripts/test.sh --turnstile` and the CI job "E2E (Turnstile test keys)" run its e2e with Cloudflare test keys.
+  `scripts/test.sh --turnstile` and the CI job "E2E (Turnstile and analytics builds)" run its e2e with Cloudflare test keys.
 - Contact-form auto-reply (`email.contact-reply` job, 1 per address and 3 per IP a day): the job's `scrubPayload` empties
   the address and first name once it succeeds or dies. The reply promises an answer "usually within 2 business
   days": owner to confirm or change that number.
@@ -508,7 +509,6 @@ Carried over from plans and reviews when they were archived, each checked agains
 - No self-serve export of original files and account data; a copy is by request ([readiness](archive/reviews/2026-11-06-readiness.md)).
 - PostHog has no event for a workspace created or an invite sent or accepted ([observability plan](archive/plans/2026-11-06-observability.md)).
 - No admin view of subscriptions and unmatched billing events; they are read from the database ([billing review](archive/reviews/2026-11-13-billing-cto.md)).
-- The production deploy checks which commit is served but not `/api/health/ready` ([principal review](archive/reviews/2026-11-12-principal-review.md)); [#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410) adds it. Readiness covers the job queue since [#409](https://github.com/bhimrazy/receipt-ocr-app/pull/409).
 - Revisit the pricing unit if several Pro owners want more workspaces, Pro teams of four or more keep hitting the pool, or most subscribers scan under 150 a month ([options](archive/plans/2026-11-08-pricing-unit-options.md)).
 
 ## How to resume on another machine
