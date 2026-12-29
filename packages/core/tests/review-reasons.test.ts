@@ -8,6 +8,7 @@ import {
   repeatedItemRun,
   reviewReasons,
   withLineChecks,
+  totalsGap,
   totalsMismatch,
   type CheckedFields,
 } from "../src/review-reasons";
@@ -81,6 +82,77 @@ describe("totalsMismatch", () => {
   it("has nothing to compare without a total or any amounts", () => {
     expect(totalsMismatch(fields({ lines: ["1.00"] }))).toBe(null);
     expect(totalsMismatch(fields({ total: "5.00" }))).toBe(null);
+  });
+});
+
+describe("totalsGap", () => {
+  const added = (gap: ReturnType<typeof totalsGap>) =>
+    gap!.parts.map((part) => [part.field, part.amount]);
+
+  it("lists what the sum adds, leaving out what wasn't read", () => {
+    const gap = totalsGap(
+      fields({
+        subtotal: "1000.00",
+        discount: "100.00",
+        serviceCharge: "90.00",
+        tax: "128.70",
+        total: "1200.55",
+      }),
+    );
+    expect(gap).toMatchObject({ sum: 1118.7, total: 1200.55, unpricedItems: 0 });
+    expect(added(gap)).toEqual([
+      ["subtotal", 1000],
+      ["discount", -100],
+      ["serviceCharge", 90],
+      ["tax", 128.7],
+    ]);
+    expect(
+      added(totalsGap(fields({ lines: ["10.00", "-2.00"], tip: "1.00", total: "9.99" }))),
+    ).toEqual([
+      ["items", 8],
+      ["tip", 1],
+    ]);
+  });
+
+  it("counts lines without a price, and has no base when none has one", () => {
+    const lines = ["10.00", null] as unknown as string[];
+    expect(totalsGap(fields({ lines, total: "12.50" }))).toMatchObject({
+      sum: 10,
+      unpricedItems: 1,
+    });
+    // The subtotal covers them.
+    expect(totalsGap(fields({ lines, subtotal: "11.00", total: "12.50" }))?.unpricedItems).toBe(0);
+    const none = totalsGap(
+      fields({ lines: [null] as unknown as string[], tax: "1.00", total: "12.50" }),
+    );
+    expect(added(none)).toEqual([["tax", 1]]);
+  });
+
+  it("is null exactly when totals_mismatch isn't raised, and its parts make its sum", () => {
+    const amounts = [null, "0.00", "0.07", "1.50", "10.00", "15.00"];
+    let gaps = 0;
+    for (const subtotal of amounts)
+      for (const tax of amounts)
+        for (const discount of [null, "1.50"])
+          for (const tip of [null, "2.00"])
+            for (const total of [...amounts, "16.50", "17.00"]) {
+              const bill = fields({
+                subtotal,
+                tax,
+                discount,
+                tip,
+                total,
+                lines: ["10.00", "5.00"],
+              });
+              const gap = totalsGap(bill);
+              expect(gap !== null).toBe(reviewReasons(bill).includes("totals_mismatch"));
+              if (!gap) continue;
+              gaps++;
+              const sum = gap.parts.reduce((all, part) => all + Math.round(part.amount * 100), 0);
+              expect(sum).toBe(Math.round(gap.sum * 100));
+              expect(gap.sum).not.toBe(gap.total);
+            }
+    expect(gaps).toBeGreaterThan(100);
   });
 });
 

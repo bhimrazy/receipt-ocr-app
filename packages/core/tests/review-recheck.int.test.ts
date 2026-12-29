@@ -175,6 +175,65 @@ describe.skipIf(!enabled)("possible duplicates and the recheck job", () => {
     expect(await reasons(c, newer)).toEqual(["possible_duplicate"]);
   });
 
+  it("looks for a copy again when a correction changes what the match reads", async () => {
+    const e = await createUser("eli");
+    const shop = bill({ merchant: "Fixed Shop", total: 42 });
+    const first = await receipt(e, shop);
+    const copy = await receipt(e, shop);
+    // A field the match doesn't read leaves the flag; the corrected total clears it.
+    await repo((r) => r.update(copy, e, { category: "Travel" }));
+    expect(await reasons(e, copy)).toEqual(["possible_duplicate"]);
+    await repo((r) => r.update(copy, e, { total: "24.00", subtotal: "24.00" }));
+    expect(await reasons(e, copy)).toEqual([]);
+    // Corrected to the same bill: flagged, until someone says it isn't one.
+    await repo((r) => r.update(copy, e, { total: "42.00", subtotal: "42.00" }));
+    expect(await reasons(e, copy)).toEqual(["possible_duplicate"]);
+    await repo((r) => r.setDuplicateDismissed(copy, e, true));
+    await repo((r) => r.update(copy, e, { merchant: "FIXED SHOP" }));
+    expect(await reasons(e, copy)).toEqual([]);
+
+    // Correcting the older one leaves the newer one's flag with nothing to point at.
+    await repo((r) => r.setDuplicateDismissed(copy, e, false));
+    await repo((r) => r.update(first, e, { total: "7.00", subtotal: "7.00" }));
+    const stale = await repo((r) => r.get(copy, e));
+    expect([stale?.reviewReasons, stale?.duplicateOf]).toEqual([["possible_duplicate"], null]);
+  });
+
+  it("nextToReview goes down the list, then to the top, within what the caller may review", async () => {
+    const f = await createUser("fay");
+    const flagged = bill({ merchant: null, total: 5 });
+    const other = await createUser("gus");
+    await receipt(other, flagged);
+    const [oldest, middle, newest] = [
+      await receipt(f, { ...flagged, total: 6 }),
+      await receipt(f, { ...flagged, total: 7 }),
+      await receipt(f, { ...flagged, total: 8 }),
+    ];
+    // Nothing to check, so never offered.
+    const clean = await receipt(f, bill({ merchant: "Clean Shop", total: 9 }));
+    const next = (id: string, scope = f) => repo((r) => r.nextToReview(id, scope));
+
+    expect(await next(clean)).toBe(newest);
+    expect(await next(newest)).toBe(middle);
+    expect(await next(middle)).toBe(oldest);
+    expect(await next(oldest)).toBe(newest);
+    await repo((r) => r.setReviewed(newest, f, true));
+    expect(await next(oldest)).toBe(middle);
+
+    // A plain member is offered only their own uploads, and another workspace's id leads nowhere of theirs.
+    const member = { ...f, userId: other.userId, role: "member" };
+    expect(await next(newest, member)).toBeNull();
+    await db((d) =>
+      d.update(receipts).set({ userId: other.userId }).where(eq(receipts.id, oldest)),
+    );
+    expect(await next(newest, member)).toBe(oldest);
+
+    await repo((r) => r.setReviewed(middle, f, true));
+    await repo((r) => r.setReviewed(oldest, f, true));
+    expect(await next(oldest)).toBeNull();
+    expect(await next("not-an-id")).toBeNull();
+  });
+
   it("Not a duplicate stays cleared through a recheck, and can be undone", async () => {
     const d = await createUser("dev");
     const shop = bill({ merchant: "Twice Shop", total: 42 });

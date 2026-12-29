@@ -93,19 +93,39 @@ function cents(value: Amount): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 }
 
+export type TotalsPart = {
+  field: "subtotal" | "items" | "discount" | "serviceCharge" | "tax" | "tip";
+  /** Signed as it is added: a discount is negative. */
+  amount: number;
+};
+
+export type TotalsGap = {
+  /**
+   * What `sum` adds, in order: the subtotal, or the line items when no subtotal was read, then the rest. Without a
+   * subtotal or a priced line it has neither.
+   */
+  parts: TotalsPart[];
+  sum: number;
+  total: number;
+  /** Lines without an amount, which `sum` can't include; 0 when the subtotal is used. */
+  unpricedItems: number;
+};
+
 /**
- * What the parts add up to when no reading of them matches the total to the cent; null when one does or there is
- * nothing to compare. The base is the subtotal or the item sum; then `− discount + service charge + tax + tip`.
- * Tax and tip may be left out (prices that include tax, a tip not in the total), and so may the discount, because
- * a discount line in the items already reduces their sum.
+ * The sum of the parts and the total it misses, when no reading of them matches the total to the cent; null when one
+ * does or there is nothing to compare. The base is the subtotal or the item sum; then
+ * `− discount + service charge + tax + tip`. Tax and tip may be left out (prices that include tax, a tip not in the
+ * total), and so may the discount, because a discount line in the items already reduces their sum. The sum returned
+ * counts every amount read. This raises `totals_mismatch`, so numbers shown from it always agree with the flag.
  */
-export function totalsMismatch(fields: CheckedFields): number | null {
+export function totalsGap(fields: CheckedFields): TotalsGap | null {
   const total = cents(fields.total);
   if (total === null) return null;
-  const itemsSum = fields.items.length
-    ? fields.items.reduce((sum, item) => sum + (cents(item.totalPrice) ?? 0), 0)
-    : null;
-  const bases = [cents(fields.subtotal), itemsSum].filter((base) => base !== null);
+  const prices = fields.items.map((item) => cents(item.totalPrice));
+  const priced = prices.filter((price) => price !== null);
+  const itemsSum = prices.length ? priced.reduce((sum, price) => sum + price, 0) : null;
+  const subtotal = cents(fields.subtotal);
+  const bases = [subtotal, itemsSum].filter((base) => base !== null);
   if (bases.length === 0) return null;
   const discount = cents(fields.discount) ?? 0;
   const service = cents(fields.serviceCharge) ?? 0;
@@ -119,8 +139,32 @@ export function totalsMismatch(fields: CheckedFields): number | null {
     ),
   );
   if (matches) return null;
-  return (bases[0]! - discount + service + tax + tip) / 100;
+  const base: TotalsPart[] =
+    subtotal !== null
+      ? [{ field: "subtotal", amount: subtotal }]
+      : priced.length > 0
+        ? [{ field: "items", amount: itemsSum! }]
+        : [];
+  const adjustments: TotalsPart[] = [
+    { field: "discount", amount: -discount },
+    { field: "serviceCharge", amount: service },
+    { field: "tax", amount: tax },
+    { field: "tip", amount: tip },
+  ];
+  return {
+    parts: [...base, ...adjustments.filter((part) => part.amount !== 0)].map((part) => ({
+      ...part,
+      amount: part.amount / 100,
+    })),
+    sum: (bases[0]! - discount + service + tax + tip) / 100,
+    total: total / 100,
+    unpricedItems: subtotal === null ? prices.length - priced.length : 0,
+  };
 }
+
+/** The sum in `totalsGap`: what the parts add up to when they don't match the total, else null. */
+export const totalsMismatch = (fields: CheckedFields): number | null =>
+  totalsGap(fields)?.sum ?? null;
 
 const minorDigits = new Map<string, number>();
 

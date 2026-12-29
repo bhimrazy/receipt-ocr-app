@@ -12,6 +12,7 @@ import {
   lt,
   lte,
   MAX_EXTRACTION_ATTEMPTS,
+  ne,
   ocrCalls,
   ocrRounds,
   or,
@@ -56,7 +57,13 @@ import {
 } from "./receipt-fields";
 import type { ReceiptPatch } from "./receipt-patch";
 import { editedReasons, POSSIBLE_DUPLICATE, withLineChecks } from "./review-reasons";
-import { hasOlderCopy, isNewerCopyOf, oldestCopyOf, rowHasOlderCopy } from "./duplicates";
+import {
+  BILL_FIELDS,
+  hasOlderCopy,
+  isNewerCopyOf,
+  oldestCopyOf,
+  rowHasOlderCopy,
+} from "./duplicates";
 import { isTimeZone } from "./analytics/time-buckets";
 
 export type ReceiptStatus = Receipt["status"];
@@ -606,7 +613,8 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       sort?: ReceiptSort,
     ) => Effect.Effect<ReceiptExportRow[], DbError>;
     /**
-     * Applies user corrections and rechecks only the review reasons the changed fields affect (`editedReasons`).
+     * Applies user corrections and rechecks only the review reasons the changed fields affect (`editedReasons`),
+     * `possible_duplicate` included unless someone dismissed it.
      * Saving a completed receipt also marks it reviewed, as `setReviewed` does; false when nothing matched or the
      * caller may not edit it. Clearing the date clears the calendar. Fails
      * InvalidInput for a date that isn't a real day from 2000 on or is after the day the receipt was uploaded, and
@@ -630,6 +638,14 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       scope: ReceiptScope,
       reviewed: boolean,
     ) => Effect.Effect<boolean, DbError>;
+    /**
+     * The next receipt that needs review and that the caller may review: down the list from `id` (newest first),
+     * then from the top. Null when none is left.
+     */
+    readonly nextToReview: (
+      id: string,
+      scope: ReceiptScope,
+    ) => Effect.Effect<string | null, DbError>;
     /**
      * "Not a duplicate": clears `possible_duplicate` and keeps it cleared through rechecks, or undoes
      * that (the check runs again). False when nothing matched, the receipt isn't completed, or the
@@ -1086,13 +1102,23 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                 .from(receiptItems)
                 .where(eq(receiptItems.receiptId, id));
               const completed = row.status === "completed";
+              const next = { ...row, ...changes };
+              let reasons = row.reviewReasons;
+              if (completed) {
+                reasons = editedReasons(row.reviewReasons, { ...next, items }, changed);
+                if (!row.duplicateDismissedAt && BILL_FIELDS.some((key) => changed.has(key))) {
+                  const copy = await tx.execute<{ older: boolean }>(
+                    sql`select ${hasOlderCopy(next)} as older`,
+                  );
+                  reasons = reasons.filter((reason) => reason !== POSSIBLE_DUPLICATE);
+                  if (copy.rows[0]?.older) reasons.push(POSSIBLE_DUPLICATE);
+                }
+              }
               await tx
                 .update(receipts)
                 .set({
                   ...changes,
-                  reviewReasons: completed
-                    ? editedReasons(row.reviewReasons, { ...row, ...changes, items }, changed)
-                    : row.reviewReasons,
+                  reviewReasons: reasons,
                   ...(completed ? reviewedBy(scope) : {}),
                   // Stored as the failure it reads as: bumping updated_at on a row still marked
                   // processing would make it look live again and block Retry until it went stale.
@@ -1127,6 +1153,29 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
             .where(and(writable(id, scope), eq(receipts.status, "completed")))
             .returning({ id: receipts.id });
           return rows.length > 0;
+        }),
+
+      nextToReview: (id, scope) =>
+        use(async (db) => {
+          if (!isReceiptId(id)) return null;
+          const waiting = and(
+            eq(receipts.organizationId, scope.organizationId),
+            ne(receipts.id, id),
+            needsReview,
+            ownUnlessManager(scope),
+          );
+          const newest = sql`order by ${receipts.createdAt} desc, ${receipts.id} desc limit 1`;
+          // Both walk `(organization_id, created_at)`; coalesce runs the second only when the first finds none.
+          const found = await db.execute<{ id: string | null }>(
+            sql`select coalesce(
+              (select ${receipts.id} from ${receipts} where ${waiting}
+                and (${receipts.createdAt}, ${receipts.id}) <
+                  (select c.created_at, c.id from receipts c where c.id = ${id}::uuid and c.organization_id = ${scope.organizationId})
+                ${newest}),
+              (select ${receipts.id} from ${receipts} where ${waiting} ${newest})
+            ) as id`,
+          );
+          return found.rows[0]?.id ?? null;
         }),
 
       setDuplicateDismissed: (id, scope, dismissed) =>
