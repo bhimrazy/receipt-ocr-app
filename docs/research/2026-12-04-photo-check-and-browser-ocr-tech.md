@@ -711,7 +711,7 @@ Possible uses, none proven:
   - Limits: Latin only, so a Devanagari receipt looks like "not a receipt". SumoOCR also drops lines under 0.85
     confidence, so a faded receipt gives few lines.
   - The prior review decided to measure the non-receipt rate from `bad-image` failures before building any gate
-    (`docs/reviews/2026-11-07-two-tier-ocr.md`). That still holds. Use this only as a warning, never as a block, and
+    (`docs/archive/reviews/2026-11-07-two-tier-ocr.md`). That still holds. Use this only as a warning, never as a block, and
     only if B9 shows separation.
 - **A better photo check.**
   - Mean line confidence and the share of detected boxes read above 0.85 measure "is the text readable" more
@@ -721,7 +721,7 @@ Possible uses, none proven:
   - Measure: does low mean confidence predict our server model's misses better than `photo_check.sharpness` does?
 - **A text-layer hint to the server model.**
   - Sending OCR text **adds** text tokens. It does not remove image tokens unless the image is also sent smaller.
-  - The prior plan rejected OCR-first pipelines on accuracy grounds (`docs/plans/2026-11-06-extraction-cost-accuracy.md`).
+  - The prior plan rejected OCR-first pipelines on accuracy grounds (`docs/archive/plans/2026-11-06-extraction-cost-accuracy.md`).
   - Server cost is already about $0.0006 a read with Haiku 5.5.
   - Expected gain: none to small. Possible exception: very long receipts, where a smaller image plus text could
     keep accuracy at fewer tokens. Test only as an optional bench row ("image at long:1000 + OCR text" against "image
@@ -782,7 +782,7 @@ probability maps and on a recorded `probs` tensor from Python.
 - **Go** for a public "read text on this device" option only if checks 1 to 7 pass. Even then it is a secondary
   feature beside the server try-it, not a replacement.
 - **Go** for using confidence as a photo-quality signal only if check 8 passes.
-- Write the results to `docs/research/` with the numbers, and update `docs/STATUS.md`.
+- Write the results to `docs/research/` with the numbers, and update `docs/status.md`.
 - If check 1, 2 or 7 fails, stop. Record why, and keep only the photo check (A).
 
 ---

@@ -481,7 +481,7 @@ flowchart LR
 ### 5.3 Daily fetch
 
 `fx.fetch` is a **scheduled job** on the Postgres queue (#37). It needs the scheduler from the
-[jobs plan](2026-11-06-jobs-queue.md): the `job_schedules` table and the drain route with its triggers (Supabase
+[jobs plan](../archive/plans/2026-11-06-jobs-queue.md): the `job_schedules` table and the drain route with its triggers (Supabase
 `pg_cron` every minute, and a daily Vercel cron as a backstop). That is jobs Track B, not on `main` yet, so the FX
 fetch PR lands after it. There is no FX-specific cron route.
 
@@ -732,7 +732,7 @@ All read on 2026-11-06.
 - Wise, [Rate API](https://docs.wise.com/api-reference/rate) and
   [authentication](https://docs.wise.com/guides/developer/auth-and-security).
 - Vercel, [cron jobs usage and pricing](https://vercel.com/docs/cron-jobs/usage-and-pricing): on Hobby, 100 cron jobs
-  per project, each at most once a day, with ±59 minutes precision. The [jobs plan](2026-11-06-jobs-queue.md),
+  per project, each at most once a day, with ±59 minutes precision. The [jobs plan](../archive/plans/2026-11-06-jobs-queue.md),
   section 1, has the triggers.
 - ISO 4217 code list, maintained by [SIX](https://www.six-group.com/en/products-services/financial-information/data-standards.html):
   178 codes including `XXX`, `XTS`, metals, bond-market units and fund codes.

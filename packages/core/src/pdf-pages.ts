@@ -24,7 +24,7 @@ export type PageCount = { pages: number } | { tooComplex: true };
  * stream with another filter or a predictor, a Flate stream that is corrupt part way
  * through (unless the file is encrypted), `/Kids`, `/Count` or `/Type` given as an
  * indirect reference, a name written with a `#xx` escape that decodes to one the scan
- * reads, or a file over the inflate or work budgets. A bad Adler-32 checksum is ignored,
+ * reads, or a file over one of the budgets below. A bad Adler-32 checksum is ignored,
  * as readers do. Whitespace is PDF whitespace (NUL, tab, LF, FF, CR, space), and object
  * numbers may carry leading zeros.
  *
@@ -46,16 +46,22 @@ export function countPdfPages(bytes: Uint8Array): PageCount {
   const tally: Tally = {
     pages: new Set(),
     maxCount: linearizedPages(text),
+    streamInput: 0,
     inflated: 0,
+    corruptStreams: 0,
     work: 0,
     objects: 0,
     kids: new Set(),
     treeNodes: new Set(),
     escapedNames: 0,
   };
+  const endstreamFrom = forwardSearch(text, "endstream");
+  let encrypted: boolean | undefined;
+  const isEncrypted = () => (encrypted ??= text.includes("/Encrypt"));
   for (const { id, dict, streamStart } of topLevelObjects(text, bytes)) {
     if (!classify(tally, id, dict)) return { tooComplex: true };
-    if (OBJ_STM.test(dict) && !readObjectStream(tally, bytes, text, dict, streamStart)) {
+    if (!OBJ_STM.test(dict) || streamStart < 0) continue;
+    if (!readObjectStream(tally, bytes, dict, streamStart, endstreamFrom, isEncrypted)) {
       return { tooComplex: true };
     }
   }
@@ -67,7 +73,10 @@ export function countPdfPages(bytes: Uint8Array): PageCount {
 interface Tally {
   pages: Set<string>;
   maxCount: number;
+  /** Bytes handed to object-stream reads; overlapping streams count each time. */
+  streamInput: number;
   inflated: number;
+  corruptStreams: number;
   /** Characters classified, across all objects and object-stream entries. */
   work: number;
   objects: number;
@@ -112,8 +121,9 @@ const LEADING_ZEROS = /^0+(?=\d)/;
 const objectId = (digits: string) => digits.replace(LEADING_ZEROS, "");
 const STREAM = /\bstream(?:[ \t]*\r?\n|\r)/;
 const FILTER = /\/Filter(?![A-Za-z0-9])/;
-const FLATE_ONLY = new RegExp(String.raw`/Filter${W}*\[?${W}*/FlateDecode${W}*\]?`);
-const DECODE_PARMS_REF = new RegExp(String.raw`/DecodeParms${W}*\[?${W}*\d+${W}+\d+${W}+R`);
+// The optional `[` owns the whitespace after it, so a run matches only one way: linear.
+const FLATE_ONLY = new RegExp(String.raw`/Filter${W}*(?:\[${W}*)?/FlateDecode`);
+const DECODE_PARMS_REF = new RegExp(String.raw`/DecodeParms${W}*(?:\[${W}*)?\d+${W}+\d+${W}+R`);
 const PREDICTOR = new RegExp(String.raw`/Predictor${W}+(\d+)`);
 const DIRECT_LENGTH = new RegExp(String.raw`/Length${W}+(\d+)\b(?!${W}+\d+${W}+R)`);
 const FIRST = new RegExp(String.raw`/First${W}+(\d+)`);
@@ -124,6 +134,14 @@ const WS_RUN = new RegExp(`${W}+`);
  * hold only small dictionaries; real receipts and invoices use a few KB.
  */
 const MAX_INFLATED_BYTES = 16 * 1024 * 1024;
+/** Streams in a valid file don't overlap, so their total stays under the file size. */
+const MAX_STREAM_INPUT_BYTES = 32 * 1024 * 1024;
+/**
+ * Corrupt streams skipped in an encrypted file. zlib doesn't say how much it inflated before
+ * the error, so they are counted instead. Encrypted data rarely has a valid zlib header
+ * (about 1 in 2,000), so real files have almost none.
+ */
+const MAX_CORRUPT_STREAMS = 16;
 /** Total characters classified and objects visited: a hard stop on CPU per upload. */
 const MAX_WORK_CHARS = 32 * 1024 * 1024;
 const MAX_OBJECTS = 200_000;
@@ -251,6 +269,21 @@ function* objectStarts(text: string, bytes: Uint8Array): Generator<ObjectStart> 
 }
 
 /**
+ * Index of the first `word` at or after `from`, or Infinity. Calls must pass increasing
+ * positions: the search only moves forward, so all calls together read the text once.
+ */
+function forwardSearch(text: string, word: string): (from: number) => number {
+  let found = -1;
+  return (from) => {
+    if (found < from) {
+      const at = text.indexOf(word, from);
+      found = at === -1 ? Infinity : at;
+    }
+    return found;
+  };
+}
+
+/**
  * `N G obj ... endobj` spans, each ending at the next object if `endobj` is missing.
  * `dict` stops at `stream` so binary data isn't matched. Headers are found lazily, one
  * ahead, so memory doesn't grow with the number of objects. Linear in the file size.
@@ -258,15 +291,11 @@ function* objectStarts(text: string, bytes: Uint8Array): Generator<ObjectStart> 
 function* topLevelObjects(text: string, bytes: Uint8Array) {
   const starts = objectStarts(text, bytes);
   let current = starts.next().value;
-  let endobj = -1;
+  const endobjFrom = forwardSearch(text, "endobj");
   while (current) {
     const next = starts.next().value;
     const start = current.index + current.length;
-    if (endobj !== Infinity && endobj < start) {
-      const found = text.indexOf("endobj", start);
-      endobj = found === -1 ? Infinity : found;
-    }
-    const end = Math.min(endobj, next?.index ?? text.length);
+    const end = Math.min(endobjFrom(start), next?.index ?? text.length);
     const body = text.slice(start, end);
     const stream = STREAM.exec(body);
     yield {
@@ -278,15 +307,15 @@ function* topLevelObjects(text: string, bytes: Uint8Array) {
   }
 }
 
-/** Tallies the objects in one object stream. False when the inflate budget is spent. */
+/** Tallies the objects in one object stream. False when a budget is spent or it can't be decoded. */
 function readObjectStream(
   tally: Tally,
   bytes: Uint8Array,
-  text: string,
   dict: string,
   streamStart: number,
+  endstreamFrom: (from: number) => number,
+  isEncrypted: () => boolean,
 ): boolean {
-  if (streamStart < 0) return true;
   // Only uncompressed or plain Flate (no predictor) can be read without a real decoder.
   if (ESCAPED_NAME_ANY.test(dict)) return false;
   const filtered = FILTER.test(dict);
@@ -296,18 +325,20 @@ function readObjectStream(
     if (DECODE_PARMS_REF.test(dict) || (predictor && predictor !== "1")) return false;
   }
   const direct = DIRECT_LENGTH.exec(dict);
-  const end = direct ? streamStart + Number(direct[1]) : text.indexOf("endstream", streamStart);
-  if (end <= streamStart) return true;
+  const end = direct ? streamStart + Number(direct[1]) : endstreamFrom(streamStart);
+  if (end <= streamStart || (!direct && end === Infinity)) return true;
 
   const budget = MAX_INFLATED_BYTES - tally.inflated;
   const raw = bytes.subarray(streamStart, end);
+  // Not zlib (encrypted data, raw deflate): readers can't decode it either, so count
+  // what is visible elsewhere.
+  if (filtered && !isZlibHeader(raw)) return true;
+  tally.streamInput += raw.byteLength;
+  if (tally.streamInput > MAX_STREAM_INPUT_BYTES) return false;
   let out: Buffer;
   if (!filtered) {
     out = Buffer.from(raw);
   } else {
-    // Not zlib (encrypted data, raw deflate): readers can't decode it either, so count
-    // what is visible elsewhere.
-    if (!isZlibHeader(raw)) return true;
     try {
       // Inflating without the 2-byte header skips the Adler-32 trailer, which readers
       // ignore too: a bad checksum can't throw away a stream that otherwise decodes.
@@ -319,7 +350,7 @@ function readObjectStream(
       // Over budget: refuse. Corrupt part way through: a reader keeps what decoded before
       // the error, which can't be recovered here, so refuse unless the file is encrypted.
       if (error instanceof RangeError) return false;
-      return text.includes("/Encrypt");
+      return isEncrypted() && ++tally.corruptStreams <= MAX_CORRUPT_STREAMS;
     }
   }
   if (out.byteLength > budget) return false;

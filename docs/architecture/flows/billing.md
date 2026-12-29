@@ -160,7 +160,7 @@ logs ([handle delivery](https://developer.paddle.com/webhooks/about/respond-to-w
 ## Upgrade offer
 
 Free workspace owners are offered Pro inside the app, and can buy it without leaving the page
-([plan](../../plans/2026-11-08-upgrade-cta.md)). One server gate, `getUpgradeOffer()` in
+([plan](../../archive/plans/2026-11-08-upgrade-cta.md)). One server gate, `getUpgradeOffer()` in
 [`upgrade-offer.ts`](../../../apps/web/lib/upgrade-offer.ts) (the rules in `decideUpgradeOffer`,
 [`upgrade-level.ts`](../../../apps/web/lib/upgrade-level.ts)), feeds every surface. It is null for a workspace that
 isn't Free (comps included), while an admin impersonates, while the viewer can't check out (billing off, or sandbox

@@ -58,7 +58,7 @@ flowchart LR
 - Details and flags: [`packages/bench/README.md`](../../packages/bench/README.md).
 
 **Planned:** a set of 20 to 30 real, PII-free receipts and more engines to compare
-([parsers landscape](../plans/2026-11-06-parsers-landscape.md)). No benchmark results are committed yet.
+([parsers landscape](../archive/plans/2026-11-06-parsers-landscape.md)). No benchmark results are committed yet.
 
 ## Load test
 

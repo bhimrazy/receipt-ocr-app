@@ -1,7 +1,7 @@
 /*
  * The support launcher's nudge: one line beside it on a few public pages, at most once a visit.
  * Dismissing it or opening the panel rests it for 7 days; a note that left on its own rests one
- * day. Rules and copy in docs/plans/2026-12-22-support-nudge.md.
+ * day. Rules and copy in docs/archive/plans/2026-12-22-support-nudge.md.
  */
 import { isProductionHost } from "@/lib/seo-hosts";
 import type { SupportTopic } from "@/lib/support-widget";

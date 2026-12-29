@@ -204,7 +204,7 @@ More help: [Domains](https://resend.com/docs/dashboard/domains/introduction),
 
 - `RESEND_NEWSLETTER_SEGMENT_ID` turns on the product-updates signup (home page form, sign-up checkbox). It needs a
   **full-access** `RESEND_API_KEY`: opt-outs are read from the contacts before any mail, so with a sending-only key no
-  confirmation mail goes out. Unset, the signup is hidden. See [the plan](plans/2026-11-08-newsletter.md).
+  confirmation mail goes out. Unset, the signup is hidden. See [the plan](archive/plans/2026-11-08-newsletter.md).
 - `RESEND_ON_DEVICE_SEGMENT_ID` turns on "Email me if you build it" under the pricing page question, a separate list
   with its own confirmation mail. It needs the product-updates list above to be on as well.
 - `EMAIL_FROM` must use the domain you verified (`receipt-ocr.bhimraj.com.np`).
@@ -598,12 +598,12 @@ carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the
 including the scans of receipts they upload. Platform admins carry the person property `$internal_or_test_user`, so keep the
 project's **Filter out internal and test users** on. The mark is never cleared by the app: when someone stops being an
 admin, remove it from their person in PostHog. Browser PostHog (page views, landing-page funnels) needs a consent
-decision first and is not built (see `docs/STATUS.md`).
+decision first and is not built (see `docs/status.md`).
 
 ### 9e. Provider privacy and alert settings
 
 Set once per provider; recheck after creating a new project. Why each one, and the free-plan limits:
-[observability on free plans](reviews/2026-11-08-observability-free-tier.md).
+[observability on free plans](archive/reviews/2026-11-08-observability-free-tier.md).
 
 **Privacy** (done for production on 2026-11-08):
 
@@ -653,7 +653,7 @@ Set once per provider; recheck after creating a new project. Why each one, and t
 | `RECEIPT_TO_CSV_PAGE` | `1`     | Config |
 
 Off (unset) in Production until the launch gate in the
-[decisions](design/receipt-to-csv-decisions.md) passes. `1` shows the signed-out `/receipt-to-csv` page and its links
+[decisions](archive/design/receipt-to-csv-decisions.md) passes. `1` shows the signed-out `/receipt-to-csv` page and its links
 (sitemap, `llms.txt`, landing hero and FAQ, footer); unset or `0`, the page is a 404 and nothing links to it. To try it
 on a preview, set it for **Preview** only and redeploy: the pages that read it are built ahead, so a change needs a
 deploy. The Docker image reads it at build, not at run: `docker build --build-arg RECEIPT_TO_CSV_PAGE=1 ...`.
@@ -695,7 +695,7 @@ Also set `OCR_DAILY_CAP` to about `1000`. It is the emergency fuse across all pl
 Do these in the dashboard **before the first checkout, in the sandbox and again in live**: the two accounts share no
 settings, products, keys or destinations. Menu names are the ones in Paddle's
 [go-live checklist](https://developer.paddle.com/build/go-live-checklist); older dashboards call some of them
-"Developer tools". The [Paddle docs review](reviews/2026-11-09-paddle-docs-review.md) has the reasons and sources.
+"Developer tools". The [Paddle docs review](archive/reviews/2026-11-09-paddle-docs-review.md) has the reasons and sources.
 
 1. **Default payment link (required).** Paddle → **Checkout → Checkout settings** (the docs call it "Checkout
    configuration") → **Default payment link**; direct links:
