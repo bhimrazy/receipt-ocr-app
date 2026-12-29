@@ -9,15 +9,15 @@
 export type StorageCategory = "necessary" | "analytics" | "marketing";
 
 export type StorageEntry = {
-  /** Exact name; a trailing `*` matches any suffix. */
+  /** Exact name; `*` stands for a part that varies. */
   name: string;
   kind: "cookie" | "localStorage" | "sessionStorage" | "cache";
-  setBy: "ReceiptOCR" | "Cloudflare" | "Google";
+  setBy: "ReceiptOCR" | "Cloudflare" | "Google" | "PostHog";
   category: StorageCategory;
   purpose: string;
   duration: string;
   /** Listed only when this optional feature is on in the build. */
-  feature?: "turnstile" | "googleAnalytics";
+  feature?: "turnstile" | "googleAnalytics" | "postHog";
   /** Shown under the name, e.g. the HTTPS prefix. */
   note?: string;
 };
@@ -253,6 +253,36 @@ export const storageEntries: StorageEntry[] = [
     duration: "Removed once picked up",
   },
   {
+    name: "ph_*_posthog",
+    kind: "cookie",
+    setBy: "PostHog",
+    category: "analytics",
+    purpose:
+      "Returning-visitor cookie: a random ID, with when your current visit began and the page and site you first came from.",
+    duration: "Until your choice expires, 6 months at most",
+    feature: "postHog",
+  },
+  {
+    name: "ph_*_posthog",
+    kind: "localStorage",
+    setBy: "PostHog",
+    category: "analytics",
+    purpose: "The same random ID and visit details, kept with the returning-visitor cookie.",
+    duration:
+      "Until you turn the returning-visitor cookie off, or your first visit after your choice expires",
+    feature: "postHog",
+  },
+  {
+    name: "ph_*_posthog, ph_*_window_id, ph_*_primary_window_exists",
+    kind: "sessionStorage",
+    setBy: "PostHog",
+    category: "analytics",
+    purpose:
+      "Kept with the returning-visitor cookie, to tell this browser tab from your other ones.",
+    duration: "Until you close the tab",
+    feature: "postHog",
+  },
+  {
     name: "_ga",
     kind: "cookie",
     setBy: "Google",
@@ -273,7 +303,7 @@ export const storageEntries: StorageEntry[] = [
   },
 ];
 
-export function entriesFor(features: { turnstile: boolean; googleAnalytics: boolean }) {
+export function entriesFor(features: Record<NonNullable<StorageEntry["feature"]>, boolean>) {
   return storageEntries.filter((entry) => !entry.feature || features[entry.feature]);
 }
 

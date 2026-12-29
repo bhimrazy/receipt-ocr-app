@@ -100,7 +100,7 @@ export type NudgeMoment = {
   visible: boolean;
   /** The panel, the header's phone menu or the install sheet is open, or the launcher is hidden. */
   busy: boolean;
-  /** Text entry has focus, or the cookie banner holds the bottom slot. */
+  /** Text entry has focus, or the consent card holds the bottom slot. */
   crowded: boolean;
 };
 

@@ -1,0 +1,86 @@
+"use client";
+
+import { Button } from "@receipt-ocr/ui/components/button";
+import { Card } from "@receipt-ocr/ui/components/card";
+import { useEffect, useRef } from "react";
+import { useHoldBottom } from "@/lib/bottom-slot";
+import { COOKIE_SETTINGS, cardCopy, savedCopy } from "@/lib/consent/copy";
+import { ACCEPT_ALL, declineChoice, type ConsentFeatures } from "@/lib/consent/state";
+import {
+  dismissConfirmation,
+  openConsentSettings,
+  saveConsent,
+  type SavedChoice,
+} from "@/lib/consent/store";
+
+const CONFIRMATION_MS = 5000;
+
+/**
+ * A question, not a wall: the page stays usable around it, and it never takes focus by itself.
+ * Accept and Decline share one style and size, so declining is as easy. After a choice it is one
+ * line that goes away by itself.
+ */
+export function ConsentCard({
+  saved,
+  features,
+}: {
+  saved?: SavedChoice;
+  features: ConsentFeatures;
+}) {
+  const shellRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  useHoldBottom("consent-card", true, shellRef);
+  useEffect(() => {
+    if (!saved) return;
+    // The button that had focus is gone. The dialog returns focus itself.
+    if (saved.from === "card") messageRef.current?.focus();
+    const timer = setTimeout(dismissConfirmation, CONFIRMATION_MS);
+    return () => clearTimeout(timer);
+  }, [saved]);
+
+  const answer = (choice: typeof ACCEPT_ALL, message: string) =>
+    saveConsent(choice, { from: "card", message });
+
+  return (
+    // The margins are padding here, so the measured height lifts the support launcher clear.
+    <div
+      className="pointer-events-none fixed bottom-0 left-0 z-40 w-full pt-2 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:w-auto md:pb-5 md:pl-5"
+      ref={shellRef}
+    >
+      <Card
+        aria-label={cardCopy.label}
+        className="pointer-events-auto rounded-xl bg-popover p-4 text-popover-foreground shadow-2xl shadow-black/50 light:shadow-float motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200 sm:w-96"
+        role="region"
+      >
+        {saved ? (
+          <p className="text-sm leading-6 outline-none" ref={messageRef} tabIndex={-1}>
+            {saved.message}
+          </p>
+        ) : (
+          <>
+            <p className="text-sm leading-6 text-pretty">{cardCopy.question(features)}</p>
+            <div className="mt-3 flex items-center gap-2">
+              <Button
+                className="flex-1 px-2"
+                onClick={() => answer(ACCEPT_ALL, savedCopy.accept(features))}
+                variant="secondary"
+              >
+                {cardCopy.accept}
+              </Button>
+              <Button
+                className="flex-1 px-2"
+                onClick={() => answer(declineChoice(features), savedCopy.decline(features))}
+                variant="secondary"
+              >
+                {cardCopy.decline}
+              </Button>
+              <Button className="px-3" onClick={openConsentSettings} variant="ghost">
+                {COOKIE_SETTINGS}
+              </Button>
+            </div>
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}

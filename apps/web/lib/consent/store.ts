@@ -13,14 +13,16 @@ import {
   type PrivacySignals,
 } from "./state";
 
+export type SavedChoice = { from: "card" | "dialog"; message: string };
+
 type Snapshot = {
   /** False on the server and in the first client render, so markup matches before hydration. */
   hydrated: boolean;
   record: ConsentRecord | null;
   signals: PrivacySignals;
   dialogOpen: boolean;
-  /** Set right after a choice in the banner, for its confirmation message. */
-  justSaved: ConsentChoice | null;
+  /** Set right after a choice, for its brief confirmation. */
+  justSaved: SavedChoice | null;
 };
 
 const serverSnapshot: Snapshot = {
@@ -52,12 +54,22 @@ function readCookie(): string | undefined {
   }
 }
 
+const readRecord = () => parseConsent(readCookie(), nowSeconds());
+
+/** A choice made in another tab applies here as soon as this one is looked at. */
+function onVisible() {
+  if (document.visibilityState !== "visible") return;
+  const record = readRecord();
+  if (JSON.stringify(record) !== JSON.stringify(snapshot.record)) set({ record });
+}
+
 function subscribe(listener: () => void) {
   if (!snapshot.hydrated) {
+    document.addEventListener("visibilitychange", onVisible);
     snapshot = {
       ...snapshot,
       hydrated: true,
-      record: parseConsent(readCookie(), nowSeconds()),
+      record: readRecord(),
       signals: readSignals(navigator as Navigator & { globalPrivacyControl?: unknown }),
     };
     queueMicrotask(() => listener());
@@ -91,7 +103,7 @@ export function consentReturnFocus(): HTMLElement | null {
   return returnFocus?.isConnected ? returnFocus : null;
 }
 
-export function saveConsent(choice: ConsentChoice, from: "banner" | "dialog") {
+export function saveConsent(choice: ConsentChoice, saved: SavedChoice) {
   const record = makeRecord(choice, nowSeconds());
   const value = serializeConsent(record);
   // Written here so the choice applies at once, then again by the server: Safari caps cookies
@@ -102,7 +114,7 @@ export function saveConsent(choice: ConsentChoice, from: "banner" | "dialog") {
   void fetch("/api/consent", { method: "POST", body: value, keepalive: true }).catch(() => {
     // The script-written cookie still holds the choice.
   });
-  set({ record, dialogOpen: false, justSaved: from === "banner" ? choice : null });
+  set({ record, dialogOpen: false, justSaved: saved });
 }
 
 export function openConsentSettings() {

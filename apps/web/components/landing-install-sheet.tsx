@@ -5,8 +5,8 @@ import { useEffect, useRef } from "react";
 import { useHoldBottom } from "@/lib/bottom-slot";
 
 /**
- * The home page's install sheet: non-modal and never takes focus, full width at the bottom like
- * the cookie banner. Loaded only when it shows.
+ * The home page's install sheet: non-modal and never takes focus, full width at the bottom.
+ * Loaded only when it shows.
  */
 export default function LandingInstallSheet({
   onInstall,

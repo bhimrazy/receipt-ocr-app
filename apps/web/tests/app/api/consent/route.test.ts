@@ -21,7 +21,7 @@ const choice = serializeConsent({
   savedAt: Math.floor(Date.now() / 1000),
   analytics: true,
   marketing: false,
-  pageCounts: true,
+  visitCounts: true,
 });
 const post = (body: string, origin?: string) =>
   POST(

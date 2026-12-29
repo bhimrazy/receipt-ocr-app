@@ -14,6 +14,15 @@ import { Switch } from "@receipt-ocr/ui/components/switch";
 import Link from "next/link";
 import { useId, useState } from "react";
 import {
+  ANALYTICS,
+  COOKIE_SETTINGS,
+  NECESSARY,
+  VISIT_COUNTS,
+  analyticsCookieName,
+  dialogCopy,
+  savedCopy,
+} from "@/lib/consent/copy";
+import {
   ACCEPT_ALL,
   REJECT_ALL,
   allowedTools,
@@ -27,7 +36,7 @@ import {
   useConsent,
 } from "@/lib/consent/store";
 
-/** Opened by "Customise" in the banner and by every "Cookie settings" link. */
+/** Opened by "Cookie settings" in the card, the footers and the account menu. */
 export function ConsentDialog({ features }: { features: ConsentFeatures }) {
   const { dialogOpen } = useConsent();
   return (
@@ -47,85 +56,75 @@ function ConsentForm({ features }: { features: ConsentFeatures }) {
   const { record, signals } = useConsent();
   const allowed = allowedTools(record, signals, features);
   const [choice, setChoice] = useState<ConsentChoice>({
-    analytics: allowed.googleAnalytics,
+    analytics: allowed.analytics,
     marketing: false,
-    pageCounts: allowed.pageCounts,
+    visitCounts: allowed.visitCounts,
   });
-  const optional = features.googleAnalytics || features.pageCounts;
-  const gaBlockedBy = signals.gpc ? "Global Privacy Control" : signals.dnt ? "Do Not Track" : null;
-  const countsBlocked = signals.gpc || signals.dnt;
+  const cookies = features.googleAnalytics || features.postHog;
+  const optional = cookies || features.visitCounts;
+  const blockedBy = signals.gpc ? "Global Privacy Control" : signals.dnt ? "Do Not Track" : null;
+  // The returning-visitor cookie only adds to the visits counted.
+  const needsVisitCounts = features.postHog && !choice.visitCounts && !blockedBy;
+  const save = (next: ConsentChoice, message: string) =>
+    saveConsent(next, { from: "dialog", message });
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Cookie settings</DialogTitle>
+        <DialogTitle>{COOKIE_SETTINGS}</DialogTitle>
         <DialogDescription>
-          {optional
-            ? "Choose which optional tools may run. Necessary cookies are always on. Your choice is saved on this device for 6 months."
-            : "ReceiptOCR uses only necessary cookies on this site. There is nothing optional to turn on or off."}
+          {optional ? dialogCopy.intro : dialogCopy.introNothingOptional}
         </DialogDescription>
       </DialogHeader>
 
       <div className="flex flex-col divide-y divide-border rounded-lg border border-border">
-        <Category
-          description="Keep you signed in, protect sign-in from forged requests, remember this choice, make the signed-in app show your data correctly and, where it is on, run Cloudflare's bot check on forms. The site can't work without them."
-          title="Necessary"
-        >
-          <Badge variant="secondary">Always on</Badge>
-        </Category>
-
-        {features.googleAnalytics && (
-          <Category
-            description={
-              gaBlockedBy
-                ? `Your browser sends ${gaBlockedBy}, so Google Analytics stays off. We honour that signal.`
-                : "Google Analytics sets cookies (_ga) to count visits and see which public pages people use. Google receives your IP address and browser details. Off until you turn it on."
-            }
-            title="Analytics cookies (Google Analytics)"
+        <section className="p-4">
+          <Row
+            description={dialogCopy.necessary}
+            title={<h3 className="text-sm font-medium">{NECESSARY}</h3>}
           >
-            {(labelId, descriptionId) => (
-              <Switch
-                aria-describedby={descriptionId}
-                aria-labelledby={labelId}
-                checked={choice.analytics && !gaBlockedBy}
-                disabled={Boolean(gaBlockedBy)}
-                onCheckedChange={(analytics) => setChoice((c) => ({ ...c, analytics }))}
+            <Badge variant="secondary">Always on</Badge>
+          </Row>
+        </section>
+
+        {optional && (
+          <section className="flex flex-col gap-4 p-4">
+            <div>
+              <h3 className="text-sm font-medium">{ANALYTICS}</h3>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">{dialogCopy.analytics}</p>
+              {blockedBy && (
+                <p className="mt-2 text-xs leading-5">{dialogCopy.blocked(blockedBy)}</p>
+              )}
+            </div>
+            {features.visitCounts && (
+              <SwitchRow
+                checked={choice.visitCounts}
+                description={dialogCopy.visitCounts(features)}
+                disabled={Boolean(blockedBy)}
+                name={VISIT_COUNTS}
+                onChange={(visitCounts) =>
+                  setChoice((c) => ({
+                    ...c,
+                    visitCounts,
+                    analytics: c.analytics && (visitCounts || !features.postHog),
+                  }))
+                }
               />
             )}
-          </Category>
-        )}
-
-        {features.pageCounts && (
-          <Category
-            description={
-              gaBlockedBy
-                ? `Your browser sends ${gaBlockedBy}, so page counts are off. We honour that signal.`
-                : features.googleAnalytics
-                  ? "Vercel Web Analytics counts visits to public pages without cookies or any id stored on your device. Visits are told apart by a hash of the request that is discarded after 24 hours. Off until you turn it on."
-                  : "Vercel Web Analytics counts visits to public pages without cookies or any id stored on your device. Visits are told apart by a hash of the request that is discarded after 24 hours. On unless you turn it off."
-            }
-            title="Cookie-free page counts"
-          >
-            {(labelId, descriptionId) => (
-              <Switch
-                aria-describedby={descriptionId}
-                aria-labelledby={labelId}
-                checked={choice.pageCounts && !countsBlocked}
-                disabled={countsBlocked}
-                onCheckedChange={(pageCounts) => setChoice((c) => ({ ...c, pageCounts }))}
+            {cookies && (
+              <SwitchRow
+                checked={choice.analytics}
+                description={dialogCopy.analyticsCookie(features)}
+                disabled={Boolean(blockedBy) || needsVisitCounts}
+                hint={needsVisitCounts ? dialogCopy.needsVisitCounts : undefined}
+                name={analyticsCookieName(features)}
+                onChange={(analytics) => setChoice((c) => ({ ...c, analytics }))}
               />
             )}
-          </Category>
+          </section>
         )}
         {/* A Marketing category goes here once a marketing tool exists; none does today. */}
       </div>
-
-      {signals.gpc && (
-        <p className="text-xs leading-5 text-muted-foreground">
-          Global Privacy Control detected: we don&apos;t sell or share your data, and Google
-          Analytics and page counts stay off.
-        </p>
-      )}
 
       <p className="text-sm text-muted-foreground">
         <Link
@@ -141,19 +140,22 @@ function ConsentForm({ features }: { features: ConsentFeatures }) {
       <DialogFooter>
         {optional ? (
           <>
-            <Button onClick={() => saveConsent(REJECT_ALL, "dialog")} variant="secondary">
-              Reject all
+            <Button onClick={() => save(REJECT_ALL, savedCopy.rejectAll)} variant="secondary">
+              {dialogCopy.rejectAll}
             </Button>
-            <Button onClick={() => saveConsent(ACCEPT_ALL, "dialog")} variant="secondary">
-              Accept all
+            <Button
+              onClick={() => save(ACCEPT_ALL, savedCopy.accept(features))}
+              variant="secondary"
+            >
+              {dialogCopy.acceptAll}
             </Button>
-            <Button onClick={() => saveConsent(choice, "dialog")} variant="secondary">
-              Save choices
+            <Button onClick={() => save(choice, savedCopy.choices)} variant="secondary">
+              {dialogCopy.save}
             </Button>
           </>
         ) : (
           <Button onClick={closeConsentSettings} variant="secondary">
-            Close
+            {dialogCopy.close}
           </Button>
         )}
       </DialogFooter>
@@ -161,31 +163,64 @@ function ConsentForm({ features }: { features: ConsentFeatures }) {
   );
 }
 
-function Category({
+function SwitchRow({
+  name,
+  description,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  description: string;
+  /** Why the switch can't be used right now. */
+  hint?: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <Row
+      description={
+        <span id={`${id}-description`}>
+          {description}
+          {hint && <span className="mt-1 block font-medium text-foreground">{hint}</span>}
+        </span>
+      }
+      title={
+        <h4 className="text-sm font-medium" id={`${id}-name`}>
+          {name}
+        </h4>
+      }
+    >
+      <Switch
+        aria-describedby={`${id}-description`}
+        aria-labelledby={`${id}-name`}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+      />
+    </Row>
+  );
+}
+
+function Row({
   title,
   description,
   children,
 }: {
-  title: string;
-  description: string;
-  children: React.ReactNode | ((labelId: string, descriptionId: string) => React.ReactNode);
+  title: React.ReactNode;
+  description: React.ReactNode;
+  children: React.ReactNode;
 }) {
-  const id = useId();
-  const labelId = `${id}-label`;
-  const descriptionId = `${id}-description`;
   return (
-    <div className="flex items-start justify-between gap-4 p-4">
+    <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <h3 className="text-sm font-medium" id={labelId}>
-          {title}
-        </h3>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground" id={descriptionId}>
-          {description}
-        </p>
+        {title}
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
       </div>
-      <div className="flex min-h-11 shrink-0 items-center md:min-h-0 md:pt-0.5">
-        {typeof children === "function" ? children(labelId, descriptionId) : children}
-      </div>
+      <div className="flex min-h-11 shrink-0 items-center md:min-h-0 md:pt-0.5">{children}</div>
     </div>
   );
 }
