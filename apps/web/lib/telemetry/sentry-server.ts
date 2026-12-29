@@ -1,9 +1,10 @@
 import "server-only";
 import * as Sentry from "@sentry/node";
-import { addEventSink, type EventRecord } from "@receipt-ocr/core/telemetry";
+import { addEventSink } from "@receipt-ocr/core/telemetry";
 import { setErrorReporter, type ErrorReport } from "./errors";
 import { sentryEnvironment, sentryRelease } from "./sentry-config";
 import { scrubEvent } from "./sentry-event";
+import { createIssueLimit, logIssues } from "./sentry-log-issues";
 
 /**
  * Server-side Sentry, errors only. Loaded by `register()` only when SENTRY_DSN
@@ -13,6 +14,8 @@ import { scrubEvent } from "./sentry-event";
  *   integrations: just uncaught exceptions, unhandled rejections and the
  *   errors we report (`reportError`), so cold start and requests pay nothing
  *   until an error happens.
+ * - Error-level log events and dead jobs arrive through one event sink (`sentry-log-issues.ts`),
+ *   which leaves out what `reportError` already sent and limits repeats.
  * - Every event is rebuilt from an allowlist (`scrubEvent`), and the errors we
  *   report are synthetic: our error fields and the original stack frames,
  *   never the original message or cause chain (security plan B1).
@@ -75,16 +78,17 @@ const toTags = (report: ErrorReport) => {
   return out;
 };
 
-/** Dead jobs have no request and no thrown error left; their event is the report. */
-function captureDeadJob(record: EventRecord) {
-  const queue = record.queue as
-    { outcome?: string; kind?: string; error_kind?: string } | undefined;
-  if (record.unit !== "job_attempt" || queue?.outcome !== "dead") return;
-  Sentry.captureMessage(`job_dead:${queue.kind ?? "unknown"}:${queue.error_kind ?? "unknown"}`, {
-    level: "error",
-    tags: { event: String(record.event) },
-    fingerprint: ["job_dead", queue.kind ?? "unknown", queue.error_kind ?? "unknown"],
-  });
+/**
+ * Sentry's dedupe, for exceptions only. It drops a message equal to the last event sent, however
+ * long ago, so a log event that came back after its issue was resolved would never reopen it.
+ */
+function dedupeExceptions(): ReturnType<typeof Sentry.dedupeIntegration> {
+  const dedupe = Sentry.dedupeIntegration();
+  return {
+    ...dedupe,
+    processEvent: (event, hint, client) =>
+      event.message || !dedupe.processEvent ? event : dedupe.processEvent(event, hint, client),
+  };
 }
 
 export function startSentryServer(
@@ -93,6 +97,7 @@ export function startSentryServer(
   /** For tests: where envelopes go instead of Sentry. */
   transport?: Sentry.NodeOptions["transport"],
 ): void {
+  const withinLimit = createIssueLimit();
   Sentry.init({
     dsn,
     ...(transport ? { transport } : {}),
@@ -106,7 +111,7 @@ export function startSentryServer(
     integrations: [
       Sentry.onUncaughtExceptionIntegration(),
       Sentry.onUnhandledRejectionIntegration(),
-      Sentry.dedupeIntegration(),
+      dedupeExceptions(),
     ],
     dataCollection: NO_DATA,
     sendClientReports: false,
@@ -118,7 +123,15 @@ export function startSentryServer(
     Sentry.captureException(syntheticError(report), { level: "error", tags: toTags(report) });
   });
   addEventSink({
-    write: captureDeadJob,
+    write: (record) => {
+      for (const issue of logIssues(record).filter(withinLimit)) {
+        Sentry.captureMessage(issue.name, {
+          level: "error",
+          tags: issue.tags,
+          fingerprint: issue.fingerprint,
+        });
+      }
+    },
     flush: async () => {
       await Sentry.flush(2_000);
     },

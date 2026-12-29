@@ -254,6 +254,7 @@ export const wideEventLogger = Logger.make(({ logLevel, message, context, annota
   const current = FiberRefs.getOrDefault(context, CurrentWideEvent);
   if (current) {
     current.notices = [...(current.notices ?? []), name];
+    if (level === "error") current.error_notices = [...(current.error_notices ?? []), name];
     if (level === "error" || (level === "warn" && current.level !== "error")) {
       current.level = level;
     }
