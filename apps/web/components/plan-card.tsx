@@ -8,7 +8,7 @@ import { Check } from "lucide-react";
  * grid row share a height, and the list grows so every CTA sits on the same line.
  *
  * `featured` is the plan we point people to. `quiet` is a plan without a public price ("Let's
- * talk"): no sheen, and the price reads as text, not a figure.
+ * talk"): no sheen, and the price reads as text, not a figure. `heading` follows the page outline.
  */
 export function PlanCard({
   name,
@@ -20,6 +20,7 @@ export function PlanCard({
   badge,
   featured = false,
   quiet = false,
+  heading: Heading = "h3",
 }: {
   name: string;
   price: string;
@@ -30,6 +31,7 @@ export function PlanCard({
   badge?: string;
   featured?: boolean;
   quiet?: boolean;
+  heading?: "h2" | "h3";
 }) {
   return (
     <Card
@@ -40,7 +42,7 @@ export function PlanCard({
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-lg font-semibold">{name}</h3>
+        <Heading className="text-lg font-semibold">{name}</Heading>
         {badge ? <Badge>{badge}</Badge> : null}
       </div>
       <div className="mt-3 flex min-h-9 flex-wrap items-baseline gap-x-1.5">
