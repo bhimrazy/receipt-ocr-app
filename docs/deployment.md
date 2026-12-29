@@ -189,9 +189,10 @@ it, and previews never do.
 (`.github/scripts/last-deployed-sha.sh`: the commit the live site reports at `/api/health`; if that can't be read the
 gate skips). If anything changed there, it skips the deploy and the run summary says what to do. It also skips a
 commit that is not newer than production (a CI re-run on an older commit). `deploy-production` repeats that check
-on every run, re-runs included, so no path deploys an older commit unless a manual run sets `allow_rollback`.
-After deploying, the job fails if `/api/health` doesn't report the new commit within about three minutes (see
-runbook.md, Production did not move). A manual run instead checks that CI passed on the commit and that the newest successful
+on every run, re-runs included, so no path deploys an older commit; a rollback is a promote in Vercel.
+After deploying, the job fails if `/api/health` doesn't report the new commit within about three minutes, or if
+`/api/health/ready` then doesn't report the database and storage working (see runbook.md, Production did not move and
+Production is not ready). A manual run instead checks that CI passed on the commit and that the newest successful
 **Database Migration** run for `production-db` had the same `apps/web/drizzle/`; otherwise it refuses: "main has
 migrations production hasn't run: run Database Migration for production-db first."
 
@@ -208,7 +209,8 @@ How the migration job behaves:
   `SET LOCAL lock_timeout` ([db.md](architecture/db.md#design-principles-and-invariants)).
 - `bun run db:migrate` (drizzle-orm's migrator, through `packages/db/src/migrate.ts`, which prints the Postgres
   error that `drizzle-kit migrate` hid) applies all pending files in **one transaction**, so a failed run leaves that database exactly
-  as it was.
+  as it was. It then checks that every journal entry is recorded and fails if one was skipped
+  ([db.md](architecture/db.md)).
 - A `preflight` job runs before the environment's approval. It requires a successful CI run for a push of this
   commit (wait for CI after merging), and it fails, rather than skips, when started from any ref but `main`. For
   `production-db` it also requires the newest successful `staging-db` run to have the same

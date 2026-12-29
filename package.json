@@ -24,7 +24,7 @@
     "docker:app": "docker compose --profile app up --build",
     "docker:dev": "docker compose --profile dev up --build",
     "docker:logs": "docker compose logs -f",
-    "db:migrate": "bun run --filter @receipt-ocr/web db:migrate",
+    "db:migrate": "bun run --cwd apps/web db:migrate",
     "db:generate": "bun run --filter @receipt-ocr/web db:generate",
     "db:studio": "bun run --filter @receipt-ocr/web db:studio",
     "test": "vitest run --project unit",
