@@ -230,10 +230,13 @@ export const matchingReceiptIds = (scope: ReceiptScope, filters: ReceiptListFilt
     })),
   );
 
-export async function getReceiptForWorkspace(id: string): Promise<ReceiptWithItems | null> {
-  const scope = await requireActiveScope();
-  return runtime.runPromise(getReceiptWithImage({ receiptId: id, scope }));
-}
+/** Deduplicated per request: the receipt page and its title share one read. */
+export const getReceiptForWorkspace = cache(
+  async (id: string): Promise<ReceiptWithItems | null> => {
+    const scope = await requireActiveScope();
+    return runtime.runPromise(getReceiptWithImage({ receiptId: id, scope }));
+  },
+);
 
 /** Counts across the whole workspace, deduplicated per request. */
 export const getReceiptCounts = cache(async (): Promise<ReceiptCounts> => {

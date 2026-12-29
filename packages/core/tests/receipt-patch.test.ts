@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseAmount, parseReceiptPatch } from "../src/receipt-patch";
+import { parseAmount } from "../src/receipt-fields";
+import { parseReceiptPatch } from "../src/receipt-patch";
 
 describe("parseAmount", () => {
   it.each([

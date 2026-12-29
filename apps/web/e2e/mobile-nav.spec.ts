@@ -181,7 +181,11 @@ test("receipt actions sheet offers edit, export and delete", async ({ page }) =>
   await page.getByRole("button", { name: "Receipt actions" }).click();
   await sheet.getByRole("button", { name: "Edit details" }).click();
   await expect(sheet).toBeHidden();
-  await expect(page.getByLabel("Merchant", { exact: true })).toBeFocused();
+  const merchant = page.getByLabel("Merchant", { exact: true });
+  await expect(merchant).toBeFocused();
+  // The form's heading too, clear of the sticky app bar.
+  await expect(page.getByText("Correct the details")).toBeInViewport({ ratio: 1 });
+  await expect(merchant).toBeInViewport({ ratio: 1 });
 });
 
 test("Delete moves focus from the sheet to the confirm dialog", async ({ page }) => {

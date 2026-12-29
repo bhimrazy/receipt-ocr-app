@@ -5,6 +5,8 @@
  * against the row's own upload time). Client-safe: no server imports.
  */
 
+import { asciiDigits } from "@receipt-ocr/calendar";
+
 /** Earliest receipt date accepted, as in `receipts_receipt_date_check`. */
 export const EARLIEST_RECEIPT_DATE = "2000-01-01";
 
@@ -66,4 +68,91 @@ export function storableQuantity(value: number | null | undefined): number {
 export function parseCurrency(value: string | null | undefined): string | null {
   const code = value?.trim().toUpperCase() ?? "";
   return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
+/** A typed value as it is stored, or why it can't be. */
+export type Parsed<T> = { value: T } | { error: string };
+
+/** `numeric(12,2)`: at most 10 digits before the point. */
+const MAX_INTEGER_DIGITS = 10;
+
+/**
+ * A typed amount as a `numeric(12,2)` literal (`"1234.50"`), null for an empty field, or an error. Spaces and
+ * currency symbols are dropped. A dot is always the decimal mark, with at most 2 decimals. Commas group thousands,
+ * Western or Indian (`1,234,567`, `1,23,456.50`). The one other comma read is a decimal comma that can't be a
+ * grouping (`12,50`). Anything else, exponents included, is an error: never a guess.
+ */
+export function parseAmount(input: unknown, { negative = true } = {}): Parsed<string | null> {
+  if (input === null || input === undefined) return { value: null };
+  if (typeof input === "number") return fromNumber(input, negative);
+  if (typeof input !== "string") return { error: "invalid" };
+  const text = asciiDigits(input).replace(/[\s\p{Sc}]/gu, "");
+  if (text === "") return { value: null };
+  const match =
+    /^(-?)(\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.(\d{1,2}))?$/.exec(text) ??
+    /^(-?)(\d+),(\d{1,2})$/.exec(text);
+  if (!match) return { error: "invalid" };
+  const [, sign = "", whole = "", fraction = ""] = match;
+  return literal(sign, whole.replaceAll(",", ""), fraction, negative);
+}
+
+/** A JSON number is already a value, never read through the grouping rules. */
+function fromNumber(value: number, negative: boolean): Parsed<string | null> {
+  if (!Number.isFinite(value)) return { error: "invalid" };
+  const cents = Math.round(value * 100);
+  if (Math.abs(value * 100 - cents) > 1e-6) return { error: "invalid" };
+  const digits = String(Math.abs(cents)).padStart(3, "0");
+  return literal(cents < 0 ? "-" : "", digits.slice(0, -2), digits.slice(-2), negative);
+}
+
+function literal(
+  sign: string,
+  integer: string,
+  fraction: string,
+  negative: boolean,
+): Parsed<string | null> {
+  const whole = integer.replace(/^0+(?=\d)/, "");
+  if (whole.length > MAX_INTEGER_DIGITS) return { error: "too large" };
+  const value = `${whole}.${fraction.padEnd(2, "0")}`;
+  if (value === "0.00") return { value };
+  if (sign && !negative) return { error: "negative" };
+  return { value: `${sign}${value}` };
+}
+
+/** The amounts a person can correct, in the order a receipt adds them. */
+export const AMOUNT_FIELDS = {
+  subtotal: { label: "Subtotal", negative: true },
+  discount: { label: "Discount", negative: false },
+  serviceCharge: { label: "Service charge", negative: false },
+  tax: { label: "Tax", negative: true },
+  tip: { label: "Tip", negative: true },
+  total: { label: "Total", negative: true },
+} as const;
+
+export type AmountField = keyof typeof AMOUNT_FIELDS;
+
+/** `parseAmount` for one field, with the problem as a sentence: the editor's message and the server's. */
+export function parseAmountField(field: AmountField, input: unknown): Parsed<string | null> {
+  const { label, negative } = AMOUNT_FIELDS[field];
+  const parsed = parseAmount(input, { negative });
+  if ("value" in parsed) return parsed;
+  return {
+    error:
+      parsed.error === "negative"
+        ? `${label} can't be negative.`
+        : parsed.error === "too large"
+          ? `${label} is too large.`
+          : `${label} must be an amount, like 12.50.`,
+  };
+}
+
+/** A typed currency code, null for an empty field, or the problem as a sentence. */
+export function parseCurrencyField(input: unknown): Parsed<string | null> {
+  if (input === null || input === undefined) return { value: null };
+  if (typeof input === "string") {
+    if (input.trim() === "") return { value: null };
+    const code = parseCurrency(input);
+    if (code) return { value: code };
+  }
+  return { error: "Currency must be a 3-letter code, like USD." };
 }

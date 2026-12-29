@@ -244,8 +244,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <main
               id="main-content"
               tabIndex={-1}
-              // The bottom padding clears the support launcher at the end of a page.
-              className="min-w-0 flex-1 px-4 pt-5 pb-[calc(5rem+var(--app-bottom-inset,0px))] md:px-10 md:pt-10 md:pb-24"
+              // The bottom padding clears the support launcher at the end of a page, or only the phone tab bar
+              // where the launcher is hidden.
+              className="min-w-0 flex-1 px-4 pt-5 pb-[calc(5rem+var(--app-bottom-inset,0px))] md:px-10 md:pt-10 md:pb-24 [:root:has([data-launcher-away])_&]:pb-[calc(2rem+var(--app-bottom-inset,0px))] md:[:root:has([data-launcher-away])_&]:pb-10"
             >
               {nudge && !blocked ? (
                 <SecurityNudge />

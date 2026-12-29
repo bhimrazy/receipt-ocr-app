@@ -24,14 +24,22 @@ type PanelComponent = ComponentType<
 /** Below Tailwind's `lg`, where the launcher sits over page content rather than in the margin. */
 const NARROW = "(width < 64rem)";
 
-/** Focused phone flows in the app where the launcher would sit on the task. */
-const QUIET_IN_APP = new Set(["/app/upload"]);
+/** App pages where, on a phone, the launcher would sit on the task (Scan) or on an amount in the list (Home). */
+const QUIET_IN_APP = new Set(["/app", "/app/upload"]);
+
+/**
+ * The receipts list and a receipt's page, whose right-aligned amounts the launcher would cover. Help and feedback
+ * in the account menu, and Report a problem on a receipt, still open the panel there. Groups lists no amounts.
+ */
+export const coversAmounts = (pathname: string) =>
+  /^\/app\/receipts(\/(?!groups$)[^/]+)?$/.test(pathname);
 
 /**
  * Opens only when the visitor asks (the launcher, the menus' Help and feedback, Report a problem);
- * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on the Scan
- * page, and at every width while a receipt selection bar shows. With `hideOver`, the closed launcher hides below `lg`
- * while the element with that id is on screen. Off the app, a few public pages get a rare nudge line beside it.
+ * it never opens itself. `inApp` makes the launcher smaller and hides it below `md` on Home and
+ * the Scan page, and at every width on the receipts list and receipt pages (`coversAmounts`). With
+ * `hideOver`, the closed launcher hides below `lg` while the element with that id is on screen. Off
+ * the app, a few public pages get a rare nudge line beside it.
  */
 export function SupportWidgetClient({
   email,
@@ -44,6 +52,7 @@ export function SupportWidgetClient({
 }) {
   const pathname = usePathname();
   const quiet = inApp && QUIET_IN_APP.has(pathname);
+  const away = inApp && coversAmounts(pathname);
   const [Panel, setPanel] = useState<PanelComponent | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -70,8 +79,11 @@ export function SupportWidgetClient({
 
   const close = useCallback(() => {
     setOpen(false);
-    (returnFocusRef.current ?? launcherRef.current)?.focus();
-  }, []);
+    // The opener may have gone with its page, and the launcher is hidden where it would cover amounts.
+    const opener = returnFocusRef.current;
+    const launcher = away ? document.getElementById("main-content") : launcherRef.current;
+    (opener?.isConnected && opener !== launcherRef.current ? opener : launcher)?.focus();
+  }, [away]);
 
   // Loaded on first open (a failed fetch, offline or a stale deploy, shows a retry, not an error page).
   useEffect(() => {
@@ -145,6 +157,8 @@ export function SupportWidgetClient({
   return (
     <div
       data-over-hero={hidden || undefined}
+      // Read by the app layout too: without the launcher, a page needs less room at its end.
+      data-launcher-away={away || undefined}
       className={cn(
         "fixed right-[max(0.5rem,env(safe-area-inset-right))] bottom-[calc(var(--site-bottom-inset,0px)+max(0.5rem+var(--app-bottom-inset,0px),env(safe-area-inset-bottom)))] z-40 flex flex-col items-end gap-3 transition motion-reduce:transition-none sm:right-5 sm:bottom-[calc(var(--site-bottom-inset,0px)+1.25rem)] md:bottom-5 max-lg:data-[over-hero]:pointer-events-none max-lg:data-[over-hero]:translate-y-2 max-lg:data-[over-hero]:opacity-0",
         // The note widens this column; the page beside the launcher stays tappable.
@@ -235,6 +249,7 @@ export function SupportWidgetClient({
         type="button"
         data-slot="support-launcher"
         data-quiet={(quiet && !open) || undefined}
+        data-away={away || undefined}
         onClick={() => (open ? close() : openWidget())}
         onFocus={() => void loadPanel().catch(() => {})}
         onPointerEnter={() => void loadPanel().catch(() => {})}
@@ -242,9 +257,7 @@ export function SupportWidgetClient({
         aria-expanded={open}
         className={cn(
           "group flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground motion-safe:animate-fade-up",
-          inApp
-            ? "max-md:data-[quiet]:hidden [:root:has([data-slot=selection-bar])_&]:hidden"
-            : "sm:size-12",
+          inApp ? "max-md:data-[quiet]:hidden data-[away]:hidden" : "sm:size-12",
         )}
       >
         {open ? (
