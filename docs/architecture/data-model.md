@@ -296,8 +296,8 @@ clears the review; a new extraction (`complete`, after a retry) clears both colu
 
 **The next receipt to review** (`ReceiptRepo.nextToReview`) is the next one down the list from the current receipt,
 newest first, then from the top. It is limited to the workspace and to receipts the caller may review: a plain member
-gets only their own uploads. `PATCH /api/receipts/[id]` returns it after a review or a correction. On a
-10,000-receipt workspace it takes 0.1 ms, and 3 ms when none is left (EXPLAIN ANALYZE, 2026-12-29).
+gets only their own uploads. `PATCH /api/receipts/[id]` returns it after a review, a correction or "Not a
+duplicate". On a 10,000-receipt workspace it takes 0.1 ms, and 3 ms when none is left (EXPLAIN ANALYZE, 2026-12-29).
 
 Merchants group on a key that ignores case, whitespace and punctuation (`packages/core/src/merchant-key.ts`): the
 Spending page's top merchants, and the receipt search, which matches that key as well as the plain text.
