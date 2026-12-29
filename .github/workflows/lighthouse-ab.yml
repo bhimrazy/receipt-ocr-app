@@ -1,0 +1,82 @@
+# Temporary: main against this branch on one runner. Removed before merge.
+name: Lighthouse A/B
+
+on:
+  pull_request:
+    paths: [.github/workflows/lighthouse-ab.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  ab:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: receipt_ocr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d receipt_ocr"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/receipt_ocr
+      DIRECT_URL: postgres://postgres:postgres@localhost:5432/receipt_ocr
+      BETTER_AUTH_SECRET: ci-secret-not-for-production-000000000
+      GOOGLE_GENERATIVE_AI_API_KEY: dummy-ci
+      OCR_PROVIDER: fixture
+      AUTH_REQUIRE_EMAIL_VERIFICATION: "false"
+      TRUSTED_IP_HEADERS: x-forwarded-for
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: receipt-ocr
+      S3_ACCESS_KEY_ID: rustfsadmin
+      S3_SECRET_ACCESS_KEY: rustfsadmin
+      S3_FORCE_PATH_STYLE: "true"
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+      TURNSTILE_ALLOWED_HOSTNAMES: example.com
+      RESEND_NEWSLETTER_SEGMENT_ID: ci-segment
+      RESEND_ON_DEVICE_SEGMENT_ID: ci-on-device-segment
+      RECEIPT_TO_CSV_PAGE: "1"
+      PAGES: / /pricing /use-cases /use-cases/bookkeeping /use-cases/expense-reports /use-cases/freelancers-taxes /use-cases/small-businesses /receipt-to-csv /sign-in /sign-up /privacy /terms /cookies /refunds
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - run: bun run db:migrate
+      - name: Build main, the branch without inlined CSS, and the branch
+        run: |
+          git worktree add ../base origin/main
+          git worktree add ../linked HEAD
+          sed -i 's/inlineCss: true/inlineCss: false/' ../linked/apps/web/next.config.ts
+          for v in base linked; do (cd ../$v && bun install --frozen-lockfile >/dev/null); done
+          build() { (cd "$1" && BETTER_AUTH_URL="http://localhost:$2" bun run build 2>&1 | tail -5); }
+          build ../base 3101; build ../linked 3102; build . 3103
+      - name: Measure
+        run: |
+          serve() { (cd "$1/apps/web" && BETTER_AUTH_URL="http://localhost:$2" PORT=$2 nohup bun run start >"/tmp/$2.log" 2>&1 &) ; }
+          stop() { lsof -tiTCP:"$1" -sTCP:LISTEN | xargs kill; }
+          wait_up() { for _ in $(seq 60); do curl -sf -o /dev/null "http://localhost:$1/" && return; sleep 1; done; cat "/tmp/$1.log"; exit 1; }
+          run() {
+            echo "## $1" | tee -a "$GITHUB_STEP_SUMMARY"
+            bun run bench:lighthouse --base "$2" --out "$PWD/lh/$1" $3 | tee -a "$GITHUB_STEP_SUMMARY" || true
+          }
+          mkdir -p lh
+          serve ../base 3101; wait_up 3101; run main http://localhost:3101 "$PAGES"; stop 3101
+          serve ../linked 3102; wait_up 3102; run linked-css http://localhost:3102 "/ /pricing /sign-in"; stop 3102
+          serve . 3103; wait_up 3103; run branch http://localhost:3103 "$PAGES"; stop 3103
+          run production https://receipt-ocr.bhimraj.com.np "/ /pricing /sign-in"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lighthouse-ab
+          path: lh/
+          retention-days: 3
