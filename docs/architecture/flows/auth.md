@@ -99,7 +99,8 @@ sequenceDiagram
   existing account to a listed address by an email change grants nothing. `afterEmailVerification` tells the two links
   apart with `confirmedLink` ([`lib/auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts)); when it can't
   read the link, the address is confirmed and no role is granted.
-- The auto sign-in after the link is skipped for a user with an authenticator app or a passkey
+- Where verification is required, the first confirmation removes any authenticator app or passkey with the rest. Where
+  it isn't, a link still confirms, and its auto sign-in is skipped for a user with an authenticator app or a passkey
   (`refuseVerifyEmailSignInWithFactor` in [`lib/auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts),
   from `session.create.before`): the address is still confirmed, and the link lands on
   `/sign-in?verified=1`, where the factor is asked for.
