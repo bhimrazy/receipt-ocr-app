@@ -130,7 +130,8 @@ It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
     up; behind Supavisor, its backends recycle within minutes.
 
   - Check: `select rolconfig from pg_roles where rolname = 'postgres'`. The app checks too: its readiness probe logs
-    `db.timeouts_missing` once per process when either is `0` for the role it connects as.
+    `db.timeouts_missing` once per process when either is `0` for the role it connects as
+    (deployed environments only).
   - Undo:
 
     ```sql
