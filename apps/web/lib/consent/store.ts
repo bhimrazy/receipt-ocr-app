@@ -13,7 +13,11 @@ import {
   type PrivacySignals,
 } from "./state";
 
-export type SavedChoice = { from: "card" | "dialog"; message: string };
+export type SavedChoice = {
+  message: string;
+  /** The control that was used left with the card, so the message takes focus. */
+  takesFocus: boolean;
+};
 
 type Snapshot = {
   /** False on the server and in the first client render, so markup matches before hydration. */
@@ -56,16 +60,19 @@ function readCookie(): string | undefined {
 
 const readRecord = () => parseConsent(readCookie(), nowSeconds());
 
-/** A choice made in another tab applies here as soon as this one is looked at. */
-function onVisible() {
-  if (document.visibilityState !== "visible") return;
+/** Another window may have changed the choice, and a cookie change fires no event here. */
+function refresh() {
+  if (!snapshot.hydrated) return;
   const record = readRecord();
   if (JSON.stringify(record) !== JSON.stringify(snapshot.record)) set({ record });
 }
 
 function subscribe(listener: () => void) {
   if (!snapshot.hydrated) {
-    document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("visibilitychange", refresh);
+    // Two windows side by side are both visible; a page restored by Back runs no code of its own.
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
     snapshot = {
       ...snapshot,
       hydrated: true,
@@ -86,8 +93,12 @@ export function useConsent(): Snapshot {
   );
 }
 
-/** Read outside React, e.g. in an analytics beforeSend hook. */
+/**
+ * For code outside rendering, such as an analytics beforeSend hook: the choice as the cookie has
+ * it now. A change is passed on to React too.
+ */
 export function currentConsent(): Snapshot {
+  refresh();
   return snapshot;
 }
 
@@ -97,13 +108,18 @@ export function setGaConfigured(value: boolean) {
   gaConfigured = value;
 }
 
-/** Where focus goes when the dialog closes, for openers that unmount (a menu item). */
-let returnFocus: HTMLElement | null = null;
+/** The dialog's opener: the card's button, which leaves with a choice, or a menu's trigger. */
+let opener: { element: HTMLElement; inCard: boolean } | null = null;
+
+export const CONFIRMATION_ID = "consent-saved";
+
+/** Where focus goes when the dialog closes; null for whatever had it before. */
 export function consentReturnFocus(): HTMLElement | null {
-  return returnFocus?.isConnected ? returnFocus : null;
+  if (opener?.element.isConnected) return opener.element;
+  return opener?.inCard ? document.getElementById(CONFIRMATION_ID) : null;
 }
 
-export function saveConsent(choice: ConsentChoice, saved: SavedChoice) {
+export function saveConsent(choice: ConsentChoice, message: string) {
   const record = makeRecord(choice, nowSeconds());
   const value = serializeConsent(record);
   // Written here so the choice applies at once, then again by the server: Safari caps cookies
@@ -114,17 +130,18 @@ export function saveConsent(choice: ConsentChoice, saved: SavedChoice) {
   void fetch("/api/consent", { method: "POST", body: value, keepalive: true }).catch(() => {
     // The script-written cookie still holds the choice.
   });
-  set({ record, dialogOpen: false, justSaved: saved });
+  const takesFocus = !snapshot.dialogOpen || Boolean(opener?.inCard);
+  set({ record, dialogOpen: false, justSaved: { message, takesFocus } });
 }
 
 export function openConsentSettings() {
-  returnFocus = null;
+  opener = null;
   set({ dialogOpen: true, justSaved: null });
 }
 
-export function openConsentSettingsFrom(opener: HTMLElement | null) {
+export function openConsentSettingsFrom(element: HTMLElement | null, { inCard = false } = {}) {
   openConsentSettings();
-  returnFocus = opener;
+  opener = element && { element, inCard };
 }
 
 export function closeConsentSettings() {

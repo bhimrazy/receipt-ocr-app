@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
-import { ANALYTICS, NECESSARY, policyCopy } from "@/lib/consent/copy";
+import { NECESSARY, VISIT_COUNTS, analyticsCookieName, policyCopy } from "@/lib/consent/copy";
 import { consentFeatures, turnstileOn } from "@/lib/consent/env";
 import { newsletterEnabled, newsletterListEnabled } from "@/lib/env";
-import { logStorageName } from "@/lib/processors";
+import { logStorageName, postHogRegion } from "@/lib/processors";
 import { parsePostHog } from "@/lib/telemetry/posthog-config";
 import { parseSentryDsn } from "@/lib/telemetry/sentry-config";
 import { formatLegalDate, LEGAL_UPDATED, pageMetadata } from "@/lib/seo";
@@ -17,7 +17,8 @@ export const metadata: Metadata = pageMetadata({
 
 const { googleAnalytics, postHog, visitCounts } = consentFeatures;
 const errorReporting = Boolean(parseSentryDsn(process.env.SENTRY_DSN));
-const productAnalytics = Boolean(parsePostHog(process.env));
+const productAnalytics = parsePostHog(process.env);
+const postHogHosting = postHogRegion(productAnalytics?.host);
 const logStorage = logStorageName(
   process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT || process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
 );
@@ -97,7 +98,7 @@ export default function PrivacyPage() {
               : []),
             ...(productAnalytics
               ? [
-                  `PostHog${postHog ? ", to count visits to our public pages, as described under Cookies and analytics" : ""}. If you have an account, our servers also send PostHog a few events, such as signing up or scanning a receipt, with your account's and workspace's random IDs and your approximate location, but never your name, email address or what's on your receipts.`,
+                  `PostHog${postHogHosting ? ` (hosted in ${postHogHosting})` : ""}${postHog ? ", to count visits to our public pages, as described under Cookies and analytics" : ""}. If you have an account, our servers also send PostHog a few events, such as signing up or scanning a receipt, with your account's and workspace's random IDs and your approximate location, but never your name, email address or what's on your receipts.`,
                 ]
               : []),
             "Google and GitHub, only if you choose to sign in with them.",
@@ -142,20 +143,27 @@ export default function PrivacyPage() {
         {
           heading: "Cookies and analytics",
           body: [
-            `${NECESSARY}: a few cookies keep you signed in, protect sign-in and remember your choices. They are always on.`,
-            ...(visitCounts ? [`${ANALYTICS}. ${policyCopy.visitCounts(consentFeatures)}`] : []),
-            ...(googleAnalytics || postHog ? [policyCopy.analyticsCookie(consentFeatures)] : []),
-            ...(productAnalytics
+            {
+              label: NECESSARY,
+              text: "A few cookies keep you signed in, protect forms and remember your choices. They are always on.",
+            },
+            ...(visitCounts
+              ? [{ label: VISIT_COUNTS, text: policyCopy.visitCountsShort(consentFeatures) }]
+              : []),
+            ...(googleAnalytics || postHog
               ? [
-                  "Inside the app, our servers record a few product events, such as a receipt being scanned, without any cookie.",
+                  {
+                    label: analyticsCookieName(consentFeatures),
+                    text: policyCopy.analyticsCookieShort(consentFeatures),
+                  },
                 ]
               : []),
-            "Marketing: none. We don't use advertising cookies.",
-            `Your choice: ${
-              googleAnalytics || visitCounts
-                ? `Cookie settings, in the footer and the account menu, turns analytics on our public pages off at any time. ${policyCopy.signals}${productAnalytics ? " Inside the app, those signals turn off only the event for opening the app." : ""} `
-                : ""
-            }The cookie policy lists every cookie, what it does and how long it lasts.`,
+            ...(googleAnalytics || visitCounts
+              ? [
+                  `Cookie settings, in the footer and the account menu, turns analytics off at any time. ${policyCopy.signals}`,
+                ]
+              : []),
+            "We don't use advertising cookies. The cookie policy lists everything we collect this way and every cookie.",
           ],
           links: [{ label: "Cookie policy", href: "/cookies" }],
         },

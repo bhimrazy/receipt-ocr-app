@@ -12,7 +12,7 @@ import {
 } from "@receipt-ocr/ui/components/dialog";
 import { Switch } from "@receipt-ocr/ui/components/switch";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   ANALYTICS,
   COOKIE_SETTINGS,
@@ -38,21 +38,37 @@ import {
 
 /** Opened by "Cookie settings" in the card, the footers and the account menu. */
 export function ConsentDialog({ features }: { features: ConsentFeatures }) {
-  const { dialogOpen } = useConsent();
+  const { dialogOpen, signals } = useConsent();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const blockedBy = signals.gpc ? "Global Privacy Control" : signals.dnt ? "Do Not Track" : null;
   return (
     <Dialog onOpenChange={(open) => !open && closeConsentSettings()} open={dialogOpen}>
       <DialogContent
         finalFocus={() => consentReturnFocus() ?? true}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+        // The first control may be below the fold, and focusing it would open the dialog scrolled.
+        initialFocus={() => titleRef.current ?? true}
+        // The middle scrolls, so the title and every answer stay in view on a short screen.
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden max-md:overflow-hidden sm:max-w-lg"
       >
         {/* Remounted on each open so the switches start from the saved choice. */}
-        {dialogOpen && <ConsentForm features={features} />}
+        {dialogOpen && (
+          <ConsentForm blockedBy={blockedBy} titleRef={titleRef} features={features} />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ConsentForm({ features }: { features: ConsentFeatures }) {
+function ConsentForm({
+  features,
+  blockedBy,
+  titleRef,
+}: {
+  features: ConsentFeatures;
+  /** The browser's privacy signal, which nothing here can overrule. */
+  blockedBy: string | null;
+  titleRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
   const { record, signals } = useConsent();
   const allowed = allowedTools(record, signals, features);
   const [choice, setChoice] = useState<ConsentChoice>({
@@ -62,99 +78,113 @@ function ConsentForm({ features }: { features: ConsentFeatures }) {
   });
   const cookies = features.googleAnalytics || features.postHog;
   const optional = cookies || features.visitCounts;
-  const blockedBy = signals.gpc ? "Global Privacy Control" : signals.dnt ? "Do Not Track" : null;
   // The returning-visitor cookie only adds to the visits counted.
   const needsVisitCounts = features.postHog && !choice.visitCounts && !blockedBy;
-  const save = (next: ConsentChoice, message: string) =>
-    saveConsent(next, { from: "dialog", message });
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{COOKIE_SETTINGS}</DialogTitle>
-        <DialogDescription>
-          {optional ? dialogCopy.intro : dialogCopy.introNothingOptional}
-        </DialogDescription>
+      <DialogHeader className="shrink-0 pb-3">
+        <DialogTitle className="outline-none" ref={titleRef} tabIndex={-1}>
+          {COOKIE_SETTINGS}
+        </DialogTitle>
       </DialogHeader>
 
-      <div className="flex flex-col divide-y divide-border rounded-lg border border-border">
-        <section className="p-4">
-          <Row
-            description={dialogCopy.necessary}
-            title={<h3 className="text-sm font-medium">{NECESSARY}</h3>}
-          >
-            <Badge variant="secondary">Always on</Badge>
-          </Row>
-        </section>
+      <div className="-mx-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pb-4">
+        <DialogDescription>
+          {!optional
+            ? dialogCopy.introNothingOptional
+            : blockedBy
+              ? dialogCopy.blocked(blockedBy)
+              : dialogCopy.intro}
+        </DialogDescription>
 
-        {optional && (
-          <section className="flex flex-col gap-4 p-4">
-            <div>
-              <h3 className="text-sm font-medium">{ANALYTICS}</h3>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">{dialogCopy.analytics}</p>
-              {blockedBy && (
-                <p className="mt-2 text-xs leading-5">{dialogCopy.blocked(blockedBy)}</p>
-              )}
-            </div>
-            {features.visitCounts && (
-              <SwitchRow
-                checked={choice.visitCounts}
-                description={dialogCopy.visitCounts(features)}
-                disabled={Boolean(blockedBy)}
-                name={VISIT_COUNTS}
-                onChange={(visitCounts) =>
-                  setChoice((c) => ({
-                    ...c,
-                    visitCounts,
-                    analytics: c.analytics && (visitCounts || !features.postHog),
-                  }))
-                }
-              />
-            )}
-            {cookies && (
-              <SwitchRow
-                checked={choice.analytics}
-                description={dialogCopy.analyticsCookie(features)}
-                disabled={Boolean(blockedBy) || needsVisitCounts}
-                hint={needsVisitCounts ? dialogCopy.needsVisitCounts : undefined}
-                name={analyticsCookieName(features)}
-                onChange={(analytics) => setChoice((c) => ({ ...c, analytics }))}
-              />
-            )}
+        <div className="flex flex-col divide-y divide-border rounded-lg border border-border">
+          <section className="p-4">
+            <Row
+              description={dialogCopy.necessary}
+              title={<h3 className="text-sm font-medium">{NECESSARY}</h3>}
+            >
+              <Badge variant="secondary">Always on</Badge>
+            </Row>
           </section>
-        )}
-        {/* A Marketing category goes here once a marketing tool exists; none does today. */}
+
+          {optional && (
+            <section className="flex flex-col gap-4 p-4">
+              <div>
+                <h3 className="text-sm font-medium">{ANALYTICS}</h3>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  {dialogCopy.analytics}
+                </p>
+              </div>
+              {features.visitCounts && (
+                <SwitchRow
+                  checked={choice.visitCounts}
+                  description={dialogCopy.visitCounts(features, blockedBy)}
+                  disabled={Boolean(blockedBy)}
+                  name={VISIT_COUNTS}
+                  onChange={(visitCounts) =>
+                    setChoice((c) => ({
+                      ...c,
+                      visitCounts,
+                      analytics: c.analytics && (visitCounts || !features.postHog),
+                    }))
+                  }
+                />
+              )}
+              {cookies && (
+                <SwitchRow
+                  checked={choice.analytics}
+                  description={dialogCopy.analyticsCookie(features, blockedBy)}
+                  disabled={Boolean(blockedBy) || needsVisitCounts}
+                  hint={needsVisitCounts ? dialogCopy.needsVisitCounts : undefined}
+                  name={analyticsCookieName(features)}
+                  onChange={(analytics) => setChoice((c) => ({ ...c, analytics }))}
+                />
+              )}
+            </section>
+          )}
+          {/* A Marketing category goes here once a marketing tool exists; none does today. */}
+        </div>
+
+        <p className="text-sm text-muted-foreground">
+          <Link
+            className="rounded-sm text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            href="/cookies"
+            onClick={closeConsentSettings}
+          >
+            Read the cookie policy
+          </Link>{" "}
+          for every cookie and how long it lasts.
+        </p>
       </div>
 
-      <p className="text-sm text-muted-foreground">
-        <Link
-          className="rounded-sm text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          href="/cookies"
-          onClick={closeConsentSettings}
-        >
-          Read the cookie policy
-        </Link>{" "}
-        for every cookie and how long it lasts.
-      </p>
-
-      <DialogFooter>
-        {optional ? (
+      <DialogFooter className="grid shrink-0 grid-cols-2">
+        {optional && !blockedBy ? (
           <>
-            <Button onClick={() => save(REJECT_ALL, savedCopy.rejectAll)} variant="secondary">
+            <Button
+              className="h-11"
+              onClick={() => saveConsent(REJECT_ALL, savedCopy.rejectAll)}
+              variant="secondary"
+            >
               {dialogCopy.rejectAll}
             </Button>
             <Button
-              onClick={() => save(ACCEPT_ALL, savedCopy.accept(features))}
+              className="h-11"
+              onClick={() => saveConsent(ACCEPT_ALL, savedCopy.accept(features))}
               variant="secondary"
             >
               {dialogCopy.acceptAll}
             </Button>
-            <Button onClick={() => save(choice, savedCopy.choices)} variant="secondary">
+            <Button
+              className="col-span-2 h-11"
+              onClick={() => saveConsent(choice, savedCopy.choices)}
+              variant="secondary"
+            >
               {dialogCopy.save}
             </Button>
           </>
         ) : (
-          <Button onClick={closeConsentSettings} variant="secondary">
+          <Button className="col-span-2 h-11" onClick={closeConsentSettings} variant="secondary">
             {dialogCopy.close}
           </Button>
         )}

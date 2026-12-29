@@ -48,7 +48,7 @@ export function VisitorAnalytics({
             const { analytics, visitCounts } = allowed();
             loaded.startVisitorAnalytics(
               { key: projectKey, host, cookieDays: analytics && visitCounts ? daysLeft() : null },
-              () => allowed().visitCounts,
+              allowed,
             );
           })
           // Blocked or offline: the visit goes uncounted.

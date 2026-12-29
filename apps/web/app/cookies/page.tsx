@@ -7,6 +7,7 @@ import {
   COOKIE_SETTINGS,
   NECESSARY,
   VISIT_COUNTS,
+  analyticsCookieName,
   policyCopy,
 } from "@/lib/consent/copy";
 import { consentFeatures, turnstileOn } from "@/lib/consent/env";
@@ -56,8 +57,17 @@ export default function CookiesPage() {
         {
           heading: ANALYTICS,
           body: [
-            ...(visitCounts ? [policyCopy.visitCounts(consentFeatures)] : []),
-            ...(googleAnalytics || postHog ? [policyCopy.analyticsCookie(consentFeatures)] : []),
+            ...(visitCounts
+              ? [{ label: VISIT_COUNTS, text: policyCopy.visitCounts(consentFeatures) }]
+              : []),
+            ...(googleAnalytics || postHog
+              ? [
+                  {
+                    label: analyticsCookieName(consentFeatures),
+                    text: policyCopy.analyticsCookie(consentFeatures),
+                  },
+                ]
+              : []),
             ...(pageCounts
               ? [
                   `Vercel Web Analytics also counts visits to public pages, under the same ${VISIT_COUNTS} switch. It sets no cookies and tells visits apart with a hash of the request that it discards after 24 hours.`,

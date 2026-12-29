@@ -57,9 +57,9 @@ export function ConsentManager({
 
   return (
     <>
-      {/* The card's own line takes focus after a choice in the card, so it isn't repeated here. */}
+      {/* A line that takes focus is read out by that, so it isn't repeated here. */}
       <p aria-live="polite" className="sr-only">
-        {asks ? cardCopy.announcement : saved?.from === "dialog" ? saved.message : ""}
+        {asks ? cardCopy.announcement : saved && !saved.takesFocus ? saved.message : ""}
       </p>
       {asks && <ConsentCard features={features} />}
       {!asks && saved && publicPage && <ConsentCard features={features} saved={saved} />}

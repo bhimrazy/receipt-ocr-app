@@ -11,7 +11,7 @@ import { filterVisitorEvent } from "./visitor-events";
  */
 export function startVisitorAnalytics(
   { key, host, cookieDays }: { key: string; host: string; cookieDays: number | null },
-  isAllowed: () => boolean,
+  allowed: () => { visitCounts: boolean; analytics: boolean },
 ) {
   if (posthog.__loaded) return;
   posthog.init(key, {
@@ -49,7 +49,12 @@ export function startVisitorAnalytics(
     request_batching: false,
     // Its localhost default creates a person profile.
     internal_or_test_user_hostname: null,
-    before_send: (event) => (isAllowed() ? filterVisitorEvent(event, location) : null),
+    before_send: (event) => {
+      const { visitCounts, analytics } = allowed();
+      // Until the store's listeners run, an event still has the ID withdrawn in another window.
+      if (!visitCounts || (!analytics && posthog.config.persistence !== "memory")) return null;
+      return filterVisitorEvent(event, location);
+    },
   });
 }
 
