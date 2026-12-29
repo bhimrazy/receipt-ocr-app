@@ -5,8 +5,7 @@ import { buttonVariants } from "@receipt-ocr/ui/components/button";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { FolderCog, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTransition } from "react";
+import { useListNavigation } from "@/components/history/list-navigation";
 import { GroupDot } from "./group-chip";
 
 /**
@@ -16,42 +15,41 @@ import { GroupDot } from "./group-chip";
 export function GroupFilter({
   groups,
   selectedIds,
+  stacked = false,
 }: {
   groups: ReceiptGroup[];
   selectedIds: string[];
+  /** In the filter sheet: chips wrap, with "Manage groups" below. */
+  stacked?: boolean;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const [pending, startTransition] = useTransition();
+  const { pending, navigate } = useListNavigation();
   const active = new Set(selectedIds);
 
-  function navigate(params: URLSearchParams) {
-    params.delete("page");
-    const qs = params.toString();
-    startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
-  }
-
   function toggle(id: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    const next = active.has(id) ? selectedIds.filter((g) => g !== id) : [...selectedIds, id];
-    params.delete("group");
-    for (const g of next) params.append("group", g);
-    navigate(params);
+    navigate((params) => {
+      const chosen = params.getAll("group");
+      const next = chosen.includes(id) ? chosen.filter((g) => g !== id) : [...chosen, id];
+      params.delete("group");
+      for (const g of next) params.append("group", g);
+    });
   }
 
   function clearGroups() {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("group");
-    navigate(params);
+    navigate((params) => params.delete("group"));
   }
 
   return (
-    <div aria-busy={pending} className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+    <div
+      aria-busy={pending}
+      className={cn("flex flex-col gap-2", !stacked && "mb-5 sm:flex-row sm:items-center")}
+    >
       {groups.length > 0 ? (
         <div
           aria-label="Filter by group"
-          className="scroll-fade-x -mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-0.5"
+          className={cn(
+            "-mx-1 flex min-w-0 flex-1 gap-2 px-1 py-0.5",
+            stacked ? "flex-wrap" : "scroll-fade-x overflow-x-auto",
+          )}
           role="group"
         >
           {groups.map((group) => {
@@ -89,7 +87,9 @@ export function GroupFilter({
         </div>
       ) : (
         <p className="flex-1 text-sm text-muted-foreground">
-          Group receipts by trip, client or year: tick them, then choose Add to group.
+          {stacked
+            ? "Select receipts, then choose Add to group."
+            : "Group receipts by trip, client or year: tick them, then choose Add to group."}
         </p>
       )}
       <div className="flex shrink-0 gap-2">
