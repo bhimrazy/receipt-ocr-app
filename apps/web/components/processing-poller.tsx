@@ -74,6 +74,7 @@ export function ProcessingPoller({ id, status }: { id: string; status: ReceiptSt
  * Watches a server-rendered list while any row is still being scanned. Polls the
  * light counts endpoint and refreshes the page only when the counts differ from
  * the ones the page was rendered with, so a quiet queue costs no page renders.
+ * That endpoint also runs a stalled receipt job, one a poll.
  */
 export function ListPoller({ active, counts }: { active: boolean; counts: ReceiptCounts }) {
   const router = useRouter();

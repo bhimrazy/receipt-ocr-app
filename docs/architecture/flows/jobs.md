@@ -43,26 +43,46 @@ receipt `failed`, so a failed first attempt leaves the receipt `processing` whil
 `tick(budget)` in [`runner.ts`](../../../packages/core/src/jobs/runner.ts) reaps expired leases, then claims and runs
 jobs until nothing is runnable or the budget says stop. Every runner calls it; nothing else changes between them.
 
-| Runner (today)                                    | When                                                          | Budget and waits                                                                               |
-| ------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `runJobNow` in `POST /api/receipts` instant mode  | First attempt of the upload                                   | In the request, this job only, no waiting                                                      |
-| `drainJobs` in `after()` of uploads and retries   | After the response                                            | Until 290 s after the route started; sleeps through backoff only for its own job, 90 s max     |
-| `kickJob` in `after()` of `GET /api/receipts/:id` | A poll finds the receipt's job due, claimable and not running | That one job only, no waiting; returns at once if it can't claim it                            |
-| `drainOnce` in `GET/POST /api/jobs/drain`         | Supabase `pg_cron` each minute, Vercel Cron daily             | 55 s budget, claims only in the first 5 s, at most 10 jobs, 3 at once; never waits for backoff |
-| `runWorkerLoop` (future `apps/worker`)            | Continuously                                                  | `drainOnce` back to back, `idleMs` sleep when idle, stops on abort after the pass in progress  |
+| Runner (today)                                       | When                                                                                             | Budget and waits                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `runJobNow` in `POST /api/receipts` instant mode     | First attempt of the upload                                                                      | In the request, this job only, no waiting                                                     |
+| `drainJobs` in `after()` of uploads and retries      | After the response                                                                               | Until 290 s after the route started; sleeps through backoff only for its own job, 90 s max    |
+| `kickJob` in `after()` of `GET /api/receipts/:id`    | The receipt page's poll finds its job due, claimable and not running                             | That one job only, no waiting; returns at once if it can't claim it                           |
+| `kickJob` in `after()` of `GET /api/receipts/status` | Home's or History's poll finds a receipt job of the workspace 30 s overdue (`stalledReceiptJob`) | The longest-waiting one only, one a poll; as above                                            |
+| `drainOnce` in `GET/POST /api/jobs/drain`            | Supabase `pg_cron` every 5 minutes, Vercel Cron daily                                            | 290 s budget, claims in the first 230 s, 3 at once, at most 100 jobs; never waits for backoff |
+| `runWorkerLoop` (future `apps/worker`)               | Continuously                                                                                     | `drainOnce` back to back, `idleMs` sleep when idle, stops on abort after the pass in progress |
 
-Upload and retry drains also run anyone else's due jobs; the poll kick never does, so poll traffic can't become
-queue concurrency. Every unfiltered tick (one that may claim any job of its kinds, such as a drain)
-records the time per kind it serves in `job_controls` (scope `tick:<kind>`, at most every 30 s per process per kind),
-which the orphan rule below reads. Ticks filtered to a few ids (`runJobNow`, the poll kick) record nothing: they
-don't drain anyone else's jobs.
+Upload and retry drains also run anyone else's due jobs. A poll kick runs only a job of the workspace being polled, but
+outside the drain's 3 slots: each user whose receipts are being polled can have up to their per-user cap (2) of jobs
+running at once, so many people watching a backlog add that much queue concurrency.
+
+Every unfiltered tick (one that may claim any job of its kinds, such as a drain) records the time per kind it serves
+in `job_controls` (scope `tick:<kind>`, at most every 30 s per process per kind), which the orphan rule below reads.
+Ticks filtered to a few ids (`runJobNow`, the poll kick) record nothing: they don't drain anyone else's jobs.
 
 The drain route and the worker loop are the two runners that need no request: both call `drainOnce`
 ([`drain.ts`](../../../packages/core/src/jobs/drain.ts)), a bounded `tick` with a job cap (`maxJobs`) and no
-waiting for retries, free of any HTTP type. The route checks `CRON_SECRET` first (`401` wrong, `503` unset); it is
+waiting for retries, free of any HTTP type. The route checks `CRON_SECRET` first (`401` when wrong or unset); it is
 the only thing standing between the internet and every workspace's queue. A job cut off by a deploy or a timeout is
 reaped when its lease runs out and re-run by the next drain, so recovery needs no open page. The `pg_cron` and Vault
 setup is in [production environment, step 8](../../production-environment.md#8-queue-drain-cron).
+
+**The drain's time.** The route has `maxDuration = 300`, the most Vercel gives a Hobby function (Pro allows 800 s).
+Claiming stops 60 s before the budget ends, because a claimed receipt can take the whole 50 s OCR deadline plus its
+reads and writes. Both limits count from the moment the route began, so queueing the daily jobs and a slow reap shorten
+the claim window instead of moving the last claim later. `pg_net` gives up after 60 s, so a pass still running at 45 s
+is answered `202 {"running":true}` and finishes in `after()`; what it did is on its `job.tick` event, under the
+request's id. `tests/lib/jobs.test.ts` in the web app ties the route durations, budget, cut-off, lease and OCR deadline
+together.
+
+**Overlapping drains.** A pass normally ends before the next call, but the daily Vercel Cron, a late call or an upload's
+own drain can run beside it. That is safe:
+
+- `SKIP LOCKED` and the lease give each job to one runner, and heartbeats keep the lease while it works.
+- The per-user cap counts running jobs in the database, so it holds across runners. It is a fairness limit, not a lock:
+  claims made at the same instant can pass it by the number of slots claiming.
+- A slot uses one pooled connection, or two while its heartbeat runs, never one during the model call. Two passes of
+  three slots in one process fit in the pool of 10.
 
 ```mermaid
 sequenceDiagram
@@ -82,7 +102,7 @@ sequenceDiagram
     R->>A: drainJobs, waits for this job's backoff
     A->>DB: claim, run attempt 2, 3, 4
   end
-  loop polling
+  loop polling (receipt page)
     B->>R: GET /api/receipts/{id}
     R->>A: job due, claimable, nobody running it: run that job
   end
@@ -101,7 +121,9 @@ sequenceDiagram
   keeps its own guard (`status = 'processing' and attempts = round`), so a job for an older round can't overwrite a
   newer one.
 - **Reaper**, at the start of every tick: running jobs past their lease go back to `queued`, or to `dead` on their
-  last attempt (then the receipt is settled, with one `timeout` row for the attempt that never reported).
+  last attempt (then the receipt is settled, with one `timeout` row for the attempt that never reported). The worker of
+  a job that dies this way is gone, so the reaping tick writes its dead `job.attempt` event (`lease-expired`), under
+  that tick's request id and trigger.
 - Everything is plain statements and transactions: no LISTEN, no session advisory locks, no prepared statements. It
   works through Supabase's transaction pooler.
 
@@ -143,12 +165,15 @@ sequenceDiagram
 ## Orphaned jobs
 
 A job can be left with nobody running it: a backoff or cooldown longer than the request's budget, or a function
-killed at its time limit. Two things cover that until a worker or cron drain exists:
+killed at its time limit. The next drain runs it, at most 5 minutes later, plus what is left of a killed function's
+90 s lease. Two things cover the rest:
 
 1. The receipt page polls `GET /api/receipts/:id` (for up to 6 minutes of visible polling, past the worst-case
    retry chain of about 4 minutes; "Check again" polls once more). A poll that finds the job queued and due, or
    running past its lease, runs that job in `after()`, unless a pause or the owner's running cap would stop the
-   claim anyway. A job nobody polls for waits for the next drain.
+   claim anyway. Home and History poll `GET /api/receipts/status` while a receipt is being read; that poll runs the
+   workspace's longest-waiting receipt job in the same way, once it is 30 s overdue or its lease has run out. A job
+   nobody polls for waits for the next drain.
 2. A job stops counting as live (`liveReceiptJob` in [`live.ts`](../../../packages/core/src/jobs/live.ts), one SQL
    fragment for the stale rule, the quota rule and receipt lookups) only when it is really orphaned:
    - queued, past its `run_at` by more than 12 minutes (`STALE_AFTER_MS`), **and** no unfiltered tick serving its kind has run anywhere for
@@ -275,7 +300,7 @@ provider key starts with `job:<id>`, a random id never reused. The one reader of
 they go with the rest. The run's event has `counts` per table. A table whose purge fails (a batch past the statement
 timeout) doesn't stop the others: the run goes on, names the failed ones in `failed_tables`, and then fails so the
 retry runs them again. Two tables failing in a row (the database is likely down) end the run there, and no batch
-starts after 30 s, so a run ends inside the drain route's 60 s and the 120 s lease; tables not reached are missing
+starts after 30 s, so a run ends inside the 60 s a drain leaves its last job and the 120 s lease; tables not reached are missing
 from `counts`. Some purge columns have no index yet, so those deletes scan; the failure handling above covers a slow one.
 
 It runs once a day. The app has no scheduler of its own, so `drainQueue` (the drain route) first inserts the next day's

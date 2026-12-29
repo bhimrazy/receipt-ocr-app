@@ -24,6 +24,7 @@ import { requireAdmin } from "@/lib/session";
 import { ConnectionsCard } from "./connections-card";
 import { OcrChainForm } from "./ocr-chain-form";
 import { PlanLimitsForm } from "./plan-limits-form";
+import { UnreadableAlert } from "./unreadable-alert";
 import { logPageRender } from "@/lib/page-event";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -73,7 +74,12 @@ export default async function AdminSettingsPage() {
         id="plan-limits"
         title="Plan limits"
       >
-        <PlanLimitsForm current={snapshot.plans} defaults={DEFAULT_PLANS} />
+        <UnreadableAlert source={snapshot.unreadable.plans} what="plan limits" />
+        <PlanLimitsForm
+          current={snapshot.plans}
+          defaults={DEFAULT_PLANS}
+          unreadable={snapshot.unreadable.plans !== undefined}
+        />
       </SettingsSection>
 
       <SettingsSection
@@ -81,11 +87,13 @@ export default async function AdminSettingsPage() {
         id="ocr-models"
         title="OCR models"
       >
+        <UnreadableAlert source={snapshot.unreadable.ocr} what="OCR models" />
         <OcrChainForm
           available={available}
           current={snapshot.ocr.chain}
           models={models}
           providers={providers}
+          unreadable={snapshot.unreadable.ocr !== undefined}
         />
         <p className="mt-4 text-xs text-muted-foreground">
           API keys stay in the server environment and are never shown here. To add a provider key,

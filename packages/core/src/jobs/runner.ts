@@ -16,7 +16,7 @@ import type { WideEvent, WideEventFields } from "../telemetry/schema";
 
 /**
  * How often one process records, per kind, that it ticked: often enough for
- * the 5-minute orphan rule, rare enough not to be a hot write.
+ * the orphan rule (`STALE_AFTER_MS`), rare enough not to be a hot write.
  */
 const MARK_TICK_EVERY_MS = 30_000;
 const lastTickMark = new Map<string, number>();
@@ -50,6 +50,11 @@ export type TickOptions<R> = {
   /** Wall-clock budget for the whole tick. */
   budgetMs: number;
   /**
+   * Epoch ms the budget counts from. A route passes its own start, so everything before the first
+   * claim comes out of its time limit. Default: when the reap ends, so a slow one uses none of it.
+   */
+  startedAt?: number;
+  /**
    * Stop claiming this long before the budget ends, so a claimed job can
    * finish (the OCR deadline plus the write). Default: a quarter of the budget.
    */
@@ -68,7 +73,7 @@ export type TickOptions<R> = {
    * queue's). `false`: return at once. Default `true`.
    */
   waitForRetries?: boolean | readonly string[];
-  /** Never sleep for a job due later than this long after the tick started. Default: no cap. */
+  /** Never sleep for a job due later than this long after the budget started. Default: no cap. */
   maxWaitMs?: number;
   /** Called as each run ends, after its `job.attempt` event is written. */
   onRun?: (record: JobRunRecord) => void;
@@ -87,9 +92,9 @@ export type TickStats = { reaped: number; runs: JobRunRecord[] };
  * once. Never fails: job failures are recorded on the job, and a database
  * outage ends the tick early (the jobs stay queued for the next one).
  *
- * Each attempt writes one `job.attempt` event. A tick that can claim any job
- * (not one filtered to a few ids), or that reaped or hit a problem, also
- * writes one `job.tick` summary; an idle one is routine and sampled.
+ * Each attempt writes one `job.attempt` event; for a last attempt whose lease ran out, the tick
+ * that reaps it does. A tick that can claim any job (not one filtered to a few ids), or that
+ * reaped or hit a problem, also writes one `job.tick` summary; an idle one is routine and sampled.
  */
 export const tick = <R>(options: TickOptions<R>) =>
   Effect.gen(function* () {
@@ -157,11 +162,12 @@ const runTick = <R>(options: TickOptions<R>) =>
       Effect.orElseSucceed((): Job[] => []),
     );
     for (const job of reaped) {
-      if (job.state === "dead")
-        yield* finalFailure(options.registry[job.kind], job, "lease-expired");
+      if (job.state !== "dead") continue;
+      // First, because no later tick reaps this job again: a hook cut short must not hide the death.
+      yield* emitEvent(reapedDeath(job, options.context));
+      yield* finalFailure(options.registry[job.kind], job, "lease-expired");
     }
-    // After the reap, so a slow one can't eat the claim window.
-    const start = yield* Clock.currentTimeMillis;
+    const start = options.startedAt ?? (yield* Clock.currentTimeMillis);
     const stopClaimingAt =
       start + options.budgetMs - (options.stopClaimingBeforeMs ?? options.budgetMs / 4);
     const waitUntil = Math.min(stopClaimingAt, start + (options.maxWaitMs ?? Infinity));
@@ -228,6 +234,32 @@ const impersonation = (payload: unknown): { impersonated_by?: string } => {
   return typeof by === "string" && by.length > 0 ? { impersonated_by: by } : {};
 };
 
+const attemptEvent = (job: Job, context: WideEventFields | undefined): WideEvent => ({
+  ...context,
+  event: "job.attempt",
+  unit: "job_attempt",
+  job_id: job.id,
+  receipt_id: job.receiptId,
+  user_id: job.userId,
+  organization_id: job.organizationId,
+  attempt: job.attempts,
+  max_attempts: job.maxAttempts,
+  ...impersonation(job.payload),
+});
+
+/** For a last attempt whose worker is gone, so it wrote no event of its own. `context` is the reaping tick's. */
+const reapedDeath = (job: Job, context: WideEventFields | undefined): WideEvent => ({
+  ...attemptEvent(job, context),
+  outcome: "dead",
+  queue: {
+    kind: job.kind,
+    priority: job.priority,
+    outcome: "dead",
+    error_kind: "lease-expired",
+  },
+  error: { kind: "lease-expired" },
+});
+
 /** Runs one claimed job and writes its `job.attempt` event, from claim to settle. */
 const runClaimed = <R>(
   registry: JobRegistry<R>,
@@ -237,18 +269,9 @@ const runClaimed = <R>(
 ) =>
   Effect.gen(function* () {
     const event: WideEvent = {
-      ...context,
-      event: "job.attempt",
-      unit: "job_attempt",
-      job_id: job.id,
-      receipt_id: job.receiptId,
-      user_id: job.userId,
-      organization_id: job.organizationId,
-      attempt: job.attempts,
-      max_attempts: job.maxAttempts,
+      ...attemptEvent(job, context),
       worker,
       queue: { kind: job.kind, priority: job.priority, wait_ms: job.waitMs },
-      ...impersonation(job.payload),
     };
     const run: JobRunRecord = yield* attempt(registry, job, worker).pipe(withWideEvent(event));
     const now = yield* Clock.currentTimeMillis;
