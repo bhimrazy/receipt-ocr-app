@@ -27,10 +27,15 @@ export function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
+/** Why a run can't be used: a category without a score, as when Chrome reports no LCP. */
+export function unscored(report: Report): string | undefined {
+  const missing = CATEGORIES.filter((id) => report.categories[id]?.score == null);
+  return missing.length > 0 ? `no score for ${missing.join(", ")}` : undefined;
+}
+
+/** `reports` are runs with every score (`unscored`). */
 export function summarize(reports: Report[]) {
-  const scores = CATEGORIES.map((id) =>
-    reports.map((r) => (r.categories[id]?.score ?? Number.NaN) * 100),
-  );
+  const scores = CATEGORIES.map((id) => reports.map((r) => r.categories[id]!.score! * 100));
   const metric = (id: string) =>
     median(reports.map((r) => r.audits[id]?.numericValue ?? Number.NaN));
   return {
@@ -70,7 +75,7 @@ export const TABLE_HEAD = [
 ].join("\n");
 
 export function tableRow(page: string, form: string, s: ReturnType<typeof summarize>): string {
-  const [perf, ...rest] = s.scores.map((n) => (Number.isNaN(n) ? "-" : String(Math.round(n))));
+  const [perf, ...rest] = s.scores.map((n) => String(Math.round(n)));
   const [low, high] = s.perfRange.map(Math.round);
   const ms = [s.lcp, s.fcp, s.si, s.tbt].map((n) => String(Math.round(n)));
   const cells = [page, form, `${perf} (${low}-${high})`, ...rest, ...ms, s.cls.toFixed(3)];

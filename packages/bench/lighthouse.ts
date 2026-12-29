@@ -15,7 +15,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import type { Result } from "lighthouse";
-import { failingAudits, FORM_FACTORS, summarize, tableRow, TABLE_HEAD } from "./lighthouse-score";
+import {
+  failingAudits,
+  FORM_FACTORS,
+  summarize,
+  tableRow,
+  TABLE_HEAD,
+  unscored,
+} from "./lighthouse-score";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -66,7 +73,8 @@ for (const path of positionals) {
       const slug = path.replace(/^\/|\/$/g, "").replaceAll("/", "_") || "home";
       try {
         const result = await audit(url, form, join(out, `${slug}-${form}-${run}.json`));
-        if (result.runtimeError) throw new Error(result.runtimeError.message);
+        const broken = result.runtimeError?.message ?? unscored(result);
+        if (broken) throw new Error(broken);
         results.push(result);
       } catch (error) {
         errors++;

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { failingAudits, median, summarize, tableRow, type Report } from "../lighthouse-score";
+import {
+  failingAudits,
+  median,
+  summarize,
+  tableRow,
+  unscored,
+  type Report,
+} from "../lighthouse-score";
 
 /** A run with one weighted audit (`contrast`) and one metric (LCP). */
 const report = (perf: number | null, lcp: number, contrast: number): Report => ({
@@ -27,12 +34,18 @@ describe("median", () => {
 });
 
 describe("summarize", () => {
-  it("prints medians with the perf range, and a dash for a score Lighthouse couldn't give", () => {
+  it("prints medians with the perf range", () => {
     const runs = [report(0.9, 2000, 1), report(1, 1000, 1), report(0.95, 1500, 1)];
     expect(tableRow("/", "mobile", summarize(runs))).toMatch(
       /^\| \/ \| mobile \| 95 \(90-100\) \| 95 \| 100 \| 100 \| 1500 \| /,
     );
-    expect(tableRow("/", "mobile", summarize([report(null, 1500, 1)]))).toContain("| - (");
+  });
+});
+
+describe("unscored", () => {
+  it("rejects a run without a score, which would make the median NaN", () => {
+    expect(unscored(report(null, 1500, 1))).toBe("no score for performance");
+    expect(unscored(report(0, 1500, 1))).toBeUndefined();
   });
 });
 
