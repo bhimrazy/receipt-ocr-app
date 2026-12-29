@@ -268,7 +268,7 @@ export const storageEntries: StorageEntry[] = [
     category: "analytics",
     purpose:
       "Returning-visitor cookie: a random ID, with when your current visit began and the page and site you first came from.",
-    duration: "Until your choice expires, 6 months at most",
+    duration: "Up to about 6 months, or until you turn it off",
     feature: "postHog",
   },
   {
