@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "vercel-cli",
+      "name": "deploy-cli",
       "devDependencies": {
         "@sentry/cli": "3.8.2",
         "vercel": "65.4.0",

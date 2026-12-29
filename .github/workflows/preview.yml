@@ -79,7 +79,7 @@ jobs:
       contents: read
       pull-requests: write
     env:
-      VERCEL_BIN: ${{ github.workspace }}/.github/vercel-cli/node_modules/.bin/vercel
+      VERCEL_BIN: ${{ github.workspace }}/tools/deploy-cli/node_modules/.bin/vercel
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
@@ -91,8 +91,8 @@ jobs:
       - name: Install Vercel CLI (pinned, own lockfile)
         id: cli
         run: |
-          bun install --frozen-lockfile --cwd .github/vercel-cli
-          echo "manifest_sha=$(cat .github/vercel-cli/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          bun install --frozen-lockfile --cwd tools/deploy-cli
+          echo "manifest_sha=$(cat tools/deploy-cli/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Pull Vercel environment
         env:
@@ -100,7 +100,7 @@ jobs:
         run: |
           "$VERCEL_BIN" pull --yes --environment=preview
 
-      # No token for the build step: it runs repository code, which only needs the pulled settings.
+      # Runs repository code with the pulled settings. The token is passed only to the steps that call Vercel.
       - name: Build project
         run: |
           "$VERCEL_BIN" build
@@ -111,13 +111,13 @@ jobs:
         env:
           MANIFEST_SHA: ${{ steps.cli.outputs.manifest_sha }}
         run: |
-          src=.github/vercel-cli
+          src=tools/deploy-cli
           now=$(cat "$src"/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)
           if [ "$now" != "$MANIFEST_SHA" ]; then
             echo "::error::$src changed during the build; not deploying."
             exit 1
           fi
-          dir="$RUNNER_TEMP/vercel-cli"
+          dir="$RUNNER_TEMP/deploy-cli"
           rm -rf "$dir"
           mkdir "$dir"
           cp "$src"/{package.json,bun.lock,bunfig.toml} "$dir"/
@@ -130,7 +130,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           # One archive upload instead of one request per build file (free plan: 5000 uploads/day).
-          url=$("$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" deploy --prebuilt --archive=tgz)
+          url=$("$RUNNER_TEMP/deploy-cli/node_modules/.bin/vercel" deploy --prebuilt --archive=tgz)
           echo "preview_url=$url" >> "$GITHUB_OUTPUT"
 
       # Branch domains follow git metadata that a CLI deploy may not carry, so point them explicitly.
@@ -143,7 +143,7 @@ jobs:
         run: |
           for domain in preview.receipt-ocr.bhimraj.com.np preview-receipt-ocr.vercel.app; do
             # Unlike deploy, alias set doesn't read VERCEL_ORG_ID; without --scope it looks up a personal account.
-            "$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" alias set "$DEPLOYMENT_URL" "$domain" --scope "$VERCEL_ORG_ID"
+            "$RUNNER_TEMP/deploy-cli/node_modules/.bin/vercel" alias set "$DEPLOYMENT_URL" "$domain" --scope "$VERCEL_ORG_ID"
           done
 
       - name: Find existing preview comment

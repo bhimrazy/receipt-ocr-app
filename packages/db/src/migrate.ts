@@ -72,6 +72,18 @@ export function migrationErrorSummary(error: unknown): Record<string, string> {
   };
 }
 
+/**
+ * The tags of journal entries with no recorded migration. The migrator runs only files whose `when` is
+ * newer than the newest recorded one, so an older one is skipped without an error.
+ */
+export function unappliedTags(
+  entries: readonly { tag: string; when: number }[],
+  recorded: readonly number[],
+): string[] {
+  const applied = new Set(recorded);
+  return entries.filter((entry) => !applied.has(entry.when)).map((entry) => entry.tag);
+}
+
 async function main() {
   const folder = resolve(process.argv[2] ?? "drizzle");
   const url = process.env.DIRECT_URL || process.env.DATABASE_URL;
@@ -97,6 +109,19 @@ async function main() {
     );
     await migrate(drizzle(client), { migrationsFolder: folder });
     if (pending.length) console.log("db:migrate: applied");
+    const recorded = await client.query<{ created_at: string }>(
+      "select created_at from drizzle.__drizzle_migrations",
+    );
+    const skipped = unappliedTags(
+      journal.entries,
+      recorded.rows.map((row) => Number(row.created_at)),
+    );
+    if (skipped.length) {
+      const message = `not applied: ${skipped.join(", ")}. Its journal "when" is older than a migration this database already ran, so it was skipped. See docs/runbook.md, Migration failed.`;
+      console.error(`db:migrate: ${message}`);
+      if (process.env.GITHUB_ACTIONS === "true") console.log(`::error::Migration ${message}`);
+      process.exitCode = 1;
+    }
   } catch (error) {
     const summary = Object.entries(migrationErrorSummary(error))
       .map(([key, value]) => `${key}=${JSON.stringify(value)}`)

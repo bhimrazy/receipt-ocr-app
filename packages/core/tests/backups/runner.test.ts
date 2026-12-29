@@ -83,4 +83,10 @@ describe("pinned to the rest of the repository", () => {
     expect(ci).toContain(POSTGRES_IMAGES[18]);
     expect(read("docker-compose.yml")).toContain(POSTGRES_IMAGES[18]!.split("@")[1]);
   });
+
+  // Dependabot bumps docker-compose.yml only, so its PR fails here until ci.yml is bumped too.
+  it("runs CI on the RustFS image docker-compose.yml pins", () => {
+    const images = (path: string) => new Set(read(path).match(/rustfs\/rustfs:\S+@sha256:\w+/g));
+    expect(images(".github/workflows/ci.yml")).toEqual(images("docker-compose.yml"));
+  });
 });

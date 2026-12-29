@@ -239,6 +239,9 @@ touched; if production failed, staging already has the migration.
      and merge it. If staging already applied the file (only production failed), don't edit it, because staging
      would never re-run it: add a new migration that works on both instead.
    - **Data damaged:** restore the backup taken before the migration (deployment.md, Every release, step 3).
+   - **"not applied: 000N_name"**: that file's journal `when` is older than a migration the database already ran, so
+     the migrator skipped it (any newer ones did apply). Open a PR that deletes the file, its snapshot and its journal
+     entry and runs `bun run db:generate` again, which gives it a new `when`; copy hand-written SQL across.
 4. Retry: Actions → **Database Migration** → Run workflow on `main`, `staging-db` first, then `production-db`
    (approve it). Then run **Vercel Production Deployment** by hand on `main`.
 
@@ -265,6 +268,18 @@ The **Vercel Production Deployment** run is green but `deploy-production` was sk
 reports the old commit after about three minutes. Usually production was rolled back in Vercel, which stops new deploys from
 taking the production domain. Promote the new deployment (below), and check `/api/health` reports it.
 
+### Production is not ready
+
+`deploy-production` is red at **Check production is ready**: the new commit is live, but `/api/health/ready` didn't
+report the database and storage as working for about two minutes. The message names the failing check. Any other part
+that is down, such as the queue, only adds a warning to the run's summary.
+
+1. A variable changed in Vercel since the last deploy takes effect with this one, so check that first
+   (`DATABASE_URL`, `S3_*`). Fix it and run **Vercel Production Deployment** by hand.
+2. If users are affected meanwhile, [roll back](#rollback): an older deployment keeps the variables it was built with.
+3. With no variable changed, it is the provider: see [Database down or paused](#database-down-or-paused) or
+   [Storage down](#storage-down).
+
 ### Manual deploy refused
 
 A manual **Vercel Production Deployment** run is red at `gate`, with "Production deploy refused" in the summary:
@@ -278,8 +293,8 @@ A manual **Vercel Production Deployment** run is red at `gate`, with "Production
 `deploy-production` itself can also refuse, at **Refuse to roll production back**, on any run including re-runs:
 
 - **"is not newer than production"**: the run would deploy an older commit than the live one, for example a re-run
-  of an old run. Start a new run from `main` instead. For a deliberate rollback, run the workflow by hand with
-  **allow_rollback** ticked (or promote an older deployment in Vercel; see [Rollback](#rollback)).
+  of an old run. Start a new run from `main` instead. The workflow never rolls back: to do it on purpose, promote an
+  older deployment in Vercel ([Rollback](#rollback)).
 - **"Can't tell whether … is newer"** or **"Can't tell which commit production runs"**: the history or `/api/health`
   lookup failed; nothing deployed. Re-run, or start the workflow by hand from `main`, which deploys even when
   `/api/health` is down.
@@ -347,7 +362,9 @@ The page, the Operations banner, the `backup.overdue` alert or a red **Database 
 
 1. Open the run's GitHub log from the page (**View run**). The last line names the stage and code, e.g.
    `failed at upload (s3_access_denied)`. Tool errors print only their first lines; the full text (which can quote
-   row values) never reaches the public log. To see it, run the runner locally (below).
+   row values) never reaches the public log. To see it, run the runner locally (below). "Backups are not set up"
+   means the `db-backup` environment has no `BACKUP_DATABASE_URL`: do
+   [section 11](production-environment.md#11-database-backups).
 2. By code: `db_28p01`, the role's password changed (rerun the role script, update `BACKUP_DATABASE_URL`);
    `role_without_bypassrls` or `db_42501`, the role lost BYPASSRLS or a grant (rerun the role script);
    `pg_dump_timeout`, the dump waited more than 60 s for a lock (a migration?) or ran 20 minutes; `s3_*` at `upload`
@@ -361,7 +378,7 @@ The page, the Operations banner, the `backup.overdue` alert or a red **Database 
 4. **Back up now** from the page once fixed, and check it passes.
 
 To run it by hand (a full error log, or GitHub is down): with Docker and Bun, export the `db-backup` environment's
-values and `BACKUP_TRIGGER=manual`, then `bun run --filter @receipt-ocr/core backup:run`.
+values and `BACKUP_TRIGGER=manual`, then `bun run --cwd packages/core backup:run`.
 
 ### Restore
 
