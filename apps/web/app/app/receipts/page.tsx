@@ -1,7 +1,7 @@
 import { RowsSkeleton } from "@/components/app-skeletons";
 import { GroupFilter } from "@/components/groups/group-filter";
 import { getWorkspaceGroups } from "@/lib/groups";
-import { exportHref, isFiltered } from "@/components/history/history-href";
+import { ExportLink } from "@/components/history/export-link";
 import { HistoryResults } from "@/components/history/history-results";
 import { HistoryToolbar } from "@/components/history/history-toolbar";
 import { DEFAULT_PAGE_SIZE, type ListView } from "@/components/history/list-view";
@@ -28,9 +28,7 @@ import {
 import { TimeZoneCookie } from "@/components/dashboard/time-zone-cookie";
 import { requireActiveScope } from "@/lib/session";
 import { isSharedWorkspace } from "@/lib/workspaces";
-import { buttonVariants } from "@receipt-ocr/ui/components/button";
 import { Skeleton } from "@receipt-ocr/ui/components/skeleton";
-import { Download } from "lucide-react";
 import type { Metadata } from "next";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense, cache } from "react";
@@ -126,10 +124,7 @@ export default async function ReceiptsPage({
             </PageHeaderDescription>
           </PageHeaderContent>
           <PageHeaderActions>
-            <a className={buttonVariants({ variant: "outline" })} href={exportHref(filters, view)}>
-              <Download aria-hidden="true" />
-              {isFiltered(filters) ? "Export filtered CSV" : "Export CSV"}
-            </a>
+            <ExportLink filters={filters} view={view} />
           </PageHeaderActions>
         </PageHeader>
         <PhoneSelectButton />

@@ -8,9 +8,19 @@ import { lineNeedsCheck, reviewReasons } from "@receipt-ocr/core/review-reasons"
 import { formatDate, formatMoney } from "@/lib/format";
 import { checksFor } from "@/lib/receipt-checks";
 
-function Field({ label, mono, children }: { label: string; mono?: boolean; children: string }) {
+function Field({
+  label,
+  mono,
+  className,
+  children,
+}: {
+  label: string;
+  mono?: boolean;
+  className?: string;
+  children: string;
+}) {
   return (
-    <div className="min-w-0">
+    <div className={cn("min-w-0", className)}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className={cn("mt-1 break-words", mono && "font-mono tabular-nums")}>{children}</dd>
     </div>
@@ -87,9 +97,9 @@ export function ContentExampleView({ example }: { example: ContentExample }) {
             </p>
           </div>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-4 p-5 text-sm">
-            <div className="col-span-2">
-              <Field label="Merchant">{receipt.merchant}</Field>
-            </div>
+            <Field className="col-span-2" label="Merchant">
+              {receipt.merchant}
+            </Field>
             <Field label="Date">{formatDate(receipt.receiptDate) ?? "Not found"}</Field>
             <Field label="Category">{receipt.category}</Field>
             <Field label="Currency" mono>

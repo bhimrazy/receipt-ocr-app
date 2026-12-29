@@ -165,6 +165,24 @@ bun run bench:encode
 Runs `apps/web/lib/upload-prep.ts` in headless Chromium over the fixture PNGs and synthetic noisy photos (a 12 MP
 photo, tall 1:4 and 1:6 receipts) and prints dimensions, bytes, final quality and encode attempts. No model calls.
 
+## Lighthouse (public pages)
+
+```bash
+bun run bench:lighthouse --base https://receipt-ocr.bhimraj.com.np / /pricing /sign-in   # mobile and desktop, median of 3
+bun run bench:lighthouse --base http://localhost:3004 --runs 5 --only mobile --out /tmp/lh /
+```
+
+Prints a Markdown table of the four category scores and the load metrics, then the audits that cost points. `--out`
+keeps every run's JSON report (open one at <https://googlechrome.github.io/lighthouse/viewer/>). It drives the
+installed Chrome with a temporary profile; `CHROME_PATH` picks another build. It is a real page visit, so runs against
+production count in its page analytics.
+
+Reading the numbers: the load metrics are simulated (slow 4G on mobile), but from the server and CDN timings each run
+measures, so compare builds only from the same machine and network. A perf difference inside the printed range is noise.
+SEO reads 63 to 66 wherever a page is noindex on purpose: sign-in and sign-up everywhere, and every page on localhost
+and previews. Headless browsers also get a visible Turnstile challenge on production's sign-in and sign-up, which most
+visitors never see.
+
 ## Load test (small server)
 
 Proves what one small server holds: the production image (`docker/Dockerfile.prod`, Bun) limited to **1 vCPU and

@@ -92,6 +92,7 @@ export function PricingPlans({ plans, checkoutOpen }: { plans: PlanTable; checko
           description="For getting receipts into a spreadsheet, alone or with a couple of teammates. No card needed."
           featured={!checkoutOpen}
           features={freeFeatures(plans.free)}
+          heading="h2"
           name="Free"
           price="$0"
         />
@@ -108,6 +109,7 @@ export function PricingPlans({ plans, checkoutOpen }: { plans: PlanTable; checko
           }
           featured={checkoutOpen}
           features={proFeatures(plans.pro)}
+          heading="h2"
           name="Pro"
           price={`$${yearly ? PRO_PRICE.year : PRO_PRICE.month}`}
         />
@@ -120,6 +122,7 @@ export function PricingPlans({ plans, checkoutOpen }: { plans: PlanTable; checko
           }
           description={CUSTOM_PLAN.description}
           features={[...CUSTOM_PLAN.features]}
+          heading="h2"
           name={CUSTOM_PLAN.name}
           price={CUSTOM_PLAN.price}
           quiet
