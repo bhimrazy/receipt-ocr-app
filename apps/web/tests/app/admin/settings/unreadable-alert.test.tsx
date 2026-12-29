@@ -12,10 +12,18 @@ describe("a settings row that can't be read", () => {
     const html = renderToStaticMarkup(<UnreadableAlert source="last_read" what="plan limits" />);
     expect(html).toContain('role="alert"');
     expect(html).toContain("The saved plan limits can&#x27;t be read");
-    expect(html).toContain("the last plan limits this server read");
+    expect(html).toContain("the last plan limits this server could read");
     expect(renderToStaticMarkup(<UnreadableAlert source={undefined} what="plan limits" />)).toBe(
       "",
     );
+  });
+
+  it("doesn't call the whole chain unreadable when some models are still in use", () => {
+    const html = renderToStaticMarkup(
+      <UnreadableAlert source="readable_steps" what="OCR models" />,
+    );
+    expect(html).toContain("Some saved OCR models can&#x27;t be read");
+    expect(html).toContain("only the saved OCR models it can still read");
   });
 
   it("lets the values in use be saved unchanged, to replace the row", () => {
