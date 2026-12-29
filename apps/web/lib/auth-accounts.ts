@@ -38,8 +38,8 @@ export const configuredProviders = (): SocialProviderId[] =>
 /**
  * Google or GitHub is connected only from Settings → Security, by a signed-in user
  * (/link-social). A sign-in with a provider whose address matches an existing account is refused
- * (`?error=account_not_linked`) instead of linked: an implicit link would create a session that
- * skips the account's second factor. The provider must still report the same address, verified
+ * (`?error=account_not_linked`) instead of linked, so an existing account is only entered by its
+ * own sign-in methods. The provider must still report the same address, verified
  * (no trusted providers), so a stolen session can't attach the thief's Google or GitHub.
  * Unlinking everything is allowed here only because `guardUnlink` counts passkeys, which Better
  * Auth's own last-account check ignores.

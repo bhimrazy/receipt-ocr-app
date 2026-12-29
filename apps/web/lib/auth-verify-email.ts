@@ -31,10 +31,9 @@ export function signInAfterVerification(callbackURL: unknown): string {
 }
 
 /**
- * For `databaseHooks.session.create.before`. Better Auth's auto sign-in after /verify-email
- * creates a session without asking for a second factor, so for a user with an authenticator app
- * or a passkey it is refused: the address is confirmed and the link sends them to sign in, where
- * the factor is asked for. Throwing the redirect from here leaves `email_verified` set, because
+ * For `databaseHooks.session.create.before`. The auto sign-in after /verify-email is refused for a
+ * user with an authenticator app or a passkey: the address is confirmed and the link sends them to
+ * sign in, where the factor is asked for. Throwing the redirect from here leaves `email_verified` set, because
  * Better Auth writes it before it creates the session.
  */
 export async function refuseVerifyEmailSignInWithFactor(

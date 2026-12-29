@@ -340,8 +340,8 @@ sequenceDiagram
   here, from a signed-in session (`disableImplicitLinking`). The provider must report the account's own address,
   verified; no trusted providers; different addresses are refused (`email_does_not_match`). So a stolen session
   can't attach the thief's Google or GitHub. A Google or GitHub sign-in whose address already has an account is
-  refused with `?error=account_not_linked` instead of linked, because that link would sign in without the
-  account's second factor; the sign-in page says to sign in the usual way and connect the provider here.
+  refused with `?error=account_not_linked` instead of linked, so an existing account is only entered by its own
+  sign-in methods; the sign-in page says to sign in the usual way and connect the provider here.
 - **Disconnect** (`/unlink-account`) needs a step-up (`account.unlink`), then `guardUnlink` in `hooks.before`
   refuses with `400 LAST_SIGN_IN_METHOD` if nothing would be left: a password, a configured provider or a passkey.
   Better Auth's own last-account check ignores passkeys, so `allowUnlinkingAll` is on and this guard replaces it.
@@ -504,7 +504,9 @@ sequenceDiagram
 - The email change: Better Auth emails the current address (our "approve the change" notice with a reset-password
   link), that link sends the usual verification email to the new address, and only the second link changes the
   address. Since Better Auth 1.7.18 the tokens are bound to the user id and the new-address link no longer signs
-  anyone in. An unverified account skips the first step. With the new address already taken, Better Auth answers the
+  anyone in. While verification is required, an unverified account can't change its address (`403 CONFIRM_EMAIL_FIRST`),
+  and `refuseUnconfirmedMove` answers a link it already has as invalid; with verification off it skips the first step.
+  Neither link ever grants the admin role. With the new address already taken, Better Auth answers the
   same and sends nothing, so the 3-per-hour cap per account address is counted in `hooks.before` on every attempt,
   not per email sent: otherwise a free address would hit 429 while a taken one kept answering 200.
 - Notices are sent after the change and never fail the request; `auth.notice_sent` records whether one was delivered.
