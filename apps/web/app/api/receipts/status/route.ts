@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { after, NextResponse } from "next/server";
 import { annotateCaller, jsonError, runRoute, withRequestEvent } from "@/lib/http";
 import { kickJob } from "@/lib/jobs";
+import { errorFields, logger } from "@/lib/log";
 import { getActiveScope } from "@/lib/session";
 
 /** Room for a kicked job's attempt (OCR deadline 50 s) and its writes. */
@@ -11,8 +12,8 @@ export const maxDuration = 120;
 /**
  * Workspace-wide receipt counts, so list pollers refresh only when something changed. While
  * receipts are being read, a poll also runs one stalled receipt job of this workspace after the
- * response, as the receipt page's poll does for its own. One a poll, and the queue's claim and
- * per-user cap still apply, so more tabs don't add work.
+ * response, as the receipt page's poll does for its own. One a poll; the queue's per-user cap
+ * bounds how many run at once, however many tabs poll.
  */
 export const GET = withRequestEvent(
   { event: "receipt.counts", route: "/api/receipts/status", routine: true },
@@ -27,7 +28,19 @@ export const GET = withRequestEvent(
           counts.inFlight > 0
             ? yield* Effect.flatMap(JobQueue, (queue) =>
                 queue.stalledReceiptJob(scope.organizationId),
-              ).pipe(Effect.orElseSucceed(() => null))
+              ).pipe(
+                Effect.tapError((error) =>
+                  Effect.sync(() =>
+                    logger.error({
+                      event: "receipts.stalled_lookup_failed",
+                      unit: "log",
+                      request_id: event.request_id,
+                      error: errorFields(error),
+                    }),
+                  ),
+                ),
+                Effect.orElseSucceed(() => null),
+              )
             : null;
         return { counts, stalledJob };
       }),

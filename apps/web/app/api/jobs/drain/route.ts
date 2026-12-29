@@ -28,6 +28,7 @@ export const GET = withRequestEvent(spec, drain);
 export const POST = withRequestEvent(spec, drain);
 
 async function drain(request: Request, _context: unknown, event: WideEvent) {
+  const startedAt = Date.now();
   const auth = checkCronAuth(request.headers.get("authorization"), cronSecret());
   if (auth !== "ok") {
     // Only a missing secret is a notice (rare, an ops problem). Unauthorized calls are anyone's to send, so
@@ -36,7 +37,7 @@ async function drain(request: Request, _context: unknown, event: WideEvent) {
     else event.outcome = "unauthorized";
     return jsonError(401, "Unauthorized", { "Cache-Control": "no-store" });
   }
-  const pass = runtime.runPromise(drainQueue({ request_id: event.request_id }));
+  const pass = runtime.runPromise(drainQueue(startedAt, { request_id: event.request_id }));
   // A callback, not the promise: Next then also waits for the log flushes the pass schedules.
   after(() => pass);
   const summary = await Promise.race([pass, elapsed(ANSWER_WITHIN_MS)]);

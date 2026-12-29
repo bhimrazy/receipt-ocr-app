@@ -10,7 +10,7 @@ import {
   tick,
   type WideEventFields,
 } from "@receipt-ocr/core";
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import { runtime } from "./runtime";
 
 /**
@@ -46,13 +46,15 @@ export async function drainJobs(
   context: WideEventFields,
   waitFor: readonly string[],
 ): Promise<void> {
-  const budgetMs = deadline - Date.now();
+  const startedAt = Date.now();
+  const budgetMs = deadline - startedAt;
   if (budgetMs <= STOP_CLAIMING_BEFORE_MS) return;
   await runtime.runPromise(
     tick({
       worker: workerId(),
       registry: JOB_REGISTRY,
       budgetMs,
+      startedAt,
       stopClaimingBeforeMs: STOP_CLAIMING_BEFORE_MS,
       waitForRetries: waitFor,
       maxWaitMs: MAX_WAIT_MS,
@@ -80,8 +82,7 @@ export const runJobNow = (jobId: string, context: WideEventFields) =>
 /**
  * For `after()`: runs one job a request just enqueued or found due (a poll's
  * stalled receipt job, a delete's `storage.delete`), or returns at once if it
- * can't be claimed. Never other jobs, so request traffic doesn't become queue
- * concurrency.
+ * can't be claimed. Never other jobs, and the per-user running cap applies.
  */
 export async function kickJob(jobId: string, context: WideEventFields): Promise<void> {
   await runtime.runPromise(runJobNow(jobId, context));
@@ -95,12 +96,11 @@ export const DRAIN_CONCURRENCY = 3;
 /**
  * One bounded pass over the queue for the cron route; never sleeps for backoff. The cron is the
  * only clock the app has, so it also queues the daily jobs (maintenance, backup check, OCR model
- * check) and, once per deploy, the review-reasons recheck and the file-size backfill first; their
- * time comes out of the budget.
+ * check) and, once per deploy, the review-reasons recheck and the file-size backfill first. The
+ * budget counts from `startedAt`, the route's own start, so none of that moves the last claim later.
  */
-export const drainQueue = (context: WideEventFields) =>
+export const drainQueue = (startedAt: number, context: WideEventFields) =>
   Effect.gen(function* () {
-    const deadline = (yield* Clock.currentTimeMillis) + ROUTE_BUDGET_MS;
     yield* Effect.all([
       scheduleMaintenance(),
       scheduleBackupCheck(),
@@ -112,7 +112,8 @@ export const drainQueue = (context: WideEventFields) =>
       worker: workerId(),
       registry: JOB_REGISTRY,
       trigger: "drain",
-      budgetMs: deadline - (yield* Clock.currentTimeMillis),
+      budgetMs: ROUTE_BUDGET_MS,
+      startedAt,
       stopClaimingBeforeMs: STOP_CLAIMING_BEFORE_MS,
       maxJobs: DRAIN_MAX_JOBS,
       concurrency: DRAIN_CONCURRENCY,

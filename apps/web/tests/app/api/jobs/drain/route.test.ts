@@ -90,11 +90,13 @@ describe("/api/jobs/drain", () => {
     ["GET", GET],
     ["POST", POST],
   ])("%s drains once with the right secret and returns counts, uncached", async (_name, method) => {
+    const before = Date.now();
     const res = await call(method, `Bearer ${SECRET}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(summary);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(drainQueue).toHaveBeenCalledWith({ request_id: "req-1" });
+    expect(drainQueue).toHaveBeenCalledWith(expect.any(Number), { request_id: "req-1" });
+    expect(drainQueue.mock.calls[0]![0]).toBeGreaterThanOrEqual(before);
     expect(runPromise).toHaveBeenCalledTimes(1);
     expect(events[0]).toMatchObject({ count: 2, outcome: "ran" });
   });

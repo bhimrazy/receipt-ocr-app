@@ -51,7 +51,7 @@ import {
 import { enqueueNewsletterOptIn, newsletterOptIn } from "../../src/jobs/kinds/newsletter-opt-in";
 import { NewsletterGateway } from "../../src/newsletter";
 import { tickScope } from "../../src/jobs/live";
-import { JobQueue, STALLED_AFTER_MS } from "../../src/jobs/queue";
+import { JobQueue, POLL_KICK_AFTER_MS } from "../../src/jobs/queue";
 import { drainOnce } from "../../src/jobs/drain";
 import { cancelJob, resetTickMarks, tick, type JobRunRecord } from "../../src/jobs/runner";
 
@@ -1152,7 +1152,7 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
       );
     // Just due: left to whatever drain is about to claim it.
     expect(await stalled()).toBeNull();
-    await dueFor(elsewhere.jobId, 10 * STALLED_AFTER_MS);
+    await dueFor(elsewhere.jobId, 10 * POLL_KICK_AFTER_MS);
     // A maintenance job of this workspace, named like a receipt job.
     await db((d) =>
       d.insert(jobs).values({
@@ -1164,8 +1164,8 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
       }),
     );
     expect(await stalled()).toBeNull();
-    await dueFor(first.jobId, 2 * STALLED_AFTER_MS);
-    await dueFor(second.jobId, 3 * STALLED_AFTER_MS);
+    await dueFor(first.jobId, 2 * POLL_KICK_AFTER_MS);
+    await dueFor(second.jobId, 3 * POLL_KICK_AFTER_MS);
     expect(await stalled()).toBe(second.jobId);
 
     // Running: not again until its lease runs out.

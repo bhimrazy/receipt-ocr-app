@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({ scope: null as unknown }));
 const counts = vi.fn();
 const stalledReceiptJob = vi.fn();
 const kickJob = vi.hoisted(() => vi.fn());
+const logError = vi.hoisted(() => vi.fn());
 const counts_ = { total: 4, needsReview: 1, failed: 0, inFlight: 2 };
 
 vi.mock("@/lib/session", () => ({ getActiveScope: async () => state.scope }));
@@ -17,6 +18,10 @@ vi.mock("@receipt-ocr/core", async () => {
   };
 });
 vi.mock("@/lib/jobs", () => ({ kickJob }));
+vi.mock("@/lib/log", () => ({
+  errorFields: (error: Error) => ({ type: error.name }),
+  logger: { error: logError },
+}));
 vi.mock("next/server", async (original) => ({
   ...(await original<typeof import("next/server")>()),
   after: (task: () => unknown) => void task(),
@@ -53,6 +58,7 @@ beforeEach(() => {
   counts.mockReset();
   stalledReceiptJob.mockReset().mockReturnValue(Effect.succeed(null));
   kickJob.mockReset();
+  logError.mockReset();
   state.scope = scope;
 });
 
@@ -86,13 +92,24 @@ describe("GET /api/receipts/status", () => {
     );
   });
 
-  it("doesn't look for one when nothing is being read, and still answers when the look fails", async () => {
+  it("doesn't look for one when nothing is being read", async () => {
     counts.mockReturnValue(Effect.succeed({ ...counts_, inFlight: 0 }));
     expect((await poll()).status).toBe(200);
     expect(stalledReceiptJob).not.toHaveBeenCalled();
+  });
+
+  it("logs a failed look and still answers with the counts", async () => {
     counts.mockReturnValue(Effect.succeed(counts_));
     stalledReceiptJob.mockReturnValue(Effect.fail(new Error("down")));
-    expect((await poll()).status).toBe(200);
+    const res = await poll();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(counts_);
+    expect(logError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: "receipts.stalled_lookup_failed",
+        error: { type: "Error" },
+      }),
+    );
     expect(kickJob).not.toHaveBeenCalled();
   });
 });

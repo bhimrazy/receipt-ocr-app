@@ -52,11 +52,13 @@ jobs until nothing is runnable or the budget says stop. Every runner calls it; n
 | `drainOnce` in `GET/POST /api/jobs/drain`            | Supabase `pg_cron` every 5 minutes, Vercel Cron daily                                            | 290 s budget, claims in the first 230 s, 3 at once, at most 100 jobs; never waits for backoff |
 | `runWorkerLoop` (future `apps/worker`)               | Continuously                                                                                     | `drainOnce` back to back, `idleMs` sleep when idle, stops on abort after the pass in progress |
 
-Upload and retry drains also run anyone else's due jobs; the poll kick never does, so poll traffic can't become
-queue concurrency. Every unfiltered tick (one that may claim any job of its kinds, such as a drain)
-records the time per kind it serves in `job_controls` (scope `tick:<kind>`, at most every 30 s per process per kind),
-which the orphan rule below reads. Ticks filtered to a few ids (`runJobNow`, the poll kick) record nothing: they
-don't drain anyone else's jobs.
+Upload and retry drains also run anyone else's due jobs. A poll kick runs only a job of the workspace being polled, but
+outside the drain's 3 slots: each user whose receipts are being polled can have up to their per-user cap (2) of jobs
+running at once, so many people watching a backlog add that much queue concurrency.
+
+Every unfiltered tick (one that may claim any job of its kinds, such as a drain) records the time per kind it serves
+in `job_controls` (scope `tick:<kind>`, at most every 30 s per process per kind), which the orphan rule below reads.
+Ticks filtered to a few ids (`runJobNow`, the poll kick) record nothing: they don't drain anyone else's jobs.
 
 The drain route and the worker loop are the two runners that need no request: both call `drainOnce`
 ([`drain.ts`](../../../packages/core/src/jobs/drain.ts)), a bounded `tick` with a job cap (`maxJobs`) and no
@@ -67,9 +69,11 @@ setup is in [production environment, step 8](../../production-environment.md#8-q
 
 **The drain's time.** The route has `maxDuration = 300`, the most Vercel gives a Hobby function (Pro allows 800 s).
 Claiming stops 60 s before the budget ends, because a claimed receipt can take the whole 50 s OCR deadline plus its
-reads and writes. `pg_net` gives up after 60 s, so a pass still running at 45 s is answered `202 {"running":true}` and
-finishes in `after()`; what it did is on its `job.tick` event, under the request's id. `tests/lib/jobs.test.ts` in the
-web app ties the route durations, budget, cut-off, lease and OCR deadline together.
+reads and writes. Both limits count from the moment the route began, so queueing the daily jobs and a slow reap shorten
+the claim window instead of moving the last claim later. `pg_net` gives up after 60 s, so a pass still running at 45 s
+is answered `202 {"running":true}` and finishes in `after()`; what it did is on its `job.tick` event, under the
+request's id. `tests/lib/jobs.test.ts` in the web app ties the route durations, budget, cut-off, lease and OCR deadline
+together.
 
 **Overlapping drains.** A pass normally ends before the next call, but the daily Vercel Cron, a late call or an upload's
 own drain can run beside it. That is safe:

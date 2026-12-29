@@ -50,6 +50,11 @@ export type TickOptions<R> = {
   /** Wall-clock budget for the whole tick. */
   budgetMs: number;
   /**
+   * Epoch ms the budget counts from. A route passes its own start, so everything before the first
+   * claim comes out of its time limit. Default: when the reap ends, so a slow one uses none of it.
+   */
+  startedAt?: number;
+  /**
    * Stop claiming this long before the budget ends, so a claimed job can
    * finish (the OCR deadline plus the write). Default: a quarter of the budget.
    */
@@ -68,7 +73,7 @@ export type TickOptions<R> = {
    * queue's). `false`: return at once. Default `true`.
    */
   waitForRetries?: boolean | readonly string[];
-  /** Never sleep for a job due later than this long after the tick started. Default: no cap. */
+  /** Never sleep for a job due later than this long after the budget started. Default: no cap. */
   maxWaitMs?: number;
   /** Called as each run ends, after its `job.attempt` event is written. */
   onRun?: (record: JobRunRecord) => void;
@@ -160,8 +165,7 @@ const runTick = <R>(options: TickOptions<R>) =>
       if (job.state === "dead")
         yield* finalFailure(options.registry[job.kind], job, "lease-expired");
     }
-    // After the reap, so a slow one can't eat the claim window.
-    const start = yield* Clock.currentTimeMillis;
+    const start = options.startedAt ?? (yield* Clock.currentTimeMillis);
     const stopClaimingAt =
       start + options.budgetMs - (options.stopClaimingBeforeMs ?? options.budgetMs / 4);
     const waitUntil = Math.min(stopClaimingAt, start + (options.maxWaitMs ?? Infinity));

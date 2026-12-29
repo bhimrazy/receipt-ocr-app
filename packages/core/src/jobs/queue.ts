@@ -148,8 +148,8 @@ const inForce = sql`(c.paused or c.until is not null) and (c.until is null or c.
  * How overdue a queued job is before a list's poll runs it. A drain sleeping through a backoff
  * looks again every 5 s, so past this nobody is about to.
  */
-export const STALLED_AFTER_MS = 30_000;
-const stalled = sql.raw(`interval '${STALLED_AFTER_MS / 1000} seconds'`);
+export const POLL_KICK_AFTER_MS = 30_000;
+const pollKickAfter = sql.raw(`interval '${POLL_KICK_AFTER_MS / 1000} seconds'`);
 
 /** The longest-waiting receipt job in `where` that a claim would get now, or null. */
 async function firstDue(db: Queryable, where: SQL, ownerCap: number): Promise<string | null> {
@@ -250,7 +250,7 @@ export class JobQueue extends Context.Tag("@receipt-ocr/core/JobQueue")<
     ) => Effect.Effect<string | null, DbError>;
     /**
      * The same for a workspace: the job of its receipt that has waited longest past
-     * `STALLED_AFTER_MS`, so one a live drain is about to claim is left to it.
+     * `POLL_KICK_AFTER_MS`, so one a live drain is about to claim is left to it.
      */
     readonly stalledReceiptJob: (
       organizationId: string,
@@ -470,7 +470,7 @@ export class JobQueue extends Context.Tag("@receipt-ocr/core/JobQueue")<
             db,
             // `receipt_id is not null` leaves out the maintenance kinds named `receipt.*`.
             sql`j.organization_id = ${organizationId} and j.receipt_id is not null
-              and (j.state = 'running' or j.run_at <= now() - ${stalled})`,
+              and (j.state = 'running' or j.run_at <= now() - ${pollKickAfter})`,
             ownerCap,
           ),
         ),
