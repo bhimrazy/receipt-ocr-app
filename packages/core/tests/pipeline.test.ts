@@ -180,6 +180,7 @@ function harness(
     exportRows: () => Effect.die("unused"),
     update: () => Effect.die("unused"),
     setReviewed: () => Effect.die("unused"),
+    nextToReview: () => Effect.die("unused"),
     setDuplicateDismissed: () => Effect.die("unused"),
     removeMany: (_scope, target) =>
       Effect.sync(() => {

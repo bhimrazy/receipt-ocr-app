@@ -1,5 +1,5 @@
 import { asciiDigits } from "@receipt-ocr/calendar";
-import { parseAmount } from "./receipt-patch";
+import { parseAmount } from "./receipt-fields";
 
 /** Dots as grouping, where nothing else fits: before a decimal comma (`1.180,50`), or repeated (`1.180.500`). */
 const DOT_GROUPED = /^-?\d{1,3}(?:(?:\.\d{3})+,\d{1,2}|(?:\.\d{3}){2,})$/;

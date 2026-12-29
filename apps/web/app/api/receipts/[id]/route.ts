@@ -1,4 +1,10 @@
-import { deleteReceipt, JobQueue, parseReceiptPatch, ReceiptRepo } from "@receipt-ocr/core";
+import {
+  deleteReceipt,
+  JobQueue,
+  parseReceiptPatch,
+  ReceiptRepo,
+  type ReceiptScope,
+} from "@receipt-ocr/core";
 import { Effect } from "effect";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
@@ -75,12 +81,20 @@ async function poll(_request: Request, { params }: Params, event: WideEvent) {
  * drop), `{ reviewed: boolean }` on its own to mark it reviewed or not, or `{ duplicate: false }` on its own
  * for "Not a duplicate" (`true` undoes that). Only human-correctable fields are
  * accepted: never status, confidence, ownership or the raw extraction. Members may edit only their own uploads
- * (enforced in ReceiptRepo).
+ * (enforced in ReceiptRepo). A review, a correction or "Not a duplicate" also answers `next`: the id of the next receipt the caller
+ * can review, or null when none is left.
  */
 export const PATCH = withRequestEvent(
   { event: "receipt.update", route: "/api/receipts/[id]" },
   update,
 );
+
+/** Left out when it can't be read: the change itself was saved, so the request must not fail. */
+const withNext = (id: string, scope: ReceiptScope) =>
+  Effect.flatMap(ReceiptRepo, (repo) => repo.nextToReview(id, scope)).pipe(
+    Effect.map((next): { next?: string | null } => ({ next })),
+    Effect.orElseSucceed((): { next?: string | null } => ({})),
+  );
 
 async function update(request: Request, { params }: Params, event: WideEvent) {
   const forbidden = crossOriginResponse(request);
@@ -103,8 +117,12 @@ async function update(request: Request, { params }: Params, event: WideEvent) {
     if (Object.keys(rest).length > 0) return jsonError(400, "Send reviewed on its own");
     event.flags = { reviewed };
     return runRoute(
-      Effect.flatMap(ReceiptRepo, (repo) => repo.setReviewed(id, scope, reviewed)),
-      (updated) => (updated ? NextResponse.json({ ok: true }) : notFound()),
+      Effect.gen(function* () {
+        const repo = yield* ReceiptRepo;
+        if (!(yield* repo.setReviewed(id, scope, reviewed))) return null;
+        return reviewed ? yield* withNext(id, scope) : {};
+      }),
+      (saved) => (saved ? NextResponse.json({ ok: true, ...saved }) : notFound()),
       event,
     );
   }
@@ -115,8 +133,12 @@ async function update(request: Request, { params }: Params, event: WideEvent) {
     if (Object.keys(rest).length > 0) return jsonError(400, "Send duplicate on its own");
     event.flags = { duplicate };
     return runRoute(
-      Effect.flatMap(ReceiptRepo, (repo) => repo.setDuplicateDismissed(id, scope, !duplicate)),
-      (updated) => (updated ? NextResponse.json({ ok: true }) : notFound()),
+      Effect.gen(function* () {
+        const repo = yield* ReceiptRepo;
+        if (!(yield* repo.setDuplicateDismissed(id, scope, !duplicate))) return null;
+        return duplicate ? {} : yield* withNext(id, scope);
+      }),
+      (saved) => (saved ? NextResponse.json({ ok: true, ...saved }) : notFound()),
       event,
     );
   }
@@ -130,8 +152,11 @@ async function update(request: Request, { params }: Params, event: WideEvent) {
     Object.entries(patch).flatMap(([key, value]) => (value === undefined ? [] : [[key, true]])),
   );
   return runRoute(
-    Effect.flatMap(ReceiptRepo, (repo) => repo.update(id, scope, patch)),
-    (updated) => (updated ? NextResponse.json({ ok: true }) : notFound()),
+    Effect.gen(function* () {
+      const repo = yield* ReceiptRepo;
+      return (yield* repo.update(id, scope, patch)) ? yield* withNext(id, scope) : null;
+    }),
+    (saved) => (saved ? NextResponse.json({ ok: true, ...saved }) : notFound()),
     event,
   );
 }
