@@ -1,7 +1,7 @@
 # Status and handoff
 
 Where the project stands, what is in flight, and what needs a decision. Read this first when picking the work up on a
-new machine; keep it current when something merges or a decision is made. Last updated 2026-12-19.
+new machine; keep it current when something merges or a decision is made. Last updated 2026-12-29.
 
 How the system is built (every app and package, the main flows and the data model) is in
 [architecture](architecture/README.md).
@@ -72,21 +72,36 @@ pull` can't read them back), and the repository has no outside collaborators. Th
 
 ## In flight
 
-Open PRs, unfinished tracks, migration rollout steps and owner to-dos as of 2026-11-14: [handoff](archive/plans/2026-11-14-handoff.md).
+Older owner to-dos and rollout steps: [handoff of 2026-11-14](archive/plans/2026-11-14-handoff.md).
 
-Open PRs (2026-12-19, evening):
+A full review ran on 2026-12-29 (security, architecture, database, operations, OCR, product, design, UX). Its fixes
+land as the PRs below, one production release at a time.
 
-- Camera and capture: [#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351) learned corner model in the camera, gated by agreement, and [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354) no flash from camera to
-  review (both wait for the owner); [#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362) rotated photos turned upright on the phone before extraction (fix round).
-- Extraction and fields: [#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361) missing fields stay empty, no guessed date or USD currency (fix round).
-- Guides: [#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374) `/guides` section and its first guide, Receipt OCR explained (infographics in progress).
-- Email: [#379](https://github.com/bhimrazy/receipt-ocr-app/pull/379) templates regenerated after the react-email bump; main CI is red until it merges.
-- Tooling: [#376](https://github.com/bhimrazy/receipt-ocr-app/pull/376) type check with `bun check`.
-- Dependencies: [#378](https://github.com/bhimrazy/receipt-ocr-app/pull/378) the new Dependabot group of 33 updates; [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356) Postgres 18.7 to 19.0 (compose and CI images;
-  production runs 17).
-- Owner to decide, close or keep: [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307) (superseded by [#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367)) and [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356).
-- Benchmark tooling for paused research: [#342](https://github.com/bhimrazy/receipt-ocr-app/pull/342) image prep steps (crop, upright, enhance) and an on-device OCR hint; [#340](https://github.com/bhimrazy/receipt-ocr-app/pull/340)
-  v4-short and v4-nepal prompt experiments.
+Open PRs (2026-12-29):
+
+- Sign-up and sign-in: [#392](https://github.com/bhimrazy/receipt-ocr-app/pull/392) the first email confirmation finishes the account, and Google and GitHub connect from
+  Settings.
+- Dates: [#407](https://github.com/bhimrazy/receipt-ocr-app/pull/407) international receipt dates.
+- Reliability: [#408](https://github.com/bhimrazy/receipt-ocr-app/pull/408) scans that were cut short recover sooner.
+- Receipts: [#413](https://github.com/bhimrazy/receipt-ocr-app/pull/413) exports that open correctly in Excel, and search by total, bill number and group. [#414](https://github.com/bhimrazy/receipt-ocr-app/pull/414) the
+  receipt screen helps with reviewing.
+- Speed: [#406](https://github.com/bhimrazy/receipt-ocr-app/pull/406) faster first paint on the public pages.
+- Waiting for the owner: [#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351) and [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354) (camera, phone test), [#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374) (guides, after the product name is
+  settled), [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307) (superseded by [#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367)) and [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356) (Postgres 19; production runs 17) to close.
+- Dependencies: [#402](https://github.com/bhimrazy/receipt-ocr-app/pull/402) RustFS, with the CI pins; [#403](https://github.com/bhimrazy/receipt-ocr-app/pull/403) is split into smaller batches.
+
+Merged since 2026-12-19, by area:
+
+- Failures reach a person: error-level events open Sentry issues, readiness covers the job queue, and the restore
+  runbook has a rehearsal ([#409](https://github.com/bhimrazy/receipt-ocr-app/pull/409)); admins are warned when the first OCR model keeps failing ([#405](https://github.com/bhimrazy/receipt-ocr-app/pull/405)).
+- CI and releases: missing backups, skipped migrations and an unready production fail loudly, and e2e runs in three
+  shards ([#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410)). The nightly backup run stays red until backups are set up.
+- Analytics: accurate PostHog events, app opens, edits and single exports ([#404](https://github.com/bhimrazy/receipt-ocr-app/pull/404)), approximate location ([#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381)).
+- Security: [#385](https://github.com/bhimrazy/receipt-ocr-app/pull/385), [#386](https://github.com/bhimrazy/receipt-ocr-app/pull/386), [#388](https://github.com/bhimrazy/receipt-ocr-app/pull/388), [#389](https://github.com/bhimrazy/receipt-ocr-app/pull/389), [#390](https://github.com/bhimrazy/receipt-ocr-app/pull/390), [#391](https://github.com/bhimrazy/receipt-ocr-app/pull/391), [#393](https://github.com/bhimrazy/receipt-ocr-app/pull/393), [#395](https://github.com/bhimrazy/receipt-ocr-app/pull/395), [#398](https://github.com/bhimrazy/receipt-ocr-app/pull/398), [#399](https://github.com/bhimrazy/receipt-ocr-app/pull/399), [#411](https://github.com/bhimrazy/receipt-ocr-app/pull/411).
+- Capture and fields: rotated photos are turned upright on the phone ([#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362)); missing fields stay empty, with no
+  guessed date or currency ([#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361)).
+- Support launcher on the site and in the app ([#382](https://github.com/bhimrazy/receipt-ocr-app/pull/382), [#383](https://github.com/bhimrazy/receipt-ocr-app/pull/383)).
+- Docs: an index, and finished plans and reviews in the archive ([#412](https://github.com/bhimrazy/receipt-ocr-app/pull/412)).
 
 Database backups (merged, [#349](https://github.com/bhimrazy/receipt-ocr-app/pull/349), 2026-12-06): a daily GitHub Actions run (pg_dump from an exported snapshot, age
 encryption to the owner's offline key, a separate R2 bucket with lock and lifecycle rules, a restore check every
@@ -131,8 +146,7 @@ reading low. No migration. Still open from P1-1: measure output tokens a second 
 bound the item cap to what a step can emit.
 
 `maintenance.purge` goes on past a failing table (stopping after two in a row or 30 s) and purges `verification`
-(2026-12-03 database review P3-6). The purge indexes (migration `0015`, #367, merged, not yet run on any database) wait
-for the owner's go; until then the purge works without them, only slower.
+(2026-12-03 database review P3-6). Its indexes (migration `0015`, #367) are in production since 2026-12-22.
 
 Reviews from this round: [readiness audit](archive/reviews/2026-11-06-readiness.md) (four lenses, ranked roadmap),
 [Midday study](archive/reviews/2026-11-06-midday-study.md), [UX sweep](archive/reviews/2026-11-06-ux-sweep.md).
@@ -191,7 +205,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
 5. PostHog: server-only first (recommended) or browser too; Sentry tracing off; source-map upload approach.
 6. ~~Members: free seats 3 or 5~~ Decided 2026-11-14: Free 2, Pro 5 members per workspace, pending invites count,
    admin-editable in the plan limits. Still open: single owner + transfer ([members plan](archive/plans/2026-11-06-members-admin-plan.md)).
-7. Branch protection on `main` requiring CI.
+7. ~~Branch protection on `main` requiring CI~~ Done: a repository ruleset requires CI.
 8. ~~BYOK tables (`user_credentials`, `storage_source`)~~ Decided 2026-11-14: drop `user_credentials` (in `0013`,
    `feat/storage-cap`); keep `receipts.storage_source` for BYOK.
 9. Usage ledger: retention period (suggested 13 months, then a purge job and a privacy-page line); whether the
@@ -220,13 +234,11 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
     from 80% of today's limit or when used up, storage only from 80% and always on Billing, upgrade button only at
     100% of the month, a text link at 100% of the day, "Need more? Contact us" for a Pro owner at 100%), and its plan
     rows exactly. Storage rows go live only in the release that enforces the cap.
-16. Open 2026-12-19:
-    - Deploy go: `production-db` has `0014` but not `0015` ([#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367)). Run `0015` first, then deploy `main` by hand
-      (auto-deploys skip while `main` holds a newer migration).
-    - Fix rounds in progress: [#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361), [#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362); [#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374) (guides, infographics) is open.
+16. Open 2026-12-29:
     - Camera: [#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351) and [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354) wait for your phone test.
-    - Close [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307) (superseded by [#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367))? Close [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356) (Postgres 19 against production on 17) or plan the upgrade?
-    - [#378](https://github.com/bhimrazy/receipt-ocr-app/pull/378) is the new Dependabot group; the TypeScript 7 and effect 4 majors are in it. Take them now or later?
+    - Close [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307) and [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356)?
+    - The product name: keep ReceiptOCR or choose a distinctive one. The guides ([#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374)) wait for it.
+    - Deploys and migrations have a standing go since 2026-12-22. A release with a migration is still run by hand.
 
 ## Roadmap (order)
 
@@ -249,7 +261,7 @@ layout-stability pass ([plan](archive/plans/2026-11-09-crop-edge-handles.md)).
 From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
 
 1. ~~Usage capture + quota ledger~~ (shipped in #27).
-2. Usage surfaces for customers and admins ([usage design](archive/plans/2026-11-06-usage-design.md)).
+2. Usage surfaces: admins have Operations and usage per user; the customer Usage page is not built ([usage design](archive/plans/2026-11-06-usage-design.md)).
 3. Observability: wide events (#52), then OTLP export to Axiom (#135), Sentry errors (#139) and server PostHog (#141), all
    off unless their env is set; provider privacy settings done 2026-11-08
    ([§9e](production-environment.md#9e-provider-privacy-and-alert-settings); its quota, alert and dashboard
@@ -437,7 +449,7 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
   schema, admin settings and admin actions).
 - Bot protection: shipped, optional by env (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY`). Turnstile guards
   sign-up, sign-in, password reset, resend confirmation (Better Auth `captcha` plugin) and `/api/contact`.
-  `scripts/test.sh --turnstile` and the CI job "E2E (Turnstile test keys)" run its e2e with Cloudflare test keys.
+  `scripts/test.sh --turnstile` and the CI job "E2E (Turnstile and analytics builds)" run its e2e with Cloudflare test keys.
 - Contact-form auto-reply (`email.contact-reply` job, 1 per address and 3 per IP a day): the job's `scrubPayload` empties
   the address and first name once it succeeds or dies. The reply promises an answer "usually within 2 business
   days": owner to confirm or change that number.
@@ -484,7 +496,7 @@ Carried over from plans and reviews when they were archived, each checked agains
 - `/receipt-to-csv` launch gate: the owner sets the pass bar for guesses (suggested: a wrong total on at most 1 of 23), and the phone test also covers portrait photos, a second visit and the CSV download on iOS ([second opinion](archive/design/receipt-to-csv-spec-review.md)).
 - `/receipt-to-csv` targets, suggested and not decided: 5% of completed reads lead to a sign-up within 8 weeks of indexing; drop the page under 2% and under 10 sign-ups ([plan](archive/plans/2026-12-04-try-it-and-photo-check.md)).
 - `/receipt-to-csv` v1.1 is specified in the archived [spec](archive/design/receipt-to-csv-spec.md) and its [decisions](archive/design/receipt-to-csv-decisions.md).
-- Owner to decide: whether the app's receipts CSV starts with a UTF-8 BOM for Excel; today only `/receipt-to-csv` does (D9 in the [decisions](archive/design/receipt-to-csv-decisions.md)).
+- The app's receipts CSV has no UTF-8 BOM, so Excel can garble names; [#413](https://github.com/bhimrazy/receipt-ocr-app/pull/413) adds it (D9 in the [decisions](archive/design/receipt-to-csv-decisions.md)).
 - Owner to decide: camera auto-capture, off by default, after measuring confident but wrong outlines from the crop outcome events (D5 in the [camera spec](archive/plans/2026-12-06-steady-camera-outline-spec.md)).
 - Push notifications wait for data nobody collects yet: record whether the page was hidden when a batch's last receipt finished ([UX decisions](archive/plans/2026-11-07-ux-decisions.md)).
 - Replace the photo or scan again on an existing receipt; only a failed read can be retried today ([next up](archive/plans/2026-11-08-next-up.md)).
@@ -497,7 +509,6 @@ Carried over from plans and reviews when they were archived, each checked agains
 - No self-serve export of original files and account data; a copy is by request ([readiness](archive/reviews/2026-11-06-readiness.md)).
 - PostHog has no event for a workspace created or an invite sent or accepted ([observability plan](archive/plans/2026-11-06-observability.md)).
 - No admin view of subscriptions and unmatched billing events; they are read from the database ([billing review](archive/reviews/2026-11-13-billing-cto.md)).
-- The production deploy checks which commit is served but not `/api/health/ready`, and readiness doesn't cover the job queue ([principal review](archive/reviews/2026-11-12-principal-review.md)).
 - Revisit the pricing unit if several Pro owners want more workspaces, Pro teams of four or more keep hitting the pool, or most subscribers scan under 150 a month ([options](archive/plans/2026-11-08-pricing-unit-options.md)).
 
 ## How to resume on another machine
