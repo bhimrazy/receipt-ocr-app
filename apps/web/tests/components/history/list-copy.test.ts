@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { activeFilters, countLine, noMatch } from "@/components/history/list-copy";
+import { clearFilterParams } from "@/components/history/history-href";
+import { activeFilters, countLine, noMatch, removeFilter } from "@/components/history/list-copy";
 
 describe("countLine", () => {
   it("counts the workspace only when nothing is filtered", () => {
-    expect(countLine(1, false)).toBe("1 receipt in this workspace");
-    expect(countLine(1200, false)).toBe("1,200 receipts in this workspace");
-    expect(countLine(3, true)).toBe("3 matching receipts");
-    expect(countLine(1, true)).toBe("1 matching receipt");
+    expect(countLine(1, false)).toEqual({ count: "1 receipt", workspace: true, order: null });
+    expect(countLine(1200, false)?.count).toBe("1,200 receipts");
+    expect(countLine(3, true)).toMatchObject({ count: "3 matching receipts", workspace: false });
+    expect(countLine(1, true)?.count).toBe("1 matching receipt");
   });
 
-  it("says nothing when nothing is listed", () => {
-    expect(countLine(0, true)).toBeNull();
+  it("names a sort other than the default", () => {
+    expect(countLine(10, false, { by: "total", dir: "desc" })?.order).toBe("total highest first");
+    expect(countLine(10, true, { by: "merchant", dir: "asc" })?.order).toBe("merchant A to Z");
+  });
+
+  it("says when nothing matches, and never counts zero", () => {
+    expect(countLine(0, true)?.count).toBe("No matching receipts");
     expect(countLine(0, false)).toBeNull();
   });
 });
@@ -55,8 +61,27 @@ describe("activeFilters", () => {
       "Trip",
       "Group",
     ]);
-    expect(active[0]!.remove).toEqual({ category: undefined });
-    expect(active[2]!.remove).toEqual({ groups: ["g2"] });
+  });
+
+  it("removes one filter from the query it is given, one group at a time", () => {
+    const [category, first, second] = activeFilters(
+      { category: "Groceries", groups: ["g1", "g2"] },
+      null,
+    );
+    const params = new URLSearchParams("category=Groceries&group=g1&group=g2&sort=total");
+    removeFilter(params, first!);
+    expect(params.toString()).toBe("category=Groceries&sort=total&group=g2");
+    removeFilter(params, second!);
+    removeFilter(params, category!);
+    expect(params.toString()).toBe("sort=total");
+  });
+
+  it("clears every filter but keeps sort and page size", () => {
+    const params = new URLSearchParams(
+      "q=a&status=failed&category=b&from=c&to=d&group=g1&group=g2&page=3&size=50&sort=total&dir=asc",
+    );
+    clearFilterParams(params);
+    expect(params.toString()).toBe("size=50&sort=total&dir=asc");
   });
 
   it("is empty without sheet filters", () => {

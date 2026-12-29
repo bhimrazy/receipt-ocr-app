@@ -24,11 +24,12 @@ import {
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
 import { GroupFilter } from "@/components/groups/group-filter";
-import { isFiltered } from "@/components/history/history-href";
-import { activeFilters, type ActiveFilter } from "@/components/history/list-copy";
+import { historyHref, isFiltered } from "@/components/history/history-href";
+import { activeFilters, removeFilter, type ActiveFilter } from "@/components/history/list-copy";
+import { useListNavigation } from "@/components/history/list-navigation";
 import { SORT_OPTIONS, sortValue, viewFromParams } from "@/components/history/list-view";
 import { REVIEW_LABELS, STATUS_LABELS } from "@/lib/receipt-labels";
 import type { HistoryFilters } from "@/lib/receipts";
@@ -58,7 +59,8 @@ const CATEGORY_ITEMS = [
 
 /**
  * Search box, status chips and the other filters; every change updates the URL. From lg the
- * category, dates and sort are on the page; below it they're in a sheet, with chips for what's set.
+ * category, dates and sort are on the page; below it they're in a sheet, and the category, dates
+ * and groups set there show as chips.
  */
 export function HistoryToolbar({
   filters,
@@ -68,10 +70,8 @@ export function HistoryToolbar({
   /** For the sheet; null when they couldn't be read. */
   groups: ReceiptGroup[] | null;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [pending, startTransition] = useTransition();
+  const { pending, current, navigate, clear, filterButton } = useListNavigation();
   const [query, setQuery] = useState(filters.q ?? "");
   // Keep the box in step with the URL (back/forward, Clear links): adjust state during render
   // rather than in an effect.
@@ -81,7 +81,7 @@ export function HistoryToolbar({
     setQuery(filters.q ?? "");
   }
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const sheetButton = useRef<HTMLButtonElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
   const chips = useRef<HTMLDivElement>(null);
 
   const filtered = isFiltered(filters);
@@ -104,62 +104,53 @@ export function HistoryToolbar({
     apply({ sort: isDefault ? undefined : by, dir: isDefault ? undefined : dir });
   }
 
-  function apply(patch: Record<string, string | undefined>, groupIds?: string[]) {
-    const params = new URLSearchParams(searchParams.toString());
-    for (const [key, value] of Object.entries(patch)) {
-      if (value) params.set(key, value);
-      else params.delete(key);
-    }
-    if (groupIds) {
-      params.delete("group");
-      for (const id of groupIds) params.append("group", id);
-    }
-    params.delete("page");
-    const qs = params.toString();
-    startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+  function apply(patch: Record<string, string | undefined>) {
+    navigate((params) => {
+      for (const [key, value] of Object.entries(patch)) {
+        if (value) params.set(key, value);
+        else params.delete(key);
+      }
+    });
   }
 
-  function removeFilter({ remove }: ActiveFilter) {
-    const { groups: groupIds, ...rest } = remove;
-    apply(rest as Record<string, string | undefined>, groupIds);
+  function remove(item: ActiveFilter) {
+    navigate((params) => removeFilter(params, item));
     // The chip is about to go; keep focus in the toolbar.
-    sheetButton.current?.focus();
+    filterButton.current?.focus();
   }
 
   // Debounced search so typing doesn't fire a request per keystroke.
   useEffect(() => {
     if (query.trim() === (filters.q ?? "")) return;
-    // Build from the URL at fire time, and skip if the search changed meanwhile (e.g. a Clear link).
-    const scheduledQ = new URLSearchParams(window.location.search).get("q");
+    // Skip if the search changed meanwhile (e.g. "Clear search").
+    const scheduledQ = current().get("q");
     searchTimer.current = setTimeout(() => {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("q") !== scheduledQ) return;
-      const q = query.trim();
-      if (q) params.set("q", q);
-      else params.delete("q");
-      params.delete("page");
-      const qs = params.toString();
-      startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+      if (current().get("q") !== scheduledQ) return;
+      apply({ q: query.trim() });
     }, 350);
     return () => clearTimeout(searchTimer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  function clearFilters() {
-    clearTimeout(searchTimer.current);
-    setQuery("");
-  }
-
-  const clearLink = (className?: string) =>
+  // A link, so it works before the page's script runs.
+  const clearLink = (className?: string, after?: () => void) =>
     filtered ? (
       <Link
+        aria-label="Clear filters"
         className={cn(buttonVariants({ variant: "ghost" }), className)}
-        href={pathname}
-        onClick={clearFilters}
+        href={historyHref({}, 1, viewFromParams(searchParams))}
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          clearTimeout(searchTimer.current);
+          setQuery("");
+          clear();
+          after?.();
+        }}
         scroll={false}
       >
         <X aria-hidden="true" />
-        Clear filters
+        Clear
       </Link>
     ) : null;
 
@@ -190,7 +181,7 @@ export function HistoryToolbar({
           <Drawer>
             <DrawerTrigger
               render={
-                <Button className="h-11 shrink-0 lg:hidden" ref={sheetButton} variant="outline" />
+                <Button className="h-11 shrink-0 lg:hidden" ref={filterButton} variant="outline" />
               }
             >
               <SlidersHorizontal aria-hidden="true" />
@@ -206,7 +197,8 @@ export function HistoryToolbar({
                 </>
               ) : null}
             </DrawerTrigger>
-            <DrawerContent>
+            {/* The footer is pinned and carries the bottom padding; 44 px targets on tablets too. */}
+            <DrawerContent className="pb-0 [&_:is(a,button,input)]:min-h-11">
               <DrawerHeader>
                 <DrawerTitle>Filter and sort</DrawerTitle>
               </DrawerHeader>
@@ -220,10 +212,11 @@ export function HistoryToolbar({
                     <p className="text-sm text-muted-foreground">Couldn&apos;t load your groups.</p>
                   )}
                 </div>
-                <div className="flex justify-end gap-2">
-                  {clearLink("mr-auto")}
-                  <DrawerClose render={<Button />}>Done</DrawerClose>
-                </div>
+              </div>
+              <div className="sticky bottom-0 mt-2 flex justify-end gap-2 bg-popover px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                {/* The link goes with the filters, so focus moves on within the sheet. */}
+                {clearLink("mr-auto", () => doneButton.current?.focus())}
+                <DrawerClose render={<Button ref={doneButton} />}>Done</DrawerClose>
               </div>
             </DrawerContent>
           </Drawer>
@@ -264,7 +257,7 @@ export function HistoryToolbar({
                     buttonVariants({ size: "sm", variant: "secondary" }),
                     "max-w-full max-lg:h-11",
                   )}
-                  onClick={() => removeFilter(item)}
+                  onClick={() => remove(item)}
                   type="button"
                 >
                   <span className="sr-only">Remove filter: </span>
@@ -301,27 +294,6 @@ function FilterFields({
   const id = useId();
   return (
     <>
-      <Field className="col-span-2 lg:order-last lg:w-56 xl:ml-auto">
-        <FieldLabel className="text-xs text-muted-foreground" htmlFor={`${id}sort`}>
-          Sort
-        </FieldLabel>
-        <Select
-          items={SORT_ITEMS}
-          onValueChange={(value) => applySort(value as string)}
-          value={sort}
-        >
-          <SelectTrigger className="w-full" id={`${id}sort`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent alignItemWithTrigger={false}>
-            {SORT_ITEMS.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
       <Field className="col-span-2 lg:w-52">
         <FieldLabel className="text-xs text-muted-foreground" htmlFor={`${id}category`}>
           Category
@@ -366,6 +338,27 @@ function FilterFields({
           type="date"
           value={filters.to ?? ""}
         />
+      </Field>
+      <Field className="col-span-2 lg:w-56 xl:ml-auto">
+        <FieldLabel className="text-xs text-muted-foreground" htmlFor={`${id}sort`}>
+          Sort
+        </FieldLabel>
+        <Select
+          items={SORT_ITEMS}
+          onValueChange={(value) => applySort(value as string)}
+          value={sort}
+        >
+          <SelectTrigger className="w-full" id={`${id}sort`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false}>
+            {SORT_ITEMS.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </Field>
     </>
   );

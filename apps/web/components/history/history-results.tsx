@@ -35,6 +35,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { historyHref, isFiltered } from "@/components/history/history-href";
 import { noMatch } from "@/components/history/list-copy";
+import { useListNavigation } from "@/components/history/list-navigation";
 import { ReceiptRowContent, receiptTitle, ReviewBadge, ROW_LINK } from "@/components/receipt-list";
 import { StatusBadge } from "@/components/receipt-status";
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
@@ -282,6 +283,7 @@ export function HistoryResults({
       <>
         <EmptyState
           filters={filters}
+          view={view}
           firstPage={page > 1 && total > 0 ? historyHref(filters, 1, view) : null}
         />
         {actions}
@@ -484,7 +486,7 @@ export function HistoryResults({
                     </p>
                     {/* The Status column only fits from xl; until then it sits under the name. */}
                     <div className="mt-1 xl:hidden">
-                      <RowStatus receipt={receipt} retry={false} />
+                      <RowStatus receipt={receipt} retry={canEditReceipt(viewer, receipt)} />
                     </div>
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">
@@ -575,12 +577,32 @@ export function HistoryResults({
   );
 }
 
+/** A link, so it works before the page's script runs. */
+function ClearLink({ href, children }: { href: string; children: string }) {
+  const { clear } = useListNavigation();
+  return (
+    <Link
+      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1")}
+      href={href}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        clear();
+      }}
+    >
+      {children}
+    </Link>
+  );
+}
+
 /** `firstPage` is set on a page past the end (its last rows were just deleted). */
 export function EmptyState({
   filters,
+  view,
   firstPage = null,
 }: {
   filters: HistoryFilters;
+  view?: ListView;
   firstPage?: string | null;
 }) {
   const pastEnd = firstPage !== null;
@@ -615,12 +637,7 @@ export function EmptyState({
           Go to the first page
         </Link>
       ) : filtered ? (
-        <Link
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1")}
-          href="/app/receipts"
-        >
-          {none.clear}
-        </Link>
+        <ClearLink href={historyHref({}, 1, view)}>{none.clear}</ClearLink>
       ) : (
         <Link className={cn(buttonVariants({ size: "sm" }), "mt-1")} href="/app">
           <Upload aria-hidden="true" />

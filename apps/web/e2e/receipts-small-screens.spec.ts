@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
+import postgres from "postgres";
 import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
@@ -55,7 +56,7 @@ test("on a phone, receipts show on the first screen and every control is within 
   await page.getByRole("button", { name: "Export CSV" }).click();
   expect((await download).suggestedFilename()).toMatch(/\.csv$/);
 
-  // Filter and sort are one sheet; what it sets stays on screen as a removable chip.
+  // Filter and sort are one sheet; what it sets stays on screen, as a chip or in the count line.
   const filter = page.getByRole("button", { name: /^Filter and sort/ });
   expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await filter.click();
@@ -72,7 +73,9 @@ test("on a phone, receipts show on the first screen and every control is within 
 
   const chip = page.getByRole("button", { name: "Remove filter: Groceries" });
   await expect(chip).toBeInViewport();
-  await expect(page.getByText("3 matching receipts")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "3 matching" })).toContainText(
+    "3 matching receipts, merchant A to Z",
+  );
   await chip.click();
   await expect(page).not.toHaveURL(/category=/);
   await expect(page).toHaveURL(/sort=merchant/);
@@ -81,10 +84,49 @@ test("on a phone, receipts show on the first screen and every control is within 
   // Nothing matching says what was searched, and never "0 receipts in this workspace".
   await page.getByRole("searchbox", { name: "Search receipts" }).fill("zzz");
   await expect(page.getByText("No receipts match “zzz”")).toBeVisible();
-  await expect(page.getByText(/0 receipts/)).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "No matching receipts" })).toBeVisible();
+  await expect(page.getByText(/\b0 receipts/)).toHaveCount(0);
   await page.getByRole("link", { name: "Clear search" }).click();
   await expect(list(page).getByRole("listitem")).toHaveCount(3);
+  await expect(page).toHaveURL(/sort=merchant/);
+  await expect(filter).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("two chips removed before the first change lands both stay removed", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.goto("/app/receipts?category=Groceries&from=2026-01-01&sort=merchant&dir=asc");
+  const first = page.getByRole("button", { name: "Remove filter: Groceries" });
+  const second = page.getByRole("button", { name: /^Remove filter: From/ });
+  await waitForHydrated(first);
+  await page.route("**/app/receipts**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // A later change cancels the earlier request.
+    await route.continue().catch(() => {});
+  });
+  await first.click();
+  await second.click();
+  await expect(page).toHaveURL(/\/app\/receipts\?sort=merchant&dir=asc$/);
+  await expect(page.getByRole("list", { name: "Active filters" })).toHaveCount(0);
+});
+
+test("Clear keeps the sort and page size, and focus stays with the filters", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.goto("/app/receipts?category=Groceries&sort=merchant&dir=asc&size=50");
+  const filter = page.getByRole("button", { name: /^Filter and sort/ });
+  const clear = page.getByRole("link", { name: "Clear filters" });
+  await waitForHydrated(clear);
+  await clear.click();
+  await expect(page).toHaveURL(/\/app\/receipts\?sort=merchant&dir=asc&size=50$/);
+  await expect(filter).toBeFocused();
+
+  await page.goto("/app/receipts?category=Groceries");
+  await waitForHydrated(filter);
+  await filter.click();
+  const sheet = page.getByRole("dialog", { name: "Filter and sort" });
+  await sheet.getByRole("link", { name: "Clear filters" }).click();
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+  await expect(sheet.getByRole("button", { name: "Done" })).toBeFocused();
 });
 
 test("on a tablet, merchant names are whole and rows can still be selected", async ({ page }) => {
@@ -103,9 +145,29 @@ test("on a tablet, merchant names are whole and rows can still be selected", asy
   for (const button of await bar.getByRole("button").all()) {
     expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
+  // Every control in the sheet is a full touch target here too.
+  const filter = page.getByRole("button", { name: /^Filter and sort/ });
+  await filter.click();
+  const sheet = page.getByRole("dialog", { name: "Filter and sort" });
+  for (const control of await sheet.locator("a, button:visible, input:visible").all()) {
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await page.keyboard.press("Escape");
+  await expect(filter).toBeFocused();
+
   // The row itself still opens the receipt.
   await name.click();
   await expect(page).toHaveURL(/\/app\/receipts\/[0-9a-f-]{36}$/);
+});
+
+test("a small desktop keeps Try again on a failed receipt", async ({ page }) => {
+  const [id] = await seedReceipts(email, ["Unreadable"]);
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
+  await sql`update receipts set status = 'failed' where id = ${id!}`;
+  await sql.end();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/app/receipts?status=failed");
+  await expect(page.getByRole("table").getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("turning a phone sideways while selecting keeps the selection", async ({ page }) => {
@@ -118,9 +180,17 @@ test("turning a phone sideways while selecting keeps the selection", async ({ pa
     .getByRole("checkbox", { name: `Select ${LONG_NAME}` })
     .check();
 
+  await expect(page.getByRole("button", { name: "More actions" })).toBeHidden();
+
   await page.setViewportSize({ width: 844, height: 390 });
-  await expect(page.getByRole("toolbar", { name: "Selected receipts" })).toContainText(
-    "1 receipt selected",
-  );
+  const bar = page.getByRole("toolbar", { name: "Selected receipts" });
+  await expect(bar).toContainText("1 receipt selected");
   await expect(list(page).getByRole("link", { name: LONG_NAME })).toBeVisible();
+
+  // Back upright: still selecting, with the ticks and actions on screen.
+  await page.setViewportSize(PHONE);
+  await expect(page.getByRole("button", { name: "Done" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Delete" })).toBeInViewport();
+  await expect(list(page).getByRole("checkbox", { name: `Select ${LONG_NAME}` })).toBeChecked();
+  await expect(list(page).getByRole("checkbox", { checked: true })).toHaveCount(1);
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@receipt-ocr/ui/components/button";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import { NOTHING, receiptCount, selectedCount, type Selection } from "./selection";
 
 type SelectionState = {
@@ -16,6 +16,12 @@ type SelectionState = {
 
 /** Tailwind's `md`: from here up the list's checkboxes are always shown. */
 export const FROM_MD = "(min-width: 48rem)";
+
+function watchWidth(onChange: () => void) {
+  const wide = window.matchMedia(FROM_MD);
+  wide.addEventListener("change", onChange);
+  return () => wide.removeEventListener("change", onChange);
+}
 
 const SelectionContext = createContext<SelectionState | null>(null);
 
@@ -36,20 +42,21 @@ export function SelectionProvider({
   children: React.ReactNode;
 }) {
   const [selection, setSelection] = useState<Selection>(NOTHING);
-  const [selecting, setSelectingState] = useState(false);
+  const [chosen, setSelectingState] = useState(false);
   const [syncedKey, setSyncedKey] = useState(filterKey);
   if (syncedKey !== filterKey) {
     setSyncedKey(filterKey);
     setSelection(NOTHING);
   }
-  // A phone turned sideways can cross md, where the app bar with "Done" is gone. The rows
-  // picked stay picked.
-  useEffect(() => {
-    const wide = window.matchMedia(FROM_MD);
-    const leave = () => wide.matches && setSelectingState(false);
-    wide.addEventListener("change", leave);
-    return () => wide.removeEventListener("change", leave);
-  }, []);
+  const wide = useSyncExternalStore(
+    watchWidth,
+    () => window.matchMedia(FROM_MD).matches,
+    () => false,
+  );
+  // Follows the width, as a phone turned sideways crosses md: never on from md, and always on
+  // below it while rows are picked, or they would be acted on unseen.
+  const selecting = !wide && (chosen || selectedCount(selection) > 0);
+  if (selecting !== chosen) setSelectingState(selecting);
   const setSelecting = (on: boolean) => {
     setSelectingState(on);
     if (!on) setSelection(NOTHING);

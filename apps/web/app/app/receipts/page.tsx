@@ -6,6 +6,7 @@ import { isFiltered } from "@/components/history/history-href";
 import { EmptyState, HistoryResults } from "@/components/history/history-results";
 import { HistoryToolbar } from "@/components/history/history-toolbar";
 import { countLine } from "@/components/history/list-copy";
+import { ListNavigationProvider } from "@/components/history/list-navigation";
 import { DEFAULT_PAGE_SIZE, type ListView } from "@/components/history/list-view";
 import { PhoneListActions } from "@/components/history/receipts-actions";
 import { SelectionProvider } from "@/components/history/selection-context";
@@ -44,13 +45,31 @@ const loadPage = cache((key: string) =>
   listReceiptSummaries(JSON.parse(key) as ReceiptListFilters),
 );
 
-async function Summary({ query, filtered }: { query: string; filtered: boolean }) {
+async function Summary({
+  query,
+  filtered,
+  sort,
+}: {
+  query: string;
+  filtered: boolean;
+  sort: ListView["sort"];
+}) {
   // Results reports a failed read, with a retry; the header just leaves the count out.
   const loaded = await loadPage(query).catch((error: unknown) => {
     unstable_rethrow(error);
     return null;
   });
-  return loaded ? countLine(loaded.total, filtered) : null;
+  const line = loaded && countLine(loaded.total, filtered, sort);
+  if (!line) return null;
+  return (
+    <>
+      {line.count}
+      {line.workspace ? (
+        <span className={line.order ? "max-lg:hidden" : undefined}> in this workspace</span>
+      ) : null}
+      {line.order ? <span className="lg:hidden">, {line.order}</span> : null}
+    </>
+  );
 }
 
 async function Results({
@@ -117,6 +136,8 @@ export default async function ReceiptsPage({
   const scope = await requireActiveScope();
   // A selection belongs to one workspace and one filtered list.
   const listKey = JSON.stringify([scope.organizationId, filters]);
+  // Started here so it overlaps the count; whoever renders it reports a failure.
+  loadPage(query).catch(() => {});
   // A failed count shows the full page, where the list reports the error and offers a retry.
   const counts = await getReceiptCounts().catch((error: unknown) => {
     unstable_rethrow(error);
@@ -139,39 +160,44 @@ export default async function ReceiptsPage({
 
   return (
     <SelectionProvider filterKey={listKey} organizationId={scope.organizationId}>
-      <div className="mx-auto max-w-6xl">
-        {/* Tighter on phones, so receipts start high on the screen. */}
-        <PageHeader className="max-md:mb-3">
-          <PageHeaderContent>
-            <PageHeaderTitle>Receipts</PageHeaderTitle>
-            <PageHeaderDescription className="max-md:mt-1">
-              <Suspense fallback={<Skeleton className="h-5 w-48" />}>
-                <Summary filtered={isFiltered(filters)} query={query} />
+      <ListNavigationProvider>
+        <div className="mx-auto max-w-6xl">
+          {/* Tighter on phones, so receipts start high on the screen. */}
+          <PageHeader className="max-md:mb-3">
+            <PageHeaderContent>
+              <PageHeaderTitle>Receipts</PageHeaderTitle>
+              <PageHeaderDescription className="max-md:mt-1">
+                {/* Always mounted, so a new count is announced and nothing below it moves. */}
+                <div className="min-h-5" role="status">
+                  <Suspense fallback={<Skeleton className="h-5 w-48" />}>
+                    <Summary filtered={isFiltered(filters)} query={query} sort={view.sort} />
+                  </Suspense>
+                </div>
+              </PageHeaderDescription>
+            </PageHeaderContent>
+            <PageHeaderActions className="max-md:hidden">
+              <ExportLink filters={filters} view={view} />
+            </PageHeaderActions>
+          </PageHeader>
+          <PhoneListActions filters={filters} view={view} />
+          <Suspense fallback={<Skeleton className="h-11 w-full" />}>
+            <Toolbar filters={filters} />
+          </Suspense>
+          <div className="max-lg:hidden">
+            <SectionBoundary className="mb-5" label="Groups">
+              <Suspense fallback={<Skeleton className="mb-5 h-9 w-full" />}>
+                <Groups filters={filters} />
               </Suspense>
-            </PageHeaderDescription>
-          </PageHeaderContent>
-          <PageHeaderActions className="max-md:hidden">
-            <ExportLink filters={filters} view={view} />
-          </PageHeaderActions>
-        </PageHeader>
-        <PhoneListActions filters={filters} view={view} />
-        <Suspense fallback={<Skeleton className="h-11 w-full" />}>
-          <Toolbar filters={filters} />
-        </Suspense>
-        <div className="max-lg:hidden">
-          <SectionBoundary className="mb-5" label="Groups">
-            <Suspense fallback={<Skeleton className="mb-5 h-9 w-full" />}>
-              <Groups filters={filters} />
+            </SectionBoundary>
+          </div>
+          {/* Not keyed on page or sort, so paging and sorting keep focus in the table. */}
+          <SectionBoundary key={listKey} label="Receipts">
+            <Suspense fallback={<RowsSkeleton />}>
+              <Results filters={filters} query={query} view={view} />
             </Suspense>
           </SectionBoundary>
         </div>
-        {/* Not keyed on page or sort, so paging and sorting keep focus in the table. */}
-        <SectionBoundary key={listKey} label="Receipts">
-          <Suspense fallback={<RowsSkeleton />}>
-            <Results filters={filters} query={query} view={view} />
-          </Suspense>
-        </SectionBoundary>
-      </div>
+      </ListNavigationProvider>
     </SelectionProvider>
   );
 }

@@ -5,8 +5,7 @@ import { buttonVariants } from "@receipt-ocr/ui/components/button";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { FolderCog, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTransition } from "react";
+import { useListNavigation } from "@/components/history/list-navigation";
 import { GroupDot } from "./group-chip";
 
 /**
@@ -23,30 +22,20 @@ export function GroupFilter({
   /** In the filter sheet: chips wrap, with "Manage groups" below. */
   stacked?: boolean;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const [pending, startTransition] = useTransition();
+  const { pending, navigate } = useListNavigation();
   const active = new Set(selectedIds);
 
-  function navigate(params: URLSearchParams) {
-    params.delete("page");
-    const qs = params.toString();
-    startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
-  }
-
   function toggle(id: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    const next = active.has(id) ? selectedIds.filter((g) => g !== id) : [...selectedIds, id];
-    params.delete("group");
-    for (const g of next) params.append("group", g);
-    navigate(params);
+    navigate((params) => {
+      const chosen = params.getAll("group");
+      const next = chosen.includes(id) ? chosen.filter((g) => g !== id) : [...chosen, id];
+      params.delete("group");
+      for (const g of next) params.append("group", g);
+    });
   }
 
   function clearGroups() {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("group");
-    navigate(params);
+    navigate((params) => params.delete("group"));
   }
 
   return (
@@ -98,7 +87,9 @@ export function GroupFilter({
         </div>
       ) : (
         <p className="flex-1 text-sm text-muted-foreground">
-          Group receipts by trip, client or year: tick them, then choose Add to group.
+          {stacked
+            ? "Select receipts, then choose Add to group."
+            : "Group receipts by trip, client or year: tick them, then choose Add to group."}
         </p>
       )}
       <div className="flex shrink-0 gap-2">

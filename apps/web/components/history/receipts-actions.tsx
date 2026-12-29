@@ -20,12 +20,14 @@ import { exportMatching } from "./api";
 import { notifyExport } from "./export-notice";
 import { isFiltered } from "./history-href";
 import type { ListView } from "./list-view";
-import { PhoneSelectButton } from "./selection-context";
+import { PhoneSelectButton, useSelection } from "./selection-context";
 
 /** The list's app-bar controls on phones: Select, and a sheet with what the header holds elsewhere. */
 export function PhoneListActions({ filters, view }: { filters: HistoryFilters; view: ListView }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The selection bar has its own Export, so two would read as the same thing.
+  const { selecting } = useSelection();
 
   async function save() {
     setOpen(false);
@@ -37,11 +39,16 @@ export function PhoneListActions({ filters, view }: { filters: HistoryFilters; v
   return (
     <AppBarActions>
       <PhoneSelectButton />
-      <Drawer onOpenChange={setOpen} open={open}>
+      <Drawer onOpenChange={setOpen} open={open && !selecting}>
         <DrawerTrigger
           aria-busy={busy}
           render={
-            <Button aria-label="More actions" className="md:hidden" size="icon" variant="ghost" />
+            <Button
+              aria-label="More actions"
+              className={selecting ? "hidden" : "md:hidden"}
+              size="icon"
+              variant="ghost"
+            />
           }
         >
           {busy ? (
