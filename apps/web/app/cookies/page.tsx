@@ -5,6 +5,7 @@ import { entriesFor, type StorageCategory, type StorageEntry } from "@/lib/conse
 import { gaMeasurementId, turnstileOn } from "@/lib/consent/env";
 import { receiptToCsvEnabled } from "@/lib/receipt-to-csv/enabled";
 import { LEGAL_UPDATED, formatLegalDate, pageMetadata } from "@/lib/seo";
+import { parsePostHog } from "@/lib/telemetry/posthog-config";
 
 export const metadata: Metadata = pageMetadata({
   title: "Cookie policy",
@@ -15,6 +16,7 @@ export const metadata: Metadata = pageMetadata({
 
 const googleAnalytics = Boolean(gaMeasurementId);
 const pageCounts = process.env.VERCEL === "1";
+const productAnalytics = Boolean(parsePostHog(process.env));
 
 const categoryTitle: Record<StorageCategory, string> = {
   necessary: "Necessary",
@@ -46,7 +48,7 @@ export default function CookiesPage() {
             googleAnalytics
               ? "Google Analytics cookies are optional. They are set only after you choose Accept all, or turn on analytics in Cookie settings. Until then Google's script isn't loaded at all."
               : "We don't use any cookies that need your permission at the moment, so we don't show a cookie banner.",
-            `Analytics never runs inside the app or the admin area, where page addresses contain receipt and workspace ids. It runs only on the home, pricing and use-case pages, ${receiptToCsvEnabled() ? "the receipt-to-CSV page, " : ""}the sign-in and sign-up pages and these legal pages, and page addresses are sent without anything after the ?.`,
+            `Google Analytics and page counts never run inside the app or the admin area, where page addresses contain receipt and workspace ids. They run only on the home, pricing and use-case pages, ${receiptToCsvEnabled() ? "the receipt-to-CSV page, " : ""}the sign-in and sign-up pages and these legal pages, and page addresses are sent without anything after the ?.`,
           ],
         },
         ...(pageCounts
@@ -64,7 +66,12 @@ export default function CookiesPage() {
           heading: "Browser privacy signals",
           body: [
             "If your browser sends Global Privacy Control, we treat it as a request not to sell or share your data and keep Google Analytics and page counts off. We don't sell your data either way.",
-            "If your browser sends Do Not Track, we keep all analytics off too.",
+            "If your browser sends Do Not Track, we keep Google Analytics and page counts off too.",
+            ...(productAnalytics
+              ? [
+                  "Inside the app, our servers record a few product events, such as a receipt being scanned, without any cookie or browser storage. Either signal turns off the one for opening the app, but not the others. The privacy policy lists them.",
+                ]
+              : []),
           ],
         },
         {

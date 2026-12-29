@@ -596,7 +596,8 @@ carries `standalone` (signed up from the installed app) and `entry` (the tool pa
 carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the paid group-analytics add-on) and the
 `workspace` group. Nothing is sent for what an admin does while impersonating a user,
 including the scans of receipts they upload. Platform admins carry the person property `$internal_or_test_user`, so keep the
-project's **Filter out internal and test users** on. Browser PostHog (page views, landing-page funnels) needs a consent
+project's **Filter out internal and test users** on. The mark is never cleared by the app: when someone stops being an
+admin, remove it from their person in PostHog. Browser PostHog (page views, landing-page funnels) needs a consent
 decision first and is not built (see `docs/STATUS.md`).
 
 ### 9e. Provider privacy and alert settings
