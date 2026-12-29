@@ -21,6 +21,10 @@ const TAG_KEYS = new Set([
   "error_kind",
   "error_code",
   "event",
+  "kind",
+  "email_kind",
+  "action",
+  "failed_checks",
   "status_code",
   "runtime",
 ]);
