@@ -24,12 +24,14 @@ describe("e2e shards", () => {
   it.each([2, 3, 4])(
     "%i shards run every test of the suite once, serial files whole",
     async (total) => {
-      const [all, ...shards] = await Promise.all([
-        listed(),
-        ...Array.from({ length: total }, (_, i) => listed(`--shard=${i + 1}/${total}`)),
-      ]);
-      expect(shards.flat().sort()).toEqual([...all!].sort());
-      expect(new Set(shards.flat()).size).toBe(all!.length);
+      // Alone first: it fills Playwright's compile cache. Processes filling it side by side can read a
+      // file before its source map is there, and then list a test under its compiled line.
+      const all = await listed();
+      const shards = await Promise.all(
+        Array.from({ length: total }, (_, i) => listed(`--shard=${i + 1}/${total}`)),
+      );
+      expect(shards.flat().sort()).toEqual([...all].sort());
+      expect(new Set(shards.flat()).size).toBe(all.length);
       for (const file of ["mobile-nav.spec.ts", "app-shell-phone.spec.ts", "backups.spec.ts"]) {
         expect(shards.filter((tests) => tests.some((t) => fileOf(t) === file))).toHaveLength(1);
       }
