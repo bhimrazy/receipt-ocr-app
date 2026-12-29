@@ -66,13 +66,14 @@ export const ocrModelCheck: JobDefinition<OcrModelCheckPayload, Db | Settings> =
       const { use } = yield* Db;
       const failure = yield* currentFirstModelFailure;
       if (!failure) return { failing: false, queued: false };
-      const queued = yield* use((db) => queueOcrAlert(db, failure));
+      // Logged first, so a failed insert below doesn't lose the warning.
       logger.warn({
         event: "ocr.first_model_failing",
         unit: "log",
         ocr: { model: failure.model, failure_kind: failure.failureKind },
         count: failure.scans,
       });
+      const queued = yield* use((db) => queueOcrAlert(db, failure));
       return { failing: true, queued };
     }).pipe(
       Effect.catchTag("DbError", (error) =>

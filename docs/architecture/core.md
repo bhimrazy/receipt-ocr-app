@@ -199,14 +199,25 @@ default, how it is counted and the check order are in the single
 [`ocr-health.ts`](../../packages/core/src/ocr-health.ts) reads it from `ocr_calls` for the owner's email
 ([`ocr.model_check`](flows/jobs.md#other-job-kinds)) and the Operations warning. It counts calls to the chain's current
 first model, in first place, since the model last read a scan, the OCR settings were last saved, or 90 days ago,
-whichever is latest. It is failing when at least 3 different receipts failed and the first and last failure are at
-least 6 hours apart.
+whichever is latest. It is failing when at least 3 different receipts failed over at least 6 hours. The most common
+kind decides the rest:
 
-- **Low traffic:** nothing is a rate, so three scans in two weeks are enough.
+| Kind                                   | The 6 hours run from the first failure to | Also needs                                                    |
+| -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
+| `not-configured`                       | now: it stays broken until someone acts   |                                                               |
+| `provider-error`, `rate-limited`       | the last failure                          |                                                               |
+| `timeout`, `refused`, `invalid-output` | the last failure                          | 2 different users: one person's unusual files can cause these |
+
+- **Low traffic:** nothing is a rate, so three scans in two weeks are enough, and so is one burst with a dead key.
 - **No false alarm:** a retried photo is one receipt; an outage or 429 burst under 6 hours is too short; a cooling
   provider isn't called, so it has no rows; `bad-image` and `unsupported-file` blame the file and count neither way.
 - **End:** the first scan the model reads, or saving the OCR settings.
-- **Not covered:** a first model that still reads some scans. "Failed calls by kind" on the Operations page shows those.
+- **Not covered:**
+  - a first model that still reads some scans ("Failed calls by kind" on the Operations page shows those);
+  - no traffic: a key that dies is noticed only once three scans have failed on it;
+  - a dead key on a fallback model, which matters only when the first model fails;
+  - a key removed from the environment: the chain skips that model, so the next one counts as first;
+  - `timeout`, `refused` or `invalid-output` while only one person is scanning.
 
 **Settings fail closed.** A missing, invalid or unreadable `app_settings` row falls back to code defaults, never to
 "unlimited". See [Settings cache](flows/settings-cache.md).

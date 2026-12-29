@@ -3,22 +3,25 @@
  * Skipped unless INTEGRATION=1; see receipts.int.test.ts for the setup. The chain is a fake
  * `Settings`; no model is called.
  */
-import type { ModelId } from "@receipt-ocr/ai";
-import { appSettings, eq, inArray, jobs, ocrCalls } from "@receipt-ocr/db";
+import type { ExtractReceiptResult, ModelId } from "@receipt-ocr/ai";
+import { appSettings, eq, inArray, jobs, ocrCalls, user } from "@receipt-ocr/db";
 import { Effect, Layer, ManagedRuntime } from "effect";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { OCR_ALERT, ocrAlert } from "../../../src/jobs/kinds/ocr-alert";
 import { OCR_MODEL_CHECK, ocrModelCheck } from "../../../src/jobs/kinds/ocr-model-check";
 import { SupportNotifyMailer } from "../../../src/jobs/kinds/support-notify";
 import { JobQueue } from "../../../src/jobs/queue";
 import { tick } from "../../../src/jobs/runner";
+import { runChain, type ExtractCall } from "../../../src/ocr";
 import { currentFirstModelFailure } from "../../../src/ocr-health";
+import { ocrCallRows } from "../../../src/pipeline";
 import { Db } from "../../../src/services";
 import { Settings } from "../../../src/settings";
 
 const enabled = process.env.INTEGRATION === "1";
 const FIRST: ModelId = "groq:qwen/qwen3.8-27b";
 const SECOND: ModelId = "google:gemini-3.5-flash-lite";
+const USERS = ["a", "b"].map((name) => `ocr-check-${Date.now()}-${name}`);
 
 let chain: ModelId[] = [FIRST, SECOND];
 let mailOutcome: "delivered" | "failed" = "delivered";
@@ -85,6 +88,11 @@ async function clean() {
 }
 
 describe.skipIf(!enabled)("the first OCR model keeps failing (integration)", () => {
+  beforeAll(async () => {
+    await db((d) =>
+      d.insert(user).values(USERS.map((id) => ({ id, name: "A", email: `${id}@example.com` }))),
+    );
+  });
   beforeEach(async () => {
     vi.stubEnv("GROQ_API_KEY", "test");
     vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "test");
@@ -95,6 +103,7 @@ describe.skipIf(!enabled)("the first OCR model keeps failing (integration)", () 
   });
   afterAll(async () => {
     await clean();
+    await db((d) => d.delete(user).where(inArray(user.id, USERS)));
     vi.unstubAllEnvs();
     await runtime.dispose();
   });
@@ -105,6 +114,48 @@ describe.skipIf(!enabled)("the first OCR model keeps failing (integration)", () 
     const found = await failure();
     expect(found).toMatchObject({ model: FIRST, failureKind: "not-configured", scans: 3 });
     expect(Math.abs(found!.since.getTime() - hoursAgo(14 * 24).getTime())).toBeLessThan(60_000);
+  });
+
+  it("is on six hours after one burst of uploads with a dead key, with no later scan", async () => {
+    await failures([5, 5, 5, 5]);
+    expect(await failure()).toBeNull();
+    await clean();
+    await failures([6.1, 6.1, 6.1, 6.1]);
+    expect(await failure()).toMatchObject({ failureKind: "not-configured", scans: 4 });
+  });
+
+  it("needs two users for a kind that one person's files can cause", async () => {
+    for (const h of [72, 48, 24]) await call(h, "timeout", { userId: USERS[0] });
+    expect(await failure()).toBeNull();
+    await call(12, "timeout", { userId: USERS[1] });
+    expect(await failure()).toMatchObject({ failureKind: "timeout", scans: 4 });
+  });
+
+  it("sees the first model failing in the rows a real chain run writes", async () => {
+    const extract: ExtractCall = ({ model }) =>
+      model === FIRST
+        ? Effect.fail({ kind: "not-configured", usage: null, cause: undefined })
+        : Effect.succeed({ model, usage: null } as unknown as ExtractReceiptResult);
+    const steps = [FIRST, SECOND].map((model) => ({ model, enabled: true, timeoutMs: 30_000 }));
+    for (const h of [72, 48, 24]) {
+      const { model, attempts } = await Effect.runPromise(runChain(steps, extract));
+      expect(model).toBe(SECOND);
+      const rows = ocrCallRows(attempts, {
+        receiptId: crypto.randomUUID(),
+        scope: { organizationId: "unused", userId: "unused" },
+        round: 1,
+        jobAttempt: 1,
+        at: hoursAgo(h),
+      });
+      await db((d) =>
+        d.insert(ocrCalls).values(rows.map((r) => ({ ...r, organizationId: null, userId: null }))),
+      );
+    }
+    expect(await failure()).toMatchObject({
+      model: FIRST,
+      failureKind: "not-configured",
+      scans: 3,
+    });
   });
 
   it("is off for one photo retried, a short outage, a 429 burst and unreadable files", async () => {
@@ -144,7 +195,7 @@ describe.skipIf(!enabled)("the first OCR model keeps failing (integration)", () 
     await db((d) => d.delete(appSettings).where(eq(appSettings.key, "ocr")));
     // No save, as when a deploy changes the default chain: the new first model only failed as a fallback.
     chain = [SECOND, FIRST];
-    for (const h of [96, 72, 48]) await call(h, "timeout", { model: SECOND, step: 1 });
+    for (const h of [96, 72, 48]) await call(h, "not-configured", { model: SECOND, step: 1 });
     expect(await failure()).toBeNull();
   });
 

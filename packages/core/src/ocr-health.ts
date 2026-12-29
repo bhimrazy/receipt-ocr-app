@@ -13,8 +13,10 @@ import type { Queryable } from "./usage";
 
 /** Different scans that must have failed: a retry of one bad photo counts once. */
 export const FAILING_MIN_SCANS = 3;
-/** Between the first and last failure. Longer than a usual provider outage or any 429 cooldown (10 min). */
+/** How long the failures must go on. Longer than a usual provider outage or any 429 cooldown (10 min). */
 export const FAILING_MIN_HOURS = 6;
+/** Kinds one person's unusual files can cause, so they must come from at least two users. */
+const FILE_DEPENDENT: ReadonlySet<string> = new Set(["timeout", "refused", "invalid-output"]);
 /** How far back calls are read; an incident older than this shows this as its start. */
 const LOOKBACK_DAYS = 90;
 
@@ -28,9 +30,29 @@ export type FirstModelFailure = {
   since: Date;
 };
 
-export const isFailing = (run: { scans: number; since: Date; latest: Date }) =>
-  run.scans >= FAILING_MIN_SCANS &&
-  run.latest.getTime() - run.since.getTime() >= FAILING_MIN_HOURS * 3_600_000;
+export type FailureRun = {
+  kind: string;
+  scans: number;
+  users: number;
+  since: Date;
+  latest: Date;
+  /** The database's clock. */
+  now: Date;
+};
+
+/**
+ * A rejected key, an empty balance or a retired model (`not-configured`) stays broken until someone
+ * acts, so its time runs to `now`: one burst of uploads is enough. Other kinds can pass by
+ * themselves, so for them a later failure must show that they didn't.
+ */
+export function isFailing({ kind, scans, users, since, latest, now }: FailureRun): boolean {
+  const until = kind === "not-configured" ? now : latest;
+  return (
+    scans >= FAILING_MIN_SCANS &&
+    until.getTime() - since.getTime() >= FAILING_MIN_HOURS * 3_600_000 &&
+    (users >= 2 || !FILE_DEPENDENT.has(kind))
+  );
+}
 
 /**
  * The run of failures since `model` last read a scan, or null when it isn't failing. Calls count from
@@ -44,32 +66,37 @@ export async function firstModelFailure(
 ): Promise<FirstModelFailure | null> {
   const { rows } = await db.execute<{
     scans: number;
+    users: number;
     since: string | Date | null;
     latest: string | Date | null;
+    now: string | Date;
     kind: string | null;
   }>(sql`
     with calls as materialized (
-      select receipt_id, status, created_at from ocr_calls
+      select receipt_id, user_id, status, created_at from ocr_calls
       where model = ${model} and step = 0
         and created_at >= greatest(
           now() - make_interval(days => ${LOOKBACK_DAYS}),
           (select updated_at from app_settings where key = 'ocr'))
     )
-    select count(distinct receipt_id)::int as scans, min(created_at) as since,
-      max(created_at) as latest, mode() within group (order by status) as kind
+    select count(distinct receipt_id)::int as scans, count(distinct user_id)::int as users,
+      min(created_at) as since, max(created_at) as latest, now() as now, mode() within group (order by status) as kind
     from calls
     where status not in ('ok', 'bad-image', 'unsupported-file')
       and created_at > coalesce(
         (select max(created_at) from calls where status = 'ok'), '-infinity'::timestamptz)`);
   const row = rows[0];
   if (!row?.since || !row.latest || !row.kind) return null;
-  const run = {
+  const run: FailureRun = {
+    kind: row.kind,
     scans: Number(row.scans),
+    users: Number(row.users),
     since: new Date(row.since),
     latest: new Date(row.latest),
+    now: new Date(row.now),
   };
   return isFailing(run)
-    ? { model, failureKind: row.kind, scans: run.scans, since: run.since }
+    ? { model, failureKind: run.kind, scans: run.scans, since: run.since }
     : null;
 }
 
