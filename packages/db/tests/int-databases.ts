@@ -2,7 +2,8 @@
  * Global setup of the `int` project: one migrated database per Vitest worker, next to DATABASE_URL's,
  * dropped at the end. Files run in parallel, and suites that read or drain whole tables (jobs, usage,
  * the audit log) would see each other's rows in a shared database. Workers get theirs from
- * int-worker.ts. The S3 bucket is shared: suites list only their own prefix.
+ * int-worker.ts. A query on pg_stat_activity or pg_locks still sees every worker's sessions, so it needs
+ * a filter on current_database(). The S3 bucket is shared: suites list only their own prefix.
  */
 import { spawn } from "node:child_process";
 import path from "node:path";
