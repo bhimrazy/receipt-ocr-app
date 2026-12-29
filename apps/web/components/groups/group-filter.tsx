@@ -16,9 +16,12 @@ import { GroupDot } from "./group-chip";
 export function GroupFilter({
   groups,
   selectedIds,
+  stacked = false,
 }: {
   groups: ReceiptGroup[];
   selectedIds: string[];
+  /** In the filter sheet: chips wrap, with "Manage groups" below. */
+  stacked?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -47,11 +50,17 @@ export function GroupFilter({
   }
 
   return (
-    <div aria-busy={pending} className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+    <div
+      aria-busy={pending}
+      className={cn("flex flex-col gap-2", !stacked && "mb-5 sm:flex-row sm:items-center")}
+    >
       {groups.length > 0 ? (
         <div
           aria-label="Filter by group"
-          className="scroll-fade-x -mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-0.5"
+          className={cn(
+            "-mx-1 flex min-w-0 flex-1 gap-2 px-1 py-0.5",
+            stacked ? "flex-wrap" : "scroll-fade-x overflow-x-auto",
+          )}
           role="group"
         >
           {groups.map((group) => {

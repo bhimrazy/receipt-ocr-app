@@ -2,10 +2,13 @@ import { RowsSkeleton } from "@/components/app-skeletons";
 import { GroupFilter } from "@/components/groups/group-filter";
 import { getWorkspaceGroups } from "@/lib/groups";
 import { ExportLink } from "@/components/history/export-link";
-import { HistoryResults } from "@/components/history/history-results";
+import { isFiltered } from "@/components/history/history-href";
+import { EmptyState, HistoryResults } from "@/components/history/history-results";
 import { HistoryToolbar } from "@/components/history/history-toolbar";
+import { countLine } from "@/components/history/list-copy";
 import { DEFAULT_PAGE_SIZE, type ListView } from "@/components/history/list-view";
-import { PhoneSelectButton, SelectionProvider } from "@/components/history/selection-context";
+import { PhoneListActions } from "@/components/history/receipts-actions";
+import { SelectionProvider } from "@/components/history/selection-context";
 import {
   PageHeader,
   PageHeaderActions,
@@ -41,18 +44,13 @@ const loadPage = cache((key: string) =>
   listReceiptSummaries(JSON.parse(key) as ReceiptListFilters),
 );
 
-async function Summary({ query }: { query: string }) {
+async function Summary({ query, filtered }: { query: string; filtered: boolean }) {
   // Results reports a failed read, with a retry; the header just leaves the count out.
   const loaded = await loadPage(query).catch((error: unknown) => {
     unstable_rethrow(error);
     return null;
   });
-  if (!loaded) return null;
-  return (
-    <>
-      {loaded.total} {loaded.total === 1 ? "receipt" : "receipts"} in this workspace
-    </>
-  );
+  return loaded ? countLine(loaded.total, filtered) : null;
 }
 
 async function Results({
@@ -91,7 +89,16 @@ async function Results({
   );
 }
 
-// groups: the chip row under the toolbar
+// The filter sheet lists groups too; the chip row's boundary reports a failed read.
+async function Toolbar({ filters }: { filters: HistoryFilters }) {
+  const groups = await getWorkspaceGroups().catch((error: unknown) => {
+    unstable_rethrow(error);
+    return null;
+  });
+  return <HistoryToolbar filters={filters} groups={groups} />;
+}
+
+// groups: the chip row under the toolbar, from lg
 async function Groups({ filters }: { filters: HistoryFilters }) {
   return <GroupFilter groups={await getWorkspaceGroups()} selectedIds={filters.groups ?? []} />;
 }
@@ -110,32 +117,54 @@ export default async function ReceiptsPage({
   const scope = await requireActiveScope();
   // A selection belongs to one workspace and one filtered list.
   const listKey = JSON.stringify([scope.organizationId, filters]);
+  // A failed count shows the full page, where the list reports the error and offers a retry.
+  const counts = await getReceiptCounts().catch((error: unknown) => {
+    unstable_rethrow(error);
+    return null;
+  });
 
-  return (
-    <SelectionProvider filterKey={listKey} organizationId={scope.organizationId}>
+  // Nothing to search, filter, select or export yet.
+  if (counts?.total === 0) {
+    return (
       <div className="mx-auto max-w-6xl">
         <PageHeader>
           <PageHeaderContent>
             <PageHeaderTitle>Receipts</PageHeaderTitle>
-            <PageHeaderDescription>
+          </PageHeaderContent>
+        </PageHeader>
+        <EmptyState filters={{}} />
+      </div>
+    );
+  }
+
+  return (
+    <SelectionProvider filterKey={listKey} organizationId={scope.organizationId}>
+      <div className="mx-auto max-w-6xl">
+        {/* Tighter on phones, so receipts start high on the screen. */}
+        <PageHeader className="max-md:mb-3">
+          <PageHeaderContent>
+            <PageHeaderTitle>Receipts</PageHeaderTitle>
+            <PageHeaderDescription className="max-md:mt-1">
               <Suspense fallback={<Skeleton className="h-5 w-48" />}>
-                <Summary query={query} />
+                <Summary filtered={isFiltered(filters)} query={query} />
               </Suspense>
             </PageHeaderDescription>
           </PageHeaderContent>
-          <PageHeaderActions>
+          <PageHeaderActions className="max-md:hidden">
             <ExportLink filters={filters} view={view} />
           </PageHeaderActions>
         </PageHeader>
-        <PhoneSelectButton />
+        <PhoneListActions filters={filters} view={view} />
         <Suspense fallback={<Skeleton className="h-11 w-full" />}>
-          <HistoryToolbar filters={filters} />
+          <Toolbar filters={filters} />
         </Suspense>
-        <SectionBoundary className="mb-5" label="Groups">
-          <Suspense fallback={<Skeleton className="mb-5 h-9 w-full" />}>
-            <Groups filters={filters} />
-          </Suspense>
-        </SectionBoundary>
+        <div className="max-lg:hidden">
+          <SectionBoundary className="mb-5" label="Groups">
+            <Suspense fallback={<Skeleton className="mb-5 h-9 w-full" />}>
+              <Groups filters={filters} />
+            </Suspense>
+          </SectionBoundary>
+        </div>
         {/* Not keyed on page or sort, so paging and sorting keep focus in the table. */}
         <SectionBoundary key={listKey} label="Receipts">
           <Suspense fallback={<RowsSkeleton />}>

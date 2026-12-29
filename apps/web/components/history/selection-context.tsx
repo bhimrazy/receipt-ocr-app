@@ -1,8 +1,7 @@
 "use client";
 
 import { Button } from "@receipt-ocr/ui/components/button";
-import { createContext, useContext, useState } from "react";
-import { AppBarActions } from "@/components/app-nav";
+import { createContext, useContext, useEffect, useState } from "react";
 import { NOTHING, receiptCount, selectedCount, type Selection } from "./selection";
 
 type SelectionState = {
@@ -14,6 +13,9 @@ type SelectionState = {
   /** The workspace the selection was made in; actions send it so the server can refuse a switch. */
   organizationId: string;
 };
+
+/** Tailwind's `md`: from here up the list's checkboxes are always shown. */
+export const FROM_MD = "(min-width: 48rem)";
 
 const SelectionContext = createContext<SelectionState | null>(null);
 
@@ -40,6 +42,14 @@ export function SelectionProvider({
     setSyncedKey(filterKey);
     setSelection(NOTHING);
   }
+  // A phone turned sideways can cross md, where the app bar with "Done" is gone. The rows
+  // picked stay picked.
+  useEffect(() => {
+    const wide = window.matchMedia(FROM_MD);
+    const leave = () => wide.matches && setSelectingState(false);
+    wide.addEventListener("change", leave);
+    return () => wide.removeEventListener("change", leave);
+  }, []);
   const setSelecting = (on: boolean) => {
     setSelectingState(on);
     if (!on) setSelection(NOTHING);
@@ -67,19 +77,17 @@ export function useSelection() {
   return value;
 }
 
-/** "Select" / "Done" in the phone app bar. Desktop always shows checkboxes. */
+/** "Select" / "Done" in the phone app bar. Wider screens always show checkboxes. */
 export function PhoneSelectButton() {
   const { selecting, setSelecting } = useSelection();
   return (
-    <AppBarActions>
-      <Button
-        className="md:hidden"
-        onClick={() => setSelecting(!selecting)}
-        size="sm"
-        variant="ghost"
-      >
-        {selecting ? "Done" : "Select"}
-      </Button>
-    </AppBarActions>
+    <Button
+      className="md:hidden"
+      onClick={() => setSelecting(!selecting)}
+      size="sm"
+      variant="ghost"
+    >
+      {selecting ? "Done" : "Select"}
+    </Button>
   );
 }
