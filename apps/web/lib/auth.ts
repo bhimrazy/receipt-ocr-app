@@ -117,7 +117,7 @@ import { upgradePasswordHash } from "./password-upgrade";
 import { queueWelcomeEmail, welcomeAtCreation } from "./welcome";
 import { runtime } from "./runtime";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
-import { signUpMethod, track } from "./telemetry/analytics";
+import { noteCaller, signUpMethod, track } from "./telemetry/analytics";
 import {
   DELETE_TOKEN_SECONDS,
   WORKSPACE_HAS_SUBSCRIPTION,
@@ -764,13 +764,15 @@ export const auth = betterAuth({
           }
           // The method comes from the endpoint Better Auth ran, never from the request body.
           const provider = (ctx?.params as { id?: unknown } | undefined)?.id;
-          const cookie = ctx?.headers?.get("cookie") ?? ctx?.request?.headers.get("cookie");
+          const headers = ctx?.headers ?? ctx?.request?.headers;
+          // First, so PostHog has the country when `signed_up` arrives.
+          if (headers) noteCaller({ userId: user.id }, headers);
           track({
             name: "signed_up",
             userId: user.id,
             props: {
               method: signUpMethod(ctx?.path, typeof provider === "string" ? provider : undefined),
-              standalone: standaloneFromCookies(cookie),
+              standalone: standaloneFromCookies(headers?.get("cookie")),
               entry: signUpEntryFor(
                 ctx?.path,
                 ctx?.body,

@@ -605,6 +605,43 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
       .from(account)
       .where(and(eq(account.userId, id), eq(account.providerId, "google")));
 
+  it("sends a new user's country before signed_up", async () => {
+    const { setPersonSender, setProductEventSender } = await import("@/lib/telemetry/analytics");
+    const calls: unknown[] = [];
+    vi.stubEnv("VERCEL", "1");
+    setPersonSender((id, properties) => calls.push([id, properties]));
+    setProductEventSender((event) => calls.push([event.userId, event.name]));
+    const address = `${tag}-country@example.com`;
+    try {
+      const res = await auth.handler(
+        new Request(`${origin}/api/auth/sign-up/email`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+            "x-forwarded-for": "10.78.0.1",
+            "x-vercel-ip-country": "NP",
+          },
+          body: JSON.stringify({ email: address, password, name: "New" }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      const [row] = await db.select({ id: user.id }).from(user).where(eq(user.email, address));
+      expect(calls).toEqual([
+        [row!.id, { $geoip_country_code: "NP" }],
+        [row!.id, "signed_up"],
+      ]);
+    } finally {
+      setPersonSender(undefined);
+      setProductEventSender(undefined);
+      vi.unstubAllEnvs();
+      await db.execute(
+        sql`delete from organization where id in (select m.organization_id from member m join "user" u on u.id = m.user_id where u.email = ${address})`,
+      );
+      await db.delete(user).where(eq(user.email, address));
+    }
+  });
+
   it("refuses to link Google to an existing account at sign-in, and links it from Settings", async () => {
     const { handleOAuthUserInfo, linkOAuthAccount } = await import("better-auth/oauth2");
     const ctx = { context: await auth.$context } as never;
