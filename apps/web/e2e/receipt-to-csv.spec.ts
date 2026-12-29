@@ -24,8 +24,8 @@ function recordRequests(page: Page) {
 
 /**
  * The page may fetch only these, and only with GET: its document, the framework's static files, the
- * reader's runtime and models, the sample, and the icons the document links. Analytics would be
- * allowed only if CI turned it on, which it doesn't.
+ * reader's runtime and models, the sample, and the icons the document links. Analytics is off here:
+ * every spec starts with a saved "Reject all" (playwright.config.ts).
  */
 const ALLOWED = [
   /^\/receipt-to-csv$/,

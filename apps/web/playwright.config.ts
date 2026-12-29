@@ -1,10 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
+import { CONSENT_COOKIE } from "./lib/consent/config";
+import { REJECT_ALL, makeRecord, serializeConsent } from "./lib/consent/state";
 
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3004";
 
 // The app rate-limits sign-up per client IP from a trusted header (TRUSTED_IP_HEADERS). Each
 // worker process loads this config, so each gets its own address and its own bucket.
 const clientIp = `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}.${process.pid % 255}`;
+
+const nowSeconds = Math.floor(Date.now() / 1000);
 
 // Black-box suite against a built app: `next build` first, then this starts `next start`
 // (or reuses a server already on the port).
@@ -19,6 +23,23 @@ export default defineConfig({
     trace: "retain-on-failure",
     colorScheme: "dark",
     extraHTTPHeaders: { "x-forwarded-for": clientIp },
+    // A visitor who has already answered, so the consent card isn't on every page. The consent
+    // specs start without it.
+    storageState: {
+      cookies: [
+        {
+          name: CONSENT_COOKIE,
+          value: encodeURIComponent(serializeConsent(makeRecord(REJECT_ALL, nowSeconds))),
+          domain: new URL(baseURL).hostname,
+          path: "/",
+          expires: nowSeconds + 86_400,
+          httpOnly: false,
+          secure: false,
+          sameSite: "Lax",
+        },
+      ],
+      origins: [],
+    },
   },
   projects: [
     {

@@ -1,0 +1,529 @@
+import { gunzipSync } from "node:zlib";
+import { expect, test, type Page, type Request } from "@playwright/test";
+import { seedReceipts, signOut, signUp, uniqueEmail, waitForHydrated } from "./helpers";
+
+// Needs a build with a made-up POSTHOG_KEY and a POSTHOG_HOST that doesn't exist (CI's e2e job and
+// scripts/test.sh set both). Every request to that host is answered here.
+const HOST = process.env.POSTHOG_HOST ?? "";
+const configured = Boolean(process.env.POSTHOG_KEY) && HOST.endsWith(".invalid");
+test.skip(!configured && !process.env.CI, "builds with a test POSTHOG_KEY only");
+// No saved choice: a first visit.
+test.use({ storageState: { cookies: [], origins: [] } });
+test.beforeAll(() => {
+  if (!configured) throw new Error("CI must run this spec with a test POSTHOG_KEY and host");
+});
+
+type Sent = { event: string; properties: Record<string, unknown> };
+
+function decode(request: Request): Sent[] {
+  const raw = request.postDataBuffer();
+  if (!raw) return [];
+  const gzipped = raw[0] === 0x1f && raw[1] === 0x8b;
+  const body = JSON.parse((gzipped ? gunzipSync(raw) : raw).toString("utf8")) as unknown;
+  if (Array.isArray(body)) return body as Sent[];
+  const { batch } = body as { batch?: Sent[] };
+  return batch ?? [body as Sent];
+}
+
+/**
+ * Collects what the browser sends PostHog. The library drops events from automated browsers, so
+ * the page is made to look like an ordinary one; without this every "sends nothing" test passes
+ * for the wrong reason. Also records each write to browser storage and cookies as it happens.
+ */
+async function collect(page: Page) {
+  const sent: Sent[] = [];
+  const requests: string[] = [];
+  await page.route(`${HOST}/**`, async (route) => {
+    requests.push(route.request().url());
+    sent.push(...decode(route.request()));
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: '{"status":"Ok"}',
+    });
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
+    Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined });
+    const writes: string[] = [];
+    Object.assign(window, { __writes: writes });
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      writes.push(key);
+      return setItem.call(this, key, value);
+    };
+    const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
+    Object.defineProperty(Document.prototype, "cookie", {
+      get: cookie.get,
+      set(value: string) {
+        writes.push(value.split("=")[0]!);
+        cookie.set!.call(this, value);
+      },
+    });
+  });
+  const named = (name: string) => sent.filter((e) => e.event === name);
+  return {
+    sent,
+    requests,
+    named,
+    paths: () => named("$pageview").map((e) => e.properties.$pathname),
+    /** The first page view shows that the library has loaded. */
+    started: () => expect.poll(() => named("$pageview").length, { timeout: 20_000 }).toBe(1),
+  };
+}
+
+/** Events leave as they happen, so this is ample for one that shouldn't have been sent. */
+const settle = (page: Page) => page.waitForTimeout(1500);
+
+const card = (page: Page) => page.getByRole("region", { name: "Cookie question" });
+
+/** What PostHog has kept in this browser, by name; its cookie with its value and expiry. */
+async function kept(page: Page) {
+  const cookies = (await page.context().cookies()).filter((c) => c.name.startsWith("ph_"));
+  const keys = await page.evaluate(() =>
+    [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => /^ph_/.test(k)),
+  );
+  return { cookies, keys };
+}
+const nothingKept = { cookies: [], keys: [] };
+
+/** A consent cookie saved `daysAgo`, as the app would have written it. */
+async function savedChoice(page: Page, daysAgo: number, params: string) {
+  const at = Math.floor(Date.now() / 1000 - daysAgo * 86_400);
+  await page.context().addCookies([
+    {
+      name: "consent",
+      value: encodeURIComponent(`ts=${at}&${params}`),
+      url: test.info().project.use.baseURL!,
+    },
+  ]);
+}
+
+const consoleLines = (page: Page) => {
+  const lines: string[] = [];
+  page.on("console", (message) => lines.push(message.text()));
+  return lines;
+};
+
+test("counts each public page once, without queries, storage or a profile", async ({
+  page,
+}, testInfo) => {
+  const { sent, requests, named, paths, started } = await collect(page);
+  const lines = consoleLines(page);
+  await page.goto("/?utm_source=newsletter&gclid=click-1&email=ada@example.com#pricing", {
+    referer: "https://news.example/story?reader=ada",
+  });
+  await started();
+
+  await page.getByRole("contentinfo").getByRole("link", { name: "Pricing" }).click();
+  await expect(page).toHaveURL("/pricing");
+  await expect.poll(paths).toEqual(["/", "/pricing"]);
+  await page.goBack();
+  await expect.poll(paths).toEqual(["/", "/pricing", "/"]);
+
+  const [first] = named("$pageview");
+  expect(first!.properties).toMatchObject({
+    $current_url: `${new URL(page.url()).origin}/`,
+    utm_source: "newsletter",
+    $referrer: "https://news.example/story",
+    $process_person_profile: false,
+  });
+  const click = named("$autocapture")[0]!;
+  expect(click.properties.$el_text).toBe("Pricing");
+  expect(click.properties.$elements_chain).toContain('attr__href="/pricing"');
+  await testInfo.attach("page view and click", {
+    body: JSON.stringify([first, click], null, 2),
+    contentType: "application/json",
+  });
+
+  // Leaving sends the page leave; the other events so far were page views and clicks.
+  await page.goto("/terms");
+  await expect.poll(() => named("$pageleave").length).toBe(1);
+  await settle(page);
+  expect(JSON.stringify(sent)).not.toMatch(/ada|click-1|gclid|\btitle\b|\$set/);
+  for (const url of requests) expect(url).toMatch(new RegExp(`^${HOST}/e/`));
+
+  const stored = await page.evaluate(() => ({
+    keys: [...Object.keys(localStorage), ...Object.keys(sessionStorage)],
+    cookies: document.cookie,
+    writes: (window as unknown as { __writes: string[] }).__writes,
+  }));
+  expect(JSON.stringify(stored.keys)).not.toMatch(/ph_|posthog|mplss|support__/i);
+  expect(stored.cookies).not.toMatch(/ph_|posthog|dmn_chk/i);
+  // One probe, written and removed in the same call, is all the library puts in storage.
+  expect(stored.writes.filter((key) => /ph_|posthog|dmn_chk|support__/i.test(key))).toEqual([
+    "__mplssupport__",
+  ]);
+  expect(lines.filter((line) => line.includes(HOST) && /policy/i.test(line))).toEqual([]);
+});
+
+test("loads after the page, in its own chunk", async ({ page }, testInfo) => {
+  const { started } = await collect(page);
+  const scripts: { url: string; at: number; gzip: number }[] = [];
+  page.on("requestfinished", async (request) => {
+    if (request.resourceType() !== "script") return;
+    const { responseBodySize } = await request.sizes();
+    scripts.push({ url: request.url(), at: request.timing().startTime, gzip: responseBodySize });
+  });
+  await page.goto("/");
+  await started();
+  const loadedAt = await page.evaluate(() => {
+    const [nav] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+    return performance.timeOrigin + nav!.loadEventEnd;
+  });
+  const bundles = await Promise.all(
+    scripts.map(async (s) => ({ ...s, text: await (await page.request.get(s.url)).text() })),
+  );
+  const library = bundles.filter((s) => s.text.includes("$autocapture"));
+  expect(library).toHaveLength(1);
+  expect(library[0]!.at).toBeGreaterThan(loadedAt);
+  testInfo.annotations.push({
+    type: "size",
+    description: `PostHog chunk: ${library[0]!.gzip} bytes compressed`,
+  });
+  console.log(`PostHog chunk: ${library[0]!.gzip} bytes compressed`);
+  expect(library[0]!.gzip).toBeLessThan(95_000);
+});
+
+test("sends nothing from the app, nor its titles and addresses after leaving it", async ({
+  page,
+}) => {
+  const { sent, named, paths, started } = await collect(page);
+  const email = uniqueEmail("visitor");
+  await signUp(page, email);
+  const [receipt] = await seedReceipts(email, ["Cafe Merchant"]);
+  await expect.poll(paths).toEqual(["/sign-up"]);
+  await started();
+
+  await page.getByRole("link", { name: "Receipts" }).first().click();
+  await expect(page).toHaveURL(/\/app\/receipts/);
+  await page.locator(`a[href*="${receipt}"]`).first().click();
+  await expect(page).toHaveURL(new RegExp(receipt!));
+  await settle(page);
+  expect(paths()).toEqual(["/sign-up"]);
+
+  // A client navigation out of the app, fired while the receipt page's title is still there.
+  await page.evaluate(() => (document.title = "Cafe Merchant · ReceiptOCR"));
+  await signOut(page);
+  await expect.poll(paths).toEqual(["/sign-up", "/"]);
+
+  // A full load whose referrer is an app page.
+  await signUp(page, uniqueEmail("visitor"));
+  await page.evaluate(() => history.replaceState(null, "", "/app/receipts/secret-id"));
+  await page.evaluate(() => {
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/pricing";
+    link.click();
+  });
+  await expect.poll(() => paths().at(-1)).toBe("/pricing");
+  expect(await page.evaluate(() => document.referrer)).toContain("secret-id");
+  await settle(page);
+
+  expect(named("$pageview").at(-1)!.properties).not.toHaveProperty("$referrer");
+  expect(JSON.stringify(sent)).not.toMatch(/Merchant|\/app\/|secret-id|@example\.com/);
+});
+
+test("never sends what people type, answer or write to support", async ({ page }) => {
+  const { sent, started } = await collect(page);
+  await page.goto("/sign-in");
+  await started();
+  await page.getByLabel("Email").fill("typed-email@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("typed-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+
+  await page.goto("/pricing");
+  await page.getByRole("button", { name: "Help and feedback" }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("button", { name: "Problem" }).click();
+  await panel.getByLabel("Name").fill("Typed Name");
+  await panel.getByLabel("Email").fill("typed-email@example.com");
+  await panel.getByLabel("Message").fill("typed message");
+  await panel.getByLabel("Message").blur();
+  await page.keyboard.press("Escape");
+
+  const question = page.getByRole("region", { name: "One question" });
+  await question.locator("form").getByRole("button").first().click();
+  await settle(page);
+
+  expect(JSON.stringify(sent)).not.toMatch(/typed/i);
+  const clicked = sent.filter((e) => e.event === "$autocapture").map((e) => e.properties);
+  expect(JSON.stringify(clicked)).not.toMatch(/form|dialog|One question/);
+});
+
+test("counts only page views on the receipt-to-CSV page", async ({ page }) => {
+  const { sent, started } = await collect(page);
+  await page.goto("/receipt-to-csv");
+  await started();
+  await page.getByRole("contentinfo").getByText("Product", { exact: true }).click();
+  await page.getByRole("contentinfo").getByRole("link", { name: "Terms" }).click();
+  await expect(page).toHaveURL("/terms");
+  await expect.poll(() => sent.length).toBeGreaterThan(1);
+  await settle(page);
+  const here = sent.filter((e) => e.properties.$pathname === "/receipt-to-csv");
+  expect(here.map((e) => e.event)).toEqual(["$pageview"]);
+});
+
+test.describe("when the visitor objects", () => {
+  for (const [signal, property] of [
+    ["Global Privacy Control", "globalPrivacyControl"],
+    ["Do Not Track", "doNotTrack"],
+  ] as const) {
+    test(`${signal} keeps it from loading`, async ({ page }) => {
+      const { requests } = await collect(page);
+      await page.addInitScript((name) => {
+        const value = name === "doNotTrack" ? "1" : true;
+        Object.defineProperty(Navigator.prototype, name, { get: () => value });
+      }, property);
+      await page.goto("/");
+      await page.getByRole("contentinfo").getByRole("link", { name: "Pricing" }).click();
+      await expect(page).toHaveURL("/pricing");
+      await settle(page);
+      await settle(page);
+      expect(requests).toEqual([]);
+      await expect(card(page)).toHaveCount(0);
+      const dialog = await openSettings(page);
+      await expect(dialog).toContainText(`Your browser sends ${signal}, so analytics is off`);
+      for (const toggle of await dialog.getByRole("switch").all()) {
+        await expect(toggle).toBeDisabled();
+        await expect(toggle).not.toBeChecked();
+      }
+    });
+  }
+
+  test("turning visit counts off stops them at once and after a reload", async ({ page }) => {
+    const { requests, started, paths } = await collect(page);
+    await page.goto("/pricing");
+    await started();
+    const dialog = await openSettings(page);
+    const counts = dialog.getByRole("switch", { name: "Cookie-free visit counts" });
+    const cookie = dialog.getByRole("switch", { name: "Returning-visitor cookie" });
+    await expect(counts).toBeChecked();
+    await expect(cookie).not.toBeChecked();
+    await cookie.click();
+    await counts.click();
+    // The cookie is no use without the counts.
+    await expect(cookie).not.toBeChecked();
+    await expect(cookie).toBeDisabled();
+    await expect(dialog).toContainText("Needs visit counts");
+    const before = requests.length;
+    await dialog.getByRole("button", { name: "Save choices" }).click();
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole("contentinfo").getByRole("link", { name: "Terms" }).click();
+    await expect(page).toHaveURL("/terms");
+    await page.goto("/");
+    await settle(page);
+    await settle(page);
+    await expect(card(page)).toHaveCount(0);
+    expect(requests).toHaveLength(before);
+    expect(paths()).toEqual(["/pricing"]);
+  });
+});
+
+async function openSettings(page: Page) {
+  const settings = page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" });
+  await waitForHydrated(settings);
+  await settings.click();
+  return page.getByRole("dialog", { name: "Cookie settings" });
+}
+
+test.describe("the returning-visitor cookie", () => {
+  test("Accept keeps this visit's ID for later visits, no longer than the consent", async ({
+    page,
+  }) => {
+    const { named, started, paths } = await collect(page);
+    await page.goto("/");
+    await started();
+    expect(await kept(page)).toEqual(nothingKept);
+    await card(page).getByRole("button", { name: "Accept" }).click();
+    await expect(card(page)).toContainText("This browser keeps a returning-visitor cookie");
+    await expect.poll(async () => (await kept(page)).cookies.length).toBe(1);
+    // The confirmation leaves by itself.
+    await expect(card(page)).toHaveCount(0, { timeout: 8000 });
+
+    await page.reload();
+    await expect.poll(paths).toEqual(["/", "/"]);
+    await page.goto("/pricing");
+    await expect.poll(paths).toEqual(["/", "/", "/pricing"]);
+    await expect(card(page)).toHaveCount(0);
+    const ids = new Set(named("$pageview").map((e) => e.properties.distinct_id));
+    expect(ids.size).toBe(1);
+
+    const [cookie] = (await kept(page)).cookies;
+    // Host-only: other sites share the parent domain.
+    expect(cookie!.domain).toBe(new URL(page.url()).hostname);
+    const days = (cookie!.expires * 1000 - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(182);
+    expect(days).toBeLessThanOrEqual(183);
+  });
+
+  test("a repeat visit doesn't extend it, and it goes when the consent runs out", async ({
+    page,
+  }) => {
+    const { named, started } = await collect(page);
+    await savedChoice(page, 173, "v=2&analytics=1&marketing=0&pagecounts=1");
+    await page.goto("/");
+    await started();
+    await expect.poll(async () => (await kept(page)).cookies.length).toBe(1);
+    const [cookie] = (await kept(page)).cookies;
+    expect((cookie!.expires * 1000 - Date.now()) / 86_400_000).toBeLessThanOrEqual(10);
+
+    // The same browser after the 183 days: storage has no expiry of its own.
+    await savedChoice(page, 184, "v=2&analytics=1&marketing=0&pagecounts=1");
+    await page.goto("/pricing");
+    await expect(card(page)).toBeVisible();
+    await expect.poll(() => named("$pageview").length).toBe(2);
+    expect(await kept(page)).toEqual(nothingKept);
+    const [first, second] = named("$pageview");
+    expect(second!.properties.distinct_id).not.toBe(first!.properties.distinct_id);
+  });
+
+  test("Decline keeps counting and saves no ID", async ({ page }) => {
+    const { started, paths } = await collect(page);
+    await page.goto("/");
+    await started();
+    await card(page).getByRole("button", { name: "Decline" }).click();
+    await expect(card(page)).toContainText("No analytics cookie set");
+    await page.goto("/pricing");
+    await expect.poll(paths).toEqual(["/", "/pricing"]);
+    await settle(page);
+    await expect(card(page)).toHaveCount(0);
+    expect(await kept(page)).toEqual(nothingKept);
+  });
+
+  test("withdrawing on a public page deletes it, and the next events carry a new ID", async ({
+    page,
+  }) => {
+    const { named, started, paths } = await collect(page);
+    await page.goto("/");
+    await started();
+    await card(page).getByRole("button", { name: "Accept" }).click();
+    await expect.poll(async () => (await kept(page)).cookies.length).toBe(1);
+
+    const dialog = await openSettings(page);
+    await dialog.getByRole("switch", { name: "Returning-visitor cookie" }).click();
+    await dialog.getByRole("button", { name: "Save choices" }).click();
+    await expect.poll(() => kept(page)).toEqual(nothingKept);
+    await page.getByRole("contentinfo").getByRole("link", { name: "Pricing" }).click();
+    await expect.poll(paths).toEqual(["/", "/pricing"]);
+    await settle(page);
+    expect(await kept(page)).toEqual(nothingKept);
+    const [before, after] = named("$pageview");
+    expect(after!.properties.distinct_id).not.toBe(before!.properties.distinct_id);
+  });
+
+  test("Reject all from inside the app deletes it and stops the counts", async ({ page }) => {
+    const { requests, started } = await collect(page);
+    await page.goto("/");
+    await started();
+    await card(page).getByRole("button", { name: "Accept" }).click();
+    await signUp(page, uniqueEmail("withdraw"));
+    // A full load, so PostHog's library isn't on the page.
+    await page.goto("/app");
+    expect((await kept(page)).cookies).toHaveLength(1);
+    await expect(card(page)).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Cookie settings" }).click();
+    await page
+      .getByRole("dialog", { name: "Cookie settings" })
+      .getByRole("button", { name: "Reject all" })
+      .click();
+    await expect.poll(() => kept(page)).toEqual(nothingKept);
+    await expect(card(page)).toHaveCount(0);
+    const before = requests.length;
+    await page.goto("/pricing");
+    await settle(page);
+    await settle(page);
+    expect(requests).toHaveLength(before);
+  });
+});
+
+test.describe("the consent card", () => {
+  test("asks again after an Accept all saved before the cookie existed", async ({ page }) => {
+    const { started } = await collect(page);
+    await savedChoice(page, 5, "v=1&analytics=1&marketing=0&pagecounts=1");
+    await page.goto("/");
+    await started();
+    await expect(card(page)).toBeVisible();
+    expect(await kept(page)).toEqual(nothingKept);
+  });
+
+  test("honours an objection saved before the cookie existed", async ({ page }) => {
+    const { requests } = await collect(page);
+    await savedChoice(page, 5, "v=1&analytics=0&marketing=0&pagecounts=0");
+    await page.goto("/");
+    await settle(page);
+    await settle(page);
+    await expect(card(page)).toHaveCount(0);
+    expect(requests).toEqual([]);
+  });
+
+  test("offers equal choices without taking focus or being the largest paint", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of ["/", "/sign-in", "/pricing", "/terms"]) {
+      await page.goto(path);
+      await expect(card(page)).toBeVisible();
+      expect(await page.evaluate(() => document.activeElement === document.body), path).toBe(true);
+      const boxes = await Promise.all(
+        ["Accept", "Decline", "Cookie settings"].map((name) =>
+          card(page).getByRole("button", { name }).boundingBox(),
+        ),
+      );
+      for (const box of boxes) expect(box!.height, path).toBeGreaterThanOrEqual(44);
+      expect(Math.round(boxes[0]!.width)).toBe(Math.round(boxes[1]!.width));
+      const help = page.getByRole("button", { name: "Help and feedback" });
+      const [helpBox, cardBox] = [await help.boundingBox(), await card(page).boundingBox()];
+      if (helpBox) expect(helpBox.y + helpBox.height).toBeLessThanOrEqual(cardBox!.y);
+
+      const { largestInCard, shift } = await page.evaluate(
+        () =>
+          new Promise<{ largestInCard: boolean; shift: number }>((resolve) => {
+            let largest: Element | null = null;
+            let moved = 0;
+            new PerformanceObserver((list) => {
+              for (const entry of list.getEntries())
+                largest = (entry as PerformanceEntry & { element: Element | null }).element;
+            }).observe({ type: "largest-contentful-paint", buffered: true });
+            new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) {
+                const { sources } = entry as PerformanceEntry & {
+                  sources: { node: Element | null }[];
+                };
+                if (sources.some((s) => s.node?.closest?.('[aria-label="Cookie question"]')))
+                  moved += 1;
+              }
+            }).observe({ type: "layout-shift", buffered: true });
+            setTimeout(
+              () =>
+                resolve({
+                  largestInCard: Boolean(largest?.closest('[aria-label="Cookie question"]')),
+                  shift: moved,
+                }),
+              500,
+            );
+          }),
+      );
+      expect(largestInCard, path).toBe(false);
+      expect(shift, path).toBe(0);
+    }
+  });
+
+  test("stays off private and token pages", async ({ page }) => {
+    await page.goto("/");
+    await expect(card(page)).toBeVisible();
+    for (const path of ["/reset-password?token=abc", "/accept-invitation/abc"]) {
+      await page.goto(path);
+      await settle(page);
+      await expect(card(page), path).toHaveCount(0);
+    }
+    await signUp(page, uniqueEmail("card"));
+    for (const path of ["/app", "/app/settings", "/admin"]) {
+      await page.goto(path);
+      await settle(page);
+      await expect(card(page), path).toHaveCount(0);
+    }
+  });
+});

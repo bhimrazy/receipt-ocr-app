@@ -296,6 +296,9 @@ jobs:
       NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: test_e2e_not_a_real_token
       PADDLE_PRICE_PRO_MONTHLY: pri_e2e_month
       PADDLE_PRICE_PRO_YEARLY: pri_e2e_year
+      # Turns visitor analytics on with a host that doesn't exist (e2e/visitor-analytics.spec.ts).
+      POSTHOG_KEY: phc_e2eNotARealProjectKey
+      POSTHOG_HOST: https://posthog.invalid
       CI: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
