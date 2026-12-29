@@ -2,7 +2,13 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import postgres from "postgres";
-import { PASSWORD, uniqueEmail, waitForAuthForm, waitForHydrated } from "./helpers";
+import {
+  giveFreshClientIp,
+  PASSWORD,
+  uniqueEmail,
+  waitForAuthForm,
+  waitForHydrated,
+} from "./helpers";
 
 // The suite's own server runs with confirmation off (no mailer), so this file starts a second one
 // from the same build with it on. E2E_CONFIRM_BASE_URL points it at a server already running.
@@ -71,6 +77,7 @@ async function confirmationLink(email: string, lifetime = 3600) {
 }
 
 async function signUpUnconfirmed(page: Page, email: string) {
+  await giveFreshClientIp(page);
   await page.goto("/sign-up");
   await waitForAuthForm(page);
   await page.getByLabel("Name").fill("E2E User");
