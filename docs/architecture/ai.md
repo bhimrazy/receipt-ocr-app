@@ -226,7 +226,9 @@ never date-suffixed). Haiku 5.5 is the first step of the [default chain](#defaul
 - **Errors:** 429 is `rate-limited` with its `retry-after`; 529 and other 5xx `provider-error`; a 400
   `invalid_request_error` that doesn't blame the image (a schema keyword, an effort value, a retired model) is
   `not-configured`, so the chain moves on; a 400 that names the image or PDF stays `bad-image`
-  (the SDK does not retry it); 401/402/403 `not-configured`; 413 `unsupported-file`; a refusal `refused`.
+  (the SDK does not retry it); 401/402/403 `not-configured`; 413 `unsupported-file`; a refusal `refused`. So a rejected
+  key, an empty credit balance (a 400 or 402) and a retired model all read as `not-configured`. Check now under Admin,
+  Settings, Connections tells the key and model access apart; the credit balance is only on the provider's billing page.
 - **Usage:** Anthropic's `input_tokens` exclude cache reads and writes; the ledger's `inputTokens` is their sum,
   with `cache_read_input_tokens` and `cache_creation_input_tokens` split out, and thinking tokens inside output.
 - **Prices:** Haiku 5.5 $0.10 / $0.50 per MTok up to a 100K-token prompt and $0.50 / $2.50 for the whole call
