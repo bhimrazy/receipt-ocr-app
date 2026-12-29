@@ -79,7 +79,7 @@ It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
 - **Driver: node-postgres (`pg`) with `drizzle-orm/node-postgres`.** The same code runs against direct Postgres
   (Docker, RDS), PgBouncer, Supabase's Supavisor and Neon's pooler. pg-pool checks out one connection per query and
   never pipelines onto a busy one, which is what a transaction-mode pooler needs (postgres.js did pipeline, which
-  caused the [2026-11-09 Home incident](../reviews/2026-11-09-home-stuck-incident.md)). Drizzle sends unnamed
+  caused the [2026-11-09 Home incident](../archive/reviews/2026-11-09-home-stuck-incident.md)). Drizzle sends unnamed
   statements, so no prepared-statement setting is needed for poolers. Nothing in the app is provider-specific;
   migrations need DDL and use a session connection through `DIRECT_URL`.
 - **TLS: `DATABASE_SSL_CA` decides.** With the server's CA certificate (PEM) in `DATABASE_SSL_CA`, `tlsOptions` connects
@@ -206,5 +206,5 @@ database first.
 
 Generate its schema with the Better Auth CLI, copy the tables into
 [`auth-schema.ts`](../../packages/db/src/auth-schema.ts) in this repo's naming, add them to `schema`, then follow
-the migration steps above. The [passkeys and 2FA plan](../plans/2026-11-06-passkeys-2fa.md) is an example
+the migration steps above. The [passkeys and 2FA plan](../archive/plans/2026-11-06-passkeys-2fa.md) is an example
 (**planned**; take the next free migration numbers when it lands).

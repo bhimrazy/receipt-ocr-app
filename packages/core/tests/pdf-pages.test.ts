@@ -111,6 +111,21 @@ describe("countPdfPages", () => {
     expect(count(enc("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"))).toBe(0);
   });
 
+  it("ends each object stream without a direct /Length at its own endstream", () => {
+    const stream = (id: number) => {
+      const head = `${id} 0\n`;
+      const data = deflateSync(enc(`${head}${pageDict()} `));
+      return concat(
+        enc(
+          `${id + 100} 0 obj\n<< /Type /ObjStm /N 1 /First ${head.length} /Filter /FlateDecode /Length 50 0 R >>\nstream\n`,
+        ),
+        data,
+        enc("\nendstream\nendobj\n"),
+      );
+    };
+    expect(count(concat(enc("%PDF-1.5\n"), ...pageIds(12).map(stream)))).toBe(12);
+  });
+
   it("ignores an object stream that isn't zlib data (e.g. encrypted)", () => {
     const pdf = concat(
       plainPdf(2),
@@ -486,6 +501,31 @@ describe("countPdfPages on hostile input", { timeout: 60_000 }, () => {
       header: `1 0 obj << /Type /ObjStm /N 9999999 /First 9999999 >> stream\n${"1 0 ".repeat(MB10 / 4)}`,
     });
     expect(process.memoryUsage().heapUsed - heapBefore).toBeLessThan(200 * 1024 * 1024);
+  });
+
+  it("scans object streams in linear time, whatever their /Length, end or filter", () => {
+    const MB = 1024 * 1024;
+    const page = `3 0 obj ${pageDict()} endobj\n`;
+    const flate = "1 0 obj/Type/ObjStm/Filter/FlateDecode";
+    const repeated = (object: string, tail = "") =>
+      Buffer.from(`%PDF-1.5\n${object.repeat(MB / object.length)}${page}${tail}`, "latin1");
+    const spaces = " ".repeat(100_000);
+    const inputs: Record<string, [Uint8Array, ReturnType<typeof count>]> = {
+      noEndstream: [repeated("1 0 obj/Type/ObjStm stream\r"), 1],
+      sharedEndstream: [repeated(`${flate} stream\r`, "endstream"), 1],
+      overlapping: [repeated(`${flate} stream\r\x78\x9c\x03\x00`, "endstream"), "tooComplex"],
+      corruptEncrypted: [
+        repeated(`${flate}/Length 4 stream\r\x78\x9c\xff\xff endobj `, "/Encrypt"),
+        "tooComplex",
+      ],
+      wideFilter: [enc(`1 0 obj/Type/ObjStm/Filter${spaces}x stream\r`), "tooComplex"],
+      wideDecodeParms: [enc(`1 0 obj/Type/ObjStm/DecodeParms${spaces}x stream\r${page}`), 1],
+    };
+    for (const [name, [bytes, expected]] of Object.entries(inputs)) {
+      expect(count(bytes), name).toBe(expected);
+      // At most a tenth of the baseline's size, so this leaves room for a loaded runner.
+      expect(fastest(bytes), name).toBeLessThan(baselineMs);
+    }
   });
 
   it("stays fast on overlapping object-stream offsets", () => {

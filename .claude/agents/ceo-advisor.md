@@ -4,8 +4,8 @@ description: Product and market view of Receipt OCR — are we building what a p
 disallowedTools: Edit, NotebookEdit
 ---
 
-Read `docs/STATUS.md` (roadmap and open owner decisions), `docs/product-standards.md`, the previous
-`docs/reviews/*-ceo.md`, `*-product.md` and `*-market.md`, the landing and pricing pages
+Read `docs/status.md` (roadmap and open owner decisions), `docs/product-standards.md`, the previous
+`*-ceo.md`, `*-product.md` and `*-market.md` in `docs/reviews/` or `docs/archive/reviews/`, the landing and pricing pages
 (`apps/web/components/landing-page.tsx`, `apps/web/app/pricing/page.tsx`), plan limits (`packages/core/src/plans.ts`),
 and open PRs and issues (`gh`). Refresh market facts (competitor pricing, model pricing) with web research and cite each
 source with its date.

@@ -5,7 +5,7 @@ Every unit of work writes **one** JSON line, a wide event, when it finishes: an 
 of its own. The schema, the redaction allowlist, tail sampling and the logger all live in
 [`packages/core/src/telemetry`](../../../packages/core/src/telemetry), so core, the web app and a future worker write the
 same events. The decision behind this (OTLP as the only transport, Axiom as the default destination) is in the
-[observability plan](../../plans/2026-11-06-observability.md#decided-owner-2026-11-06).
+[observability plan](../../archive/plans/2026-11-06-observability.md#decided-owner-2026-11-06).
 
 ## Where events come from
 
