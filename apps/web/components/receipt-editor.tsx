@@ -236,7 +236,7 @@ export function ReceiptEditor({
   }
 
   return (
-    <Card id={EDITOR_ID} onKeyDown={cancelOnEscape}>
+    <Card className="md:scroll-mt-6" id={EDITOR_ID} onKeyDown={cancelOnEscape}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Pencil aria-hidden="true" className="size-5 text-primary" />

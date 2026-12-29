@@ -306,13 +306,7 @@ export function ReceiptActions({
   const moreTrigger = (
     <DropdownMenuTrigger
       render={
-        <Button
-          aria-label="More actions"
-          className="max-md:hidden"
-          ref={menuTriggerRef}
-          size="icon"
-          variant="outline"
-        />
+        <Button aria-label="More actions" ref={menuTriggerRef} size="icon" variant="outline" />
       }
     >
       <MoreHorizontal aria-hidden="true" />
@@ -321,9 +315,9 @@ export function ReceiptActions({
 
   if (!completed) {
     return (
-      <div className="flex gap-2">
+      <div className="flex gap-2 max-md:hidden">
         {canEdit ? (
-          <Button className="max-md:hidden" onClick={() => setConfirmOpen(true)} variant="outline">
+          <Button onClick={() => setConfirmOpen(true)} variant="outline">
             <Trash2 aria-hidden="true" />
             Delete
           </Button>
@@ -341,8 +335,8 @@ export function ReceiptActions({
   }
 
   return (
-    <div className="flex gap-2">
-      <ExportButton className="max-md:hidden" receipt={receipt} />
+    <div className="flex gap-2 max-md:hidden">
+      <ExportButton receipt={receipt} />
       {sheet}
       <DropdownMenu>
         {moreTrigger}
