@@ -113,7 +113,7 @@ clients); `connection_lost` / `connection_closed` mean the connection ended unde
 idle-in-transaction timeout); `db.pool_error` is an idle connection the server dropped. These hold inside
 transactions too. One is a blip; a stream of them means the
 pooler or database is unhealthy (check the provider's Postgres and pooler logs for the same minute). See the
-[2026-11-09 incident](reviews/2026-11-09-home-stuck-incident.md).
+[2026-11-09 incident](archive/reviews/2026-11-09-home-stuck-incident.md).
 
 `DbError` with `error.code = 57014` is the server's 10 s `statement_timeout` and `25P03` its 15 s
 `idle_in_transaction_session_timeout`, both role settings on `postgres`. How to check or undo them:

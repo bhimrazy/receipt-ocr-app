@@ -19,8 +19,10 @@ Tests: in each package and in `apps/web`, `tests/` mirrors `src/` (`apps/web` ha
 
 ## Status and Plans
 
-Start with `docs/STATUS.md`: what has shipped, what is in flight, open owner decisions and the roadmap. Dated plans
-are in `docs/plans/`, reviews in `docs/reviews/` and external research in `docs/research/`; write new ones there, not in local notes.
+Start with `docs/status.md`: what is in flight, launch blockers, open owner decisions and the roadmap. The index of all
+docs is [`docs/README.md`](docs/README.md). Guides in `docs/` are kept current; plans and reviews are dated records.
+Dated plans are in `docs/plans/`, reviews in `docs/reviews/` and external research in `docs/research/`; write new ones
+there, not in local notes. Finished ones are in `docs/archive/`, which isn't maintained.
 
 ## Design Source
 
@@ -51,11 +53,11 @@ The app implements the Claude Design handoff for `Receipt OCR.html`:
 
 - Find gaps proactively: review against a production-readiness checklist (security, privacy, reliability, infra,
   observability, product) and raise or plan missing pieces without waiting to be asked. Track them in
-  `docs/STATUS.md`.
+  `docs/status.md`.
 - Look at changes through several lenses: principal engineer (simplicity, reversibility), research engineer
   (accuracy, cost, measured not guessed), infrastructure (hosting limits, scaling, backups, incidents) and product
   (what paying users need next).
-- Keep the remote current: push work as it lands and keep `docs/STATUS.md` up to date so work can resume from any
+- Keep the remote current: push work as it lands and keep `docs/status.md` up to date so work can resume from any
   machine.
 
 ## Coding Rules

@@ -33,5 +33,5 @@ simple and portable.
 9. **Prove it in CI.** Behaviour that depends on Postgres goes in an `*.int.test.ts` that CI runs (`test:int` in the
    package, listed in `ci.yml`).
 
-Background: [Home incident](../../../docs/reviews/2026-11-09-home-stuck-incident.md),
-[database review](../../../docs/reviews/2026-11-09-database-review.md).
+Background: [Home incident](../../../docs/archive/reviews/2026-11-09-home-stuck-incident.md),
+[database review](../../../docs/archive/reviews/2026-11-09-database-review.md).

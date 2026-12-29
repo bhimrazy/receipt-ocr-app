@@ -195,9 +195,9 @@ replaces the chain with the offline fixture. `GEMINI_MODEL` no longer exists: th
 other choice is made in **Admin → Settings → OCR models**, which replaces the default once saved.
 
 Why Haiku first: the 31-receipt [benchmark](../../packages/bench/results/2026-11-07-real.md) and the
-[two-tier review](../reviews/2026-11-07-two-tier-ocr.md) found Haiku 5.5 (about $0.0006 a receipt) and Flash-Lite
+[two-tier review](../archive/reviews/2026-11-07-two-tier-ocr.md) found Haiku 5.5 (about $0.0006 a receipt) and Flash-Lite
 (about $0.0014) scoring the same as Sonnet 5.5 (about $0.011). Qwen on Groq is the last fallback, still a preview model
-(see [Groq](#groq)); the Groq data-retention precondition in [STATUS](../STATUS.md) applies.
+(see [Groq](#groq)); the Groq data-retention precondition in [STATUS](../status.md) applies.
 
 ## Anthropic (Claude)
 
@@ -387,7 +387,7 @@ Core reads keys and availability by looping over `OCR_PROVIDERS[].keyEnv`, so st
 with no key env var.
 
 **Planned:** OpenAI and a capabilities field per model (file types, so core can skip a step instead of failing it)
-([AI usage and models](../plans/2026-11-06-ai-usage-models.md)).
+([AI usage and models](../archive/plans/2026-11-06-ai-usage-models.md)).
 
 ### Change the extraction schema
 

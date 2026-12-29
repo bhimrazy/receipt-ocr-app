@@ -116,7 +116,7 @@ no reason to prefer it over SumoOCR tiny, which scores higher on receipts in the
 - Extraction is a server call through `packages/ai` to VLM providers (Anthropic, Google, Groq, OpenAI), returning a
   structured receipt (merchant, dates with Bikram Sambat handling, items, tax, service charge, discount, totals,
   review reasons). The chain is availability fallback (`packages/core/src/ocr.ts`).
-- Measured cost: Haiku 5.5 about $0.0006 a receipt, Flash-Lite about $0.0014 (`docs/reviews/2026-11-07-two-tier-ocr.md`).
+- Measured cost: Haiku 5.5 about $0.0006 a receipt, Flash-Lite about $0.0014 (`docs/archive/reviews/2026-11-07-two-tier-ocr.md`).
 - In the browser already: photo shrinking and re-encoding (`apps/web/lib/upload-prep.ts`), receipt edge detection,
   warp and auto-crop from `packages/vision` (pure TypeScript, no dependencies) used by `apps/web/lib/capture/*` and
   the crop editor, filters and a loupe.
@@ -125,11 +125,11 @@ no reason to prefer it over SumoOCR tiny, which scores higher on receipts in the
 - Quotas (`packages/core/src/plans.ts`): Free 50 a month and 20 a day per workspace, a 300 a day pool for all Free
   workspaces, plus the `OCR_DAILY_CAP` fuse. First 5 failed reads a day are free.
 - Public site: landing page, `/pricing`, `/use-cases/[slug]`, `llms.txt`. No try-it or free tool. The market review
-  (`docs/reviews/2026-11-06-market.md`, section 4) ranked a free no-signup `/receipt-to-excel` tool first for
+  (`docs/archive/reviews/2026-11-06-market.md`, section 4) ranked a free no-signup `/receipt-to-excel` tool first for
   distribution: "receipt to excel / csv" has medium competition and do-it-now intent.
 - Prior decisions that still hold: no OCR-first pipeline, tesseract.js not worth it as a gate, and the non-receipt
   rate should be measured from `bad-image` failures before building a gate
-  (`docs/reviews/2026-11-07-two-tier-ocr.md`, `docs/plans/2026-11-06-extraction-cost-accuracy.md`).
+  (`docs/archive/reviews/2026-11-07-two-tier-ocr.md`, `docs/archive/plans/2026-11-06-extraction-cost-accuracy.md`).
 - The product serves Nepal and multi-currency users. Devanagari receipts are part of the bench set. Both tiny models'
   Latin recognizers cannot read them (OCRia-nano-1's "world" recognizer claims more scripts, but it is licence-blocked).
 
@@ -234,6 +234,6 @@ Answer two questions with numbers before anyone builds on a tiny model:
 - https://web.dev/blog/webgpu-supported-major-browsers
 - https://huggingface.co/posts/Xenova/581079116072653
 - https://huggingface.co/spaces/HuggingFaceTB/SmolVLM-256M-Instruct-WebGPU
-- Repo: `docs/STATUS.md`, `docs/reviews/2026-11-07-two-tier-ocr.md`, `docs/reviews/2026-11-06-market.md`,
-  `docs/plans/2026-11-06-extraction-cost-accuracy.md`, `packages/ai/src/models.ts`, `packages/core/src/plans.ts`,
+- Repo: `docs/status.md`, `docs/archive/reviews/2026-11-07-two-tier-ocr.md`, `docs/archive/reviews/2026-11-06-market.md`,
+  `docs/archive/plans/2026-11-06-extraction-cost-accuracy.md`, `packages/ai/src/models.ts`, `packages/core/src/plans.ts`,
   `packages/vision/src/`, `apps/web/lib/capture/`, `apps/web/lib/csp.ts`, `apps/web/components/landing-page.tsx`.

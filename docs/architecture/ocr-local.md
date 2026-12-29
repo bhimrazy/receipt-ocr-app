@@ -3,7 +3,7 @@
 On-device OCR: a PP-OCR-family text detector and line recogniser, run in the browser with ONNX Runtime Web on one
 WebAssembly thread. It never calls our API or a server model. Today only the development harness at `/dev/ocr-local`
 uses it: it runs in development and on Vercel preview builds with `OCR_LOCAL_HARNESS=1`, and is a 404 in production. The public `/receipt-to-csv` page is its first user, behind the
-`RECEIPT_TO_CSV_PAGE` flag ([flow](flows/receipt-to-csv.md), [plan](../plans/2026-12-04-try-it-and-photo-check.md)).
+`RECEIPT_TO_CSV_PAGE` flag ([flow](flows/receipt-to-csv.md), [plan](../archive/plans/2026-12-04-try-it-and-photo-check.md)).
 The review sheet is its second: on touch devices it asks the same worker which way up each photo is
 ([upright check](#upright-check)).
 
