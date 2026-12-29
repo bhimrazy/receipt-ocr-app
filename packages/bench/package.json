@@ -9,7 +9,6 @@
     "encode": "bun encode.mjs",
     "quality": "bun quality.ts",
     "segment": "bun segment.ts",
-    "lighthouse": "bun lighthouse.ts",
     "typecheck": "bun check"
   },
   "dependencies": {
