@@ -2,14 +2,7 @@ import type { Metadata } from "next";
 import { CookieSettingsButton } from "@/components/consent/cookie-settings-button";
 import { LegalPage } from "@/components/legal-page";
 import { entriesFor, type StorageCategory, type StorageEntry } from "@/lib/consent/cookies";
-import {
-  ANALYTICS,
-  ANALYTICS_COOKIES,
-  COOKIE_SETTINGS,
-  NECESSARY,
-  VISIT_STATISTICS,
-  policyCopy,
-} from "@/lib/consent/copy";
+import { ANALYTICS, COOKIE_SETTINGS, NECESSARY, policyCopy } from "@/lib/consent/copy";
 import { consentFeatures, turnstileOn } from "@/lib/consent/env";
 import { LEGAL_UPDATED, formatLegalDate, pageMetadata } from "@/lib/seo";
 import { parsePostHog } from "@/lib/telemetry/posthog-config";
@@ -57,20 +50,12 @@ export default function CookiesPage() {
         {
           heading: ANALYTICS,
           body: [
-            ...(visitCounts
-              ? [{ label: VISIT_STATISTICS, text: policyCopy.visitStatistics(consentFeatures) }]
-              : []),
-            ...(googleAnalytics || postHog
-              ? [
-                  {
-                    label: ANALYTICS_COOKIES,
-                    text: policyCopy.analyticsCookies(consentFeatures),
-                  },
-                ]
+            ...(visitCounts || googleAnalytics
+              ? [policyCopy.collected(consentFeatures), policyCopy.choice(consentFeatures)]
               : []),
             ...(pageCounts
               ? [
-                  `Vercel Web Analytics also counts visits to public pages, under the same ${VISIT_STATISTICS} switch. It sets no cookies and tells visits apart with a hash of the request that it discards after 24 hours.`,
+                  `Vercel Web Analytics also counts visits to public pages, under the same switch. It sets no cookies and tells visits apart with a hash of the request that it discards after 24 hours.`,
                 ]
               : []),
             visitCounts || googleAnalytics
@@ -84,7 +69,7 @@ export default function CookiesPage() {
           body:
             visitCounts || googleAnalytics
               ? [
-                  `Use ${COOKIE_SETTINGS}, below, in the footer or in the account menu, to accept, decline or turn off all analytics on our public pages. Your choice is saved for 6 months. Turning analytics off deletes the analytics cookies.`,
+                  `Use ${COOKIE_SETTINGS}, below, in the footer or in the account menu, to change your choice at any time. We save it for 6 months, then ask again. Clearing your browser's cookies clears it too. Turning analytics off deletes its cookies.`,
                   `${policyCopy.signals}${productAnalytics ? " Inside the app, those signals turn off only the event for opening the app." : ""}`,
                 ]
               : ["There is nothing optional to turn on or off."],

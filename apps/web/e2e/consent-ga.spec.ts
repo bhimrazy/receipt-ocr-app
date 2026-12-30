@@ -43,7 +43,7 @@ test("Decline loads no GA, and the choice persists", async ({ page, context }) =
   );
 
   await card(page).getByRole("button", { name: "Decline" }).click();
-  await expect(card(page).getByText("Your choice is saved.")).toBeFocused();
+  await expect(card(page).getByText("Saved.")).toBeFocused();
 
   const consent = (await context.cookies()).find((c) => c.name === "consent");
   expect(decodeURIComponent(consent!.value)).toContain("analytics=0");
@@ -104,10 +104,10 @@ test("Cookie settings in the footer reopens the choice and withdrawing deletes G
 
   await page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
-  const toggle = dialog.getByRole("switch", { name: "Analytics cookies" });
+  const toggle = dialog.getByRole("switch", { name: "Analytics" });
   await expect(toggle).toBeChecked();
   await toggle.click();
-  await dialog.getByRole("button", { name: "Save choices" }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await expect
@@ -125,7 +125,7 @@ test("Cookie settings starts with analytics off and Escape closes it", async ({ 
   await page.goto("/");
   await card(page).getByRole("button", { name: "Cookie settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
-  await expect(dialog.getByRole("switch", { name: "Analytics cookies" })).not.toBeChecked();
+  await expect(dialog.getByRole("switch", { name: "Analytics" })).not.toBeChecked();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(card(page)).toBeVisible();
@@ -140,7 +140,7 @@ test("Global Privacy Control answers for the visitor: no card, GA stays off", as
   await page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
   await expect(dialog).toContainText("Your browser sends a Global Privacy Control signal");
-  await expect(dialog.getByRole("switch", { name: "Analytics cookies" })).toBeDisabled();
+  await expect(dialog.getByRole("switch", { name: "Analytics" })).toBeDisabled();
   await expect(card(page)).toHaveCount(0);
   expect(gtagLoads).toEqual([]);
 });

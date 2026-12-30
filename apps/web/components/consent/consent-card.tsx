@@ -2,10 +2,11 @@
 
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Card } from "@receipt-ocr/ui/components/card";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { useHoldBottom } from "@/lib/bottom-slot";
-import { COOKIE_SETTINGS, SAVED, cardCopy } from "@/lib/consent/copy";
-import { ACCEPT_ALL, declineChoice, type ConsentFeatures } from "@/lib/consent/state";
+import { COOKIE_POLICY, COOKIE_SETTINGS, SAVED, cardCopy } from "@/lib/consent/copy";
+import { ACCEPT_ALL, REJECT_ALL } from "@/lib/consent/state";
 import {
   CONFIRMATION_ID,
   dismissConfirmation,
@@ -21,13 +22,7 @@ const CONFIRMATION_MS = 5000;
  * Accept and Decline share one style and size, so declining is as easy. After a choice it is one
  * line that goes away by itself.
  */
-export function ConsentCard({
-  saved,
-  features,
-}: {
-  saved?: SavedChoice;
-  features: ConsentFeatures;
-}) {
+export function ConsentCard({ saved }: { saved?: SavedChoice }) {
   const shellRef = useRef<HTMLDivElement>(null);
   const messageRef = useRef<HTMLParagraphElement>(null);
   useHoldBottom("consent-card", true, shellRef);
@@ -63,7 +58,15 @@ export function ConsentCard({
           </p>
         ) : (
           <>
-            <p className="text-sm leading-6 text-pretty">{cardCopy.text}</p>
+            <p className="text-sm leading-6 text-pretty">
+              {cardCopy.text}{" "}
+              <Link
+                className="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                href="/cookies"
+              >
+                {COOKIE_POLICY}
+              </Link>
+            </p>
             <div className="mt-3 flex items-center gap-2">
               <Button
                 className="h-11 flex-1 px-2"
@@ -74,17 +77,18 @@ export function ConsentCard({
               </Button>
               <Button
                 className="h-11 flex-1 px-2"
-                onClick={() => saveConsent(declineChoice(features), SAVED)}
+                onClick={() => saveConsent(REJECT_ALL, SAVED)}
                 variant="secondary"
               >
                 {cardCopy.decline}
               </Button>
               <Button
+                aria-label={COOKIE_SETTINGS}
                 className="h-11 px-3"
                 onClick={(event) => openConsentSettingsFrom(event.currentTarget, { inCard: true })}
                 variant="ghost"
               >
-                {COOKIE_SETTINGS}
+                {cardCopy.settings}
               </Button>
             </div>
           </>

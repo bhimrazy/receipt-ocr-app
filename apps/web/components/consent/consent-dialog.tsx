@@ -15,20 +15,13 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import {
   ANALYTICS,
-  ANALYTICS_COOKIES,
+  COOKIE_POLICY,
   COOKIE_SETTINGS,
   NECESSARY,
   SAVED,
-  VISIT_STATISTICS,
   dialogCopy,
 } from "@/lib/consent/copy";
-import {
-  ACCEPT_ALL,
-  REJECT_ALL,
-  allowedTools,
-  type ConsentChoice,
-  type ConsentFeatures,
-} from "@/lib/consent/state";
+import { allowedTools, type ConsentFeatures } from "@/lib/consent/state";
 import {
   closeConsentSettings,
   consentReturnFocus,
@@ -50,7 +43,7 @@ export function ConsentDialog({ features }: { features: ConsentFeatures }) {
         // The middle scrolls, so the title and every answer stay in view on a short screen.
         className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden max-md:overflow-hidden sm:max-w-lg"
       >
-        {/* Remounted on each open so the switches start from the saved choice. */}
+        {/* Remounted on each open so the switch starts from the saved choice. */}
         {dialogOpen && (
           <ConsentForm blockedBy={blockedBy} titleRef={titleRef} features={features} />
         )}
@@ -70,16 +63,13 @@ function ConsentForm({
   titleRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const { record, signals } = useConsent();
+  const id = useId();
   const allowed = allowedTools(record, signals, features);
-  const [choice, setChoice] = useState<ConsentChoice>({
-    analytics: allowed.analytics,
-    marketing: false,
-    visitCounts: allowed.visitCounts,
-  });
   const cookies = features.googleAnalytics || features.postHog;
   const optional = cookies || features.visitCounts;
-  // The cookies only add to the visits counted.
-  const needsVisitCounts = features.postHog && !choice.visitCounts && !blockedBy;
+  const [analytics, setAnalytics] = useState(cookies ? allowed.analytics : allowed.visitCounts);
+  // The switch starts off, but visits are already counted without cookies.
+  const countingNow = cookies && allowed.visitCounts && !allowed.analytics;
 
   return (
     <>
@@ -109,129 +99,61 @@ function ConsentForm({
           </section>
 
           {optional && (
-            <section className="flex flex-col gap-4 p-4">
-              <div>
-                <h3 className="text-sm font-medium">{ANALYTICS}</h3>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                  {dialogCopy.analytics}
-                </p>
-              </div>
-              {features.visitCounts && (
-                <SwitchRow
-                  checked={choice.visitCounts}
-                  description={dialogCopy.visitStatistics}
+            <section className="p-4">
+              <Row
+                description={
+                  <span id={`${id}-description`}>
+                    {dialogCopy.analytics(features)}
+                    {countingNow && ` ${dialogCopy.countingNow}`}
+                  </span>
+                }
+                title={
+                  <h3 className="text-sm font-medium" id={`${id}-name`}>
+                    {ANALYTICS}
+                  </h3>
+                }
+              >
+                <Switch
+                  aria-describedby={`${id}-description`}
+                  aria-labelledby={`${id}-name`}
+                  checked={analytics}
                   disabled={Boolean(blockedBy)}
-                  name={VISIT_STATISTICS}
-                  onChange={(visitCounts) =>
-                    setChoice((c) => ({
-                      ...c,
-                      visitCounts,
-                      analytics: c.analytics && (visitCounts || !features.postHog),
-                    }))
-                  }
+                  onCheckedChange={setAnalytics}
                 />
-              )}
-              {cookies && (
-                <SwitchRow
-                  checked={choice.analytics}
-                  description={dialogCopy.analyticsCookies(features)}
-                  disabled={Boolean(blockedBy) || needsVisitCounts}
-                  hint={needsVisitCounts ? dialogCopy.needsVisitStatistics : undefined}
-                  name={ANALYTICS_COOKIES}
-                  onChange={(analytics) => setChoice((c) => ({ ...c, analytics }))}
-                />
-              )}
+              </Row>
             </section>
           )}
           {/* A Marketing category goes here once a marketing tool exists; none does today. */}
         </div>
-
-        <p className="text-sm text-muted-foreground">
-          <Link
-            className="rounded-sm text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            href="/cookies"
-            onClick={closeConsentSettings}
-          >
-            Read the cookie policy
-          </Link>{" "}
-          for details.
-        </p>
       </div>
 
-      <DialogFooter className="grid shrink-0 grid-cols-2">
+      <DialogFooter className="shrink-0 flex-row items-center justify-between sm:justify-between">
+        <Link
+          className="inline-flex min-h-11 items-center rounded-sm text-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          href="/cookies"
+          onClick={closeConsentSettings}
+        >
+          {COOKIE_POLICY}
+        </Link>
         {optional && !blockedBy ? (
-          <>
-            <Button
-              className="h-11"
-              onClick={() => saveConsent(REJECT_ALL, SAVED)}
-              variant="secondary"
-            >
-              {dialogCopy.rejectAll}
-            </Button>
-            <Button
-              className="h-11"
-              onClick={() => saveConsent(ACCEPT_ALL, SAVED)}
-              variant="secondary"
-            >
-              {dialogCopy.acceptAll}
-            </Button>
-            <Button
-              className="col-span-2 h-11"
-              onClick={() => saveConsent(choice, SAVED)}
-              variant="secondary"
-            >
-              {dialogCopy.save}
-            </Button>
-          </>
+          <Button
+            className="h-11 px-6"
+            onClick={() =>
+              saveConsent(
+                { analytics: analytics && cookies, marketing: false, visitCounts: analytics },
+                SAVED,
+              )
+            }
+          >
+            {dialogCopy.save}
+          </Button>
         ) : (
-          <Button className="col-span-2 h-11" onClick={closeConsentSettings} variant="secondary">
+          <Button className="h-11 px-6" onClick={closeConsentSettings} variant="secondary">
             {dialogCopy.close}
           </Button>
         )}
       </DialogFooter>
     </>
-  );
-}
-
-function SwitchRow({
-  name,
-  description,
-  hint,
-  checked,
-  disabled,
-  onChange,
-}: {
-  name: string;
-  description: string;
-  /** Why the switch can't be used right now. */
-  hint?: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <Row
-      description={
-        <span id={`${id}-description`}>
-          {description}
-          {hint && <span className="mt-1 block font-medium text-foreground">{hint}</span>}
-        </span>
-      }
-      title={
-        <h4 className="text-sm font-medium" id={`${id}-name`}>
-          {name}
-        </h4>
-      }
-    >
-      <Switch
-        aria-describedby={`${id}-description`}
-        aria-labelledby={`${id}-name`}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-      />
-    </Row>
   );
 }
 

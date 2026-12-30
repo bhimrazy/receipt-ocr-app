@@ -61,8 +61,8 @@ export function ConsentManager({
       <p aria-live="polite" className="sr-only">
         {asks ? cardCopy.announcement : saved && !saved.takesFocus ? saved.message : ""}
       </p>
-      {asks && <ConsentCard features={features} />}
-      {!asks && saved && publicPage && <ConsentCard features={features} saved={saved} />}
+      {asks && <ConsentCard />}
+      {!asks && saved && publicPage && <ConsentCard saved={saved} />}
       <ConsentDialog features={features} />
       {gaMeasurementId && (
         <GoogleAnalytics

@@ -17,10 +17,8 @@ test("a visitor who has answered isn't asked, and the footer opens cookie settin
   const settings = page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" });
   await settings.click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
-  // playwright.config.ts saves a "Reject all" for every test.
-  for (const name of ["Visit statistics", "Analytics cookies"]) {
-    await expect(dialog.getByRole("switch", { name })).not.toBeChecked();
-  }
+  // playwright.config.ts saves an answer with analytics off for every test.
+  await expect(dialog.getByRole("switch", { name: "Analytics" })).not.toBeChecked();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(settings).toBeFocused();

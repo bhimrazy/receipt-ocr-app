@@ -11,7 +11,6 @@ import {
   REJECT_ALL,
   allowedTools,
   consentDaysLeft,
-  declineChoice,
   makeRecord,
   needsAnswer,
   parseConsent,
@@ -75,14 +74,10 @@ describe("consent record", () => {
 });
 
 describe("what may run", () => {
-  it("counts visits before a choice, and keeps an ID only after an accept", () => {
+  it("counts visits before a choice, keeps an ID after an accept, and stops after a decline", () => {
     expect(allowedTools(null, none, live)).toEqual({ analytics: false, visitCounts: true });
     expect(allowedTools(makeRecord(ACCEPT_ALL, now), none, live)).toEqual({
       analytics: true,
-      visitCounts: true,
-    });
-    expect(allowedTools(makeRecord(declineChoice(live), now), none, live)).toEqual({
-      analytics: false,
       visitCounts: true,
     });
     expect(allowedTools(makeRecord(REJECT_ALL, now), none, live)).toEqual(off);
@@ -90,7 +85,7 @@ describe("what may run", () => {
 
   it("with Google Analytics, runs nothing until a choice, and Decline turns everything off", () => {
     expect(allowedTools(null, none, withGa)).toEqual(off);
-    expect(allowedTools(makeRecord(declineChoice(withGa), now), none, withGa)).toEqual(off);
+    expect(allowedTools(makeRecord(REJECT_ALL, now), none, withGa)).toEqual(off);
     expect(allowedTools(makeRecord(ACCEPT_ALL, now), none, withGa)).toEqual({
       analytics: true,
       visitCounts: true,
@@ -120,7 +115,7 @@ describe("what may run", () => {
     expect(needsAnswer(null, none, live)).toBe(true);
     expect(needsAnswer(null, none, withGa)).toBe(true);
     expect(needsAnswer(null, none, countsOnly)).toBe(false);
-    expect(needsAnswer(makeRecord(declineChoice(live), now), none, live)).toBe(false);
+    expect(needsAnswer(makeRecord(REJECT_ALL, now), none, live)).toBe(false);
   });
 });
 

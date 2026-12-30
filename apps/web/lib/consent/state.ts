@@ -8,7 +8,7 @@ export type ConsentRecord = {
   /** Analytics cookies (PostHog's returning-visitor ID, Google Analytics): opt-in. Null: ask. */
   analytics: boolean | null;
   marketing: boolean;
-  /** Visits counted without cookies (PostHog, Vercel Web Analytics): on unless the visitor objects. */
+  /** Visits counted without cookies (PostHog, Vercel Web Analytics): from the start, until the visitor declines. */
   visitCounts: boolean;
 };
 
@@ -80,12 +80,6 @@ export function makeRecord(choice: ConsentChoice, nowSeconds: number): ConsentRe
 
 export const ACCEPT_ALL: ConsentChoice = { analytics: true, marketing: false, visitCounts: true };
 export const REJECT_ALL: ConsentChoice = { analytics: false, marketing: false, visitCounts: false };
-const COUNTS_ONLY: ConsentChoice = { analytics: false, marketing: false, visitCounts: true };
-
-/** Decline in the card refuses what the card asked for. With GA, visit counts wait for it too. */
-export function declineChoice(features: ConsentFeatures): ConsentChoice {
-  return features.googleAnalytics ? REJECT_ALL : COUNTS_ONLY;
-}
 
 export function readSignals(nav: {
   globalPrivacyControl?: unknown;

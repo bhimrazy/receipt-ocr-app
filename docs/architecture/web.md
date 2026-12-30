@@ -220,8 +220,8 @@ sign-up and the legal pages). `/app` and `/admin` URLs and titles carry receipt 
 
 | Tool                 | When it runs                                           | Consent                                           |
 | -------------------- | ------------------------------------------------------ | ------------------------------------------------- |
-| Vercel Web Analytics | Vercel builds (`VERCEL=1`), allowlisted pages          | Visit statistics: opt-out                         |
-| PostHog              | `POSTHOG_KEY` set at build, allowlisted pages          | Visit statistics: opt-out, kept in memory         |
+| Vercel Web Analytics | Vercel builds (`VERCEL=1`), allowlisted pages          | Until a choice; off after Decline                 |
+| PostHog              | `POSTHOG_KEY` set at build, allowlisted pages          | Until a choice; off after Decline; kept in memory |
 | PostHog visitor ID   | The same                                               | Analytics cookies: opt-in                         |
 | Google Analytics 4   | `NEXT_PUBLIC_GA_MEASUREMENT_ID` set, allowlisted pages | Analytics cookies: opt-in; Consent Mode v2, basic |
 | Browser signals      | GPC and DNT turn all of it off, and nobody is asked    | Can't be overridden in the dialog                 |
@@ -252,16 +252,16 @@ flowchart TD
   [`lib/consent/store.ts`](../../apps/web/lib/consent/store.ts) is the browser store. `POST /api/consent` re-sets the
   cookie from the server because Safari caps script-written cookies at 7 days. `currentConsent()` reads the cookie
   each time and passes a change on to React, so a withdrawal in one window stops the others and clears `ph_*` there.
-- **Card and switches.** Accept allows both categories. Decline refuses the cookies and leaves Visit statistics on, as
-  the dialog and the policies say; Reject all in the dialog turns both off. The two switches are linked: without visit
-  statistics there are no analytics cookies. With GPC or DNT the dialog explains why and offers only Close. While the card is up,
+- **Card and switch.** Accept allows analytics and its cookie; Decline turns all of it off. The dialog has the same
+  choice as one Analytics switch and Save. Until someone answers, visits are counted without cookies, and the dialog and
+  policies say so. With GPC or DNT the dialog explains why and offers only Close. While the card is up,
   `--site-bottom-inset` pads the end of the page so the footer scrolls clear of it (`globals.css`). All the wording is in [`lib/consent/copy.ts`](../../apps/web/lib/consent/copy.ts), shared by the card, the dialog, `/cookies` and `/privacy`.
 - **PostHog.** Until someone accepts, the ID lives in memory and a reload counts as a new visitor. Accepting moves the
   same ID to PostHog's cookie (this host only) and browser storage, expiring with the consent. Withdrawing, a new GPC
   or DNT signal, or an expired consent deletes `ph_*` ([`visitor-id.ts`](../../apps/web/lib/consent/visitor-id.ts)) on
   the next page, `/app` included, and later counts get a new ID. What is sent:
   [observability](flows/observability.md#visitor-analytics-in-the-browser).
-- **GA.** With GA configured nothing runs before a choice, visit counts included, and Decline turns everything off.
+- **GA.** With GA configured nothing runs before a choice, visit counts included.
   [`lib/consent/gtag.ts`](../../apps/web/lib/consent/gtag.ts) queues `consent default` (all four signals
   denied) before `config`, then grants only `analytics_storage`. `send_page_view` is off and page views carry
   `origin + pathname`. gtag.js can't be unloaded, so `ga-disable-<id>` is set during render whenever the page leaves

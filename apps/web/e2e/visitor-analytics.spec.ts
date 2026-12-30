@@ -345,23 +345,17 @@ test.describe("when the visitor objects", () => {
     });
   }
 
-  test("turning visit counts off stops them at once and after a reload", async ({ page }) => {
+  test("saving with analytics off stops the counts at once and after a reload", async ({
+    page,
+  }) => {
     const { requests, started, paths } = await collect(page);
     await page.goto("/pricing");
     await started();
     const dialog = await openSettings(page);
-    const counts = dialog.getByRole("switch", { name: "Visit statistics" });
-    const cookie = dialog.getByRole("switch", { name: "Analytics cookies" });
-    await expect(counts).toBeChecked();
-    await expect(cookie).not.toBeChecked();
-    await cookie.click();
-    await counts.click();
-    // The cookie is no use without the counts.
-    await expect(cookie).not.toBeChecked();
-    await expect(cookie).toBeDisabled();
-    await expect(dialog).toContainText("Turn on visit statistics to use this.");
+    await expect(dialog.getByRole("switch", { name: "Analytics" })).not.toBeChecked();
+    await expect(dialog).toContainText("Until you choose, we count visits without cookies.");
     const before = requests.length;
-    await dialog.getByRole("button", { name: "Save choices" }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
 
     await page.getByRole("contentinfo").getByRole("link", { name: "Terms" }).click();
@@ -382,6 +376,13 @@ async function openSettings(page: Page) {
   return page.getByRole("dialog", { name: "Cookie settings" });
 }
 
+async function turnOff(dialog: Locator) {
+  const toggle = dialog.getByRole("switch", { name: "Analytics" });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+}
+
 test.describe("analytics cookies", () => {
   test("Accept keeps this visit's ID for later visits, no longer than the consent", async ({
     page,
@@ -391,7 +392,7 @@ test.describe("analytics cookies", () => {
     await started();
     expect(await kept(page)).toEqual(nothingKept);
     await card(page).getByRole("button", { name: "Accept" }).click();
-    await expect(card(page)).toContainText("Your choice is saved.");
+    await expect(card(page)).toContainText("Saved.");
     await expect.poll(() => visitorCookie(page)).toBeDefined();
     // The confirmation leaves by itself.
     await expect(card(page)).toHaveCount(0, { timeout: 8000 });
@@ -442,38 +443,38 @@ test.describe("analytics cookies", () => {
     expect(second!.properties.distinct_id).not.toBe(first!.properties.distinct_id);
   });
 
-  test("Decline keeps counting and saves no ID", async ({ page }) => {
-    const { started, paths } = await collect(page);
+  test("Decline stops the counts and saves no ID", async ({ page }) => {
+    const { requests, started, paths } = await collect(page);
     await page.goto("/");
     await started();
     await card(page).getByRole("button", { name: "Decline" }).click();
-    await expect(card(page)).toContainText("Your choice is saved.");
+    await expect(card(page)).toContainText("Saved.");
+    const before = requests.length;
     await page.goto("/pricing");
-    await expect.poll(paths).toEqual(["/", "/pricing"]);
     await settle(page);
+    await settle(page);
+    expect(requests).toHaveLength(before);
+    expect(paths()).toEqual(["/"]);
     await expect(card(page)).toHaveCount(0);
     expect(await kept(page)).toEqual(nothingKept);
   });
 
-  test("withdrawing on a public page deletes it, and the next events carry a new ID", async ({
-    page,
-  }) => {
-    const { named, started, paths } = await collect(page);
+  test("withdrawing on a public page deletes it and stops the counts", async ({ page }) => {
+    const { requests, started, paths } = await collect(page);
     await page.goto("/");
     await started();
     await card(page).getByRole("button", { name: "Accept" }).click();
     await expect.poll(() => visitorCookie(page)).toBeDefined();
 
-    const dialog = await openSettings(page);
-    await dialog.getByRole("switch", { name: "Analytics cookies" }).click();
-    await dialog.getByRole("button", { name: "Save choices" }).click();
+    await turnOff(await openSettings(page));
     await expect.poll(() => kept(page)).toEqual(nothingKept);
+    const before = requests.length;
     await page.getByRole("contentinfo").getByRole("link", { name: "Pricing" }).click();
-    await expect.poll(paths).toEqual(["/", "/pricing"]);
+    await expect(page).toHaveURL("/pricing");
     await settle(page);
+    expect(requests).toHaveLength(before);
+    expect(paths()).toEqual(["/"]);
     expect(await kept(page)).toEqual(nothingKept);
-    const [before, after] = named("$pageview");
-    expect(after!.properties.distinct_id).not.toBe(before!.properties.distinct_id);
   });
 
   test.describe("in two windows", () => {
@@ -496,10 +497,9 @@ test.describe("analytics cookies", () => {
         .getByRole("link", { name: "Terms" })
         .evaluate((link: HTMLElement) => link.click());
 
-    test("Reject all in one stops the other and brings nothing back", async ({ page }) => {
+    test("turning it off in one stops the other and brings nothing back", async ({ page }) => {
       const { second, sent } = await twoWindows(page);
-      const dialog = await openSettings(page);
-      await dialog.getByRole("button", { name: "Reject all" }).click();
+      await turnOff(await openSettings(page));
       await expect.poll(() => kept(page)).toEqual(nothingKept);
 
       const before = sent.length;
@@ -511,27 +511,9 @@ test.describe("analytics cookies", () => {
       expect(await kept(second)).toEqual(nothingKept);
       expect(await kept(page)).toEqual(nothingKept);
     });
-
-    test("turning off the cookie in one gives the other a new ID", async ({ page }) => {
-      const { second, sent, named } = await twoWindows(page);
-      const withdrawn = named("$pageview")[0]!.properties.distinct_id;
-      const dialog = await openSettings(page);
-      await dialog.getByRole("switch", { name: "Analytics cookies" }).click();
-      await dialog.getByRole("button", { name: "Save choices" }).click();
-      await expect.poll(() => kept(page)).toEqual(nothingKept);
-
-      const before = sent.length;
-      await goElsewhere(second);
-      await expect.poll(() => named("$pageview").length).toBe(2);
-      await settle(second);
-      for (const event of sent.slice(before)) {
-        expect(event.properties.distinct_id).not.toBe(withdrawn);
-      }
-      expect(await kept(second)).toEqual(nothingKept);
-    });
   });
 
-  test("Reject all from inside the app deletes it and stops the counts", async ({ page }) => {
+  test("turning it off from inside the app deletes it and stops the counts", async ({ page }) => {
     const { requests, started } = await collect(page);
     await page.goto("/");
     await started();
@@ -544,10 +526,7 @@ test.describe("analytics cookies", () => {
 
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("menuitem", { name: "Cookie settings" }).click();
-    await page
-      .getByRole("dialog", { name: "Cookie settings" })
-      .getByRole("button", { name: "Reject all" })
-      .click();
+    await turnOff(page.getByRole("dialog", { name: "Cookie settings" }));
     await expect.poll(() => kept(page)).toEqual(nothingKept);
     await expect(card(page)).toHaveCount(0);
     const before = requests.length;
@@ -677,34 +656,30 @@ test.describe("the consent card", () => {
       expect(Math.round((await settings.boundingBox())!.height)).toBe(44);
       await settings.click();
       const dialog = page.getByRole("dialog", { name: "Cookie settings" });
-      const answers = ["Reject all", "Accept all", "Save choices"].map((name) =>
-        dialog.getByRole("button", { name }),
-      );
+      const answers = [
+        dialog.getByRole("button", { name: "Save", exact: true }),
+        dialog.getByRole("link", { name: "Cookie policy" }),
+      ];
       const size = `${width}x${height}`;
       for (const answer of answers) await expect(answer, size).toBeInViewport({ ratio: 1 });
       // It opens at its top, with focus on the title.
       await expect(dialog.getByRole("heading", { name: "Cookie settings" })).toBeFocused();
-      await expect(dialog.getByText("Choose which cookies and analytics")).toBeInViewport({
+      await expect(dialog.getByText("Necessary cookies are always on")).toBeInViewport({
         ratio: 1,
       });
-      const [reject, accept, save] = await Promise.all(answers.map((a) => a.boundingBox()));
-      expect(accept!.y).toBe(reject!.y);
-      expect(Math.round(accept!.width)).toBe(Math.round(reject!.width));
-      expect(save!.width).toBeGreaterThan(accept!.width * 2);
 
-      // The middle scrolls to its end behind them.
-      const policy = dialog.getByRole("link", { name: "Read the cookie policy" });
-      await policy.scrollIntoViewIfNeeded();
-      await expect(policy, size).toBeInViewport({ ratio: 1 });
-      for (const answer of answers) await expect(answer, size).toBeInViewport({ ratio: 1 });
+      // The middle scrolls to its end between them.
+      const toggle = dialog.getByRole("switch", { name: "Analytics" });
+      await toggle.scrollIntoViewIfNeeded();
+      await expect(toggle, size).toBeInViewport({ ratio: 1 });
 
       // Leaving without a choice goes back to the card; a choice leaves on its confirmation.
       await page.keyboard.press("Escape");
       await expect(settings).toBeFocused();
       await settings.click();
-      await answers[2]!.click();
+      await answers[0]!.click();
       const saved = page
-        .getByText("Your choice is saved. You can change it any time in Cookie settings.")
+        .getByText("Saved. You can change this in Cookie settings.")
         .and(page.locator("p[id]"));
       await expect(saved).toBeFocused();
     }
