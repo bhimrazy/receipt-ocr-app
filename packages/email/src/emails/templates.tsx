@@ -51,10 +51,10 @@ const verification: EmailDefinition = {
   slots: ["url", "urlLabel", "expiry"],
   render(v, shared) {
     const heading = "Confirm your new email address";
-    const body = `Someone with a ${BRAND} account asked to move it to this address. Confirm below to sign in with this address from now on.`;
+    const body = `Someone with a ${BRAND} account asked to change its email to this address. If that was you, confirm below. If you're asked to sign in, use your current address, not this one.`;
     const expiry = `This link expires in ${v.expiry}.`;
     const note =
-      "Didn't ask for this? Don't open the link. Ignore this email and nothing changes: no account uses this address.";
+      "Didn't ask for this? Ignore this email. Nothing changes unless someone signs in to that account and confirms.";
     const reason = `You're receiving this because this address was entered as the new email of a ${BRAND} account.`;
     return {
       html: (
@@ -415,7 +415,7 @@ const emailChange: EmailDefinition = {
     const help = contact(shared);
     const reason = `You're receiving this because this is the sign-in address of a ${BRAND} account.`;
     const tail =
-      "Approve it below, then open the link we send to the new address. You'll keep signing in with this address until both steps are done.";
+      "Approve it below, then open the link we send to the new address. If you're asked to sign in, use this address. It stays your sign-in address until both steps are done.";
     return {
       html: (
         <Layout
