@@ -28,11 +28,13 @@ const {
   CONTACT_REPLY_LIMITS,
   PASSWORD_CHANGES_PER_WINDOW,
   PASSWORD_CHOICES_PER_WINDOW,
+  REQUESTED_EMAILS_PER_HOUR,
   SIGN_IN_ATTEMPTS_PER_WINDOW,
   allowAuthEmail,
   allowContactReply,
   allowPasswordChange,
   allowPasswordChoice,
+  allowRequestedEmail,
   allowSignInAttempt,
   clearSignInAttempts,
 } = await import("@/lib/email-limits");
@@ -47,7 +49,7 @@ describe("allowAuthEmail", () => {
   it(`allows ${AUTH_EMAILS_PER_HOUR} emails an hour per address, then refuses`, async () => {
     const results = [];
     for (let i = 0; i <= AUTH_EMAILS_PER_HOUR; i++) {
-      results.push(await allowAuthEmail("password-reset", "a@example.com"));
+      results.push(await allowAuthEmail("change-email", "a@example.com"));
     }
     expect(results).toEqual([...Array(AUTH_EMAILS_PER_HOUR).fill(true), false]);
     expect(hitRateLimit.mock.calls[0][1]).toBe(60 * 60 * 1000);
@@ -55,26 +57,62 @@ describe("allowAuthEmail", () => {
 
   it("treats case and padding as the same address, and counts kinds separately", async () => {
     for (let i = 0; i < AUTH_EMAILS_PER_HOUR; i++) {
-      await allowAuthEmail("verification", ` User@Example.com`);
+      await allowAuthEmail("change-email", ` User@Example.com`);
     }
-    expect(await allowAuthEmail("verification", "user@example.com")).toBe(false);
-    expect(await allowAuthEmail("password-reset", "user@example.com")).toBe(true);
+    expect(await allowAuthEmail("change-email", "user@example.com")).toBe(false);
+    expect(await allowAuthEmail("delete-account", "user@example.com")).toBe(true);
   });
 
   it("keys on a hash, never the address itself", async () => {
-    await allowAuthEmail("password-reset", "secret@example.com");
+    await allowAuthEmail("change-email", "secret@example.com");
     const key = hitRateLimit.mock.calls[0][0];
     expect(key).not.toContain("secret");
-    expect(key).toMatch(/^email:password-reset:[0-9a-f]{64}$/);
+    expect(key).toMatch(/^email:change-email:[0-9a-f]{64}$/);
   });
 
   it("lets the email through and logs when the limiter fails", async () => {
     runPromise.mockRejectedValueOnce(new Error("db down for a@example.com"));
-    expect(await allowAuthEmail("verification", "a@example.com")).toBe(true);
+    expect(await allowAuthEmail("account-exists", "a@example.com")).toBe(true);
     expect(logger.error).toHaveBeenCalledWith(
-      expect.objectContaining({ event: "auth.email_rate_limit_failed", kind: "verification" }),
+      expect.objectContaining({ event: "auth.email_rate_limit_failed", kind: "account-exists" }),
     );
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain("example.com");
+  });
+});
+
+describe("allowRequestedEmail", () => {
+  const ask = async (ip: string | null, times: number, kind = "password-reset" as const) => {
+    let allowed = 0;
+    for (let i = 0; i < times; i++) {
+      if (await allowRequestedEmail(kind, "a@example.com", ip)) allowed++;
+    }
+    return allowed;
+  };
+
+  it(`allows ${AUTH_EMAILS_PER_HOUR} an hour per address and client IP, whatever another IP asked for`, async () => {
+    expect(await ask("1.1.1.1", 20)).toBe(AUTH_EMAILS_PER_HOUR);
+    expect(await ask("2.2.2.2", 20)).toBe(AUTH_EMAILS_PER_HOUR);
+    expect(await allowRequestedEmail("password-reset", "b@example.com", "1.1.1.1")).toBe(true);
+    expect(await allowRequestedEmail("verification", "a@example.com", "1.1.1.1")).toBe(true);
+  });
+
+  it(`allows one address ${REQUESTED_EMAILS_PER_HOUR} an hour from any number of IPs`, async () => {
+    let allowed = 0;
+    for (let i = 0; i < 20; i++) allowed += await ask(`3.3.3.${i}`, 2);
+    expect(allowed).toBe(REQUESTED_EMAILS_PER_HOUR);
+  });
+
+  it("counts callers without a client IP together", async () => {
+    expect(await ask(null, 5)).toBe(AUTH_EMAILS_PER_HOUR);
+  });
+
+  it("stores neither the address nor the IP", async () => {
+    await allowRequestedEmail("verification", "secret@example.com", "9.8.7.6");
+    const keys = hitRateLimit.mock.calls.map(([key]) => key);
+    expect(keys).toEqual([
+      expect.stringMatching(/^email:verification:[0-9a-f]{64}:[0-9a-f]{64}$/),
+      expect.stringMatching(/^email:verification:[0-9a-f]{64}$/),
+    ]);
   });
 });
 

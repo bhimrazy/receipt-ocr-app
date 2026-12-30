@@ -128,6 +128,17 @@ export function ownReturnPage(ctx: GenericEndpointContext) {
   return { context: { [where]: { ...input, callbackURL } } };
 }
 
+const RESET_PAGE = "/reset-password";
+
+/**
+ * In `hooks.before` for asking for a reset link and for opening one: it always returns to our
+ * page, whatever the request or the link names.
+ */
+export const ownResetPage = (ctx: GenericEndpointContext) =>
+  ctx.path === "/request-password-reset"
+    ? { context: { body: { ...ctx.body, redirectTo: RESET_PAGE } } }
+    : { context: { query: { ...ctx.query, callbackURL: RESET_PAGE } } };
+
 /** Whether /verify-email went through: not on to /confirm-email, and not back with an error. */
 function linkConfirmed(returned: unknown): boolean {
   if (!isAPIError(returned)) return true;

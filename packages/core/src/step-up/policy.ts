@@ -44,7 +44,7 @@ const isSecondFactor = (method: string | null | undefined): method is SecondFact
   (SECOND_FACTORS as readonly string[]).includes(method ?? "");
 
 /** Session `auth_method` values that already proved a second factor at sign-in. */
-const STRONG_SIGN_INS = new Set(["mfa", "passkey"]);
+export const STRONG_SIGN_INS = ["mfa", "passkey"] as const;
 
 export interface StepUpSubject {
   isAdmin: boolean;
@@ -103,8 +103,6 @@ export function adminAccess(input: {
 }): AdminAccess {
   if (!input.enforce) return "ok";
   if (!input.subject.twoFactorEnabled && input.subject.passkeys === 0) return "enrol";
-  if (STRONG_SIGN_INS.has(input.authMethod ?? "") || isSecondFactor(input.stepUpMethod)) {
-    return "ok";
-  }
-  return "verify";
+  const strongSignIn = (STRONG_SIGN_INS as readonly string[]).includes(input.authMethod ?? "");
+  return strongSignIn || isSecondFactor(input.stepUpMethod) ? "ok" : "verify";
 }

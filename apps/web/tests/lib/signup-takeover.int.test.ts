@@ -2,7 +2,7 @@
  * A first email confirmation hands the account to the inbox owner, through the HTTP handler against
  * real Postgres, with confirmation required as in production. Skipped unless INTEGRATION=1.
  */
-import { account, createDb, eq, session, sql, user } from "@receipt-ocr/db";
+import { account, createDb, eq, rateLimit, session, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -497,6 +497,26 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     expect(mails[0]!.text).not.toMatch(/\/sign-in\?/);
     expect(await signInStatus(email, ownerPassword)).toBe(200);
     expect(await signInStatus(email, strangerPassword)).toBe(401);
+  });
+
+  it("a repeat sign-up counts its confirmation link for the client that asked", async () => {
+    const email = `${tag}-repeat@example.com`;
+    const links = async (from: string, times: number) => {
+      const before = sent.filter((m) => m.to === email).length;
+      for (let i = 0; i < times; i++) {
+        // Better Auth's own per-minute sign-up limit for the IP would answer first.
+        await db.delete(rateLimit).where(eq(rateLimit.key, `${from}|/sign-up/email`));
+        const res = await post(
+          "/sign-up/email",
+          { email, password: strangerPassword, name: "X" },
+          { headers: { "x-forwarded-for": from } },
+        );
+        expect(res.status).toBe(200);
+      }
+      return sent.filter((m) => m.to === email).length - before;
+    };
+    expect(await links(nextIp(), 5)).toBe(3);
+    expect(await links(nextIp(), 1)).toBe(1);
   });
 
   it("a used link changes nothing, and only one of two saves at once wins", async () => {

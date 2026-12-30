@@ -2,6 +2,7 @@ import "server-only";
 import {
   adoptPasskeySession,
   findPasskey,
+  forgetFactorProofs,
   forgetTrustedDevices,
   loadTotpSecret,
   replacePreviousSession,
@@ -234,6 +235,36 @@ export function hideSessionTokens(ctx: AfterContext & { request?: Request }) {
   const returned = ctx.context.returned as { sessions?: unknown } | undefined;
   if (!returned || isAPIError(returned) || !Array.isArray(returned.sessions)) return;
   for (const listed of returned.sessions as Record<string, unknown>[]) delete listed.token;
+}
+
+/** Calls that remove a factor, or replace the backup codes. */
+export const FACTOR_REMOVED = new Set([
+  "/two-factor/disable",
+  "/two-factor/generate-backup-codes",
+  "/passkey/delete-passkey",
+]);
+
+/**
+ * In `hooks.after`: what the user's other sessions proved with a factor stops counting once a
+ * factor is gone. The removal has already happened, so a failure is logged.
+ */
+export async function forgetFactorProofsAfter(ctx: AfterContext) {
+  if (!FACTOR_REMOVED.has(ctx.path) || isAPIError(ctx.context.returned)) return;
+  // Turning two-step sign-in off replaces the caller's session. The new one keeps how it signed in,
+  // not its step-up.
+  const current = ctx.context.newSession ?? ctx.context.session;
+  if (!current) return;
+  const userId = current.user.id;
+  try {
+    await runtime.runPromise(forgetFactorProofs(userId, current.session.id));
+  } catch (error) {
+    logger.error({
+      event: "auth.factor_proofs_forget_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
+  }
 }
 
 const AFTER_PATHS = new Set([

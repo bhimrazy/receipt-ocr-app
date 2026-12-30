@@ -58,8 +58,10 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    | `health.not_ready`                    | A readiness check failed (logged once per fresh check); `checks` says which                                |
    | `db.timeouts_missing`                 | The app's database role has no server-side timeout; `checks` says which ([fix][role-settings])             |
    | `email.send_failed`                   | Resend rejected or could not be reached; `error.kind` is Resend's error name                               |
-   | `auth.email_rate_limited`             | An address hit 3 emails of one `kind` (reset, verification, deletion...) an hour                           |
-   | `auth.sign_in_locked`                 | An address reached 10 failed sign-ins in 15 minutes; sign-in answers 429 until the window ends             |
+   | `auth.email_rate_limited`             | An address hit its hourly cap for one `kind`: 3, or for reset and verification 3 per IP and 10 in all      |
+   | `auth.sign_in_locked`                 | An address reached 10 failed sign-ins in 15 minutes; 429 until the window ends or the password is reset    |
+   | `auth.factor_proofs_forget_failed`    | A factor was removed but the user's other sessions still count as verified ([fix][credential-cleanup])     |
+   | `auth.emailed_links_forget_failed`    | An email changed but links to the old address still work, up to 1 hour ([fix][credential-cleanup])         |
    | `user.delete_requested`               | A deletion link was emailed; `user.deleted` follows only if the link was used                              |
    | `auth.step_up_required`               | A delete or email change was refused until the user signs in again (`action`)                              |
    | `auth.notice_sent`, `delivered:false` | A "password changed" notice did not go out; the change itself went through                                 |
@@ -73,6 +75,7 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    one event per issue, per server process, every 6 hours; count them in the logs).
 
    [role-settings]: production-environment.md#database-role-settings
+   [credential-cleanup]: #a-clean-up-after-a-credential-change-failed
 
 ## Incidents
 
@@ -313,6 +316,21 @@ A manual **Vercel Production Deployment** run is red at `gate`, with "Production
 1. **Admin, Users**, open the user: revoke their sessions, ban if needed.
 2. Check **Admin, Audit log** for admin actions in the same period.
 3. Tell the user to reset their password once the account is safe.
+
+### A clean-up after a credential change failed
+
+Symptoms: `auth.factor_proofs_forget_failed` or `auth.emailed_links_forget_failed`, with the `user_id`. The user's own
+change went through; only the clean-up after it didn't, usually because the database was briefly unavailable. It isn't
+retried.
+
+1. **Admin, Users**, the user, **Sign out everywhere**. Their sessions go, with what those had proved and any unused
+   emailed code.
+2. For `auth.emailed_links_forget_failed`, also delete the links sent to the old address, or leave them to expire
+   within the hour:
+
+   ```sql
+   delete from verification where value = '<user_id>' and identifier not like 'trust-device:%';
+   ```
 
 ### Original photos: look one up, or delete them now
 
