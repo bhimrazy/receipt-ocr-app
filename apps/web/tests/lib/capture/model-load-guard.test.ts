@@ -171,20 +171,61 @@ describe("beginModelLoad", () => {
     expect(holders).toHaveLength(0);
   });
 
-  it("tries again with a new model or runtime, and after the retry period", async () => {
+  it("tries again with a new model or runtime", async () => {
     await crashMidLoad();
     openPage();
     const before = modelVersion();
     runtime.file = "ort.bbbb.wasm";
     expect(modelVersion()).not.toBe(before);
     expect(modelLoadRefusal()).toBeNull();
-    runtime.file = "ort.aaaa.wasm";
-    const now = Date.now();
-    const clock = vi.spyOn(Date, "now");
-    clock.mockReturnValue(now + RETRY_AFTER_MS - 60_000);
-    expect(modelLoadRefusal()).toBe("crashed");
-    clock.mockReturnValue(now + RETRY_AFTER_MS + 60_000);
     await expect(beginModelLoad().granted).resolves.toBeNull();
+  });
+
+  describe("after the waiting time", () => {
+    const { first, again } = RETRY_AFTER_MS;
+    let start: number;
+    let clock: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      start = Date.now();
+      clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    });
+    const at = (ms: number) => clock.mockReturnValue(start + ms);
+
+    it("tries again a day after one crash, but a month after two in a row", async () => {
+      await crashMidLoad();
+      at(first - 1);
+      expect(modelLoadRefusal()).toBe("crashed");
+      at(first);
+      expect(modelLoadRefusal()).toBeNull();
+      await crashMidLoad();
+      at(first * 3);
+      expect(modelLoadRefusal()).toBe("crashed");
+      at(first + again);
+      expect(modelLoadRefusal()).toBeNull();
+    });
+
+    it("remembers the first crash when the retry is left halfway, and forgets it once one ends", async () => {
+      await crashMidLoad();
+      at(first);
+      const leaving = openPage();
+      await beginModelLoad().granted;
+      leaving.leave();
+      leaving.die();
+      // The next page may try again at once, and a crash there is the second in a row.
+      await crashMidLoad();
+      at(first * 3);
+      expect(modelLoadRefusal()).toBe("crashed");
+
+      at(first + again);
+      openPage();
+      const load = beginModelLoad();
+      await load.granted;
+      load.end();
+      await settle();
+      await crashMidLoad();
+      at(first + again + first);
+      expect(modelLoadRefusal()).toBeNull();
+    });
   });
 
   it("ignores a marker it cannot read", async () => {

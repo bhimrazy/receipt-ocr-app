@@ -314,6 +314,44 @@ A manual **Vercel Production Deployment** run is red at `gate`, with "Production
 2. Check **Admin, Audit log** for admin actions in the same period.
 3. Tell the user to reset their password once the account is safe.
 
+### Original photos: look one up, or delete them now
+
+The full photos behind cropped receipts, kept while **Admin, Settings, Original photos** is on
+([how it works](architecture/flows/upload-and-extraction.md#original-photos)). They are customer content: open one only
+to look into a crop someone asked about, or for the bench.
+
+**Look one up.** The app has no page for them. With the receipt's id (from its address, or from
+`"event":"receipt.original"` in the logs), in the SQL editor:
+
+```sql
+select object_key, width, height, corners, rotation, filter, crop_source, seen, created_at
+from receipt_originals where receipt_id = '<receipt id>';
+```
+
+Then open that key in the bucket (R2, the bucket, search `originals/<receipt id>`). No row means none was kept, or it
+has been deleted.
+
+**Delete them now** (an incident, or before a rollback). This is permanent, and on production it needs the owner's go.
+
+1. Set **Admin, Settings, Original photos** to **Off** and wait 2 minutes: every server has the new value after 30
+   seconds, and photos on their way in finish. Skip this to delete only some.
+2. Delete the rows and queue their files, in one statement. For one receipt or one period, add a `where` to the
+   `delete` (`where receipt_id = '<receipt id>'`, `where created_at >= '<date>'`):
+
+   ```sql
+   with gone as (
+     delete from receipt_originals returning object_key
+   ), numbered as (
+     select object_key, (row_number() over () - 1) / 1000 as part from gone
+   )
+   insert into jobs (kind, payload, priority, max_attempts)
+   select 'storage.delete', jsonb_build_object('keys', jsonb_agg(object_key)), 9, 8
+   from numbered group by part;
+   ```
+
+3. The next queue drain deletes the files. Check that **Admin, Jobs** shows the `storage.delete` jobs as succeeded.
+4. To delete everything, also empty `originals/` in the bucket: a file whose upload was cut off has no row.
+
 ### Disable the service worker
 
 Use this when the service worker itself is the problem: pages stuck on the offline page, a broken share target, or
@@ -351,7 +389,7 @@ To turn the worker back on, restore `public/sw.js` from git, bump `VERSION` in i
 
 Use this when the on-device model that finds the receipt in the camera misbehaves: outlines in the wrong place, or
 phones that heat up, stall or crash with the camera open. Uploads are not affected. A device whose browser crashes while
-the model loads turns it off for itself for 30 days (`crop.fallback: crashed`); use the switch when that is not enough.
+the model loads turns it off for itself for a day, or for 30 days after a second crash (`crop.fallback: crashed`); use the switch when that is not enough.
 
 1. In Vercel, set `NEXT_PUBLIC_CORNER_MODEL=off` for Production.
 2. Redeploy. The value is baked in at build time, so it does nothing until then.
@@ -548,6 +586,16 @@ postgres:17-alpine`.
 - **Rolling back past the `$scrypt$` password hashes** (`apps/web/lib/password.ts`) locks out password sign-in for
   every user who has signed in with a password since that release (500 instead of 401; social sign-in still works, and a password
   reset fixes one user). Prefer a fix forward; if you must roll back, expect those users to need a reset.
+- **Rolling back past original photos** (migration `0016`), if any were kept (`select count(*) from receipt_originals`).
+  The old code doesn't know the table, so deleting a receipt that has a row fails, and so does deleting its workspace or
+  account. In this order:
+  1. Set **Admin, Settings, Original photos** to **Off** and wait 2 minutes.
+  2. Delete the rows and queue their files
+     ([statement](#original-photos-look-one-up-or-delete-them-now)), and check the count is 0.
+  3. Roll the code back. The old code runs the queued file deletions too. Leave the empty table in place.
+
+  If the rollback can't wait, do step 3 first and then step 2: only those deletions fail in between, and nothing is
+  lost. The old code never adds a row.
 
 ## Secret rotation
 

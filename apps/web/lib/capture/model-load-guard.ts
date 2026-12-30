@@ -4,28 +4,35 @@ import type { ModelFallback } from "./outline-protocol";
 /** In localStorage only while the corner model loads and first runs, so one found later was left by a page that died. */
 export const LOAD_MARKER_KEY = "receiptocr.corner-model";
 /**
- * How long a crash keeps the model off. A device that crashes every time then crashes at most
- * once a month, about how often phones get browser updates, and a page that died for another
- * reason mid-load costs a month of the classical outline.
+ * How long the model stays off after a page died loading it. The first time may be the phone
+ * ending a page that was only short of memory, so it is tried again after a day. A second time in
+ * a row looks like a phone that can't run it; a month is about how often browsers get updates.
  */
-export const RETRY_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const RETRY_AFTER_MS = { first: DAY_MS, again: 30 * DAY_MS };
 
-type Marker = { version: string; at: number };
+/** `deaths`: pages in a row that died loading this version, this one included if it dies too. */
+type Marker = { version: string; at: number; deaths: number };
 
 /** Changes with the model file and with the runtime binary (its name carries a content hash). */
 export const modelVersion = () =>
   `${DOC_CORNER_LEAN.file.sha256.slice(0, 12)}:${ortWasmUrl().pathname.split("/").at(-1)}`;
 
-function crashedBefore(): boolean {
+/** What an earlier page left behind by dying while it loaded this version, or null. */
+function leftBehind(): Marker | null {
   const raw = localStorage.getItem(LOAD_MARKER_KEY);
-  if (!raw) return false;
+  if (!raw) return null;
   try {
-    const { version, at } = JSON.parse(raw) as Marker;
-    // abs: a clock that was wrong when the marker was written can't keep the model off for good.
-    return version === modelVersion() && Math.abs(Date.now() - at) < RETRY_AFTER_MS;
+    const marker = JSON.parse(raw) as Marker;
+    return marker.version === modelVersion() && marker.deaths > 0 ? marker : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function tooSoon({ at, deaths }: Marker): boolean {
+  // abs: a clock that was wrong when the marker was written can't keep the model off for good.
+  return Math.abs(Date.now() - at) < RETRY_AFTER_MS[deaths > 1 ? "again" : "first"];
 }
 
 /**
@@ -35,14 +42,14 @@ function crashedBefore(): boolean {
 export function modelLoadRefusal(): ModelFallback | null {
   try {
     if (!navigator.locks) return "unsupported";
-    return crashedBefore() ? "crashed" : null;
+    const marker = leftBehind();
+    return marker && tooSoon(marker) ? "crashed" : null;
   } catch {
     return "unsupported";
   }
 }
 
-function writeMarker() {
-  const marker: Marker = { version: modelVersion(), at: Date.now() };
+function writeMarker(marker: Marker) {
   localStorage.setItem(LOAD_MARKER_KEY, JSON.stringify(marker));
 }
 
@@ -79,22 +86,34 @@ export function beginModelLoad(): ModelLoad {
     if (over) return;
     const refusal = modelLoadRefusal();
     if (refusal) return grant(refusal);
-    const sync = () => {
-      if (document.visibilityState === "hidden") return clearMarker();
+    const before = leftBehind();
+    const mark = () =>
+      writeMarker({ version: modelVersion(), at: Date.now(), deaths: (before?.deaths ?? 0) + 1 });
+    /** Not a crash if the page goes now; what an earlier page left still counts. */
+    const lift = () => {
+      if (!before) return clearMarker();
       try {
-        writeMarker();
+        writeMarker(before);
+      } catch {
+        // Storage was blocked after the load began.
+      }
+    };
+    const sync = () => {
+      if (document.visibilityState === "hidden") return lift();
+      try {
+        mark();
       } catch {
         // The load is already running; it goes on without a marker.
       }
     };
-    writeMarker();
-    if (document.visibilityState === "hidden") clearMarker();
+    mark();
+    if (document.visibilityState === "hidden") lift();
     document.addEventListener("visibilitychange", sync);
-    window.addEventListener("pagehide", clearMarker);
+    window.addEventListener("pagehide", lift);
     grant(null);
     await finished;
     document.removeEventListener("visibilitychange", sync);
-    window.removeEventListener("pagehide", clearMarker);
+    window.removeEventListener("pagehide", lift);
     clearMarker();
   };
 

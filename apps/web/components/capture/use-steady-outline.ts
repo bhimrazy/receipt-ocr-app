@@ -45,12 +45,14 @@ type Shown = { sure: boolean; detector: Detector };
  * classical detector at once, gated by the corner model once it has loaded), the stabiliser
  * turns them into one steady quad, and the polygons are moved every animation frame
  * toward it (straight to it under reduced motion), so React only re-renders when the outline
- * appears, fades, or changes between sure and unsure.
+ * appears, fades, or changes between sure and unsure. While `pausedRef` is true no frame is read,
+ * and the outline stays as it is.
  */
 export function useSteadyOutline(
   videoRef: RefObject<HTMLVideoElement | null>,
   stageRef: RefObject<HTMLElement | null>,
   active: boolean,
+  pausedRef: RefObject<boolean>,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
   /** The latest steady outline, for the shutter. */
@@ -143,7 +145,7 @@ export function useSteadyOutline(
 
     const tick = async () => {
       const el = videoRef.current;
-      if (stopped || !el || document.visibilityState !== "visible") return;
+      if (stopped || !el || pausedRef.current || document.visibilityState !== "visible") return;
       const detection = await detector.detect(el);
       if (stopped || detection === undefined) return;
       const now = performance.now();
@@ -253,7 +255,7 @@ export function useSteadyOutline(
       setHint(null);
       setAnnouncement(null);
     };
-  }, [active, videoRef]);
+  }, [active, videoRef, pausedRef]);
 
   const box = stage && video ? containBox(stage.w, stage.h, video.w, video.h) : null;
   const view: OutlineView | null =

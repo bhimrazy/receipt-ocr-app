@@ -61,15 +61,19 @@ flowchart LR
   supports one. A small copy of the frame is checked for the receipt outline six times a second in a module worker
   (`createImageBitmap` shrinks it, `detectQuad` runs on an `OffscreenCanvas`; one frame at a time, and the page itself
   runs the check where the browser has no worker or `OffscreenCanvas`). Once the worker has loaded the DocCornerNet
-  corner model ([ocr-local](../ocr-local.md#corner-model), in the background after the first frame), each check also
-  sends a 224 px copy to it, and `gateDetections` makes the model's quad the outline, solid only where `detectQuad`
+  corner model ([ocr-local](../ocr-local.md#corner-model), in the background after the first frame), it also
+  looks at the same small frame, and `gateDetections` makes the model's quad the outline, solid only where `detectQuad`
   agrees ([gate](../vision.md#the-corner-model-gate)). `createStabiliser` smooths those checks into one
   steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
   it every animation frame, with a one-line hint. The shutter hands the review sheet that outline. The saved photo is
   always detected again: a solid outline becomes its crop if the photo shows the same paper and passes the same gate;
   otherwise the photo's own detection is used, as unsure (see Review), so an outline left behind by a moved phone is never applied; see the
   [design spec](../../archive/plans/2026-12-06-steady-camera-outline-spec.md) and the
-  [corner model plan](../../plans/2026-12-06-learned-corner-model.md). The stream stops on close, when the page is hidden and when the panel unmounts. Without getUserMedia
+  [corner model plan](../../plans/2026-12-06-learned-corner-model.md). The stream stops on close, when the page is hidden and when the panel unmounts. When the phone
+  interrupts the camera (the track is muted and the picture goes black), the sheet shows "Starting the camera…" and
+  blocks the shutter; the stream is attached again when it returns, or reopened once after 3 s (`watchTrack`). A video
+  with no frame only misses that outline check, and the worker stays. `takePhoto` is the one place a photo is taken: it
+  reads the frame at the tap and also makes the small copy the tray shows. Outline checks wait meanwhile. Without getUserMedia
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.
 - **Review.** Every photo opens here before upload, in two steps like a document scanner, shared by the whole batch
@@ -147,7 +151,7 @@ flowchart LR
   found nothing, or `none`), `crop_level` (the detector's `apply`, `suggest` or `none`), `crop_seen` (the photo was open
   in the review sheet, so the outcome is a choice and not a default), `crop_source` (`camera`, `camera_app` for the
   phone's camera app, or `library`), `crop_start` (`outline` or `full`: the quad the photo started on), `crop_detector` (`model` when the corner model's gate set the level,
-  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `off`, `not_loaded`, `failed`, `crashed`,
+  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `off`, `not_loaded`, `failed`, `worker_lost`, `crashed`,
   `unsupported`, `save_data` or `desktop`). The server keeps the crop only if outcome, level and seen are all valid, and writes
   them as `crop.outcome`, `crop.level`, `crop.seen`, `crop.source`, `crop.start`, `crop.detector` and `crop.fallback`; a source, start, detector or fallback outside its list is dropped alone.
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,
@@ -276,6 +280,57 @@ flowchart TD
   look2 -- mine --> rm1["200 existing receipt, remove own object"]
   look2 -- other --> rm["409, remove own object"]
 ```
+
+### Original photos
+
+Only the cropped, edited photo is uploaded as the receipt. While the admin setting **Original photos** applies (off by
+default; see [Settings cache](settings-cache.md)), the full photo is sent too, to look up a bad crop and to benchmark
+crop detection. The app never shows it and nothing in the upload flow mentions it. `/receipt-to-csv` and signed-out
+pages have no part in it.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Upload panel
+  participant O as original-queue.ts
+  participant R as POST /api/receipts/{id}/original
+  participant K as keepOriginal (core)
+  participant S as Object storage
+
+  P->>P: receipt uploaded, photo was cropped, turned or filtered
+  P->>O: add the picked photo (compressed, never decoded)
+  P->>O: busy, while receipts upload or the camera or review is open
+  loop one photo at a time, when idle and not busy
+    O->>O: load send-originals.ts, decode, re-encode as JPEG at Sharpest, release
+    O->>R: photo and edit (low priority, 60 s at most)
+    R->>K: setting applies, own upload, none kept yet?
+    K->>K: remove the JPEG's metadata
+    K->>S: put originals/{receiptId}-{nonce}.jpg
+    K->>K: insert receipt_originals, or remove the file if one is there
+    R-->>O: 201 kept, 204 already there, 403 off
+  end
+```
+
+- **Best effort.** Nothing waits for it and no error is shown. No answer within 60 s or a `5xx` gets one retry, at the
+  back of the queue; anything else is dropped. The queue outlives the page, so opening the receipt doesn't stop it, and
+  the code that encodes and sends is loaded with the first photo. Nothing is sent when the browser asks to save data, for an unedited photo (its upload already shows
+  it all), for a PDF, or for a photo the browser couldn't decode or whose size it can't read first. A closed tab loses what wasn't sent.
+- **Corners** are 0..1 across the photo as stored: EXIF orientation applied, before the turn, clockwise from its own top
+  left. The pixel size is read on the server from the JPEG's header.
+- **Who placed them** is `crop_source`: `automatic` (the detected outline, unchanged), `adjusted` (a detected outline
+  someone moved), `manual` (none was detected, someone cropped) or `none` (not cropped, the corners are the whole photo).
+  It doesn't name the detector, so it holds for the next one. `seen` says whether the photo was open in review. For the
+  bench, `seen` with anything but `none` is a crop a person let stand; `automatic` and not `seen` is only the detector's
+  answer. Both are what the browser reports, checked against the allowed values.
+- **The server decides.** The page only says whether to try. The route checks Origin, session, workspace, read-only
+  mode, the setting, that the caller uploaded this receipt, a limit of 60 a minute, the size (2 MB) and the sniffed type
+  (JPEG only). An original doesn't count towards the workspace's storage.
+- **No file without a row.** When storing the file fails or takes over 20 s, or its row can't be added, the file is
+  deleted. After a lost database answer the row is looked up first. What still slips through is found by the
+  [orphan sweep](jobs.md#orphan-sweep).
+- **Deletion.** It goes with its receipt, or with the daily purge once it is 90 days old
+  ([data model](../data-model.md#what-happens-on-delete)). To look one up or delete them all:
+  [runbook](../../runbook.md#original-photos-look-one-up-or-delete-them-now).
 
 ## 4. Inside extraction: the fallback chain
 

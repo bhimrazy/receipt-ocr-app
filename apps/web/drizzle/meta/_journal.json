@@ -113,6 +113,13 @@
       "when": 1797693788588,
       "tag": "0015_purge_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798615089442,
+      "tag": "0016_receipt_originals",
+      "breakpoints": true
     }
   ]
 }

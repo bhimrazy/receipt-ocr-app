@@ -5,6 +5,8 @@ import {
   findUser,
   loadDailyOcrCap,
   OCR_DEADLINE_MS,
+  ORIGINAL_RETENTION_DAYS,
+  originalsKept,
   providerAvailability,
   Settings,
 } from "@receipt-ocr/core";
@@ -17,12 +19,14 @@ import Link from "next/link";
 import { backupsFailing, type BackupStatusSummary } from "@/components/admin/backup-status";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { SettingsSection } from "@/components/settings-section";
+import { formatStorage } from "@receipt-ocr/core/plans";
 import { formatBackupSize, formatSince } from "@/lib/backups";
 import { formatDateTime } from "@/lib/format";
 import { runtime } from "@/lib/runtime";
 import { requireAdmin } from "@/lib/session";
 import { ConnectionsCard } from "./connections-card";
 import { OcrChainForm } from "./ocr-chain-form";
+import { OriginalsForm } from "./originals-form";
 import { PlanLimitsForm } from "./plan-limits-form";
 import { UnreadableAlert } from "./unreadable-alert";
 import { logPageRender } from "@/lib/page-event";
@@ -39,12 +43,13 @@ async function savedLine(saved?: { updatedAt: Date; updatedBy: string | null }) 
 export default async function AdminSettingsPage() {
   logPageRender("/admin/settings");
   await requireAdmin();
-  const [snapshot, available, cap, backups] = await runtime.runPromise(
+  const [snapshot, available, cap, backups, originals] = await runtime.runPromise(
     Effect.all([
       Effect.flatMap(Settings, (settings) => settings.get),
       providerAvailability,
       loadDailyOcrCap.pipe(Effect.orElseSucceed(() => undefined)),
       backupStatus().pipe(Effect.orElseSucceed(() => null)),
+      originalsKept.pipe(Effect.orElseSucceed(() => null)),
     ]),
   );
   // The offline fixture is only offered where it can run (tests, local).
@@ -98,6 +103,35 @@ export default async function AdminSettingsPage() {
         <p className="mt-4 text-xs text-muted-foreground">
           API keys stay in the server environment and are never shown here. To add a provider key,
           set it in the environment and redeploy.
+        </p>
+      </SettingsSection>
+
+      <SettingsSection
+        description={`Keeps the full photo of a receipt that was cropped, turned or filtered, to check bad crops and run benchmarks. A daily cleanup deletes each one once it is ${ORIGINAL_RETENTION_DAYS} days old; deleting the receipt deletes it sooner. ${await savedLine(snapshot.saved.originals)}`}
+        id="original-photos"
+        title="Original photos"
+      >
+        <UnreadableAlert source={snapshot.unreadable.originals} what="original photo settings" />
+        <OriginalsForm
+          current={snapshot.originals.keep}
+          unreadable={snapshot.unreadable.originals !== undefined}
+        />
+        <p className="mt-4 text-sm text-muted-foreground">
+          {originals ? (
+            <>
+              Kept now:{" "}
+              <span className="font-medium text-foreground tabular-nums">
+                {originals.count.toLocaleString("en-US")}
+              </span>{" "}
+              {originals.count === 1 ? "original" : "originals"},{" "}
+              <span className="font-medium text-foreground tabular-nums">
+                {formatStorage(originals.bytes)}
+              </span>
+              . They don&apos;t count towards a workspace&apos;s storage.
+            </>
+          ) : (
+            "The originals couldn't be counted."
+          )}
         </p>
       </SettingsSection>
 

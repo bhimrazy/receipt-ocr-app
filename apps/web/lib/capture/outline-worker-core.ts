@@ -11,7 +11,7 @@ import {
 type Closable = { width: number; height: number; close(): void };
 
 export type OutlineWorkerDeps<B extends Closable> = {
-  /** Loads the corner model; called once, on the first check that sends a square. */
+  /** Loads the corner model; called once, on the first check that asks for it. */
   loadModel: () => Promise<CornerModel>;
   /** The bitmap drawn at `width` x `height` as RGBA, or null when no canvas is available. */
   readPixels: (bitmap: B, width: number, height: number) => Pixels | null;
@@ -22,7 +22,7 @@ export type OutlineWorkerDeps<B extends Closable> = {
 /**
  * What the outline worker does with each check, apart from the worker plumbing, so it is tested
  * without a worker. The classical detector answers at once; the model loads in the background on
- * the first square and answers once ready. A still photo (`wait`) may wait for a loading model
+ * the first check that asks for it and answers once ready. A still photo (`wait`) may wait for a loading model
  * until MODEL_WAIT_MS after the load began. Model calls run one at a time. A model that fails to
  * load or to run is not tried again for this worker's life.
  */
@@ -61,10 +61,10 @@ export function createOutlineWorker<B extends Closable>({
     ]);
   }
 
-  async function corners(square: B, wait: boolean): Promise<ModelCorners | null> {
+  async function corners(image: B, wait: boolean): Promise<ModelCorners | null> {
     const ready = await readyModel(wait);
     if (!ready) return null;
-    const pixels = readPixels(square, MODEL_SIZE, MODEL_SIZE);
+    const pixels = readPixels(image, MODEL_SIZE, MODEL_SIZE);
     if (!pixels) return null;
     // A camera check and a still photo can arrive together; the session runs one call at a time.
     const run = queue.then(() => ready.run(pixels.data, MODEL_SIZE, MODEL_SIZE));
@@ -82,27 +82,21 @@ export function createOutlineWorker<B extends Closable>({
     failed ? "failed" : model ? "ready" : asked ? "loading" : "off";
 
   return {
-    async handle(
-      request: Omit<OutlineRequest, "frame" | "square"> & {
-        frame: B | null;
-        square: B | null;
-      },
-    ): Promise<OutlineReply> {
-      const { id, frame, square, wait } = request;
+    async handle(request: Omit<OutlineRequest, "image"> & { image: B }): Promise<OutlineReply> {
+      const { id, image, wait } = request;
       const reply: OutlineReply = { id, classical: null, model: null, modelState: "off" };
       try {
-        if (frame) {
-          const pixels = readPixels(frame, frame.width, frame.height);
+        if (request.classical) {
+          const pixels = readPixels(image, image.width, image.height);
           reply.classical = pixels ? detect(pixels) : null;
         }
-        if (square) reply.model = await corners(square, wait);
+        if (request.model) reply.model = await corners(image, wait);
       } catch {
         // Nothing from this check; the page asks again on the next tick.
       } finally {
-        frame?.close();
-        square?.close();
+        image.close();
       }
-      reply.modelState = state(square !== null);
+      reply.modelState = state(request.model);
       return reply;
     },
   };

@@ -15,7 +15,7 @@
     "start": "next start --port ${PORT:-3004}"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.29",
+    "@better-auth/passkey": "1.7.31",
     "@receipt-ocr/ai": "workspace:*",
     "@receipt-ocr/calendar": "workspace:0.0.0",
     "@receipt-ocr/core": "workspace:0.0.0",
@@ -27,7 +27,7 @@
     "@sentry/browser": "11.29.0",
     "@sentry/node": "11.29.0",
     "@vercel/analytics": "2.0.1",
-    "better-auth": "1.7.29",
+    "better-auth": "1.7.31",
     "effect": "3.22.6",
     "lucide-react": "1.95.0",
     "next": "16.5.3",

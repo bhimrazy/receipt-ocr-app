@@ -7,7 +7,10 @@
 //   bun run bench:corners --set roboflow --dir <roboflow-receipt-seg/v1>      (Express photos left out)
 //   bun run bench:corners --set smartdoc --dir <smartdoc-frames>
 //   bun run bench:corners --set labels   --dir <set root>                      (labels/*.json)
-//   ... [--out results.json] [--sweep] [--limit n]
+//   ... [--live] [--out results.json] [--sweep] [--limit n]
+//
+// `--live` scores the camera instead of a still photo: both detectors work from one frame with a
+// long edge of DETECT_EDGE, and the model's square is drawn from that frame.
 //
 // `labels`: one JSON per photo under <root>/labels with `file` (relative to <root>), `corners`
 // ({ tl, tr, br, bl }, normalised, in the EXIF-upright frame) and optional `tags`. Private photos
@@ -33,6 +36,7 @@ const { values } = parseArgs({
     dir: { type: "string" },
     out: { type: "string" },
     sweep: { type: "boolean" },
+    live: { type: "boolean" },
     limit: { type: "string" },
   },
 });
@@ -160,10 +164,22 @@ const session = await ort.InferenceSession.create(readFileSync(modelFile), {
 });
 const SIZE = DOC_CORNER_LEAN.size;
 
+/** The upright photo, or with `--live` the camera frame it would give. */
+async function source(file: string) {
+  const photo = sharp(file).rotate();
+  if (!values.live) return photo;
+  const { data, info } = await photo
+    .resize(DETECT_EDGE, DETECT_EDGE, { fit: "inside", fastShrinkOnLoad: false })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+}
+
 async function runModel(file: string) {
-  const { data } = await sharp(file)
-    .rotate()
-    .resize(SIZE, SIZE, { fit: "fill" })
+  const { data } = await (
+    await source(file)
+  )
+    .resize(SIZE, SIZE, { fit: "fill", kernel: values.live ? "linear" : "lanczos3" })
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -177,13 +193,15 @@ async function runModel(file: string) {
   return { ...readCorners(coords, logit), ms };
 }
 
-/** As `detectOnBitmap` does: the upright photo within DETECT_EDGE squared pixels. */
+/** The upright photo within DETECT_EDGE squared pixels, as `detectOnBitmap` does; or the camera frame. */
 async function runClassical(file: string) {
   const meta = await sharp(file).metadata();
   const swap = (meta.orientation ?? 1) >= 5;
   const width = swap ? meta.height! : meta.width!;
   const height = swap ? meta.width! : meta.height!;
-  const scale = Math.min(1, Math.sqrt((DETECT_EDGE * DETECT_EDGE) / (width * height)));
+  const scale = values.live
+    ? DETECT_EDGE / Math.max(width, height)
+    : Math.min(1, Math.sqrt((DETECT_EDGE * DETECT_EDGE) / (width * height)));
   const { data, info } = await sharp(file)
     .rotate()
     .resize({

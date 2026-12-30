@@ -65,6 +65,14 @@ export function receiptObjectKey(
   return `users/${userId}/receipts/${receiptId}-${nonce}.${EXTENSIONS[mediaType] ?? "bin"}`;
 }
 
+/** Every kept original lives under here, apart from the receipts (`users/`). */
+export const ORIGINALS_PREFIX = "originals/";
+
+/** The full photo behind a cropped receipt, always a JPEG. No user id in the key. The nonce is `receiptObjectKey`'s. */
+export function originalObjectKey(receiptId: string, nonce: string) {
+  return `${ORIGINALS_PREFIX}${receiptId}-${nonce}.jpg`;
+}
+
 export async function putObject(
   config: S3StorageConfig,
   input: { key: string; body: Uint8Array; contentType: string },

@@ -4,6 +4,6 @@
   "description": "Pinned Vercel and Sentry CLIs for the deploy workflows. Kept out of the app lockfile so `bun audit` covers what ships.",
   "devDependencies": {
     "@sentry/cli": "3.8.2",
-    "vercel": "65.4.0"
+    "vercel": "69.7.0"
   }
 }

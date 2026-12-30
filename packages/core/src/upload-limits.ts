@@ -16,6 +16,9 @@ export const MAX_PDF_PAGES = 10;
  */
 export const DEPLOYMENT_BODY_LIMIT_BYTES = 4 * 1024 * 1024;
 
+/** Largest original photo kept beside a receipt. The browser's own cap is lower (`ENCODING.hardCapBytes`). */
+export const MAX_ORIGINAL_BYTES = 2 * 1024 * 1024;
+
 export const ACCEPTED_MEDIA_TYPES = [
   "image/jpeg",
   "image/png",

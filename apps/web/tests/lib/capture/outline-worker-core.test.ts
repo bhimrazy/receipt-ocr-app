@@ -43,12 +43,16 @@ const setup = (
 ) =>
   createOutlineWorker<Fake>({ loadModel: load, readPixels, now: () => clock, detect: () => found });
 
-const request = (id: number, parts: { frame?: Fake; square?: Fake; wait?: boolean }) => ({
-  id,
-  frame: parts.frame ?? null,
-  square: parts.square ?? null,
-  wait: parts.wait ?? false,
-});
+/** `frame` is checked by the classical detector, and by the model too with `model`; `square` is a still. */
+const request = (
+  id: number,
+  {
+    frame,
+    square,
+    model = false,
+    wait = false,
+  }: { frame?: Fake; square?: Fake; model?: boolean; wait?: boolean },
+) => ({ id, image: (frame ?? square)!, classical: !!frame, model: model || !!square, wait });
 
 afterEach(() => {
   vi.useRealTimers();
@@ -60,12 +64,10 @@ describe("createOutlineWorker", () => {
     const model = deferredModel();
     const worker = setup(model.load);
     const frame = bitmap(256, 192);
-    const square = bitmap();
-    const reply = await worker.handle(request(1, { frame, square }));
+    const reply = await worker.handle(request(1, { frame, model: true }));
     expect(reply).toEqual({ id: 1, classical: found, model: null, modelState: "loading" });
     expect(model.load).toHaveBeenCalledTimes(1);
     expect(frame.close).toHaveBeenCalled();
-    expect(square.close).toHaveBeenCalled();
 
     model.ready();
     await vi.waitFor(async () =>
@@ -74,7 +76,7 @@ describe("createOutlineWorker", () => {
     expect(model.load).toHaveBeenCalledTimes(1);
   });
 
-  it("reports off when no square was sent", async () => {
+  it("reports off when the model was not asked for", async () => {
     const worker = setup(deferredModel().load);
     expect((await worker.handle(request(1, { frame: bitmap(256, 192) }))).modelState).toBe("off");
   });
@@ -128,7 +130,7 @@ describe("createOutlineWorker", () => {
     await vi.waitFor(async () =>
       expect((await worker.handle(request(2, { square: bitmap() }))).modelState).toBe("failed"),
     );
-    const reply = await worker.handle(request(3, { frame: bitmap(256, 192), square: bitmap() }));
+    const reply = await worker.handle(request(3, { frame: bitmap(256, 192), model: true }));
     expect(reply).toMatchObject({ classical: found, model: null, modelState: "failed" });
   });
 
@@ -167,5 +169,22 @@ describe("createOutlineWorker", () => {
         modelState: "ready",
       }),
     );
+  });
+
+  it("draws the model's square from the frame the classical check used", async () => {
+    const run = vi.fn<CornerModel["run"]>(async () => answer);
+    const model = deferredModel(run);
+    const read = vi.fn((_: Fake, w: number, h: number) => pixels(w, h));
+    const worker = setup(model.load, read);
+    model.ready();
+    await worker.handle(request(1, { frame: bitmap(192, 256), model: true }));
+    const frame = bitmap(192, 256);
+    await vi.waitFor(async () =>
+      expect((await worker.handle(request(2, { frame, model: true }))).model).toEqual(answer),
+    );
+    expect(read).toHaveBeenCalledWith(frame, 192, 256);
+    expect(read).toHaveBeenCalledWith(frame, 224, 224);
+    expect(run).toHaveBeenLastCalledWith(expect.any(Uint8ClampedArray), 224, 224);
+    expect(run.mock.lastCall![0]).toHaveLength(224 * 224 * 4);
   });
 });
