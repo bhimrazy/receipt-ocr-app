@@ -1126,18 +1126,19 @@ test("on a short phone every tool is in view without scrolling", async ({ page }
   await review.getByRole("button", { name: "Done" }).click();
   await inView([/^Crop photo/, "Rotate photo", "Original", "B&W", "Upload 2 receipts"]);
 
-  // The open size picker may scroll the panel, but never Upload, and Crop starts from the top.
+  // The size picker opens under its button, and may push the rest down but never Upload.
   await expect(review.getByTestId("size-change")).toBeVisible({ timeout: 15_000 });
   await review.getByTestId("size-change").click();
   await expect(review.getByRole("group", { name: "Upload size" })).toBeInViewport({ ratio: 1 });
-  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeInViewport({
     ratio: 1,
   });
   await openCrop(review);
   await inView(["Rotate", "Auto crop", "Use whole photo", "Done"]);
 
-  // On a screen where even Crop has to scroll, another photo still starts at the picture.
+  // On a screen where the panel has to scroll, another photo still starts at its top.
+  await review.getByRole("button", { name: "Done" }).click();
+  await review.getByTestId("size-change").click();
   await page.setViewportSize({ width: 390, height: 540 });
   await expect
     .poll(() =>
@@ -1248,8 +1249,12 @@ test("an unsure photo uploads the same whether or not it was opened", async ({ p
     { ...pale, name: "unopened.jpg" },
   ]);
   await review.getByRole("button", { name: /^Photo 2/ }).click();
-  await expect(review.getByText(NOT_SURE)).toBeVisible({ timeout: 15_000 });
-  await uploadShown(review, { width: 1200, height: 1600 });
+  // Looked at until its real upload is on screen, and nothing else.
+  await expect(review.getByRole("img", { name: /^Receipt preview/ })).toHaveAttribute(
+    "data-source",
+    "upload",
+    { timeout: 15_000 },
+  );
   await review.getByRole("button", { name: "Upload 3 receipts" }).click();
   await expect(page.getByText("3 receipts uploaded.")).toBeVisible({ timeout: 30_000 });
   const sizes = await page.evaluate(() =>
