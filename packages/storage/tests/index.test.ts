@@ -6,6 +6,7 @@ import {
   getObject,
   ObjectNotFound,
   objectSize,
+  originalObjectKey,
   probeBucket,
   receiptObjectKey,
   s3Client,
@@ -21,6 +22,10 @@ const config = {
   secretAccessKey: "test",
   forcePathStyle: true,
 };
+
+it("keeps originals under their own prefix, with no user in the key", () => {
+  expect(originalObjectKey("r1", "ab12cd34")).toBe("originals/r1-ab12cd34.jpg");
+});
 
 const params = async (key: string) => new URL(await signedGetUrl(config, key)).searchParams;
 

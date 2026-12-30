@@ -207,6 +207,48 @@ export const receipts = pgTable(
   ],
 ).enableRLS();
 
+/** One corner of a crop, 0..1 across the photo, from its top left. */
+export type PhotoCorner = { x: number; y: number };
+
+/**
+ * The full photo a cropped, turned or filtered receipt was made from, kept only while the admin
+ * setting `originals` applies. At most one per receipt, deleted 90 days after it was stored.
+ *
+ * The foreign key has no cascade on purpose: a receipt can't be deleted while this row exists, so
+ * every delete path has to take the object key and queue the file's deletion first
+ * (`takeOriginals` in core), or it fails.
+ */
+export const receiptOriginals = pgTable(
+  "receipt_originals",
+  {
+    receiptId: uuid("receipt_id")
+      .primaryKey()
+      .references(() => receipts.id),
+    objectKey: text("object_key").notNull(),
+    /** Not counted against the workspace's storage cap. */
+    bytes: integer("bytes").notNull(),
+    /** Pixel size of the stored photo, read from its bytes. */
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    /**
+     * The crop, from the photo's own top-left corner clockwise, before `rotation`. The whole
+     * photo when it was only turned or filtered.
+     */
+    corners: jsonb("corners").$type<PhotoCorner[]>().notNull(),
+    /** Clockwise degrees the receipt was turned by. */
+    rotation: smallint("rotation").notNull(),
+    /** The look filter's id: `original` (none), `enhance`, `grey` or `bw`. */
+    filter: text("filter").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // The daily purge's range scan.
+    index("receipt_originals_created_at_idx").on(table.createdAt),
+    check("receipt_originals_size_check", sql`bytes > 0 and width > 0 and height > 0`),
+    check("receipt_originals_rotation_check", sql`rotation in (0, 90, 180, 270)`),
+  ],
+).enableRLS();
+
 export const receiptItems = pgTable(
   "receipt_items",
   {
@@ -911,6 +953,7 @@ export const schema = {
   receiptStatus,
   receipts,
   receiptItems,
+  receiptOriginals,
   ocrRounds,
   ocrCalls,
   jobState,
