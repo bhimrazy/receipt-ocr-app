@@ -44,6 +44,22 @@ describe("apiRequest", () => {
     expect(fetch.mock.calls[1]?.[1]).toMatchObject({ method: "DELETE", body: undefined });
   });
 
+  it("keeps the code of a refusal, so the caller can ask for a fresh check", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ error: "No", code: "STEP_UP_REQUIRED" }, { status: 403 }),
+        ),
+    );
+    expect(await apiRequest("/x", "POST", {})).toEqual({
+      ok: false,
+      error: "No",
+      code: "STEP_UP_REQUIRED",
+    });
+  });
+
   it("sends a JSON body and returns the parsed reply", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
     vi.stubGlobal("fetch", fetch);

@@ -9,6 +9,7 @@ const repo = vi.hoisted(() => ({
   exportRows: vi.fn(),
 }));
 const kickJob = vi.hoisted(() => vi.fn());
+const requireStepUp = vi.hoisted(() => vi.fn());
 const limiter = vi.hoisted(() => ({ calls: [] as unknown[][], allowed: true }));
 const after = vi.hoisted(() => vi.fn((task: () => unknown) => void task()));
 
@@ -45,10 +46,16 @@ vi.mock("@/lib/runtime", async () => {
   };
 });
 vi.mock("@/lib/session", () => ({
+  getSession: async () =>
+    state.scope && { session: { id: "session-1" }, user: { id: state.scope.userId } },
   getActiveScope: async () => state.scope,
   requireActiveScope: async () => state.scope,
 }));
 vi.mock("@/lib/jobs", () => ({ kickJob }));
+vi.mock("@/lib/step-up-check", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/step-up-check")>()),
+  requireStepUp,
+}));
 // The viewer's zone, which decides the added day of undated receipts in a date range.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -63,6 +70,7 @@ vi.mock("next/server", async (importOriginal) => ({
 const remove = await import("@/app/api/receipts/delete/route");
 const ids = await import("@/app/api/receipts/ids/route");
 const exporter = await import("@/app/api/receipts/export/route");
+const { StepUpRequiredError } = await import("@/lib/step-up-check");
 
 const ORIGIN = "https://app.example";
 const ORG = "org-1";
@@ -83,6 +91,7 @@ beforeEach(() => {
   state.scope = owner;
   for (const fn of Object.values(repo)) fn.mockReset();
   kickJob.mockReset();
+  requireStepUp.mockReset().mockResolvedValue(undefined);
   limiter.calls.length = 0;
   limiter.allowed = true;
   after.mockClear();
@@ -161,6 +170,68 @@ describe("POST /api/receipts/delete", () => {
       expected: 3,
     });
     expect(kickJob).not.toHaveBeenCalled();
+  });
+
+  const many = (n: number) => Array.from({ length: n }, () => crypto.randomUUID());
+  const refuseStepUp = () =>
+    requireStepUp.mockImplementation(async (_session, action) => {
+      throw new StepUpRequiredError(action, "required");
+    });
+
+  it("more than a page, by ids or by filter, needs a recent check and deletes nothing without it", async () => {
+    refuseStepUp();
+    for (const target of [{ ids: many(26) }, { filter: "", expected: 26 }]) {
+      const res = await json(
+        await remove.POST(post("/api/receipts/delete", { organizationId: ORG, ...target })),
+      );
+      expect(res).toEqual({
+        status: 403,
+        body: { error: "Confirm it's you to continue.", code: "STEP_UP_REQUIRED" },
+      });
+    }
+    expect(requireStepUp).toHaveBeenCalledWith(
+      expect.objectContaining({ session: { id: "session-1" } }),
+      "receipts.delete_all",
+    );
+    expect(repo.removeMany).not.toHaveBeenCalled();
+
+    requireStepUp.mockResolvedValue(undefined);
+    repo.removeMany.mockReturnValue(deleted(26));
+    const res = await remove.POST(
+      post("/api/receipts/delete", { organizationId: ORG, filter: "", expected: 26 }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("deletes nothing when the check itself fails", async () => {
+    requireStepUp.mockRejectedValue(new Error("database down"));
+    await expect(
+      remove.POST(post("/api/receipts/delete", { organizationId: ORG, ids: many(26) })),
+    ).rejects.toThrow("database down");
+    expect(repo.removeMany).not.toHaveBeenCalled();
+  });
+
+  it("up to a page never asks", async () => {
+    refuseStepUp();
+    repo.removeMany.mockReturnValue(deleted(25));
+    for (const target of [{ ids: many(25) }, { filter: "", expected: 25 }]) {
+      const res = await remove.POST(
+        post("/api/receipts/delete", { organizationId: ORG, ...target }),
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(requireStepUp).not.toHaveBeenCalled();
+  });
+
+  it("asks only once the request is otherwise good", async () => {
+    refuseStepUp();
+    const status = async (body: unknown) =>
+      (await remove.POST(post("/api/receipts/delete", body))).status;
+    expect(await status({ organizationId: "org-2", ids: many(26) })).toBe(409);
+    expect(await status({ organizationId: ORG, filter: "evil=1", expected: 26 })).toBe(400);
+    state.scope = { ...owner, impersonatedBy: "admin-1" };
+    expect(await status({ organizationId: ORG, ids: many(26) })).toBe(403);
+    expect(requireStepUp).not.toHaveBeenCalled();
   });
 });
 

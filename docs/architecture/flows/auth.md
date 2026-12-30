@@ -344,13 +344,17 @@ sequenceDiagram
   owner grants through `/organization/update-member-role` or `/organization/invite-member`, and every mutating
   `/admin/*` endpoint. Calling the API directly can't skip it. Left open on purpose: ending sessions
   (`/revoke-session`, `/revoke-other-sessions`, `/revoke-sessions`), the victim's way out, and renaming a passkey.
+  Deleting more than 25 receipts at once (`receipts.delete_all`) calls it in `POST /api/receipts/delete`, after the
+  workspace and body checks.
 - **Methods come from the enrolled factors** on every check, even while the session is fresh, so a user with a factor
   can't pass or refresh a check with the emailed code.
 - **Signing in again replaces the session.** A sign-in (`/sign-in/email`, `/sign-in/social`, `/callback/*`) from a
   browser holding a session of the same user deletes that session and keeps its workspace (`replacePreviousSession`;
   passkey step-ups do the same through `adoptPasskeySession`), so re-signing in leaves no second live session.
 - **One client dialog.** [`step-up.tsx`](../../../apps/web/components/step-up/step-up.tsx): `withStepUp(call)` runs the
-  call, opens the dialog only when the server says `STEP_UP_REQUIRED`, and retries once.
+  call, opens the dialog only when the server says `STEP_UP_REQUIRED`, and retries once. It can open over the dialog
+  that asked; closing it returns focus there. `reason` says what passing the check does, for a call that can't be
+  undone.
 - **Codes.** TOTP is checked by our RFC 6238 helper ([`totp.ts`](../../../apps/web/lib/totp.ts)) against the
   decrypted plugin secret, so the matched time step is stored and can't be replayed. Backup codes go through the
   plugin (single use, compare-and-swap). Emailed codes are `randomInt` 6 digits, stored as an HMAC under the auth
