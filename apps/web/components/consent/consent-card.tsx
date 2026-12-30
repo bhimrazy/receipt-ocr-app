@@ -44,6 +44,8 @@ export function ConsentCard({ saved }: { saved?: SavedChoice }) {
           painted transparent, and will-change keeps the fade from painting it again. */}
       <Card
         aria-label={cardCopy.label}
+        // Otherwise the click on Decline would itself be counted.
+        data-ph-no-autocapture
         className="pointer-events-auto rounded-xl bg-popover p-4 text-popover-foreground shadow-2xl shadow-black/50 light:shadow-float animate-in fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200 will-change-[opacity,transform] sm:w-96"
         role="region"
       >
