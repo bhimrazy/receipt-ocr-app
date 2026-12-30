@@ -40,9 +40,9 @@ export default async function PricingPage() {
           A Pro subscription covers exactly one workspace.
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
-              Each workspace has its own scans, shared by everyone in it, on Free ({allowance(free)}
-              ) and on Pro ({allowance(pro)}). Scans made in a workspace that is later deleted still
-              count for whoever made them.
+              A workspace&apos;s scans are shared by everyone in it, on Free ({allowance(free)}) and
+              on Pro ({allowance(pro)}). Free workspaces with the same owner share one Free
+              allowance. Scans made in a workspace that is later deleted still count.
             </li>
             <li>Your other workspaces, and new ones, stay on Free until each is upgraded.</li>
             <li>

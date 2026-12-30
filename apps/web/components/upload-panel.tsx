@@ -23,7 +23,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { FREE_FAILED_ROUNDS, formatStorage } from "@receipt-ocr/core/plans";
+import { FREE_FAILED_ROUNDS, formatStorage, SHARED_FREE_SCANS } from "@receipt-ocr/core/plans";
 import type { ReviewImage } from "@/components/capture/review-sheet";
 import type { CapturedShot } from "@/components/capture/camera-sheet";
 import type { CropSource } from "@/lib/capture/crop-outcome";
@@ -200,6 +200,7 @@ function limitCopy(
   resetsIn: string,
 ): { title: string; body: string; scope?: string } {
   const keep = "Your receipts are still here to check and export.";
+  const reopens = `Uploads open again on ${resetDay(usage.opensAt)}, ${resetsIn}.`;
   switch (usage.blocked) {
     case "global":
       return {
@@ -212,14 +213,19 @@ function limitCopy(
         body: `The Free plan's shared daily capacity is used up for today. Uploads open again at ${opens}, ${resetsIn}. ${keep}`,
       };
     case "month":
+      if (usage.elsewhere)
+        return {
+          title: `This month's ${plural(usage.limit, "free scan")} are used`,
+          body: `${SHARED_FREE_SCANS} ${reopens}`,
+        };
       return usage.scope === "workspace"
         ? {
             title: "This workspace has reached its monthly limit",
-            body: `Its ${plural(usage.limit, "scan")} for this month are used. Uploads open again on ${resetDay(usage.opensAt)}, ${resetsIn}. ${keep}`,
+            body: `Its ${plural(usage.limit, "scan")} for this month are used. ${reopens} ${keep}`,
           }
         : {
             title: `You've used this month's ${usage.limit} free scans`,
-            body: `Uploads open again on ${resetDay(usage.opensAt)}, ${resetsIn}. ${keep}`,
+            body: `${reopens} ${keep}`,
             scope: "Free scans are counted per person, across every Free workspace you use.",
           };
     default: {
@@ -229,7 +235,7 @@ function limitCopy(
       if (usage.scope === "workspace") {
         return {
           title: "Daily limit reached",
-          body: `This workspace has used its ${plural(perDay, "scan")} for today. Uploads open again at ${opens}, ${resetsIn}.${left}`,
+          body: `${(usage.day ?? usage).elsewhere ? `Today's ${plural(perDay, "free scan")} are used. ${SHARED_FREE_SCANS}` : `This workspace has used its ${plural(perDay, "scan")} for today.`} Uploads open again at ${opens}, ${resetsIn}.${left}`,
         };
       }
       return {

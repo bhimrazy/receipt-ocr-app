@@ -435,6 +435,9 @@ then only sign in after an admin reset. To check what is still in use:
 the legacy `BETTER_AUTH_SECRET`). Emailed step-up codes are keyed by the current secret, so a rotation only invalidates
 codes sent in the last 10 minutes.
 
+**Free scan counts are keyed by these secrets as well** (`ocr_rounds.allowance_key`): keep a replaced version listed
+until the next UTC month starts, so this month's counts carry over.
+
 ### Admin locked out of two-step sign-in
 
 - **Another admin exists:** they open Admin → Users → the admin → Reset 2FA (after checking it is really them). The
@@ -448,6 +451,14 @@ codes sent in the last 10 minutes.
 ## Release notes
 
 Steps specific to one release, newest first.
+
+### Free scans per workspace owner (migration 0017)
+
+- **`0017_free_allowance_per_owner`** adds the nullable `ocr_rounds.allowance_key` and a partial index on it.
+  `lock_timeout` 3 s, `statement_timeout` 30 s. It holds uploads and quota reads back while it runs, a moment on a
+  small table.
+- **Run Database Migration** on `staging-db`, then `production-db`, **then** deploy: the new code reads and writes the
+  column on every upload. The old code ignores it, so rolling the deployment back needs no database change.
 
 ### Original photos (migration 0016)
 

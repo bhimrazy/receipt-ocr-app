@@ -1,4 +1,4 @@
-import type { Detection, Quad } from "@receipt-ocr/vision";
+import { CROP_MARGIN, growQuad, type Detection, type Quad } from "@receipt-ocr/vision";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createOutlineDetector as createDetector,
@@ -45,6 +45,8 @@ const rect = (x0: number, y0: number, x1: number, y1: number): Quad => [
   { x: x0, y: y1 },
 ];
 const paper = rect(0.2, 0.1, 0.8, 0.9);
+/** What the page draws and crops for `paper`. */
+const outline = growQuad(paper, CROP_MARGIN);
 const classical = (quad: Quad, level: Detection["level"] = "suggest"): Detection => ({
   quad,
   confidence: 0.9,
@@ -126,7 +128,7 @@ describe("createOutlineDetector, live checks", () => {
     expect(sent).toMatchObject({ classical: true, model: true, wait: false });
     worker.reply({ id: sent.id, classical: classical(paper), model: { quad: paper, score: 1 } });
     await expect(pending).resolves.toMatchObject({
-      quad: paper,
+      quad: outline,
       level: "apply",
       detector: "model",
     });
@@ -139,7 +141,7 @@ describe("createOutlineDetector, live checks", () => {
     await answered(detector, worker, { modelState: "off" });
     await expect(
       answered(detector, worker, { classical: found, modelState: "off" }),
-    ).resolves.toEqual({ ...found, detector: "classical", fallback: "save_data" });
+    ).resolves.toEqual({ ...found, quad: outline, detector: "classical", fallback: "save_data" });
     expect(worker.posted.every((request) => !request.model)).toBe(true);
   });
 
@@ -244,7 +246,7 @@ describe("createOutlineDetector, live checks", () => {
     // The page thaws: the overdue timer runs first, then the answer that was already waiting.
     vi.advanceTimersToNextTimer();
     worker.reply({ id: sent.id, classical: classical(paper) });
-    await expect(pending).resolves.toMatchObject({ quad: paper });
+    await expect(pending).resolves.toMatchObject({ quad: outline });
     await vi.advanceTimersByTimeAsync(100);
     expect(worker.terminated).toBe(false);
   });
@@ -305,7 +307,7 @@ describe("createOutlineDetector, live checks", () => {
     const second = pool.made[1]!;
     expect(second.last().model).toBe(false);
     second.reply({ id: second.last().id, classical: classical(paper), modelState: "off" });
-    await expect(pending).resolves.toMatchObject({ quad: paper, fallback: "failed" });
+    await expect(pending).resolves.toMatchObject({ quad: outline, fallback: "failed" });
     expect(beginLoad).toHaveBeenCalledTimes(1);
     // Nor is the detector of the next camera opening.
     expect(offReason(works)).toBe("failed");
@@ -411,7 +413,7 @@ describe("createOutlineDetector, still photos", () => {
     worker.reply({ id: sent.id, model: { quad: paper, score: 1 } });
     // The classical outline takes in the whole frame: the model's quad is offered, not applied.
     await expect(pending).resolves.toMatchObject({
-      quad: paper,
+      quad: outline,
       level: "suggest",
       detector: "model",
     });
@@ -446,6 +448,7 @@ describe("createOutlineDetector, still photos", () => {
     worker.reply({ id: worker.last().id, modelState: "failed" });
     await expect(pending).resolves.toEqual({
       ...found,
+      quad: outline,
       detector: "classical",
       fallback: "failed",
     });
@@ -472,6 +475,7 @@ describe("createOutlineDetector, still photos", () => {
     await vi.advanceTimersByTimeAsync(4500);
     await expect(first).resolves.toEqual({
       ...found,
+      quad: outline,
       detector: "classical",
       fallback: "not_loaded",
     });
@@ -481,12 +485,17 @@ describe("createOutlineDetector, still photos", () => {
     await vi.waitFor(() => expect(pool.made[1]?.posted).toHaveLength(1));
     pool.made[1]!.settle();
     await vi.advanceTimersByTimeAsync(4500);
-    await expect(second).resolves.toMatchObject({ ...found, fallback: "worker_lost" });
+    await expect(second).resolves.toMatchObject({
+      ...found,
+      quad: outline,
+      fallback: "worker_lost",
+    });
     expect(pool.made[1]!.terminated).toBe(true);
 
     // No worker is left, so the third photo does not wait at all.
     await expect(detector.detectStill(photo)).resolves.toMatchObject({
       ...found,
+      quad: outline,
       fallback: "worker_lost",
     });
     expect(pool.made).toHaveLength(2);
@@ -508,6 +517,7 @@ describe("createOutlineDetector, still photos", () => {
     await vi.advanceTimersByTimeAsync(4500);
     await expect(second).resolves.toEqual({
       ...found,
+      quad: outline,
       detector: "classical",
       fallback: "not_loaded",
     });
@@ -552,6 +562,7 @@ describe("createOutlineDetector, leave to load the model", () => {
     });
     await expect(detector.detectStill(photo)).resolves.toEqual({
       ...found,
+      quad: outline,
       detector: "classical",
       fallback: "crashed",
     });
@@ -736,6 +747,7 @@ describe("detectStillPhoto", () => {
     renderStill.detection = classical(paper, "apply");
     await expect(detectStillPhoto(photo)).resolves.toEqual({
       ...renderStill.detection,
+      quad: outline,
       detector: "classical",
       fallback: "desktop",
     });

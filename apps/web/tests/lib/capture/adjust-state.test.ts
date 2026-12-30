@@ -1,4 +1,4 @@
-import type { Quad } from "@receipt-ocr/vision";
+import { gateDetections, type Quad } from "@receipt-ocr/vision";
 import { describe, expect, it } from "vitest";
 import {
   adjustState,
@@ -8,6 +8,7 @@ import {
   isUncropped,
   tookGuess,
 } from "@/lib/capture/adjust-state";
+import { cropInfo } from "@/lib/capture/crop-outcome";
 import {
   editFromDetection,
   fullImage,
@@ -51,6 +52,16 @@ describe("guessOf and tookGuess", () => {
     expect(guessOf(turned, false)).toEqual(turned.detected);
     expect(guessOf(unsure, true)).toBeNull();
     expect(guessOf(moveCorner(unsure, 0, { x: 0.2, y: 0.2 }), false)).toBeNull();
+  });
+
+  it("draws the outline that Use this crop and the Crop step then use, margin included", () => {
+    const score = { score: 1, quad };
+    const found = gateDetections({ quad: null, confidence: 0, level: "none" }, score);
+    const edit = editFromDetection(found, null);
+    const guess = guessOf(edit, false);
+    expect(guess).toEqual(found.quad);
+    expect(guess).not.toEqual(quad);
+    expect(resetToDetected(edit).quad).toEqual(guess);
   });
 
   it("offers nothing for a sure crop or a photo with no outline", () => {
@@ -102,6 +113,25 @@ describe("adjustState and adjustTools", () => {
     const moved = moveCorner(nothing, 0, { x: 0.2, y: 0.2 });
     expect(adjustTools(moved).fullImage).toBe(true);
     expect(adjustTools(moved).autoCrop).toBe(false);
+  });
+
+  it("a receipt that nearly fills the photo and starts whole is called whole everywhere", () => {
+    const [near, far] = [0.01, 0.99];
+    const page: Quad = [
+      { x: near, y: near },
+      { x: far, y: near },
+      { x: far, y: far },
+      { x: near, y: far },
+    ];
+    const found = gateDetections({ quad: page, confidence: 0.6, level: "suggest" }, null);
+    const edit = editFromDetection(found, null);
+    expect(adjustState(edit)).toBe("full-kept");
+    expect(isUncropped(edit, false)).toBe(true);
+    expect(adjustTools(edit)).toMatchObject({ autoCrop: true, fullImage: false });
+    expect(foundAnnouncement(edit)).toBe(
+      "Not sure of the receipt's edges. The whole photo is kept.",
+    );
+    expect(cropInfo(edit, { seen: true })).toMatchObject({ outcome: "full_image", start: "full" });
   });
 
   it("says what the edit started on", () => {

@@ -1,6 +1,14 @@
 import type { Detection, Quad } from "@receipt-ocr/vision";
 import { describe, expect, it } from "vitest";
-import { overlap, polygonToQuad, summarise, sweep, type Scored } from "../../bench/corner-score";
+import {
+  cropFit,
+  marginSweep,
+  overlap,
+  polygonToQuad,
+  summarise,
+  sweep,
+  type Scored,
+} from "../../bench/corner-score";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Quad => [
   { x: x0, y: y0 },
@@ -17,6 +25,37 @@ describe("overlap", () => {
     expect(half.iou).toBeCloseTo(0.5, 2);
     expect(half.contain).toBeCloseTo(0.5, 2);
     expect(overlap(truth, null)).toEqual({ iou: 0, contain: 0 });
+  });
+});
+
+describe("cropFit and marginSweep", () => {
+  it("measures the paper left out and the background taken in", () => {
+    const paper = rect(0.2, 0.2, 0.8, 0.8);
+    expect(cropFit(paper, paper).lost).toBeCloseTo(0);
+    const shifted = cropFit(paper, rect(0.35, 0.2, 0.95, 0.8));
+    expect(shifted.lost).toBeCloseTo(0.25);
+    expect(shifted.background).toBeCloseTo(0.25);
+  });
+
+  it("counts the usable outlines that still cut the paper at each margin", () => {
+    const paper = rect(0.2, 0.2, 0.8, 0.8);
+    const found = (quad: Quad, iou: number): Scored => {
+      const scored = row(0, iou, 0, "suggest");
+      return { ...scored, truth: paper, model: { ...scored.model, quad } };
+    };
+    // About 1% inside the paper on every side, and a wrong outline, which is left out.
+    const rows = [found(rect(0.206, 0.206, 0.794, 0.794), 0.96), found(rect(0, 0, 0.3, 0.3), 0.1)];
+    const [none, two] = marginSweep(rows, [0, 0.02]);
+    expect(none).toMatchObject({ n: 1, losesAny: 1, loses1: 1, loses3: 1 });
+    expect(none!.background).toBeCloseTo(0);
+    expect(two).toMatchObject({ n: 1, losesAny: 0 });
+    expect(two!.background).toBeGreaterThan(0);
+
+    // The classical detector alone, as on a desktop: only photos where it found something usable.
+    const scored: Scored = row(0.96, 0, 0, "none");
+    const detection = { ...scored.classical.detection, quad: rows[0]!.model.quad };
+    const alone = { ...scored, classical: { ...scored.classical, detection } };
+    expect(marginSweep([alone, ...rows], [0], "classical")[0]).toMatchObject({ n: 1, losesAny: 1 });
   });
 });
 
@@ -54,6 +93,7 @@ const row = (
   ({
     id: "x",
     tags: [],
+    truth: rect(0.2, 0.2, 0.8, 0.8),
     classical: {
       detection: { quad: null, confidence: 0, level: "suggest" },
       iou: classicalIou,

@@ -1292,6 +1292,12 @@ test("an unsure photo stays whole until its crop is used, and can go back", asyn
       .toBeLessThan(1000);
   };
   await whole();
+  /** The top-left corner of the drawn guess, worded as the corner handle in Crop words it. */
+  const drawn = await guess.evaluate((svg: SVGSVGElement) => {
+    const { x, y } = svg.querySelector("polygon")!.points.getItem(0);
+    const { width, height } = svg.viewBox.baseVal;
+    return `${Math.round((x / width) * 100)}% across, ${Math.round((y / height) * 100)}% down`;
+  });
 
   // One tap crops it, and one takes it back. Focus stays on the button.
   const use = review.getByRole("button", { name: "Use this crop" });
@@ -1313,7 +1319,8 @@ test("an unsure photo stays whole until its crop is used, and can go back", asyn
     await expect(
       review.getByText("This is our best guess. Drag a corner or side to the edge of the receipt."),
     ).toBeVisible();
-    await expect(topLeft).not.toHaveAttribute("aria-label", /\b0% across, 0% down/);
+    expect(drawn).not.toBe("0% across, 0% down");
+    await expect(topLeft).toHaveAttribute("aria-label", new RegExp(`\\b${drawn}`));
     await leave();
     await whole();
   }

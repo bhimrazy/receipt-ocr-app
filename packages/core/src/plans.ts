@@ -55,6 +55,10 @@ export interface PlanPolicy {
  */
 export const FREE_FAILED_ROUNDS = 5;
 
+/** Why a Free workspace can be at its limit with fewer scans of its own. */
+export const SHARED_FREE_SCANS =
+  "Free scans from the owner's other workspaces and accounts count too.";
+
 export const PLAN_IDS = ["free", "pro"] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 export type PlanTable = Record<PlanId, PlanPolicy>;

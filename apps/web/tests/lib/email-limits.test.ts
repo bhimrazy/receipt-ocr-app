@@ -12,7 +12,11 @@ const clearRateLimit = vi.fn((key: string) => {
 const runPromise = vi.fn(async (value: unknown) => value);
 const logger = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }));
 
-vi.mock("@receipt-ocr/core", () => ({ hitRateLimit, clearRateLimit }));
+vi.mock("@receipt-ocr/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@receipt-ocr/core")>()),
+  hitRateLimit,
+  clearRateLimit,
+}));
 vi.mock("@/lib/runtime", () => ({ runtime: { runPromise } }));
 vi.mock("@/lib/log", async () => ({
   logger,

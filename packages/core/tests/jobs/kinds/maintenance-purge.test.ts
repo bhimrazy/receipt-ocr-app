@@ -24,6 +24,7 @@ const TABLES = [
   "admin_audit_log",
   "rate_limits",
   "provider_tokens",
+  "allowance_keys",
 ];
 const LAST_ATTEMPT = 5;
 

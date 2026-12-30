@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { Detection } from "../../src/detect/detect-quad";
 import {
   AGREE_IOU,
+  CROP_MARGIN,
   gateDetections,
   MODEL_MIN_SCORE,
   quadFromCorners,
   type ModelCorners,
 } from "../../src/detect/gate";
-import type { Quad } from "../../src/geometry";
+import { growQuad, isConvex, type Quad } from "../../src/geometry";
 import { quadIoU } from "../../src/stabilise/quad-iou";
 import { createStabiliser, HIDE_AFTER_MS } from "../../src/stabilise/stabiliser";
 
@@ -25,11 +26,16 @@ const classical = (quad: Quad | null, level: Detection["level"] = "suggest"): De
 const model = (quad: Quad, score = 0.999): ModelCorners => ({ quad, score });
 
 const paper = rect(0.2, 0.1, 0.8, 0.9);
+const outline = growQuad(paper, CROP_MARGIN);
 
 describe("gateDetections", () => {
-  it("passes the classical detection through unchanged when there is no model answer", () => {
+  it("keeps the classical detection, with the margin, when there is no model answer", () => {
     const found = classical(paper, "apply");
-    expect(gateDetections(found, null)).toEqual({ ...found, detector: "classical" });
+    expect(gateDetections(found, null)).toEqual({
+      ...found,
+      quad: outline,
+      detector: "classical",
+    });
     expect(gateDetections(null, null)).toEqual({
       quad: null,
       confidence: 0,
@@ -41,7 +47,7 @@ describe("gateDetections", () => {
   it("applies the model's quad when the two agree", () => {
     const own = rect(0.21, 0.1, 0.8, 0.9);
     const gated = gateDetections(classical(paper), model(own));
-    expect(gated.quad).toBe(own);
+    expect(gated.quad).toEqual(growQuad(own, CROP_MARGIN));
     expect(gated.level).toBe("apply");
     expect(gated.detector).toBe("model");
     expect(gated.confidence).toBeCloseTo(quadIoU(own, paper));
@@ -51,14 +57,52 @@ describe("gateDetections", () => {
     // The hand-held case: the classical outline takes in the hand and the background.
     const huge = rect(0, 0, 1, 1);
     expect(gateDetections(classical(huge, "apply"), model(paper))).toMatchObject({
-      quad: paper,
+      quad: outline,
       level: "suggest",
     });
     expect(gateDetections(classical(null), model(paper))).toMatchObject({
-      quad: paper,
+      quad: outline,
       level: "suggest",
       confidence: 0,
     });
+  });
+
+  it("moves each side out by the margin, never past the frame, and agrees on the edges as found", () => {
+    // A 0.6 x 0.8 receipt: 2% of its width at the sides, of its height at the top and bottom.
+    const found = model(paper);
+    const { quad, confidence } = gateDetections(classical(paper), found);
+    expect(quad![0].x).toBeCloseTo(0.2 - 0.6 * CROP_MARGIN);
+    expect(quad![0].y).toBeCloseTo(0.1 - 0.8 * CROP_MARGIN);
+    expect(quad![2].x).toBeCloseTo(0.8 + 0.6 * CROP_MARGIN);
+    expect(quad![2].y).toBeCloseTo(0.9 + 0.8 * CROP_MARGIN);
+    expect(confidence).toBe(1);
+    // Finding the same edges again gives the same outline.
+    expect(gateDetections(classical(paper), found).quad).toEqual(quad);
+    expect(gateDetections(null, model(rect(0, 0.005, 0.9, 1))).quad).toEqual([
+      { x: 0, y: 0 },
+      { x: expect.closeTo(0.918), y: 0 },
+      { x: expect.closeTo(0.918), y: 1 },
+      { x: 0, y: 1 },
+    ]);
+  });
+
+  it("keeps the edges as found where the margin would fold the outline at the photo's edge", () => {
+    const quad: Quad = [
+      { x: 0.3, y: 0.5 },
+      { x: 0.998, y: 0.2 },
+      { x: 1, y: 0.5 },
+      { x: 0.998, y: 0.8 },
+    ];
+    expect(isConvex(quad)).toBe(true);
+    expect(isConvex(growQuad(quad, CROP_MARGIN))).toBe(false);
+    expect(gateDetections(null, model(quad)).quad).toEqual(quad);
+    expect(gateDetections(classical(quad), null).quad).toEqual(quad);
+  });
+
+  it("never grows an outline to the whole photo", () => {
+    const nearlyAll = rect(0.01, 0.01, 0.99, 0.99);
+    expect(gateDetections(null, model(nearlyAll)).quad).toEqual(nearlyAll);
+    expect(gateDetections(classical(nearlyAll), null).quad).toEqual(nearlyAll);
   });
 
   it("draws the line at AGREE_IOU", () => {
@@ -95,6 +139,7 @@ describe("gateDetections", () => {
     });
     expect(gateDetections(found, null, { loaded: false })).toEqual({
       ...found,
+      quad: outline,
       detector: "classical",
     });
   });
@@ -130,7 +175,7 @@ describe("gateDetections with the stabiliser", () => {
     const unsureFrom = t;
     let shown = s.push(gateDetections(huge, model(paper, 0.2)), t);
     while (shown.quad && t - unsureFrom < HIDE_AFTER_MS + 2 * step) {
-      expect(quadIoU(shown.quad, paper)).toBeGreaterThan(0.95);
+      expect(quadIoU(shown.quad, outline)).toBeGreaterThan(0.95);
       t += step;
       shown = s.push(gateDetections(huge, model(paper, 0.2)), t);
     }
