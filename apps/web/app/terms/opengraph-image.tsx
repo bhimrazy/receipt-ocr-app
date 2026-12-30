@@ -8,6 +8,6 @@ export default function OpengraphImage() {
   return renderOgImage({
     headline: "ReceiptOCR",
     accent: "Terms of service",
-    caption: "Your account, your receipts, and the free plan",
+    caption: "Your account, your receipts, plans and payments",
   });
 }

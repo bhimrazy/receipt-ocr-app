@@ -103,7 +103,7 @@ export default function PrivacyPage() {
               ? [
                   {
                     label: "Monitoring and analytics",
-                    text: `${new Intl.ListFormat("en-GB").format(monitoring)}. This covers technical and usage data, never your name, email address or what's on your receipts.`,
+                    text: `We use ${new Intl.ListFormat("en-GB").format(monitoring)} to find problems and see how ReceiptOCR is used. They get technical and usage data, never your name, email address or what's on your receipts.`,
                   },
                 ]
               : []),
@@ -116,7 +116,7 @@ export default function PrivacyPage() {
                 ]
               : []),
             { label: "Sign-in", text: "Google or GitHub, only if you use them to sign in." },
-            "People in your workspace can see its receipts. Our administrators open an account only to help with a support request, and we keep a log when they do. We may also share data when the law requires it.",
+            "People in your workspace can see its receipts. Our administrators access an account only to help with a support request, and each time is logged. We may also share data when the law requires it.",
           ],
         },
         {
@@ -138,7 +138,7 @@ export default function PrivacyPage() {
             },
             {
               label: "Sign-in and invitation records",
-              text: "Up to 90 days after they are no longer in use.",
+              text: "Deleted within 90 days of expiring.",
             },
             {
               label: "Administrator actions",
@@ -146,7 +146,7 @@ export default function PrivacyPage() {
             },
             {
               label: "Billing and usage records",
-              text: "As long as we need them. After you delete your account or workspace they no longer name it, and they never hold what's on your receipts.",
+              text: "Kept as business records. After you delete your account or workspace they no longer name it, and they never hold what's on your receipts.",
             },
             ...(newsletterEnabled
               ? [
@@ -179,7 +179,7 @@ export default function PrivacyPage() {
               : []),
             ...(productAnalytics
               ? [
-                  "Inside the app, we record which features you use and your approximate location, linked to a random account ID. This uses no cookies, and Cookie settings doesn't turn it off.",
+                  "Inside the app, we record which features you use and your approximate location, linked to a random account ID. This uses no cookies, so Cookie settings doesn't change it.",
                 ]
               : []),
           ],
