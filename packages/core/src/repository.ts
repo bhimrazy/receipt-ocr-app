@@ -686,10 +686,8 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       target: DeleteTarget,
       checked?: boolean,
     ) => Effect.Effect<BulkDeleteResult, DbError>;
-    /** Object keys, originals included, of every receipt in a workspace or uploaded by a user. */
-    readonly objectKeys: (
-      owner: { organizationId: string } | { userId: string },
-    ) => Effect.Effect<string[], DbError>;
+    /** Object keys, originals included, of every receipt in a workspace. */
+    readonly objectKeys: (owner: { organizationId: string }) => Effect.Effect<string[], DbError>;
     readonly usage: (
       subject: UsageSubject,
       window: UsageWindow,
@@ -1323,11 +1321,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
             .select({ key: receipts.imageObjectKey, original: receiptOriginals.objectKey })
             .from(receipts)
             .leftJoin(receiptOriginals, eq(receiptOriginals.receiptId, receipts.id))
-            .where(
-              "organizationId" in owner
-                ? eq(receipts.organizationId, owner.organizationId)
-                : eq(receipts.userId, owner.userId),
-            );
+            .where(eq(receipts.organizationId, owner.organizationId));
           return rows.flatMap((row) => [row.key, row.original].filter((key) => key !== null));
         }),
 

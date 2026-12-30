@@ -272,8 +272,8 @@ export const workspaceCreationCheck = (userId: string) =>
  * being accepted was counted when it was sent. No lock is taken (Better Auth
  * inserts after the hook, outside our transaction): invites sent at the same
  * moment can leave extra pending invitations, but the accept check stops
- * those at the limit, so only two accepts in the same instant can overshoot
- * it, by one.
+ * those at the limit. Only accepts in the same instant can overshoot it,
+ * by at most one for each after the first.
  */
 export const memberLimitCheck = (
   organizationId: string,

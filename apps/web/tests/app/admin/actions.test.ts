@@ -1,4 +1,5 @@
-import { Exit } from "effect";
+import { APIError } from "better-auth/api";
+import { Cause, Exit } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const NOT_FOUND = "NEXT_HTTP_ERROR_FALLBACK;404";
@@ -15,6 +16,11 @@ vi.mock("@/lib/step-up-check", async () => {
   return { ...real, requireStepUp };
 });
 vi.mock("@/lib/runtime", () => ({ runtime: { runPromiseExit } }));
+const recordAudit = vi.fn();
+vi.mock("@receipt-ocr/core", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  recordAudit,
+}));
 vi.mock("@/lib/auth", () => ({ auth: { api: authApi } }));
 vi.mock("@/lib/http", () => ({ clientIp: () => null }));
 vi.mock("@/lib/log", async () => ({
@@ -172,6 +178,40 @@ describe("admin server actions for an admin", () => {
     const result = await actions.setRoleAction({ userId: "u", role: "admin" });
     expect(result).toEqual({ ok: false, error: expect.any(String) });
     expect(order).toEqual(["lookup", "audit", "setRole", "audit"]);
+  });
+
+  it("records why a change failed without the text of a database error", async () => {
+    runPromiseExit.mockResolvedValue(Exit.succeed({ ...adminTarget, role: "user" }));
+    const failedWith = async (error: unknown) => {
+      recordAudit.mockReset();
+      authApi.setRole!.mockRejectedValueOnce(error);
+      await actions.setRoleAction({ userId: "u", role: "admin" });
+      return recordAudit.mock.lastCall![0];
+    };
+    const query = Object.assign(new Error("Failed query: ... params: a@example.com"), {
+      cause: Object.assign(new Error("duplicate key"), { code: "23505" }),
+    });
+    expect(await failedWith(query)).toMatchObject({
+      action: "user.role_failed",
+      metadata: { from: "user", to: "admin", error: "Error 23505" },
+    });
+    // The same query failing inside a core effect.
+    const { logger } = await import("@/lib/log");
+    runPromiseExit.mockResolvedValue(
+      Exit.failCause(
+        Cause.fail({ _tag: "DbError", message: "params: a@example.com", cause: query }),
+      ),
+    );
+    await actions.setRoleAction({ userId: "u", role: "admin" });
+    expect(vi.mocked(logger.error).mock.lastCall![0]).toMatchObject({
+      event: "admin.action_failed",
+      error: { code: "23505" },
+    });
+    runPromiseExit.mockResolvedValue(Exit.succeed({ ...adminTarget, role: "user" }));
+    const refused = new APIError("BAD_REQUEST", { message: "This user can't be changed." });
+    expect(await failedWith(refused)).toMatchObject({
+      metadata: { error: "This user can't be changed." },
+    });
   });
 
   it("refuses an unknown support status without touching the database", async () => {
