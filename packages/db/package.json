@@ -7,9 +7,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit",
-    "test:int": "vitest run --root ../.. --project int packages/db/"
+    "build": "bun check",
+    "typecheck": "bun check",
+    "test:int": "vitest run --root ../.. --project 'int*' packages/db/"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",

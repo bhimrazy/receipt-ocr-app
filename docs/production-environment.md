@@ -194,23 +194,27 @@ More help: [Domains](https://resend.com/docs/dashboard/domains/introduction),
 
 </details>
 
-| Key                            | Example                                           | Kind   |
-| ------------------------------ | ------------------------------------------------- | ------ |
-| `RESEND_API_KEY`               | `re_…`                                            | Secret |
-| `EMAIL_FROM`                   | `ReceiptOCR <noreply@receipt-ocr.bhimraj.com.np>` | Config |
-| `SUPPORT_EMAIL`                | `receipt-ocr@bhimraj.com.np`                      | Config |
-| `RESEND_NEWSLETTER_SEGMENT_ID` | segment id from Resend (optional)                 | Config |
+| Key                            | Example                                         | Kind   |
+| ------------------------------ | ----------------------------------------------- | ------ |
+| `RESEND_API_KEY`               | `re_…`                                          | Secret |
+| `EMAIL_FROM`                   | `ReceiptOCR <hello@receipt-ocr.bhimraj.com.np>` | Config |
+| `SUPPORT_EMAIL`                | `receipt-ocr@bhimraj.com.np`                    | Config |
+| `RESEND_NEWSLETTER_SEGMENT_ID` | segment id from Resend (optional)               | Config |
+| `RESEND_ON_DEVICE_SEGMENT_ID`  | a second segment id from Resend (optional)      | Config |
 
 - `RESEND_NEWSLETTER_SEGMENT_ID` turns on the product-updates signup (home page form, sign-up checkbox). It needs a
-  **full-access** `RESEND_API_KEY`: a sending-only key sends the confirmation mail but cannot add contacts. Unset, the
-  signup is hidden. See [the plan](plans/2026-11-08-newsletter.md).
+  **full-access** `RESEND_API_KEY`: opt-outs are read from the contacts before any mail, so with a sending-only key no
+  confirmation mail goes out. Unset, the signup is hidden. See [the plan](archive/plans/2026-11-08-newsletter.md).
+- `RESEND_ON_DEVICE_SEGMENT_ID` turns on "Email me if you build it" under the pricing page question, a separate list
+  with its own confirmation mail. It needs the product-updates list above to be on as well.
 - `EMAIL_FROM` must use the domain you verified (`receipt-ocr.bhimraj.com.np`).
-- Roles: **From** is `EMAIL_FROM`, a noreply address on the verified domain, for every automated email.
+- Roles: **From** is `EMAIL_FROM`, a `hello@` address on the verified domain, for every automated email (inbox
+  checkers flag `noreply` senders). Mail sent to it should forward to `SUPPORT_EMAIL`.
   **Reply-To** is `SUPPORT_EMAIL` on all of them, so replies reach a human. `SUPPORT_EMAIL` is also where
   support-form messages go; those carry the visitor's address as Reply-To instead. Unset, no Reply-To is sent.
 - If you ever send marketing or newsletters, use a separate subdomain (for example
   `news.receipt-ocr.bhimraj.com.np`) so complaints there cannot hurt transactional deliverability.
-- `SUPPORT_EMAIL` is where support-form messages go, so it must be an inbox you read. Resend only sends mail; to
+- `SUPPORT_EMAIL` is where support-form messages and the "first OCR model keeps failing" notice go, so it must be an inbox you read. Resend only sends mail; to
   receive at that address, set up a mailbox or forwarding (for example Cloudflare Email Routing to your Gmail).
 - On Preview, only send to Resend's test address `delivered@resend.dev`.
 
@@ -389,13 +393,12 @@ Add **both keys or neither** in each environment: with only one, the app refuses
 Receipts are read by jobs in the Postgres queue. The upload request runs its own job and its retries in `after()`, but
 a job that was cut off (deploy, crash, the function's time limit) or is waiting for a retry needs something to run it
 without anyone keeping a page open. That is `/api/jobs/drain`: one bounded pass over the queue (reaps expired leases,
-then runs due jobs, claiming only in the first 5 s of a 55 s budget so a job at its 50 s OCR deadline still finishes
-within the 60 s limit). The cap is 10 jobs a call, but a receipt job can take up to 50 s, so a busy minute runs only a
-few; the rest wait for the next call. It never sleeps for a retry's backoff; that job waits for the next
+then runs due jobs, three at once, claiming for the first 230 s of a 290 s budget so a job at its 50 s OCR deadline
+still finishes within the route's 300 s limit, Vercel's maximum on Hobby). It never sleeps for a retry's backoff; that job waits for the next
 call. Any number of callers at once is safe: jobs are claimed with `FOR UPDATE SKIP LOCKED`.
 
-It is protected by `CRON_SECRET` (`Authorization: Bearer <secret>`). With no secret set it answers `503` and runs
-nothing; a wrong or missing one gets `401`. `GET` and `POST` do the same.
+It is protected by `CRON_SECRET` (`Authorization: Bearer <secret>`). With no secret set, or a wrong or missing
+one in the request, it answers `401` and runs nothing. `GET` and `POST` do the same.
 
 Two triggers call it:
 
@@ -461,8 +464,8 @@ select created, status_code, left(content, 200) as body, error_msg
 from net._http_response order by created desc limit 10;
 ```
 
-Expect `status_code` 200 and a body like `{"claimed":0,...}`. `401` means the Vault secret differs from Vercel's, or
-`CRON_SECRET` isn't set on Vercel (an unset secret logs the `jobs.drain_unconfigured` notice; a wrong one logs a sampled `outcome: unauthorized`). A pg_net timeout on a call that ran close to 60 s can still be a successful drain. `cron.job_run_details` only says the
+Expect `status_code` 200 and a body like `{"claimed":0,...}`, or 202 and `{"running":true}` when the pass was still working after 45 s (it goes on without the caller, so `timeout_milliseconds` can stay at 60000). `401` means the Vault secret differs from Vercel's, or
+`CRON_SECRET` isn't set on Vercel (an unset secret logs the `jobs.drain_unconfigured` notice; a wrong one logs a sampled `outcome: unauthorized`). `cron.job_run_details` only says the
 request was sent; the response is in `net._http_response`.
 
 **Stop it** (pause, or if something goes wrong):
@@ -543,12 +546,13 @@ PostHog once there are users to learn from.
 4. Alerts and quota protection: see [9e](#9e-provider-privacy-and-alert-settings).
 5. Check: `curl -s https://<host>/api/health` shows the commit; issues carry the same 7-character release.
 
-What is sent: server 5xx and defects (from `failureResponse` and `onRequestError`), uncaught exceptions, unhandled
+What is sent: server 5xx and defects (from `failureResponse` and `onRequestError`), every error-level log event (one
+issue per event name and the action or check that failed, at most one event each every 6 hours in each process), uncaught exceptions, unhandled
 rejections, dead jobs, and browser errors outside or inside error boundaries. Errors only: no tracing, Replay,
 Feedback or Logs. Each event is rebuilt from an allowlist (see [observability](architecture/flows/observability.md#sentry)).
 
 Source maps (security plan M11): `production.yml` builds with `UPLOAD_SOURCE_MAPS=1`, which makes Next emit browser
-and server maps. A separate step then runs the pinned `sentry-cli` (`.github/vercel-cli`) on the files that deploy:
+and server maps. A separate step then runs the pinned `sentry-cli` (`tools/deploy-cli`) on the files that deploy:
 the browser bundles in `.vercel/output/static/_next` (not `public/`: `sw.js` must not change), and the server files, which `vercel build` doesn't copy (each function's
 `.vc-config.json` points at them in `apps/web/.next/server` through `filePathMap`, and `vercel deploy` reads them
 from there). Only bundles with a map on disk (by `sourceMappingURL`, else `<name>.map`) are passed, and the step refuses any `*-manifest.*` file
@@ -581,21 +585,25 @@ Previews and Docker builds emit no maps. Docker: pass `--build-arg SENTRY_DSN=..
    user's id as the person and no email or name.
 
 Events (server-side only, `lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
-`receipt_scanned` (`trigger`, `model`, `fallback`, `calls`), `receipt_scan_failed` (`trigger`, `error_kind`),
-`csv_exported` (`count`), `plan_limit_hit` (`limit`: `day`, `month`, `pool`, `minute` or `storage`, `plan`; a user's first 3 a minute),
+`receipt_scanned` (`trigger`, `model`, `fallback`, `calls`, `reading_ms`, `primary_failure_kind`: why the first model didn't answer, when
+`fallback`), `receipt_scan_failed` (`trigger`, `error_kind`), `receipt_edited` (`fields`: how many, and `true` for each field
+corrected), `csv_exported` (`count`, `source`: `list` or `receipt`), `app_opened` (`standalone`: installed app or browser tab; the
+first time each UTC day, not with Global Privacy Control or Do Not Track), `plan_limit_hit` (`limit`: `day`, `month`, `pool`, `minute` or `storage`, `plan`; a user's first 3 a minute),
 `install_offer` (`action`, `surface`, `platform`: the in-app install card, menu rows and Settings),
 `upgrade_cta` (`action`: opened or dismissed, `surface`, `level`) and `checkout_started` (`interval`, `via`, `level`;
 see [billing](architecture/flows/billing.md#upgrade-offer)). `signed_up` also
 carries `standalone` (signed up from the installed app) and `entry` (the tool page that linked to sign-up, from an allowlist in `lib/sign-up-entry.ts`, sent with the sign-up request and through the OAuth state). Each
 carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the paid group-analytics add-on) and the
 `workspace` group. Nothing is sent for what an admin does while impersonating a user,
-including the scans of receipts they upload. Browser PostHog (page views, landing-page funnels) needs a consent
-decision first and is not built (see `docs/STATUS.md`).
+including the scans of receipts they upload. Platform admins carry the person property `$internal_or_test_user`, so keep the
+project's **Filter out internal and test users** on. The mark is never cleared by the app: when someone stops being an
+admin, remove it from their person in PostHog. Browser PostHog (page views, landing-page funnels) needs a consent
+decision first and is not built (see `docs/status.md`).
 
 ### 9e. Provider privacy and alert settings
 
 Set once per provider; recheck after creating a new project. Why each one, and the free-plan limits:
-[observability on free plans](reviews/2026-11-08-observability-free-tier.md).
+[observability on free plans](archive/reviews/2026-11-08-observability-free-tier.md).
 
 **Privacy** (done for production on 2026-11-08):
 
@@ -618,9 +626,11 @@ Set once per provider; recheck after creating a new project. Why each one, and t
       **User Settings → Notifications → Spike Protection** on. It needs a month of baseline.
 - [ ] **Sentry → Alerts → Create Alert → Issues:** "A new issue is created" OR "The issue changes state from
       resolved to unresolved", filter `environment` = `production`, email, every 30 minutes. Delete the default
-      every-new-issue rule.
+      every-new-issue rule. This one rule covers every error-level log event (`backup.overdue`, `email.send_failed`...).
+      Resolve an issue once it is fixed: only a resolved issue emails again when it comes back.
 - [ ] **Sentry → Projects → receipt-ocr → Client Keys (DSN) → Configure:** Allowed Domains as above; **Rate limits**
-      30 per minute if the field is editable on the free plan.
+      30 per minute if the field is editable on the free plan. With spike protection, this is the real cap on the
+      monthly quota: the app limits repeats per server instance only.
 - [ ] **Axiom → Monitors → New → Threshold**, notifier Email (the free plan's 3; confirm the attribute path from
       one event in **Stream** first): server errors (`severity_text == "error"`, not `job.attempt`, ≥ 3 in 10 min,
       every 5 min); scans retrying (`job.attempt` with `queue.outcome` `retry` or `lost`, ≥ 5 in 15 min); OCR
@@ -634,7 +644,8 @@ Set once per provider; recheck after creating a new project. Why each one, and t
       → `receipt_scanned` → `csv_exported` (7-day window, breakdown by `method`), weekly active uploaders, 8-week
       `receipt_uploaded` retention, `plan_limit_hit` by `plan`. **⋯ → Subscribe**, weekly, Monday morning.
 - [ ] **Uptime:** a free external check (UptimeRobot, Better Stack or similar) on `GET /api/health/ready` every
-      5 minutes, email after 2 failures. Healthy answers aren't logged, so the pinger costs no log volume.
+      5 minutes, alert on any status other than 200, email after 2 failures. It covers the database, storage and the
+      queue drain (`"queue":"down"` once due jobs have waited 17 minutes with no drain). Healthy answers aren't logged, so the pinger costs no log volume.
 
 ---
 
@@ -645,7 +656,7 @@ Set once per provider; recheck after creating a new project. Why each one, and t
 | `RECEIPT_TO_CSV_PAGE` | `1`     | Config |
 
 Off (unset) in Production until the launch gate in the
-[decisions](design/receipt-to-csv-decisions.md) passes. `1` shows the signed-out `/receipt-to-csv` page and its links
+[decisions](archive/design/receipt-to-csv-decisions.md) passes. `1` shows the signed-out `/receipt-to-csv` page and its links
 (sitemap, `llms.txt`, landing hero and FAQ, footer); unset or `0`, the page is a 404 and nothing links to it. To try it
 on a preview, set it for **Preview** only and redeploy: the pages that read it are built ahead, so a change needs a
 deploy. The Docker image reads it at build, not at run: `docker build --build-arg RECEIPT_TO_CSV_PAGE=1 ...`.
@@ -687,7 +698,7 @@ Also set `OCR_DAILY_CAP` to about `1000`. It is the emergency fuse across all pl
 Do these in the dashboard **before the first checkout, in the sandbox and again in live**: the two accounts share no
 settings, products, keys or destinations. Menu names are the ones in Paddle's
 [go-live checklist](https://developer.paddle.com/build/go-live-checklist); older dashboards call some of them
-"Developer tools". The [Paddle docs review](reviews/2026-11-09-paddle-docs-review.md) has the reasons and sources.
+"Developer tools". The [Paddle docs review](archive/reviews/2026-11-09-paddle-docs-review.md) has the reasons and sources.
 
 1. **Default payment link (required).** Paddle → **Checkout → Checkout settings** (the docs call it "Checkout
    configuration") → **Default payment link**; direct links:
@@ -829,8 +840,9 @@ Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids
 ## 11. Database backups
 
 **Unlocks:** a daily encrypted copy of the database in its own bucket, checked by a restore every time, and the
-**Admin → Settings → Database backups** page. Off until every step below is done. How it works:
-[backups](architecture/flows/backups.md). Do it after the `0014_backup_runs` migration has run on the database.
+**Admin → Settings → Database backups** page. Off until every step below is done; until step 4 the nightly
+**Database Backup** run fails, because no copy exists. How it works: [backups](architecture/flows/backups.md). Do it after the
+`0014_backup_runs` migration has run on the database.
 
 <details>
 <summary><b>1. The bucket</b> (Cloudflare R2)</summary>
@@ -872,7 +884,7 @@ Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids
 <details>
 <summary><b>4. GitHub</b> (Settings → Environments → New environment `db-backup`)</summary>
 
-1. **Deployment branches and tags:** selected branches, `main` only.
+1. **Deployment branches and tags:** selected branches, `main` only. Do this before adding any secret.
 2. **Environment secrets:** `BACKUP_DATABASE_URL` (step 3), `BACKUP_S3_ENDPOINT`
    (`https://<account-id>.r2.cloudflarestorage.com`), `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`
    (the `backup-runner` token).

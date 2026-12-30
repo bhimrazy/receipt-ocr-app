@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { seedReceipts, signUp, uniqueEmail } from "./helpers";
+import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 // Sign-up is limited per client IP; give every test (and retry) its own address.
 test.beforeEach(async ({ context }) => {
@@ -98,7 +98,9 @@ test("on a phone the picker opens as a sheet and works by keyboard", async ({ pa
   await signUp(page, email);
   const [id] = await seedReceipts(email, ["Client lunch"]);
   await page.goto(`/app/receipts/${id}`);
-  await page.getByRole("button", { name: "Add to group" }).click();
+  const trigger = page.getByRole("button", { name: "Add to group" });
+  await waitForHydrated(trigger);
+  await trigger.click();
   const sheet = page.getByRole("dialog", { name: "Add to group" });
   await expect(sheet).toBeVisible();
   await sheet.getByLabel("Search or create a group").fill("Client A");
@@ -111,4 +113,24 @@ test("on a phone the picker opens as a sheet and works by keyboard", async ({ pa
   ).toBeVisible();
   // No sideways scroll at 390.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("on a phone the picker button is held until the page hydrates, then opens the sheet", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const email = uniqueEmail("groups-early");
+  await signUp(page, email);
+  const [id] = await seedReceipts(email, ["Client lunch"]);
+  // Hold the scripts back: a tap now would reach server-rendered HTML with no handler.
+  await page.route("**/_next/static/chunks/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  await page.goto(`/app/receipts/${id}`, { waitUntil: "commit" });
+  const button = page.getByRole("button", { name: "Add to group" });
+  await expect(button).toBeDisabled();
+  await expect(button).toBeEnabled({ timeout: 15_000 });
+  await button.click();
+  await expect(page.getByRole("dialog", { name: "Add to group" })).toBeVisible();
 });

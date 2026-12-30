@@ -189,6 +189,23 @@ describe("preparePhoto", () => {
     expect(prepareFile).not.toHaveBeenCalled();
   });
 
+  it("waits for an asynchronous starting edit and reports the upright check for what it sends", async () => {
+    stubCanvas({});
+    stubDecode();
+    const upright = vi.fn((edit: EditState) => ({
+      decision: "turned" as const,
+      turn: 90 as const,
+      changed: edit.rotation !== 90,
+    }));
+    await preparePhoto({ ...photo, upright }, undefined, async () => rotated);
+    expect(upright).toHaveBeenCalledWith(rotated);
+    expect(encodeUpload).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "receipt.jpg",
+      expect.objectContaining({ upright: { decision: "turned", turn: 90, changed: false } }),
+    );
+  });
+
   it("uploads a never-opened photo uncropped when the outline is only a suggestion", async () => {
     stubCanvas({});
     stubDecode();

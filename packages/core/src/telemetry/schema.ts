@@ -161,6 +161,19 @@ export const EVENT_SCHEMA = {
       ms: "int",
     },
   },
+  /** On-device upright check from the review sheet; client-reported, checked against our own values. */
+  upright: {
+    group: {
+      /** `turned`, `upright`, `unsure` (left as taken), `late` (a turn found after the photo was edited or sent) or `failed`. */
+      decision: "token",
+      /** Clockwise quarter turn the check found: 0, 90, 180 or 270 (0 unless it was sure). */
+      turn: "int",
+      /** The photo was sent at another turn than the check left it at: the user turned it. */
+      changed: "bool",
+      /** Time the check took on the device, ms. */
+      ms: "int",
+    },
+  },
   /** A named action (admin action, auth endpoint). */
   action: "token",
   /** A short qualifier for events that need one (job kind, settings key). */
@@ -195,6 +208,8 @@ export const EVENT_SCHEMA = {
       calls: "int",
       /** A fallback model was called. */
       fallback: "bool",
+      /** With `fallback`: why the chain's first model didn't answer (an `OcrFailureKind`). A closed set, no PII. */
+      primary_failure_kind: "token",
       /** The extraction prompt version (`v2`), from `@receipt-ocr/ai`'s `PROMPT_VERSION`. Our constant, no PII. */
       prompt_version: "token",
       tokens_in: "int",
@@ -208,7 +223,17 @@ export const EVENT_SCHEMA = {
       extended_budget: "bool",
       confidence: "number",
       items_count: "int",
+      /**
+       * How many times the most repeated block of item lines repeats back to back (`repeatedItemRun`), when two or more;
+       * `repeated_items` is flagged from `REPEATED_ITEMS_LIMIT`. A count, no item text.
+       */
+      repeated_items: "int",
       failure_kind: "token",
+      /**
+       * The AI SDK finish reason of the last call that ended unfinished (`length`, `content-filter`,
+       * `error`, `other`, `interrupted`); unset when every call finished. A closed set, no PII.
+       */
+      stop_reason: "token",
     },
   },
   /** Per-step durations: `storage.put`, `db.insert`, `storage.get`, `ai.extract`, `db.complete`. */
@@ -317,13 +342,42 @@ export const EVENT_SCHEMA = {
     },
   },
 
+  /**
+   * `interest.answer`: an anonymous answer to a product question, set only when the request
+   * succeeds. Our own codes, each checked against a closed list in `interest.ts`; never a user
+   * or workspace id, and no free text.
+   */
+  interest: {
+    group: {
+      /** Which question and copy version: `on_device_v1`. */
+      question: "token",
+      /** `required`, `pay_or_switch`, `nice` or `not_important`. */
+      answer: "token",
+      /** The optional follow-up: `offline`, `device_only`, `no_ai_provider` or `rules`. */
+      reason: "token",
+      /** The page it was answered on: `pricing`. */
+      surface: "token",
+    },
+  },
+
   error: { group: ERROR_FIELDS },
   /** Names of problems logged while this unit ran (`receipt.calls_not_recorded`). */
   notices: "tokens",
+  /** The `notices` logged at error level: each becomes a Sentry issue, the warnings beside them don't. */
+  error_notices: "tokens",
 
   // Event-specific
   checks: "token_map",
   counts: "number_map",
+  /** `settings.invalid_row` (error level): a saved settings row that can't be read; `kind` is its key (`plans`, `ocr`). */
+  settings: {
+    group: {
+      /** What is used instead (`UnreadableSource`): `last_read`, `readable_steps` or `defaults`. */
+      source: "token",
+      /** The schema paths that failed (`pro.receiptsPerDay`, `chain.0.model`). Never a value; no PII. */
+      invalid_paths: "tokens",
+    },
+  },
   /** maintenance.purge: the tables whose purge failed this run (`sessions`, `verifications`). */
   failed_tables: "tokens",
   topic: "token",
@@ -338,8 +392,10 @@ export const EVENT_SCHEMA = {
   turnstile_errors: "tokens",
   /** Orphan sweep: a sample of stored-file keys no receipt row points at (`users/<user id>/receipts/<receipt id>.<ext>`). */
   storage_keys: "tokens",
-  /** Newsletter routes: the step and its result (`confirm_sent`, `confirmed`, `expired`). No address. */
+  /** Newsletter routes and the sign-up opt-in job: the step and its result (`confirm_sent`, `opted_out`, `rate_limited`). No address. */
   newsletter: "token",
+  /** Newsletter routes: which list, `product_updates` or `on_device`. */
+  newsletter_list: "token",
   /** CSP reports: the directive and the blocked host or keyword only. */
   violations: { list: { directive: "token", blocked: "token" } },
 } as const satisfies FieldSpec;

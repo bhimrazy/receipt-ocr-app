@@ -26,10 +26,12 @@ export const BACKUP_RETENTION: Record<BackupTier, { keepDays: number; lockDays: 
 };
 
 /**
- * A scheduled slot is due this long after its start: room for GitHub's late start and the 30-minute
- * job. Until then the previous slot is the one a good backup must follow.
+ * The newest good copy may be this old before backups count as overdue. The backup is daily, and
+ * GitHub starts scheduled runs hours late (3 to 18 h seen), so the limit is the 24-hour cycle plus
+ * margin, not a same-day window. At the 23:45 UTC check the newest copy is at most ~26 h old when
+ * the day's run hasn't finished yet; a missed day makes it ~50 h.
  */
-export const BACKUP_SLOT_GRACE_HOURS = 2;
+export const BACKUP_MAX_AGE_HOURS = 30;
 
 /** A run still `requested` or `running` after this is dead: the CI job stops at 30 minutes. */
 export const BACKUP_STALE_MINUTES = 60;
@@ -51,10 +53,6 @@ export function lastScheduledBackup(at: Date): Date {
   );
   return new Date(today <= at.getTime() ? today : today - DAY_MS);
 }
-
-/** The newest slot a good backup must have followed by `now`. */
-export const dueScheduledBackup = (now: Date) =>
-  lastScheduledBackup(new Date(now.getTime() - BACKUP_SLOT_GRACE_HOURS * HOUR_MS));
 
 /**
  * The tier a run is filed under. A scheduled run goes by the day of its slot (UTC), so one that
@@ -152,24 +150,25 @@ export function backupDeleteRefusal(
 
 /**
  * Health of the backups as a whole, for the panel, the Operations alarm and `backup.check`.
- * `overdue`: on since before the due slot, and no good copy finished after it (a late run counts).
+ * `overdue`: on for longer than `BACKUP_MAX_AGE_HOURS`, and no good copy finished within it (a late
+ * start doesn't count against a copy that is still in time).
  * `failing`: on, and the newest run that ended failed, though the due slot is covered.
  */
 export type BackupHealth = "off" | "never" | "ok" | "overdue" | "failing";
 
 export function backupHealth(input: {
   scheduleEnabled: boolean;
-  /** When the setting was last saved; a slot before it wasn't due. */
+  /** When the setting was last saved; backups can't be overdue before they were on for the limit. */
   enabledAt?: Date | null;
   newestGood: { finishedAt: Date | null } | null;
   lastFinished?: { status: BackupStatus } | null;
   now: Date;
 }): BackupHealth {
   if (!input.scheduleEnabled) return "off";
-  const due = dueScheduledBackup(input.now);
-  const dueSinceEnabled = !input.enabledAt || input.enabledAt < due;
+  const limit = new Date(input.now.getTime() - BACKUP_MAX_AGE_HOURS * HOUR_MS);
+  const onLongEnough = !input.enabledAt || input.enabledAt < limit;
   const finishedAt = input.newestGood?.finishedAt;
-  if (!finishedAt) return dueSinceEnabled ? "overdue" : "never";
-  if (finishedAt < due && dueSinceEnabled) return "overdue";
+  if (!finishedAt) return onLongEnough ? "overdue" : "never";
+  if (finishedAt < limit && onLongEnough) return "overdue";
   return input.lastFinished?.status === "failed" ? "failing" : "ok";
 }

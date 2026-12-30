@@ -189,11 +189,15 @@ it, and previews never do.
 (`.github/scripts/last-deployed-sha.sh`: the commit the live site reports at `/api/health`; if that can't be read the
 gate skips). If anything changed there, it skips the deploy and the run summary says what to do. It also skips a
 commit that is not newer than production (a CI re-run on an older commit). `deploy-production` repeats that check
-on every run, re-runs included, so no path deploys an older commit unless a manual run sets `allow_rollback`.
-After deploying, the job fails if `/api/health` doesn't report the new commit within about three minutes (see
-runbook.md, Production did not move). A manual run instead checks that CI passed on the commit and that the newest successful
+on every run, re-runs included, so no path deploys an older commit; a rollback is a promote in Vercel.
+After deploying, the job fails if `/api/health` doesn't report the new commit within about three minutes, or if
+`/api/health/ready` then doesn't report the database and storage working (see runbook.md, Production did not move and
+Production is not ready). A manual run instead checks that CI passed on the commit and that the newest successful
 **Database Migration** run for `production-db` had the same `apps/web/drizzle/`; otherwise it refuses: "main has
 migrations production hasn't run: run Database Migration for production-db first."
+
+CI on `main` may rely on the merged PR's run for its slow jobs, when that run tested exactly the same files; the
+summary of `CI OK` links it ([how it is proved](architecture/tooling.md#when-main-skips-the-slow-jobs)).
 
 ```text
 push to main → CI → production.yml: newer than production, no migration changes → deploy
@@ -206,8 +210,10 @@ How the migration job behaves:
 - Migrations run as `postgres`, whose role has a 10 s `statement_timeout`. A statement that may take longer (an index
   build or a backfill on a big table) must start with `SET LOCAL statement_timeout = '…'` next to the existing
   `SET LOCAL lock_timeout` ([db.md](architecture/db.md#design-principles-and-invariants)).
-- `drizzle-kit migrate` applies all pending files in **one transaction**, so a failed run leaves that database exactly
-  as it was.
+- `bun run db:migrate` (drizzle-orm's migrator, through `packages/db/src/migrate.ts`, which prints the Postgres
+  error that `drizzle-kit migrate` hid) applies all pending files in **one transaction**, so a failed run leaves that database exactly
+  as it was. It then checks that every journal entry is recorded and fails if one was skipped
+  ([db.md](architecture/db.md)).
 - A `preflight` job runs before the environment's approval. It requires a successful CI run for a push of this
   commit (wait for CI after merging), and it fails, rather than skips, when started from any ref but `main`. For
   `production-db` it also requires the newest successful `staging-db` run to have the same
@@ -293,8 +299,10 @@ Gemini 3.5 Flash-Lite, then Qwen 3.8 27B on Groq; a step whose provider has no k
 - Sign up with email and confirm the verification email arrives.
 - Upload a receipt and confirm it is read, appears in History and exports to CSV.
 - Open `/admin` and confirm the receipt shows on the overview.
-- `curl https://<your domain>/api/health/ready` returns `"ok":true`. Point an uptime monitor at it. When something
-  breaks, see the [runbook](runbook.md).
+- `curl https://<your domain>/api/health/ready` returns `"ok":true`. Point an uptime monitor at it: it also
+  answers 503 when due jobs have waited 17 minutes and nothing drains the queue, so it needs the
+  [drain cron](production-environment.md#8-queue-drain-cron). For a container's liveness probe use `/api/health`, since a
+  restart doesn't fix a stopped drain. When something breaks, see the [runbook](runbook.md).
 
 ### Upload size limit
 

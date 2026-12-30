@@ -7,8 +7,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "build": "bun check",
+    "typecheck": "bun check"
   },
   "devDependencies": {
     "typescript": "6.0.3"

@@ -29,6 +29,7 @@
         "RECEIPT_TO_CSV_PAGE",
         "RESEND_API_KEY",
         "RESEND_NEWSLETTER_SEGMENT_ID",
+        "RESEND_ON_DEVICE_SEGMENT_ID",
         "S3_*",
         "SENTRY_DSN",
         "SUPPORT_EMAIL",

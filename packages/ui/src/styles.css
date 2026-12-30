@@ -57,6 +57,10 @@
   --color-group-orange: var(--group-orange);
   --color-group-yellow: var(--group-yellow);
   --color-scrim: var(--scrim);
+  --color-paper: var(--paper);
+  --color-paper-ink: var(--paper-ink);
+  --color-paper-rule: var(--paper-rule);
+  --color-paper-warning: var(--paper-warning);
   --color-series-1: var(--series-1);
   --color-series-2: var(--series-2);
   --color-series-3: var(--series-3);
@@ -142,6 +146,12 @@
   --shadow-float: 0 25px 50px -12px rgb(0 0 0 / 0.5);
   /* Overlay behind dialogs and drawers. */
   --scrim: rgb(0 0 0 / 0.7);
+  /* Example receipts drawn as thermal paper. Paper stays light in both themes, so ink and status
+     on it use light values (>=4.5:1 on --paper); --paper-rule is decorative. */
+  --paper: #f4f2ec;
+  --paper-ink: #1c1c1f;
+  --paper-rule: #c9c4b8;
+  --paper-warning: #a14a07;
   /* Admin ops charts: the dark steps of the reference categorical palette, validated on --card.
      Every adjacent pair clears the colour-blind and normal-vision floors. Text never uses these. */
   --series-1: #3987e5;
@@ -198,6 +208,10 @@
   --ring: #036c4d;
   --shadow-float: 0 16px 40px -16px rgb(24 24 27 / 0.18);
   --scrim: rgb(9 9 11 / 0.4);
+  --paper: #fdfcf8;
+  --paper-ink: #1c1c1f;
+  --paper-rule: #d6d2c8;
+  --paper-warning: #a14a07;
   /* Light steps of the same palette, validated on #ffffff. Aqua, yellow and magenta fall below
      3:1 on the surface; the ops charts carry a legend, labels and a table. */
   --series-1: #2a78d6;

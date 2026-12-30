@@ -25,6 +25,7 @@ import { ArrowRight, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { confirmLeave } from "@/components/leave-guard";
 import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { pathAfterWorkspaceSwitch } from "@/lib/workspace-switch";
@@ -72,6 +73,7 @@ function useWorkspaceSwitch(activeId: string, onDone?: () => void) {
       onDone?.();
       return;
     }
+    if (!(await confirmLeave("switch-workspace"))) return;
     setError(null);
     setSwitchingTo(organizationId);
     const { error } = await settle(authClient.organization.setActive({ organizationId }));
@@ -111,6 +113,8 @@ export function CreateWorkspaceDialog({
       setCreateError("Remove < and > from the name.");
       return;
     }
+    // Creating one also switches to it.
+    if (!(await confirmLeave("switch-workspace"))) return;
     setCreateError(null);
     setCreating(true);
     const slug = `${trimmed

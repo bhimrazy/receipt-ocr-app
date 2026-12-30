@@ -12,6 +12,7 @@ import {
   lt,
   lte,
   MAX_EXTRACTION_ATTEMPTS,
+  ne,
   ocrCalls,
   ocrRounds,
   or,
@@ -56,22 +57,29 @@ import {
 } from "./receipt-fields";
 import type { ReceiptPatch } from "./receipt-patch";
 import { editedReasons, POSSIBLE_DUPLICATE, withLineChecks } from "./review-reasons";
-import { hasOlderCopy, isNewerCopyOf, oldestCopyOf, rowHasOlderCopy } from "./duplicates";
+import {
+  BILL_FIELDS,
+  hasOlderCopy,
+  isNewerCopyOf,
+  oldestCopyOf,
+  rowHasOlderCopy,
+} from "./duplicates";
 import { isTimeZone } from "./analytics/time-buckets";
+import { searchAmount } from "./search-amount";
 
 export type ReceiptStatus = Receipt["status"];
 
 /**
  * Receipts belong to a workspace: every member can read them. `userId` is
  * attribution and quota accounting; it never narrows reads, but it does
- * narrow a plain member's edits and deletes to their own uploads.
+ * narrow a plain member's edits, retries and deletes to their own uploads.
  */
 export type ReceiptScope = {
   organizationId: string;
   userId: string;
   /**
-   * Workspace role. Without owner or admin, only the uploader may edit or
-   * delete; a receipt whose uploader was deleted (null `userId`) only an owner
+   * Workspace role. Without owner or admin, only the uploader may edit, retry
+   * or delete; a receipt whose uploader was deleted (null `userId`) only an owner
    * or admin can.
    */
   role?: string;
@@ -79,7 +87,7 @@ export type ReceiptScope = {
   impersonatedBy?: string;
 };
 
-/** Owners and admins may edit or delete any receipt in the workspace. Fails closed without a role. */
+/** Owners and admins may edit, retry or delete any receipt in the workspace. Fails closed without a role. */
 export const canManageAnyReceipt = (role: string | undefined) =>
   (role ?? "").split(",").some((r) => r.trim() === "owner" || r.trim() === "admin");
 
@@ -116,7 +124,8 @@ export type ReceiptSummary = {
   /** 'gregory' | 'bikram-sambat', or null when unknown (read as 'gregory'). */
   receiptDateCalendar: string | null;
   category: string | null;
-  currency: string;
+  /** ISO 4217; null when none was read, never a guess. */
+  currency: string | null;
   total: string | null;
   confidence: number | null;
   /** Codes of the failed checks; a completed receipt with any, not yet reviewed, needs review. */
@@ -154,6 +163,7 @@ export const REVIEW_FILTERS = ["needs-review", "not-reviewed", "reviewed", "dupl
 export type ReviewFilter = (typeof REVIEW_FILTERS)[number];
 
 export type ReceiptFilters = {
+  /** Part of the merchant, file name, bill number or a group's name; or the exact total. */
   q?: string;
   category?: string;
   status?: ReceiptStatus | ReviewFilter;
@@ -308,7 +318,7 @@ const currentAttempt = (id: string, scope: ReceiptScope, attempt: number) =>
 const inScope = (id: string, scope: ReceiptScope) =>
   and(eq(receipts.id, id), eq(receipts.organizationId, scope.organizationId));
 
-/** What the caller may edit or delete within the workspace: their own uploads unless owner or admin. */
+/** What the caller may edit, retry or delete within the workspace: their own uploads unless owner or admin. */
 const ownUnlessManager = (scope: ReceiptScope) =>
   canManageAnyReceipt(scope.role) ? undefined : eq(receipts.userId, scope.userId);
 
@@ -328,11 +338,16 @@ function filterWhere(scope: ReceiptScope, filters: ReceiptFilters): SQL | undefi
   const q = filters.q?.trim();
   if (q) {
     const pattern = `%${escapeLike(q)}%`;
+    const total = searchAmount(q);
     // The key match finds every spelling the Spending page groups under one merchant.
     conditions.push(
       or(
         ilike(receipts.merchant, pattern),
         ilike(receipts.fileName, pattern),
+        ilike(receipts.invoiceNumber, pattern),
+        total === null ? undefined : eq(receipts.total, total),
+        // Not correlated, so Postgres reads the matching groups once rather than per receipt.
+        sql`${receipts.id} in (select m.receipt_id from receipt_group_members m join receipt_groups g on g.id = m.group_id where g.organization_id = ${scope.organizationId} and g.name ilike ${pattern})`,
         sql`strpos(${merchantKey(sql`${receipts.merchant}`)}, ${merchantKey(sql`${q}::text`)}) > 0`,
       ),
     );
@@ -441,7 +456,6 @@ type SummaryRow = {
 
 const toSummary = (row: SummaryRow): ReceiptSummary => ({
   ...row,
-  currency: row.currency ?? "USD",
   confidence: row.confidence == null ? null : Number(row.confidence),
 });
 
@@ -599,14 +613,18 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       sort?: ReceiptSort,
     ) => Effect.Effect<string[], DbError>;
     readonly counts: (scope: ReceiptScope) => Effect.Effect<ReceiptCounts, DbError>;
+    /**
+     * The receipts matching `filters`, at most `limit`, without those that hold no data: failed, or
+     * still being scanned. `leftOut` counts them. A status filter, or `includeUnread`, keeps them.
+     */
     readonly exportRows: (
       scope: ReceiptScope,
       filters: ReceiptFilters,
-      limit: number,
-      sort?: ReceiptSort,
-    ) => Effect.Effect<ReceiptExportRow[], DbError>;
+      page: { limit: number; sort?: ReceiptSort; includeUnread?: boolean },
+    ) => Effect.Effect<{ rows: ReceiptExportRow[]; leftOut: number }, DbError>;
     /**
-     * Applies user corrections and rechecks only the review reasons the changed fields affect (`editedReasons`).
+     * Applies user corrections and rechecks only the review reasons the changed fields affect (`editedReasons`),
+     * `possible_duplicate` included unless someone dismissed it.
      * Saving a completed receipt also marks it reviewed, as `setReviewed` does; false when nothing matched or the
      * caller may not edit it. Clearing the date clears the calendar. Fails
      * InvalidInput for a date that isn't a real day from 2000 on or is after the day the receipt was uploaded, and
@@ -630,6 +648,14 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       scope: ReceiptScope,
       reviewed: boolean,
     ) => Effect.Effect<boolean, DbError>;
+    /**
+     * The next receipt that needs review and that the caller may review: down the list from `id` (newest first),
+     * then from the top. Null when none is left.
+     */
+    readonly nextToReview: (
+      id: string,
+      scope: ReceiptScope,
+    ) => Effect.Effect<string | null, DbError>;
     /**
      * "Not a duplicate": clears `possible_duplicate` and keeps it cleared through rechecks, or undoes
      * that (the check runs again). False when nothing matched, the receipt isn't completed, or the
@@ -697,6 +723,8 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                 imageObjectKey,
                 fileBytes,
                 fileMeta,
+                // Not the column's 'USD' default: nothing has been read yet.
+                currency: null,
               })
               .onConflictDoNothing({ target: receipts.id })
               .returning();
@@ -835,7 +863,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
               })
               .where(
                 and(
-                  inScope(id, scope),
+                  writable(id, scope),
                   or(eq(receipts.status, "failed"), isStale),
                   lt(receipts.attempts, MAX_EXTRACTION_ATTEMPTS),
                 ),
@@ -888,7 +916,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
             const [existing] = await tx
               .select({ attempts: receipts.attempts })
               .from(receipts)
-              .where(inScope(id, scope));
+              .where(writable(id, scope));
             if (!existing) return { kind: "not-found" };
             return existing.attempts >= MAX_EXTRACTION_ATTEMPTS
               ? { kind: "attempts-exhausted" }
@@ -1010,9 +1038,12 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
           };
         }),
 
-      exportRows: (scope, filters, limit, sort = NEWEST_FIRST) =>
+      exportRows: (scope, filters, { limit, sort = NEWEST_FIRST, includeUnread = false }) =>
         use(async (db) => {
-          const rows = await db
+          const match = filterWhere(scope, filters);
+          // Any status filter already decides whether unread ones are in.
+          const leaveOut = !includeUnread && !filters.status;
+          const exported = db
             .select({
               ...summaryColumns,
               subtotal: receipts.subtotal,
@@ -1031,10 +1062,22 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
               >`array(select g.name from receipt_group_members m join receipt_groups g on g.id = m.group_id where m.receipt_id = receipts.id and g.organization_id = ${scope.organizationId} order by lower(g.name))`,
             })
             .from(receipts)
-            .where(filterWhere(scope, filters))
+            .where(leaveOut ? and(match, eq(receipts.status, "completed")) : match)
             .orderBy(...sortOrder(sort))
             .limit(limit);
-          return rows.map((row) => ({ ...row, ...toSummary(row) }));
+          const [rows, unread] = await Promise.all([
+            exported,
+            leaveOut
+              ? db
+                  .select({ value: count() })
+                  .from(receipts)
+                  .where(and(match, ne(receipts.status, "completed")))
+              : null,
+          ]);
+          return {
+            rows: rows.map((row) => ({ ...row, ...toSummary(row) })),
+            leftOut: unread?.[0]?.value ?? 0,
+          };
         }),
 
       update: (id, scope, patch) => {
@@ -1084,13 +1127,23 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                 .from(receiptItems)
                 .where(eq(receiptItems.receiptId, id));
               const completed = row.status === "completed";
+              const next = { ...row, ...changes };
+              let reasons = row.reviewReasons;
+              if (completed) {
+                reasons = editedReasons(row.reviewReasons, { ...next, items }, changed);
+                if (!row.duplicateDismissedAt && BILL_FIELDS.some((key) => changed.has(key))) {
+                  const copy = await tx.execute<{ older: boolean }>(
+                    sql`select ${hasOlderCopy(next)} as older`,
+                  );
+                  reasons = reasons.filter((reason) => reason !== POSSIBLE_DUPLICATE);
+                  if (copy.rows[0]?.older) reasons.push(POSSIBLE_DUPLICATE);
+                }
+              }
               await tx
                 .update(receipts)
                 .set({
                   ...changes,
-                  reviewReasons: completed
-                    ? editedReasons(row.reviewReasons, { ...row, ...changes, items }, changed)
-                    : row.reviewReasons,
+                  reviewReasons: reasons,
                   ...(completed ? reviewedBy(scope) : {}),
                   // Stored as the failure it reads as: bumping updated_at on a row still marked
                   // processing would make it look live again and block Retry until it went stale.
@@ -1125,6 +1178,29 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
             .where(and(writable(id, scope), eq(receipts.status, "completed")))
             .returning({ id: receipts.id });
           return rows.length > 0;
+        }),
+
+      nextToReview: (id, scope) =>
+        use(async (db) => {
+          if (!isReceiptId(id)) return null;
+          const waiting = and(
+            eq(receipts.organizationId, scope.organizationId),
+            ne(receipts.id, id),
+            needsReview,
+            ownUnlessManager(scope),
+          );
+          const newest = sql`order by ${receipts.createdAt} desc, ${receipts.id} desc limit 1`;
+          // coalesce runs the second only when the first finds none.
+          const found = await db.execute<{ id: string | null }>(
+            sql`select coalesce(
+              (select ${receipts.id} from ${receipts} where ${waiting}
+                and (${receipts.createdAt}, ${receipts.id}) <
+                  (select c.created_at, c.id from receipts c where c.id = ${id}::uuid and c.organization_id = ${scope.organizationId})
+                ${newest}),
+              (select ${receipts.id} from ${receipts} where ${waiting} ${newest})
+            ) as id`,
+          );
+          return found.rows[0]?.id ?? null;
         }),
 
       setDuplicateDismissed: (id, scope, dismissed) =>

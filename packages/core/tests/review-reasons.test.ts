@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   editedReasons,
   isDateReason,
+  REPEATED_ITEMS_LIMIT,
   lineNeedsCheck,
   recheckedReasons,
+  repeatedItemRun,
   reviewReasons,
   withLineChecks,
+  totalsGap,
   totalsMismatch,
   type CheckedFields,
 } from "../src/review-reasons";
@@ -54,7 +57,7 @@ describe("totalsMismatch", () => {
     // 1000 - 100 discount + 10% service charge 90 + 13% VAT 128.70 = 1118.70
     const bill = { subtotal: "1000.00", discount: "100.00", serviceCharge: "90.00", tax: "128.70" };
     expect(totalsMismatch(fields({ ...bill, total: "1118.70" }))).toBe(null);
-    expect(totalsMismatch(fields({ ...bill, serviceCharge: null, total: "1118.70" }))).toBe(1028.7);
+    expect(totalsMismatch(fields({ ...bill, serviceCharge: null, total: "1018.70" }))).toBe(1028.7);
   });
 
   it("doesn't take a discount off twice when a discount line is already in the items", () => {
@@ -82,6 +85,107 @@ describe("totalsMismatch", () => {
   });
 });
 
+describe("totalsGap", () => {
+  const added = (gap: ReturnType<typeof totalsGap>) =>
+    gap!.parts.map((part) => [part.field, part.amount]);
+
+  it("lists what the sum adds, leaving out what wasn't read", () => {
+    const gap = totalsGap(
+      fields({
+        subtotal: "1000.00",
+        discount: "100.00",
+        serviceCharge: "90.00",
+        tax: "128.70",
+        total: "1110.55",
+      }),
+    );
+    expect(gap).toMatchObject({ sum: 1118.7, total: 1110.55, unpricedItems: 0 });
+    expect(added(gap)).toEqual([
+      ["subtotal", 1000],
+      ["discount", -100],
+      ["serviceCharge", 90],
+      ["tax", 128.7],
+    ]);
+    expect(
+      added(totalsGap(fields({ lines: ["10.00", "-2.00"], tip: "1.00", total: "9.99" }))),
+    ).toEqual([
+      ["items", 8],
+      ["tip", 1],
+    ]);
+  });
+
+  it("compares with the closest sum the total could be, not the one that adds everything", () => {
+    // Prices that include the tax: the total is above the lines, not 105.04 below lines plus tax.
+    const inclusive = { lines: ["1000.00"], tax: "115.04" };
+    const above = totalsGap(fields({ ...inclusive, total: "1010.00" }));
+    expect(added(above)).toEqual([["items", 1000]]);
+    expect(above).toMatchObject({ sum: 1000, total: 1010 });
+    // Two sums that disagree: the closest one wins, whichever it came from.
+    const lines = totalsGap(fields({ lines: ["30.00"], subtotal: "20.00", total: "31.50" }));
+    expect(added(lines)).toEqual([["items", 30]]);
+    // As close to both: the fuller one.
+    expect(added(totalsGap(fields({ lines: ["10.00"], tax: "2.00", total: "11.00" })))).toEqual([
+      ["items", 10],
+      ["tax", 2],
+    ]);
+  });
+
+  it("gives a direction only when every sum is on the same side of the total", () => {
+    const inclusive = { lines: ["1000.00"], tax: "115.04" };
+    const direction = (total: string) => totalsGap(fields({ ...inclusive, total }))?.direction;
+    expect(direction("990.00")).toBe("lower");
+    // Higher than prices that include tax, lower than prices that don't.
+    expect(direction("1080.00")).toBeNull();
+    expect(direction("1200.00")).toBe("higher");
+  });
+
+  it("counts lines without a price, and has no base when none has one", () => {
+    const lines = ["10.00", null] as unknown as string[];
+    expect(totalsGap(fields({ lines, total: "12.50" }))).toMatchObject({
+      sum: 10,
+      unpricedItems: 1,
+    });
+    // The subtotal covers them, even when the lines that have a price come closer.
+    expect(totalsGap(fields({ lines, subtotal: "15.00", total: "10.50" }))).toMatchObject({
+      sum: 15,
+      direction: "lower",
+      unpricedItems: 0,
+    });
+    const none = totalsGap(
+      fields({ lines: [null] as unknown as string[], tax: "1.00", total: "12.50" }),
+    );
+    expect(added(none)).toEqual([["tax", 1]]);
+  });
+
+  it("is null exactly when totals_mismatch isn't raised, and its parts make its sum", () => {
+    const amounts = [null, "0.00", "0.07", "1.50", "10.00", "15.00"];
+    let gaps = 0;
+    for (const subtotal of amounts)
+      for (const tax of amounts)
+        for (const discount of [null, "1.50"])
+          for (const tip of [null, "2.00"])
+            for (const total of [...amounts, "16.50", "17.00"]) {
+              const bill = fields({
+                subtotal,
+                tax,
+                discount,
+                tip,
+                total,
+                lines: ["10.00", "5.00"],
+              });
+              const gap = totalsGap(bill);
+              expect(gap !== null).toBe(reviewReasons(bill).includes("totals_mismatch"));
+              if (!gap) continue;
+              gaps++;
+              const sum = gap.parts.reduce((all, part) => all + Math.round(part.amount * 100), 0);
+              expect(sum).toBe(Math.round(gap.sum * 100));
+              expect(gap.sum).not.toBe(gap.total);
+              if (gap.direction) expect(gap.total > gap.sum).toBe(gap.direction === "higher");
+            }
+    expect(gaps).toBeGreaterThan(100);
+  });
+});
+
 describe("reviewReasons", () => {
   it("is empty for a complete receipt that adds up", () => {
     expect(reviewReasons(fields({ lines: ["10.00"], total: "10.00" }))).toEqual([]);
@@ -91,6 +195,12 @@ describe("reviewReasons", () => {
     expect(
       reviewReasons(fields({ merchant: " ", receiptDate: null, currency: null, total: null })),
     ).toEqual(["no_merchant", "no_date", "no_total", "no_currency"]);
+  });
+
+  it("flags a zero total, which a model may write for one it couldn't read", () => {
+    expect(reviewReasons(fields({ total: "0" }))).toEqual(["zero_total"]);
+    expect(reviewReasons(fields({ total: "0.00", subtotal: "0.00" }))).toEqual(["zero_total"]);
+    expect(reviewReasons(fields({ total: "0.01", subtotal: "0.01" }))).toEqual([]);
   });
 
   it("adds a totals mismatch", () => {
@@ -145,6 +255,12 @@ describe("editedReasons", () => {
       ["no_merchant", "totals_mismatch"],
     );
     expect(editedReasons(["no_merchant"], base, new Set(["merchant"]))).toEqual([]);
+  });
+
+  it("clears zero_total once a person sets the total, and keeps it when they set it to zero", () => {
+    expect(editedReasons(["zero_total"], base, new Set(["total"]))).toEqual([]);
+    const zero = fields({ total: "0.00", subtotal: "0.00" });
+    expect(editedReasons(["zero_total"], zero, new Set(["total"]))).toEqual(["zero_total"]);
   });
 
   it("adds nothing for fields the edit didn't touch, so an old receipt isn't newly flagged", () => {
@@ -281,5 +397,53 @@ describe("recheckedReasons", () => {
         true,
       ),
     ).toEqual(once);
+  });
+
+  it("keeps repeated_items, which only a new read can change", () => {
+    expect(recheckedReasons(["repeated_items"], clean, [], false)).toEqual(["repeated_items"]);
+    expect(recheckedReasons([], clean, [], false)).toEqual([]);
+  });
+});
+
+describe("repeatedItemRun", () => {
+  const line = (name: string, totalPrice: string | null = "1.50") => ({ name, totalPrice });
+  const many = (count: number, make: (i: number) => { name: string; totalPrice: string | null }) =>
+    Array.from({ length: count }, (_, i) => make(i));
+
+  it("is 0 for a list where nothing repeats back to back", () => {
+    expect(repeatedItemRun([])).toBe(0);
+    expect(repeatedItemRun([line("Tea"), line("Coffee"), line("Tea")])).toBe(0);
+  });
+
+  it("counts a line that repeats, ignoring case, spacing and punctuation", () => {
+    const run = [line("Tea"), line("TEA "), line("tea."), line("T e a")];
+    expect(repeatedItemRun([line("Bread", "2.00"), ...run, line("Milk")])).toBe(4);
+  });
+
+  it("does not count the same name at another price, as weighed goods are", () => {
+    expect(repeatedItemRun(many(20, (i) => line("Bananas", `${i + 1}.00`)))).toBe(0);
+  });
+
+  it("counts how often a block of up to four lines repeats", () => {
+    const block = ["Momo", "Tea", "Coke"];
+    expect(repeatedItemRun(many(30, (i) => line(block[i % 3]!)))).toBe(10);
+    expect(repeatedItemRun([line("Momo"), line("Tea"), line("Momo")])).toBe(0);
+    const five = ["A", "B", "C", "D", "E"];
+    expect(repeatedItemRun(many(25, (i) => line(five[i % 5]!)))).toBe(0);
+  });
+
+  it("counts a bottle and its deposit as one repeat, so six of them stay under the limit", () => {
+    const bottles = many(12, (i) => (i % 2 ? line("Pfand", "0.25") : line("Cola", "1.50")));
+    expect(repeatedItemRun(bottles)).toBe(6);
+    expect(repeatedItemRun(bottles)).toBeLessThan(REPEATED_ITEMS_LIMIT);
+  });
+
+  it("keeps vowel signs, so Devanagari names that differ only in them are different lines", () => {
+    expect(repeatedItemRun([line("दाल"), line("दिल"), line("दाल"), line("दिल")])).toBe(2);
+    expect(repeatedItemRun([line("दाल"), line("दिल")])).toBe(0);
+  });
+
+  it("counts empty names at one price as a run", () => {
+    expect(repeatedItemRun(many(15, () => line("", null)))).toBe(15);
   });
 });

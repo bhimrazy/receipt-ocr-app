@@ -250,6 +250,14 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
         headers,
         body: { organizationId: org!.id, email: `${tag}-x@example.com`, role: role as "member" },
       });
+    // Padding doesn't skip the step-up that granting owner needs.
+    for (const role of ["owner", " owner", "admin, owner"]) {
+      await expect(invite(role)).rejects.toMatchObject({ body: { code: "STEP_UP_REQUIRED" } });
+    }
+    await db
+      .update(session)
+      .set({ stepUpAt: new Date(), stepUpMethod: "email" })
+      .where(eq(session.userId, userId));
     expect(await status(invite("admin, owner"))).toBe(400);
     // 1.7.16+ trims roles before our hook, so padding can no longer smuggle in a different role.
     const padded = await invite(" owner");

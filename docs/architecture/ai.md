@@ -84,16 +84,16 @@ flowchart LR
 
 Failure kinds and how they are decided ([`errors.ts`](../../packages/ai/src/errors.ts)):
 
-| Kind               | From                                                                                                                                                                | Core falls back?    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `timeout`          | HTTP 408, `TimeoutError` or `AbortError`                                                                                                                            | Yes                 |
-| `rate-limited`     | HTTP 429                                                                                                                                                            | Yes                 |
-| `provider-error`   | HTTP 5xx (Anthropic 529 overloaded included), network errors, the fixture's simulated failure, anything unrecognised                                                | Yes                 |
-| `not-configured`   | HTTP 401, 402 (Anthropic billing), 403, 404, missing key, unknown model or provider                                                                                 | Yes                 |
-| `refused`          | A `content-filter` finish (Claude's refusal, Gemini's safety stop), whether its text parses, is prose or is empty                                                   | Yes (job: dead now) |
-| `unsupported-file` | HTTP 413, or before any request: a type or size this model can't take (HEIC, a PDF on Groq, an image over 10 MB base64 on Claude, or over 30,000 patches on OpenAI) | Yes (job: dead now) |
-| `invalid-output`   | No object, no content, schema or JSON parse failure (Groq `json_validate_failed`; an OpenAI 2xx the SDK cannot parse, such as a refusal)                            | Yes                 |
-| `bad-image`        | Any other 4xx (400, 422): the provider refused the input                                                                                                            | No                  |
+| Kind               | From                                                                                                                                                                                                                  | Core falls back?    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `timeout`          | HTTP 408, `TimeoutError` or `AbortError`                                                                                                                                                                              | Yes                 |
+| `rate-limited`     | HTTP 429                                                                                                                                                                                                              | Yes                 |
+| `provider-error`   | HTTP 5xx (Anthropic 529 overloaded included), network errors, an `error` finish, the fixture's simulated failure, anything unrecognised                                                                               | Yes                 |
+| `not-configured`   | HTTP 401, 402 (Anthropic billing), 403, 404, missing key, unknown model or provider                                                                                                                                   | Yes                 |
+| `refused`          | A `content-filter` finish (Claude's refusal, Gemini's safety stop), whether its text parses, is prose or is empty                                                                                                     | Yes (job: dead now) |
+| `unsupported-file` | HTTP 413, or before any request: a type or size this model can't take (HEIC, a PDF on Groq, an image over 10 MB base64 on Claude, or over 30,000 patches on OpenAI)                                                   | Yes (job: dead now) |
+| `invalid-output`   | No object, no content, schema or JSON parse failure (Groq `json_validate_failed`; an OpenAI 2xx the SDK cannot parse, such as a refusal); a `length`, `other` or `interrupted` finish, whether its text parses or not | Yes                 |
+| `bad-image`        | Any other 4xx (400, 422): the provider refused the input                                                                                                                                                              | No                  |
 
 ## The prompt
 
@@ -170,9 +170,13 @@ only if the new one is better or equal on totals.
   SDK's own messages can embed model output. The original error is kept as a non-enumerable `cause`.
 - **Output is bounded.** `maxOutputTokens` is 16,384 (more at high effort, see Reasoning effort), the schema caps string lengths and allows at most 300 items, so
   a crafted image can't produce unbounded cost or rows.
-- **A refusal is a failure.** A `content-filter` finish (Claude's `stop_reason: "refusal"`, Gemini's safety stop) is
-  `refused` with its usage, never an extraction. Text that parses is caught after the call; prose or empty text fails
-  parsing first, so `classifyOcrError` reads the finish reason off `NoObjectGeneratedError`.
+- **Only a finished answer is an extraction.** `stopReasonKind` maps every finish reason but `stop` to a failure, with
+  its usage: `content-filter` (Claude's `stop_reason: "refusal"`, Gemini's safety stop) is `refused`, `error` is
+  `provider-error`, and `length` (cut off at the output cap), `other` and `interrupted` are `invalid-output`. A reply
+  cut off at the cap can still parse (a finished answer padded with whitespace up to the cap), so text that parses is
+  checked after the call; prose, empty or cut-off JSON fails parsing first, so `classifyOcrError` reads the finish
+  reason off `NoObjectGeneratedError`. `OcrCallError.stopReason` keeps the finish reason, and core logs it as
+  `ocr.stop_reason`.
 - **The model list is an allowlist.** Admin settings validate model ids against `OCR_MODELS`; a typo can't reach a
   provider.
 
@@ -191,9 +195,9 @@ replaces the chain with the offline fixture. `GEMINI_MODEL` no longer exists: th
 other choice is made in **Admin → Settings → OCR models**, which replaces the default once saved.
 
 Why Haiku first: the 31-receipt [benchmark](../../packages/bench/results/2026-11-07-real.md) and the
-[two-tier review](../reviews/2026-11-07-two-tier-ocr.md) found Haiku 5.5 (about $0.0006 a receipt) and Flash-Lite
+[two-tier review](../archive/reviews/2026-11-07-two-tier-ocr.md) found Haiku 5.5 (about $0.0006 a receipt) and Flash-Lite
 (about $0.0014) scoring the same as Sonnet 5.5 (about $0.011). Qwen on Groq is the last fallback, still a preview model
-(see [Groq](#groq)); the Groq data-retention precondition in [STATUS](../STATUS.md) applies.
+(see [Groq](#groq)); the Groq data-retention precondition in [STATUS](../status.md) applies.
 
 ## Anthropic (Claude)
 
@@ -222,7 +226,9 @@ never date-suffixed). Haiku 5.5 is the first step of the [default chain](#defaul
 - **Errors:** 429 is `rate-limited` with its `retry-after`; 529 and other 5xx `provider-error`; a 400
   `invalid_request_error` that doesn't blame the image (a schema keyword, an effort value, a retired model) is
   `not-configured`, so the chain moves on; a 400 that names the image or PDF stays `bad-image`
-  (the SDK does not retry it); 401/402/403 `not-configured`; 413 `unsupported-file`; a refusal `refused`.
+  (the SDK does not retry it); 401/402/403 `not-configured`; 413 `unsupported-file`; a refusal `refused`. So a rejected
+  key, an empty credit balance (a 400 or 402) and a retired model all read as `not-configured`. Check now under Admin,
+  Settings, Connections tells the key and model access apart; the credit balance is only on the provider's billing page.
 - **Usage:** Anthropic's `input_tokens` exclude cache reads and writes; the ledger's `inputTokens` is their sum,
   with `cache_read_input_tokens` and `cache_creation_input_tokens` split out, and thinking tokens inside output.
 - **Prices:** Haiku 5.5 $0.10 / $0.50 per MTok up to a 100K-token prompt and $0.50 / $2.50 for the whole call
@@ -381,7 +387,7 @@ Core reads keys and availability by looping over `OCR_PROVIDERS[].keyEnv`, so st
 with no key env var.
 
 **Planned:** OpenAI and a capabilities field per model (file types, so core can skip a step instead of failing it)
-([AI usage and models](../plans/2026-11-06-ai-usage-models.md)).
+([AI usage and models](../archive/plans/2026-11-06-ai-usage-models.md)).
 
 ### Change the extraction schema
 

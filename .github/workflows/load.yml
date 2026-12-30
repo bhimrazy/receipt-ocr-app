@@ -54,4 +54,5 @@ jobs:
             packages/bench/results/load-*.json
             packages/bench/results/load-*/*.k6.log
             packages/bench/results/load-*/samples.tsv
+            packages/bench/results/load-*/app.log
           retention-days: 30

@@ -44,6 +44,16 @@ const THREE_DECIMALS = new Set(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]
 export const currencyDigits = (code: string) =>
   ZERO_DECIMALS.has(code) ? 0 : THREE_DECIMALS.has(code) ? 3 : 2;
 
+/** Core's `UNKNOWN_CURRENCY`: the group of receipts whose currency wasn't read. Amounts show with no symbol. */
+export const NO_CURRENCY = "XXX";
+
+/** How a currency group is named on screen: the same words as the receipt's own "No currency". */
+export const currencyLabel = (code: string) => (code === NO_CURRENCY ? "No currency" : code);
+
+/** Real currencies only: the no-currency group may itself mix several. */
+export const currencyCount = (currencies: readonly { currency: string }[]) =>
+  currencies.filter((c) => c.currency !== NO_CURRENCY).length;
+
 const formatters = new Map<string, Intl.NumberFormat | null>();
 
 function moneyFormatter(currency: string, compact: boolean, whole: boolean) {
@@ -53,9 +63,9 @@ function moneyFormatter(currency: string, compact: boolean, whole: boolean) {
   let formatter: Intl.NumberFormat | null;
   try {
     formatter = new Intl.NumberFormat(LOCALE, {
-      style: "currency",
-      currency,
-      currencyDisplay: "narrowSymbol",
+      ...(currency === NO_CURRENCY
+        ? { style: "decimal" }
+        : { style: "currency", currency, currencyDisplay: "narrowSymbol" }),
       ...(compact
         ? { notation: "compact", maximumFractionDigits: 1 }
         : (() => {

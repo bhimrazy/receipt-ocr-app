@@ -201,8 +201,8 @@ Scope: `apps/web/components/capture/` (`crop-editor.tsx`, `detected-ghost.tsx`, 
 `camera-sheet.tsx`), `apps/web/components/upload-panel.tsx` and `apps/web/lib/capture/edit-state.ts`. It builds on
 [#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351) (learned corner model): the outline on a photo now comes
 from `detectStillPhoto`, which is async and can wait up to 2 s for the model. Nothing here changes which outline is
-found or when a photo starts cropped. Background: [steady outline spec](2026-12-06-steady-camera-outline-spec.md)
-(section 8 added the dashed ghost, D3) and [crop editor plan](2026-11-09-crop-edge-handles.md).
+found or when a photo starts cropped. Background: [steady outline spec](../archive/plans/2026-12-06-steady-camera-outline-spec.md)
+(section 8 added the dashed ghost, D3) and [crop editor plan](../archive/plans/2026-11-09-crop-edge-handles.md).
 
 ## Part 1: Use outline
 

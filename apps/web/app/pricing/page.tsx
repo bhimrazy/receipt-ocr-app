@@ -3,21 +3,28 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PricingPlans } from "@/components/billing/pricing-plans";
 import { ContactButton } from "@/components/contact-button";
+import { InterestQuestion } from "@/components/interest-question";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { SupportWidget } from "@/components/support-widget";
 import { checkoutOpenToEveryone, getCheckoutConfig } from "@/lib/billing";
+import { newsletterListEnabled } from "@/lib/env";
 import { getPlanTable } from "@/lib/plan-limits";
 import { FREE_FAILED_ROUNDS, formatStorage } from "@receipt-ocr/core/plans";
 import { allowance, pricingHeadline } from "@/lib/plan-copy";
 import { PRO_PRICE_LABEL, REFUND_DAYS } from "@/lib/pricing";
 import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = pageMetadata({
-  title: "Pricing",
-  description: `ReceiptOCR pricing: Free to start, Pro at ${PRO_PRICE_LABEL.month} a month or ${PRO_PRICE_LABEL.year} a year per workspace, and custom plans for teams. Cancel any time; taxes handled by Paddle.`,
-  path: "/pricing",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const price = `${PRO_PRICE_LABEL.month} a month or ${PRO_PRICE_LABEL.year} a year per workspace`;
+  return pageMetadata({
+    title: "Pricing",
+    description: checkoutOpenToEveryone(await getCheckoutConfig())
+      ? `ReceiptOCR pricing: Free to start, Pro at ${price}, and custom plans for teams. Cancel any time; taxes handled by Paddle.`
+      : `ReceiptOCR pricing: start free, no card required. Pro opens soon at ${price}. Custom plans for teams that need more.`,
+    path: "/pricing",
+  });
+}
 
 // Prints the plan limits; an admin save also revalidates (revalidatePlanCopy).
 export const revalidate = 3600;
@@ -129,6 +136,8 @@ export default async function PricingPage() {
             <PricingPlans checkoutOpen={checkoutOpenToEveryone(checkout)} plans={plans} />
           </div>
         </section>
+
+        <InterestQuestion notify={newsletterListEnabled("on_device")} surface="pricing" />
 
         <section
           aria-labelledby="pricing-faq"

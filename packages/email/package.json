@@ -7,19 +7,19 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "build": "bun check",
+    "typecheck": "bun check"
   },
   "dependencies": {
-    "resend": "6.35.0"
+    "resend": "6.45.0"
   },
   "devDependencies": {
-    "@react-email/render": "2.2.0",
-    "@types/react": "19.3.0",
+    "@react-email/render": "2.3.2",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-email": "6.11.6",
+    "react-email": "6.11.20",
     "typescript": "6.0.3"
   }
 }

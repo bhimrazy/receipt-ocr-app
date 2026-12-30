@@ -87,7 +87,7 @@ describe("cropInfo", () => {
     expect(cropInfo(alone, seen)).toMatchObject({ detector: "classical", fallback: "not_loaded" });
   });
 
-  it("is kept when a suggestion was accepted with Reset to detected", () => {
+  it("is kept when a suggestion was accepted with Auto crop", () => {
     const suggested = editFromDetection({ quad, level: "suggest" }, null);
     expect(cropInfo(resetToDetected(suggested), seen)).toMatchObject({
       outcome: "kept",

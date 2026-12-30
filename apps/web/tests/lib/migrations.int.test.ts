@@ -85,6 +85,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "0012_receipt_duplicates",
       "0013_storage_cap",
       "0014_backup_runs",
+      "0015_purge_indexes",
     ]);
   });
 
@@ -183,6 +184,23 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "(COALESCE(closed_at, GREATEST(created_at, updated_at)))",
     );
     expect(def("step_up_codes_expires_idx")).toMatch(/\(expires_at\)$/);
+    for (const index of [
+      "session_expires_at_idx",
+      "invitation_expires_at_idx",
+      "verification_expires_at_idx",
+    ]) {
+      expect(def(index)).toMatch(/\(expires_at\)$/);
+    }
+    expect(def("step_up_events_created_at_idx")).toMatch(/\(created_at\)$/);
+    // The set-null on the user foreign keys an account deletion walks.
+    for (const [index, column] of [
+      ["receipt_group_members_added_by_idx", "added_by"],
+      ["receipt_groups_created_by_idx", "created_by"],
+      ["billing_subscriptions_user_id_idx", "user_id"],
+    ]) {
+      expect(def(index!)).toMatch(new RegExp(`\\(${column}\\) WHERE \\(${column} IS NOT NULL\\)$`));
+    }
+    expect(def("step_up_events_session_id_idx")).toBe("");
   });
 
   it("types receipt_date as a date with a workspace index, and indexes the foreign keys deletes walk", async () => {
@@ -213,5 +231,46 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     );
     expect(def("receipts_last_attempt_at_idx")).toBe("");
     expect(def("member_organization_id_idx")).toBe("");
+  });
+});
+
+describe.skipIf(!enabled)("0014 drops the step_up_events -> session foreign key", () => {
+  const url = new URL(process.env.DATABASE_URL ?? "postgres://localhost/x");
+  const admin = postgres(url.toString(), { max: 1, onnotice: () => {} });
+  const probe = `migrations_fk_probe_${process.pid}`;
+  const probeUrl = new URL(url);
+  probeUrl.pathname = `/${probe}`;
+  const db = postgres(probeUrl.toString(), { max: 1, onnotice: () => {} });
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  const sessionForeignKeys = () =>
+    db`select conname from pg_constraint where contype = 'f'
+      and conrelid = 'public.step_up_events'::regclass and confrelid = 'public.session'::regclass`;
+
+  beforeAll(async () => {
+    await admin.unsafe(`drop database if exists ${probe} with (force)`);
+    await admin.unsafe(`create database ${probe}`);
+    for (const file of files.filter((f) => f < "0014")) {
+      await db.unsafe(readFileSync(path.join(dir, file), "utf8"));
+    }
+  });
+
+  afterAll(async () => {
+    await db.end();
+    await admin.unsafe(`drop database if exists ${probe} with (force)`);
+    await admin.end();
+  });
+
+  it("finds it by lookup, so a database where it has another name loses it too", async () => {
+    // Staging predates the baseline squash; its name may differ from drizzle's.
+    await db`alter table step_up_events rename constraint step_up_events_session_id_session_id_fk
+      to step_up_events_session_id_fkey`;
+    expect(await sessionForeignKeys()).toHaveLength(1);
+    await db.unsafe(readFileSync(path.join(dir, "0014_backup_runs.sql"), "utf8"));
+    expect(await sessionForeignKeys()).toHaveLength(0);
+    const [userFk] = await db`select count(*)::int as n from pg_constraint where contype = 'f'
+      and conrelid = 'public.step_up_events'::regclass and confrelid = 'public.user'::regclass`;
+    expect(userFk?.n).toBe(1);
   });
 });

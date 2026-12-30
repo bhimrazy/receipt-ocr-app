@@ -6,6 +6,7 @@ import {
 import type { CropInfo } from "./capture/crop-outcome";
 import type { Filter } from "./capture/filters";
 import type { PhotoCheckInfo } from "./capture/photo-check";
+import type { UprightInfo } from "./capture/upright";
 import { ENCODING, encodeLadder, TooLargeError, type Encoder } from "./upload-encoding";
 
 /** What the file picker is told to offer. */
@@ -203,6 +204,8 @@ export type UploadInfo = {
   crop?: CropInfo;
   /** The on-device photo check of the edit that was sent, when it ran. */
   photoCheck?: PhotoCheckInfo;
+  /** The on-device upright check, when it ran. */
+  upright?: UprightInfo;
   quality: number;
   attempts: number;
   rescued: boolean;
@@ -214,6 +217,12 @@ const infos = new WeakMap<File, UploadInfo>();
 export function attachPhotoCheck(file: File, photoCheck: PhotoCheckInfo) {
   const info = infos.get(file);
   if (info) infos.set(file, { ...info, photoCheck });
+}
+
+/** Sets the upright check on a file `encodeUpload` made, as it stands when the file is sent. */
+export function attachUpright(file: File, upright: UprightInfo) {
+  const info = infos.get(file);
+  if (info) infos.set(file, { ...info, upright });
 }
 
 /** How `encodeUpload` made a file; undefined for a file it didn't make. */
@@ -236,7 +245,14 @@ export async function encodeUpload(
     filter,
     crop,
     photoCheck,
-  }: { size?: SizeId; filter?: Filter; crop?: CropInfo; photoCheck?: PhotoCheckInfo } = {},
+    upright,
+  }: {
+    size?: SizeId;
+    filter?: Filter;
+    crop?: CropInfo;
+    photoCheck?: PhotoCheckInfo;
+    upright?: UprightInfo;
+  } = {},
 ): Promise<File> {
   const option = chosenOption(uploadPlan(source), size);
   const encoder = jpegEncoder(source);
@@ -256,6 +272,7 @@ export async function encodeUpload(
       ...(filter ? { filter } : {}),
       ...(crop ? { crop } : {}),
       ...(photoCheck ? { photoCheck } : {}),
+      ...(upright ? { upright } : {}),
       width: out.width,
       height: out.height,
       quality: out.quality,

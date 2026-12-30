@@ -40,18 +40,19 @@ export function NoReadReceipts({ inFlight, failed }: { inFlight: number; failed:
 export function NothingInRange({
   what,
   span,
+  title,
   widerHref,
 }: {
   /** "receipts" or "EUR receipts". */
   what: string;
   span: string;
+  /** Replaces "No {what} dated {span}." where that reads badly. */
+  title?: string;
   widerHref?: string;
 }) {
   return (
     <Card className="p-5 text-sm">
-      <p className="font-medium">
-        No {what} dated {span}.
-      </p>
+      <p className="font-medium">{title ?? `No ${what} dated ${span}.`}</p>
       <p className="mt-1 text-muted-foreground">
         Totals use the date printed on each receipt.
         {widerHref ? (

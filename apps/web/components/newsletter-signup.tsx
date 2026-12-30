@@ -1,22 +1,47 @@
 "use client";
 
+import type { NewsletterList } from "@receipt-ocr/core";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { Input } from "@receipt-ocr/ui/components/input";
 import { Check } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 
 type Status = "idle" | "sending" | "sent" | "error";
 
 const FAILED = "That didn't go through. Try again in a moment.";
 
-/** Product-updates signup (double opt-in): the same answer for every address. */
-export function NewsletterSignup() {
+const COPY: Record<NewsletterList, { button: string; note: string }> = {
+  product_updates: {
+    button: "Subscribe",
+    note: "A few emails a year. No spam. Unsubscribe from any email.",
+  },
+  on_device: { button: "Notify me", note: "One email if we build it, and nothing else." },
+};
+
+/** A list's signup (double opt-in): the same answer for every address. */
+export function NewsletterSignup({ list = "product_updates" }: { list?: NewsletterList }) {
+  const copy = COPY[list];
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const ids = useId();
   const turnstile = useTurnstile();
+
+  // On the home page the form is far below the fold, and Turnstile downloads over a megabyte, so it
+  // loads only once the form is near or focused.
+  const formRef = useRef<HTMLFormElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const form = formRef.current;
+    if (near || !form) return;
+    const observer = new IntersectionObserver(
+      (entries) => entries.some((entry) => entry.isIntersecting) && setNear(true),
+      { rootMargin: "800px 0px" },
+    );
+    observer.observe(form);
+    return () => observer.disconnect();
+  }, [near]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -34,7 +59,7 @@ export function NewsletterSignup() {
       const res = await fetch("/api/newsletter/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...turnstile.fetchOptions?.headers },
-        body: JSON.stringify({ email, company }),
+        body: JSON.stringify({ email, company, list }),
       });
       turnstile.reset();
       if (!res.ok) {
@@ -65,7 +90,13 @@ export function NewsletterSignup() {
   }
 
   return (
-    <form className="w-full" noValidate onSubmit={submit}>
+    <form
+      className="w-full"
+      noValidate
+      onFocus={() => setNear(true)}
+      onSubmit={submit}
+      ref={formRef}
+    >
       <label className="sr-only" htmlFor={`${ids}-email`}>
         Email address
       </label>
@@ -100,13 +131,11 @@ export function NewsletterSignup() {
           disabled={status === "sending"}
           type="submit"
         >
-          {status === "sending" ? "Sending…" : "Subscribe"}
+          {status === "sending" ? "Sending…" : copy.button}
         </Button>
       </div>
-      <p className="mt-3 text-sm text-muted-foreground">
-        A few emails a year. No spam. Unsubscribe from any email.
-      </p>
-      <Turnstile className="mt-3" controller={turnstile} />
+      <p className="mt-3 text-sm text-muted-foreground">{copy.note}</p>
+      <Turnstile className="mt-3" controller={turnstile} load={near} />
       {error ? (
         <p className="mt-3 text-sm leading-6 text-destructive" id={`${ids}-error`} role="alert">
           {error}

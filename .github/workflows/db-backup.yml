@@ -1,10 +1,11 @@
 name: Database Backup
 
 # Daily encrypted backup of the app's data (schemas public and drizzle) to the backup bucket, with a restore
-# check into a scratch Postgres: packages/core/src/backups/runner.ts. Scheduled runs do nothing until the
-# db-backup environment is set up and an admin turns scheduled backups on (Admin, Settings, Database backups);
-# "Back up now" there dispatches this workflow with the run to fill. Setup, restore and the monthly owner-key
-# check: docs/runbook.md, Backups.
+# check into a scratch Postgres: packages/core/src/backups/runner.ts. A run fails until the db-backup environment
+# is set up (docs/production-environment.md, section 11), so a missing backup is never green. After that, a
+# scheduled run makes a copy once an admin turns scheduled backups on (Admin, Settings, Database backups);
+# "Back up now" there dispatches this workflow with the run to fill. Restore and the monthly owner-key check:
+# docs/runbook.md, Backups.
 on:
   schedule:
     # 21:15 UTC, 03:00 in Kathmandu, when the app is quietest. Off the hour: GitHub delays top-of-hour runs.
@@ -27,9 +28,11 @@ concurrency:
 jobs:
   backup:
     name: Back up and restore check
+    # A fork has nothing to back up, so its schedule is skipped instead of failing every night.
+    if: ${{ github.event_name != 'schedule' || !github.event.repository.fork }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    # Holds the secrets; its deployment branch rule admits main only.
+    # Holds the secrets. Give it a main-only branch rule before adding them (docs/production-environment.md, section 11).
     environment: db-backup
     permissions:
       contents: read
@@ -80,4 +83,5 @@ jobs:
           BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
           BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
           BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
-        run: bun run --filter @receipt-ocr/core backup:run
+        # Not --filter: it prefixes every line, and GitHub reads ::error:: only at the start of one.
+        run: bun run --cwd packages/core backup:run

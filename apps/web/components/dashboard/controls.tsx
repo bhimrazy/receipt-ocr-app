@@ -6,6 +6,7 @@ import { cn } from "@receipt-ocr/ui/lib/utils";
 import Form from "next/form";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { currencyLabel, NO_CURRENCY } from "./format";
 import { spendingHref } from "./links";
 
 const PRESETS: { id: Exclude<RangePreset, "custom">; label: string }[] = [
@@ -86,7 +87,9 @@ export function DashboardControls({
               key={c.currency}
               scroll={false}
             >
-              <span className="font-mono">{c.currency}</span>
+              <span className={c.currency === NO_CURRENCY ? undefined : "font-mono"}>
+                {currencyLabel(c.currency)}
+              </span>
               <span className="font-mono text-xs text-muted-foreground tabular-nums">
                 {c.count}
                 <span className="sr-only"> {c.count === 1 ? "receipt" : "receipts"}</span>

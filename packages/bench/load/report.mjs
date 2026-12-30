@@ -116,6 +116,14 @@ function serverEvents(start, end) {
     for (const e of list)
       statuses[e.status_code ?? e.outcome ?? "n/a"] =
         (statuses[e.status_code ?? e.outcome ?? "n/a"] ?? 0) + 1;
+    const errors = {};
+    for (const e of list) {
+      if (!e.error) continue;
+      const key = [e.error.type, e.error.kind, e.error.class, e.error.code]
+        .filter(Boolean)
+        .join("/");
+      errors[key || "unknown"] = (errors[key || "unknown"] ?? 0) + 1;
+    }
     const steps = {};
     for (const e of list) {
       // `timings_ms` is a map of step to ms; logs from before the wide-event schema had a `timings` array.
@@ -127,6 +135,7 @@ function serverEvents(start, end) {
     out[name] = {
       count: list.length,
       statuses,
+      errors,
       durationMs: durations.length
         ? {
             p50: pct(durations, 50),
@@ -393,6 +402,15 @@ for (const r of runs) {
     );
   }
 }
+md.push("");
+
+md.push("## App errors (type/kind/class/code)", "");
+md.push(line(["run", "event", "count", "error"]));
+md.push(line(Array(4).fill("---")));
+for (const r of runs)
+  for (const [name, e] of Object.entries(r.server))
+    for (const [key, n] of Object.entries(e.errors ?? {}))
+      md.push(line([r.name, name, n, `\`${key}\``]));
 md.push("");
 
 const busiest = runs

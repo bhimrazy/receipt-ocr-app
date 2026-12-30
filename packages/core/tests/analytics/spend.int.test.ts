@@ -9,7 +9,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Db } from "../../src/services";
 import { ensurePersonalWorkspace } from "../../src/workspace";
 import { parseSpendSearch, resolveRange } from "../../src/analytics/range";
-import { spendDashboardSql, spendDashboard, type SpendQuery } from "../../src/analytics/spend";
+import {
+  spendDashboardSql,
+  spendDashboard,
+  UNKNOWN_CURRENCY,
+  type SpendQuery,
+} from "../../src/analytics/spend";
 
 const enabled = process.env.INTEGRATION === "1";
 const runtime = ManagedRuntime.make(Db.Live);
@@ -204,11 +209,24 @@ describe.skipIf(!enabled)("spending aggregates against Postgres", () => {
     expect((await run(spendDashboard(empty, query()))).currencies).toEqual([]);
   });
 
-  it("reads a receipt without a currency as USD and keeps more than 10 merchants and categories in 'rest'", async () => {
-    const ws = await workspace("many");
+  it("groups receipts without a currency on their own, last, never in another currency's totals", async () => {
+    const ws = await workspace("unread");
     await insert([
       row(ws, { date: "2026-11-01", total: "5.00", currency: null }),
-      ...Array.from({ length: 12 }, (_, i) =>
+      row(ws, { date: "2026-11-02", total: "7.00", currency: null }),
+      row(ws, { date: "2026-11-02", total: "20.00" }),
+    ]);
+    const currencies = (await run(spendDashboard(ws, query()))).currencies;
+    expect(currencies.map((c) => [c.currency, c.count, c.total])).toEqual([
+      ["USD", 1, 20],
+      [UNKNOWN_CURRENCY, 2, 12],
+    ]);
+  });
+
+  it("keeps more than 10 merchants and categories in 'rest'", async () => {
+    const ws = await workspace("many");
+    await insert([
+      ...Array.from({ length: 13 }, (_, i) =>
         row(ws, {
           date: "2026-11-02",
           total: `${20 - i}.00`,

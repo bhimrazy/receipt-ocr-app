@@ -1,5 +1,5 @@
 /**
- * Mirrors the server rule: workspace owners and admins may change any receipt, members only the
+ * Mirrors the server rule: workspace owners and admins may change or retry any receipt, members only the
  * ones they uploaded (none whose uploader was deleted). Used to hide controls; the API enforces
  * it either way.
  */
@@ -12,3 +12,9 @@ export function canEditReceipt(
   if (roles.includes("owner") || roles.includes("admin")) return true;
   return receipt.userId === scope.userId;
 }
+
+/** For someone `canEditReceipt` refuses: who can do it instead. The uploader is null once their account is deleted. */
+export const onlyTheyCan = (uploader: { name: string } | null | undefined, action: string) =>
+  uploader
+    ? `Only ${uploader.name}, or a workspace owner or admin, can ${action}.`
+    : `Only a workspace owner or admin can ${action}.`;

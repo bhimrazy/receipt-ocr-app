@@ -39,14 +39,15 @@ From `@receipt-ocr/db` ([`src/index.ts`](../../packages/db/src/index.ts)):
 
 ## Migrations
 
-| File                                                                                | What it holds                                                                                                                                                                                             |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`0000_baseline.sql`](../../apps/web/drizzle/0000_baseline.sql)                     | Every table, enum, index, `CHECK` and foreign key, `ENABLE ROW LEVEL SECURITY` on all 23 tables; hand-written: `lock_timeout` first and the `jobs` storage parameters last                                |
-| [`0001_billing.sql`](../../apps/web/drizzle/0001_billing.sql)                       | `billing_events` and `billing_subscriptions`, `ocr_rounds.plan`, and `ocr_rounds_org_created_at_idx` in place of `ocr_rounds_organization_id_idx`                                                         |
-| [`0002_receipt_review.sql`](../../apps/web/drizzle/0002_receipt_review.sql)         | `receipts.reviewed_at`, `reviewed_by` (foreign key to `user`, set null) and the partial `receipts_reviewed_by_idx`; `lock_timeout` first                                                                  |
-| [`0004_billing_checkouts.sql`](../../apps/web/drizzle/0004_billing_checkouts.sql)   | `billing_checkouts` (foreign keys to `organization` and `user`, cascade; unique transaction and linked subscription); validates the six 0003 `CHECK`s; `lock_timeout` first                               |
-| [`0006_support_messages.sql`](../../apps/web/drizzle/0006_support_messages.sql)     | `support_messages` (foreign keys to `user` cascade, `organization` and `receipts` set null; unique `submission_id`, value and length checks); `lock_timeout` first, indexes before the foreign keys       |
-| [`0012_receipt_duplicates.sql`](../../apps/web/drizzle/0012_receipt_duplicates.sql) | `receipts.duplicate_dismissed_at` (nullable, catalog-only) and the partial expression index `receipts_org_invoice_key_idx` for the possible-duplicate match; `lock_timeout` and `statement_timeout` first |
+| File                                                                                | What it holds                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`0000_baseline.sql`](../../apps/web/drizzle/0000_baseline.sql)                     | Every table, enum, index, `CHECK` and foreign key, `ENABLE ROW LEVEL SECURITY` on all 23 tables; hand-written: `lock_timeout` first and the `jobs` storage parameters last                                                                                                                                                                                                             |
+| [`0001_billing.sql`](../../apps/web/drizzle/0001_billing.sql)                       | `billing_events` and `billing_subscriptions`, `ocr_rounds.plan`, and `ocr_rounds_org_created_at_idx` in place of `ocr_rounds_organization_id_idx`                                                                                                                                                                                                                                      |
+| [`0002_receipt_review.sql`](../../apps/web/drizzle/0002_receipt_review.sql)         | `receipts.reviewed_at`, `reviewed_by` (foreign key to `user`, set null) and the partial `receipts_reviewed_by_idx`; `lock_timeout` first                                                                                                                                                                                                                                               |
+| [`0004_billing_checkouts.sql`](../../apps/web/drizzle/0004_billing_checkouts.sql)   | `billing_checkouts` (foreign keys to `organization` and `user`, cascade; unique transaction and linked subscription); validates the six 0003 `CHECK`s; `lock_timeout` first                                                                                                                                                                                                            |
+| [`0006_support_messages.sql`](../../apps/web/drizzle/0006_support_messages.sql)     | `support_messages` (foreign keys to `user` cascade, `organization` and `receipts` set null; unique `submission_id`, value and length checks); `lock_timeout` first, indexes before the foreign keys                                                                                                                                                                                    |
+| [`0012_receipt_duplicates.sql`](../../apps/web/drizzle/0012_receipt_duplicates.sql) | `receipts.duplicate_dismissed_at` (nullable, catalog-only) and the partial expression index `receipts_org_invoice_key_idx` for the possible-duplicate match; `lock_timeout` and `statement_timeout` first                                                                                                                                                                              |
+| [`0015_purge_indexes.sql`](../../apps/web/drizzle/0015_purge_indexes.sql)           | Indexes only: the purge columns (`session`, `invitation`, `verification` `expires_at`; `step_up_events.created_at`) and partial indexes on the `user` foreign keys `receipt_groups.created_by`, `receipt_group_members.added_by`, `billing_subscriptions.user_id`; built inline, not `CONCURRENTLY` (the migrator runs in a transaction); `lock_timeout` and `statement_timeout` first |
 
 The migrations were **squashed into this one baseline again on 2026-11-08, before launch**, when both databases held
 only test data and were reset. The first squash (2026-11-07) was followed by three migrations: the `refused` and
@@ -61,7 +62,13 @@ follows the schema's order.
 **From the first real user onward migrations are never squashed again:** each change is a new `NNNN_<name>.sql` file
 from `bun run db:generate`.
 
-`drizzle-kit migrate` records applied files in `drizzle.__drizzle_migrations`, so rerunning it only applies new ones.
+`bun run db:migrate` ([`packages/db/src/migrate.ts`](../../packages/db/src/migrate.ts), drizzle-orm's migrator) records
+applied files in `drizzle.__drizzle_migrations`, so rerunning it only applies new ones. A file runs when its journal
+`when` is newer than the newest recorded one; the stored hash is never compared, so an unapplied file can still be
+edited, but one already applied anywhere must not be. A file merged with an older `when` is skipped, so a unit test
+requires `when` to increase down the journal, and `migrate.ts` fails when an entry isn't recorded after a run. On failure it prints the Postgres code, the failing statement's
+first line and the object names, and the message only for error classes that quote neither row values nor the
+connection's user; never the URL (the workflow's log is public).
 It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
 
 ## Design principles and invariants
@@ -73,7 +80,7 @@ It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
 - **Driver: node-postgres (`pg`) with `drizzle-orm/node-postgres`.** The same code runs against direct Postgres
   (Docker, RDS), PgBouncer, Supabase's Supavisor and Neon's pooler. pg-pool checks out one connection per query and
   never pipelines onto a busy one, which is what a transaction-mode pooler needs (postgres.js did pipeline, which
-  caused the [2026-11-09 Home incident](../reviews/2026-11-09-home-stuck-incident.md)). Drizzle sends unnamed
+  caused the [2026-11-09 Home incident](../archive/reviews/2026-11-09-home-stuck-incident.md)). Drizzle sends unnamed
   statements, so no prepared-statement setting is needed for poolers. Nothing in the app is provider-specific;
   migrations need DDL and use a session connection through `DIRECT_URL`.
 - **TLS: `DATABASE_SSL_CA` decides.** With the server's CA certificate (PEM) in `DATABASE_SSL_CA`, `tlsOptions` connects
@@ -123,7 +130,9 @@ It uses `DIRECT_URL` when set, otherwise `DATABASE_URL`.
     in a migration: on a self-hosted setup migrations may run as a different role than the app. New sessions pick it
     up; behind Supavisor, its backends recycle within minutes.
 
-  - Check: `select rolconfig from pg_roles where rolname = 'postgres'`.
+  - Check: `select rolconfig from pg_roles where rolname = 'postgres'`. The app checks too: its readiness probe logs
+    `db.timeouts_missing` once per process when either is `0` for the role it connects as
+    (deployed environments only).
   - Undo:
 
     ```sql
@@ -200,5 +209,5 @@ database first.
 
 Generate its schema with the Better Auth CLI, copy the tables into
 [`auth-schema.ts`](../../packages/db/src/auth-schema.ts) in this repo's naming, add them to `schema`, then follow
-the migration steps above. The [passkeys and 2FA plan](../plans/2026-11-06-passkeys-2fa.md) is an example
+the migration steps above. The [passkeys and 2FA plan](../archive/plans/2026-11-06-passkeys-2fa.md) is an example
 (**planned**; take the next free migration numbers when it lands).

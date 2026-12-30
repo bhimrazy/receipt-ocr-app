@@ -1,5 +1,6 @@
 import "server-only";
 import { isIP } from "node:net";
+import type { NewsletterList } from "@receipt-ocr/core";
 import { isEmailAddress } from "@receipt-ocr/email";
 
 /**
@@ -345,18 +346,20 @@ export const authEnv = {
 
 /**
  * Product-updates list. The signup form, its routes and the confirm mail are on only when the
- * Resend segment (formerly "audience") id and a signing secret are both set. Adding contacts
- * needs a full-access RESEND_API_KEY; a sending-only key sends the confirmation mail but cannot
- * add anyone.
+ * Resend segment (formerly "audience") id and a signing secret are both set. It needs a
+ * full-access RESEND_API_KEY: opt-outs are read from the contacts before any mail, so with a
+ * sending-only key nothing is sent.
  */
 export const newsletterEnv = {
   segmentId: optional("RESEND_NEWSLETTER_SEGMENT_ID"),
+  /** The pricing question's "Email me if you build it" list; on only with the newsletter. */
+  onDeviceSegmentId: optional("RESEND_ON_DEVICE_SEGMENT_ID"),
 };
 
 /**
  * Newsletter token secrets, current first: the versioned `BETTER_AUTH_SECRETS` list, then the
  * single `BETTER_AUTH_SECRET`. Unsubscribe links never expire, so every secret still configured
- * must keep verifying them after a rotation.
+ * must keep verifying them after a rotation; confirm links verify with the current one only.
  */
 export const newsletterSecrets = (): string[] => [
   ...new Set(
@@ -367,6 +370,10 @@ export const newsletterSecrets = (): string[] => [
 ];
 
 export const newsletterEnabled = Boolean(newsletterEnv.segmentId && newsletterSecrets().length > 0);
+
+/** Whether a list's signup, confirm and unsubscribe steps are on. */
+export const newsletterListEnabled = (list: NewsletterList): boolean =>
+  newsletterEnabled && (list === "product_updates" || Boolean(newsletterEnv.onDeviceSegmentId));
 
 /**
  * Auth requires a database and a signing secret (BETTER_AUTH_SECRET or BETTER_AUTH_SECRETS). When either is missing the

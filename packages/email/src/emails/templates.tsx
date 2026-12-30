@@ -139,7 +139,7 @@ const invitation: EmailDefinition = {
       text: plainText(shared, {
         heading,
         body: [
-          `${v.inviterEmail} invited you to join the "${v.organizationName}" workspace on ${BRAND}, where you can upload and review receipts together.`,
+          `${v.inviterEmail} invited you to join the ${v.organizationName} workspace on ${BRAND}, where you can upload and review receipts together.`,
         ],
         action: { label: "Accept invitation", url: v.url, expiry },
         note,
@@ -177,6 +177,50 @@ const supportMessage: EmailDefinition = {
         heading,
         body: [body],
         action: { label: "Open support messages", url: v.url },
+        reason,
+        replyNote,
+      }),
+    };
+  },
+};
+
+const ocrFailing: EmailDefinition = {
+  slots: ["modelName", "scanCount", "since", "failure", "whatToCheck", "url", "urlLabel"],
+  render(v, shared) {
+    const heading = "The first OCR model keeps failing";
+    const failure = `Most common failure: ${v.failure}.`;
+    const next =
+      "Scans go to the next model in the list, if there is one, so people may not notice. The warning on the Operations page clears when this model reads a scan, or when the OCR models are saved.";
+    const reason = `You're receiving this because this address gets the support messages of ${shared.appHost}.`;
+    const replyNote = "This is an automatic notice. No reply is needed.";
+    return {
+      html: (
+        <Layout
+          shared={shared}
+          preheader="How its calls failed, since when, and what to check."
+          heading={heading}
+          reason={reason}
+          replyNote={replyNote}
+        >
+          <P>
+            <Strong>{v.modelName}</Strong> is first in the OCR model list. It failed on{" "}
+            <Strong>{v.scanCount}</Strong> since {v.since} and read none.
+          </P>
+          <P>{failure}</P>
+          <P>{v.whatToCheck}</P>
+          <P>{next}</P>
+          <Action label="Open Operations" url={v.url} urlLabel={v.urlLabel} />
+        </Layout>
+      ),
+      text: plainText(shared, {
+        heading,
+        body: [
+          `${v.modelName} is first in the OCR model list. It failed on ${v.scanCount} since ${v.since} and read none.`,
+          failure,
+          v.whatToCheck!,
+          next,
+        ],
+        action: { label: "Open Operations", url: v.url },
         reason,
         replyNote,
       }),
@@ -502,6 +546,46 @@ const newsletterConfirm: EmailDefinition = {
   },
 };
 
+/**
+ * Double opt-in for the pricing question's "Email me if you build it". The copy promises one email
+ * if the mode is built, never that it will be.
+ */
+const onDeviceConfirm: EmailDefinition = {
+  slots: ["url", "urlLabel", "expiry", "unsubscribeUrl"],
+  render(v, shared) {
+    const heading = "Confirm one email from us";
+    const body = `You asked us to email you if we build a mode that reads receipts on your phone, so the photo is never sent to us or to an AI service. We haven't built it yet. One click below confirms it, and then we'll email you once if we do.`;
+    const expiry = `This link works for ${v.expiry}.`;
+    const reason = `You're getting this because this address was entered under a question on the ${BRAND} pricing page.`;
+    const noteText = `Didn't ask for this? Just ignore this email and you won't be added. To make sure we never email you about it, unsubscribe: ${v.unsubscribeUrl}`;
+    return {
+      html: (
+        <Layout
+          shared={shared}
+          preheader="One click, and we'll email you once if we build it."
+          heading={heading}
+          reason={reason}
+        >
+          <P>{body}</P>
+          <Action label="Confirm" url={v.url} urlLabel={v.urlLabel} expiry={expiry} />
+          <Note>
+            Didn&apos;t ask for this? Just ignore this email and you won&apos;t be added. To make
+            sure we never email you about it,{" "}
+            <InlineLink href={v.unsubscribeUrl}>unsubscribe</InlineLink>.
+          </Note>
+        </Layout>
+      ),
+      text: plainText(shared, {
+        heading,
+        body: [body],
+        action: { label: "Confirm", url: v.url, expiry },
+        note: noteText,
+        reason,
+      }),
+    };
+  },
+};
+
 /** Sent once, after the account exists and its address is verified. The limit is the user's plan. */
 const welcome: EmailDefinition = {
   slots: ["url", "urlLabel", "planLine"],
@@ -583,6 +667,7 @@ export const definitions = {
   passwordReset,
   invitation,
   supportMessage,
+  ocrFailing,
   test,
   deleteAccount,
   passwordChanged,
@@ -600,6 +685,7 @@ export const definitions = {
   welcome,
   contactReply,
   newsletterConfirm,
+  onDeviceConfirm,
 } satisfies Record<string, EmailDefinition>;
 
 export type TemplateName = keyof typeof definitions;

@@ -15,6 +15,7 @@ import { errorFields, logger } from "@/lib/log";
 import { getUsageSummary } from "@/lib/receipts";
 import { runtime } from "@/lib/runtime";
 import { getSession, isAdmin, requireActiveScope } from "@/lib/session";
+import { noteActionCaller } from "@/lib/telemetry/action-caller";
 import { track } from "@/lib/telemetry/analytics";
 import { CHECKOUT_VIAS, isOneOf, type CheckoutVia } from "@/lib/upgrade-event";
 import { upgradeLevel } from "@/lib/upgrade-level";
@@ -163,6 +164,7 @@ export async function startCheckoutAction(
   // Read on the server, not sent by the browser. Billing's own button has no level.
   const usage = via === "billing" ? null : await getUsageSummary().catch(() => null);
   const level = (usage && upgradeLevel(usage)) ?? "none";
+  await noteActionCaller(scope);
   track({
     name: "checkout_started",
     userId: session.user.id,

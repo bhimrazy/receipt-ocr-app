@@ -24,7 +24,7 @@ sequenceDiagram
   GH->>PV: labeled: vercel pull, build, deploy once (Preview env: staging DB, no migration)
   PV->>GH: comment with the preview URL
   Dev->>GH: squash-merge to main
-  GH->>CI: same jobs on the main commit
+  GH->>CI: same jobs on the main commit, less what the PR's run proved for the same files
   CI-->>PR: workflow_run: CI completed with success on a push
   PR->>PR: gate: diff apps/web/drizzle against the last successful deploy run
   alt nothing that ships changed (docs, tests, CI only)
@@ -45,8 +45,10 @@ sequenceDiagram
 
 - **CI jobs** ([`ci.yml`](../../../.github/workflows/ci.yml)): `static` runs format, lint, dependency pins, knip and
   audit; `checks` runs typecheck, unit tests and build; `integration` applies every migration to an empty Postgres 17 and 18 database
-  and runs the core and web integration suites on each; `e2e` starts Postgres 17 and RustFS as services, migrates,
-  builds, and runs Playwright with the fixture OCR provider.
+  and runs the core and web integration suites on each; `e2e` runs Playwright with the fixture OCR provider in four
+  shards, each with its own Postgres 17, RustFS, migrations and build; `e2e-turnstile` covers the builds with Turnstile and with analytics.
+  On `main` the slow jobs are skipped when the merged PR's run did them all on the same git tree
+  ([how that is proved](../tooling.md#when-main-skips-the-slow-jobs)).
 - **Previews** ([`preview.yml`](../../../.github/workflows/preview.yml)) are label-only until launch, because the free Vercel plan
   allows 100 deployments a day, shared with production. A PR gets one only when it carries the `preview` label, and the
   deploy runs once, when the label is added; later pushes don't redeploy. To refresh, remove and re-add the label. The
@@ -60,9 +62,10 @@ sequenceDiagram
   skipped). It runs one at a time (`cancel-in-progress: false`) and builds the commit CI tested rather than whatever
   `main` points at by then. Its `gate` job skips the automatic deploy when `apps/web/drizzle/` differs from the
   commit production runs (found with `last-deployed-sha.sh`: the `commit` from the live `/api/health`; the gate skips if it can't be read; no git tag); it also skips when no file that ships changed since that commit
-  (`shipped-files.sh` ignores docs, Markdown, tests, benchmarks, repo scripts and CI config, but counts the Vercel CLI
-  lockfile); a manual run deploys only if CI passed on its commit and the newest
-  successful `production-db` migration run had the same `apps/web/drizzle/`.
+  (`shipped-files.sh` ignores docs, Markdown, tests, benchmarks, repo scripts and CI config, but counts the deploy CLIs
+  in `tools/deploy-cli`); a manual run deploys only if CI passed on its commit and the newest
+  successful `production-db` migration run had the same `apps/web/drizzle/`. After the deploy the run stays red unless
+  the live site reports the new commit and `/api/health/ready` reports the database and storage working.
 - The Vercel token is given only to the `pull` and `deploy` steps. The build step runs repository code and gets no
   token. Production builds with source maps; the next step uploads them to Sentry with the pinned `sentry-cli` and
   `SENTRY_AUTH_TOKEN` (best effort: a failure warns and the deploy goes on), and every map is deleted before
@@ -138,5 +141,5 @@ After boot, `onRequestError` in the same file logs any render, route or action f
 message (database params redacted) and digest only, and [`app/global-error.tsx`](../../../apps/web/app/global-error.tsx)
 renders the last-resort error page.
 
-**Planned:** branch protection on `main` requiring CI (decision 7 in [STATUS](../../STATUS.md)), and source-map upload
-in `production.yml` with the [observability plan](../../plans/2026-11-06-observability.md).
+**Planned:** branch protection on `main` requiring CI (decision 7 in [STATUS](../../status.md)), and source-map upload
+in `production.yml` with the [observability plan](../../archive/plans/2026-11-06-observability.md).

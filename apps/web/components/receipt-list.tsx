@@ -3,16 +3,12 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ReceiptSummary } from "@/lib/receipts";
-import {
-  DuplicateBadge,
-  ReviewStatus,
-  StatusBadge,
-  isInFlight,
-  reviewState,
-} from "@/components/receipt-status";
+import { DuplicateBadge, ReviewStatus, StatusBadge, isInFlight } from "@/components/receipt-status";
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
-import { formatMoney, formatReceiptDate } from "@/lib/format";
+import { formatReceiptDate, formatReceiptMoney } from "@/lib/format";
 import { shortReason } from "@/lib/receipt-checks";
+import { reviewState } from "@/lib/receipt-labels";
+import { canEditReceipt } from "@/lib/receipt-permissions";
 
 /** What a row is called: the merchant once read, the uploaded file name until then. */
 export function receiptTitle(receipt: Pick<ReceiptSummary, "status" | "merchant" | "fileName">) {
@@ -54,22 +50,29 @@ export const ROW_LINK =
 export function ReceiptRowContent({
   receipt,
   title,
-  retry = true,
+  retry,
   added,
 }: {
   receipt: ReceiptSummary;
   title: ReactNode;
-  retry?: boolean;
+  /** Offer Try again on a failed receipt: only to someone who may retry it. */
+  retry: boolean;
   added?: string | null;
 }) {
   const completed = receipt.status === "completed";
-  const amount = completed ? formatMoney(receipt.total, receipt.currency) : null;
+  const amount = completed ? formatReceiptMoney(receipt.total, receipt.currency) : null;
   const date = completed
     ? formatReceiptDate(receipt.receiptDate, receipt.receiptDateCalendar)
     : null;
+  // A bare amount is marked here, so the reason needn't say it again.
+  const noCurrency = amount !== null && !receipt.currency;
   const detail =
     completed && reviewState(receipt) === "needs-review"
-      ? shortReason(receipt.reviewReasons)
+      ? shortReason(
+          noCurrency
+            ? receipt.reviewReasons.filter((reason) => reason !== "no_currency")
+            : receipt.reviewReasons,
+        )
       : receipt.category;
   return (
     <div className="min-w-0 flex-1">
@@ -81,6 +84,12 @@ export function ReceiptRowContent({
         {completed ? (
           <>
             <span>{date ?? "No date"}</span>
+            {noCurrency ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>No currency</span>
+              </>
+            ) : null}
             {detail ? (
               <>
                 <span aria-hidden="true">·</span>
@@ -121,9 +130,11 @@ export function ReceiptRowContent({
  */
 export function ReceiptList({
   receipts,
+  viewer,
   className,
 }: {
   receipts: ReceiptSummary[];
+  viewer: { userId: string; role: string };
   className?: string;
 }) {
   return (
@@ -137,6 +148,7 @@ export function ReceiptList({
           >
             <ReceiptRowContent
               receipt={receipt}
+              retry={canEditReceipt(viewer, receipt)}
               title={
                 <Link
                   className={cn(ROW_LINK, title.isFile && "font-mono text-xs")}

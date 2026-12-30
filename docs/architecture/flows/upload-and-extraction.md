@@ -33,8 +33,8 @@ The two upload modes differ only in when the job first runs.
 | `instant` | "Read" on a single file in the upload panel | In the request, before responding (priority 0)               | `200` `completed` or `failed`; `202` `processing` while it retries |
 | `queued`  | "Read N receipts" on several files          | In Next.js `after()`, once the response is sent (priority 5) | `202` with `status: processing`                                    |
 
-The route has `maxDuration = 300` so its `after()` drain can wait out the job's backoff. A worker app and a cron drain
-are planned ([jobs plan](../../plans/2026-11-06-jobs-queue.md), Track B); they run the same job.
+The route has `maxDuration = 300` so its `after()` drain can wait out the job's backoff. If it is cut short, a poll or
+the [cron drain](jobs.md#who-runs-the-queue) runs the same job.
 
 ## 1. In the browser
 
@@ -48,7 +48,7 @@ flowchart LR
   fallback["Camera app<br/>(input capture)"] --> review
   pick["File picker,<br/>drop, share"] -->|photos| review
   pick -->|PDFs| prep
-  tray -->|Done| review["Review: 1 corners (auto-detected), rotate;<br/>2 preview, filter, size; delete"]
+  tray -->|Done| review["Review: 1 turned upright and corners (auto-detected), rotate;<br/>2 preview, filter, size; delete"]
   review -->|"rendered canvas"| prep["encodeUpload<br/>(size by shape, quality ladder)"]
   prep --> queue["Batch queue<br/>2 at a time"]
   queue -->|"POST /api/receipts"| server[(Server)]
@@ -66,8 +66,8 @@ flowchart LR
   agrees ([gate](../vision.md#the-corner-model-gate)). `createStabiliser` smooths those checks into one
   steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
   it every animation frame, with a one-line hint. The shutter hands the review sheet that outline, which the photo starts
-  from as it is (solid gives a crop if the saved photo passes the same gate, dashed starts whole); see the
-  [design spec](../../plans/2026-12-06-steady-camera-outline-spec.md) and the
+  from as it is (solid gives a crop if the saved photo passes the same gate; dashed counts as unsure, see Review); see the
+  [design spec](../../archive/plans/2026-12-06-steady-camera-outline-spec.md) and the
   [corner model plan](../../plans/2026-12-06-learned-corner-model.md). The stream stops on close, when the page is hidden and when the panel unmounts. Without getUserMedia
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.
@@ -77,8 +77,15 @@ flowchart LR
   hull, four corners, best-ranked candidate), the corner model's answer for a 224 px copy comes from the shared
   outline worker (waiting at most 2 s from the start of a load, then going without; on a device without touch only
   if the model is already cached), and `gateDetections` decides:
-  the corners start on the outline, cropped only when the two agree (`apply`); otherwise the crop is the whole image
-  with the outline offered. Photos nobody opens upload with this same starting crop.
+  a photo is cropped to the outline when the two agree (`apply`). The photo on screen also starts on the model's outline
+  when they don't (`suggest`), because the user sees it and can fix it; one that only `detectQuad` found, or that nobody
+  opens, starts as the whole image, with the outline kept for Auto crop.
+  - _Upright_: on a touch device (`(pointer: coarse)`, not Save-Data, a browser that can run on-device OCR), the
+    sheet sends a 1,024 px copy of each photo to the on-device OCR worker, one at a time, the shown photo first
+    ([upright check](../ocr-local.md#upright-check)). The photo shows as taken at once, and its crop frame waits
+    up to 1.5 s for the answer; a sure answer turns the photo upright as the frame appears. A later answer still turns it if nobody has touched
+    it and Upload hasn't started. A photo nobody opened waits up to 4 s at Upload. Unsure, failed or too late: the
+    photo stays as taken, and Rotate turns it by hand. A desktop downloads nothing for it.
   - _Photo check_: once a photo is shown, and again about 300 ms after a crop or turn settles, `checkPhoto`
     ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows, in place of its usual text, one amber
     line for the worst issue (dark, glare or washed out; blur is measured but not shown yet), with a Retake button for in-app camera photos.
@@ -87,8 +94,9 @@ flowchart LR
     loupe at 2.8x, drawn from the canvas already on screen, shows the exact point above the finger) or move with arrow
     keys. The handle in the middle of each side moves that whole side, its corners sliding along the neighbouring
     sides so every angle is kept (`slideEdge` in `lib/capture/edges.ts`); a drag stops at the image border or where corners
-    would get too close, rather than freezing. Rotate turns in quarter turns; Reset to detected and Full image restore
-    a crop. "Next" opens step 2.
+    would get too close, rather than freezing. Rotate turns in quarter turns; Auto crop puts the crop back on
+    the receipt we found and Full image on the whole photo; the frame glides there in 200 ms. While the outline is
+    being worked out the photo shows without a frame, with "Finding the receipt…" after 400 ms. "Next" opens step 2.
   - _Step 2, Preview_: the crop warped straight (`packages/vision` solves the homography and warps the pixels) at up to
     1.5 MP, with the four filters (Original, Enhance, Greyscale, B&W; Enhance is the default when a receipt was found,
     and the last choice is remembered for the session) applied after the warp. The filter thumbnails are of the same
@@ -143,7 +151,10 @@ flowchart LR
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,
   `pc_p95`, `pc_p5`, `pc_glare`, `pc_retaken` and `pc_ms`; the server keeps them as `photo_check` only when the
   version is the current `PHOTO_CHECK_VERSION` and sharpness, p95 and p5 are all valid, keeps issue tokens from the fixed list, and drops any number outside
-  its range. They are aggregate numbers and fixed tokens, with no pixels and no text. Absent `crop` fields mean an old client, a PDF, or a photo the browser could not
+  its range. They are aggregate numbers and fixed tokens, with no pixels and no text. A photo whose upright check
+  ran also carries `up_decision` (`turned`, `upright`, `unsure`, `late` or `failed`), `up_turn` (0, 90, 180 or 270),
+  `up_changed` (the user turned it after the check) and `up_ms`; the server keeps them as the `upright` group only when
+  the decision and turn are ours and changed is `0` or `1`. Absent `crop` fields mean an old client, a PDF, or a photo the browser could not
   decode (the original is sent as it is).
 - A file still over 4 MB (`DEPLOYMENT_BODY_LIMIT_BYTES` in
   [`upload-limits.ts`](../../../packages/core/src/upload-limits.ts)) is refused before upload.
@@ -312,7 +323,7 @@ How these rows become "used today" is in [core: quota ledger semantics](../core.
 ## 6. Showing the result
 
 [`app/app/receipts/[id]/page.tsx`](../../../apps/web/app/app/receipts/[id]/page.tsx) loads the receipt through
-`getReceiptForWorkspace`, which runs core's `getReceiptWithImage`: the scoped row with its items, plus a signed image URL valid for 10 minutes. A receipt with
+`getReceiptForWorkspace` (cached per request, so the tab title reads nothing extra), which runs core's `getReceiptWithImage`: the scoped row with its items, plus a signed image URL valid for 10 minutes. A receipt with
 any `review_reasons` (missing merchant, date, total or currency, totals that don't add up, an unclear date, a possible duplicate) is flagged "needs review" until someone marks it reviewed. Users correct fields through
 `PATCH /api/receipts/:id`; members may edit only their own uploads, owners and admins any.
 

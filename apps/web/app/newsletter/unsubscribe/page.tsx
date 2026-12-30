@@ -10,9 +10,11 @@ export const metadata: Metadata = pageMetadata({
   index: false,
 });
 
-type Props = { searchParams: Promise<{ t?: string; r?: string }> };
+type Props = { searchParams: Promise<{ t?: string; r?: string; l?: string }> };
 
 export default async function NewsletterUnsubscribePage({ searchParams }: Props) {
-  const { t, r } = await searchParams;
-  return <NewsletterStep action={unsubscribeAction} result={r} step="unsubscribe" token={t} />;
+  const { t, r, l } = await searchParams;
+  return (
+    <NewsletterStep action={unsubscribeAction} list={l} result={r} step="unsubscribe" token={t} />
+  );
 }

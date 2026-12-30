@@ -101,6 +101,9 @@ describe("sanitize against adversarial input", () => {
     );
   };
 
+  // The line also carries a timestamp, and "39.502Z" contains "9.50": that is what failed in CI.
+  const withoutTimestamp = (record: { timestamp: string }) => ({ ...record, timestamp: undefined });
+
   it("drops free text at every depth: nested groups, unknown nested keys, maps and lists", () => {
     const out = sanitize({
       event: "receipt.upload",
@@ -200,7 +203,20 @@ describe("sanitize against adversarial input", () => {
     for (const error of [named, chain, ocr, { message: EMAIL }, EMAIL]) {
       const fields = errorFields(error);
       expect(leaks(fields)).toEqual([]);
-      expect(leaks(formatEvent({ event: "x", error: fields })!.line)).toEqual([]);
+      expect(leaks(withoutTimestamp(formatEvent({ event: "x", error: fields })!.record))).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("the leak check ignores a timestamp that happens to contain 9.50", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-11T07:26:39.502Z") });
+    try {
+      const { line, record } = formatEvent({ event: "x", error: errorFields(new Error("boom")) })!;
+      expect(leaks(line)).toEqual(["9.50"]);
+      expect(leaks(withoutTimestamp(record))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
@@ -465,6 +481,8 @@ describe("annotateEvent and the Effect logger", () => {
       ),
     );
     expect(failed.level).toBe("error");
+    // Only the error is one: the warning beside it must not read as a failure.
+    expect(failed.error_notices).toEqual(["billing.orphan_charging"]);
 
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     logger.emit(warned);

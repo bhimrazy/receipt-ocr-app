@@ -203,7 +203,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       // different bill, so none is a possible duplicate of another.
       const extraction = {
         ...FIXTURE_RECEIPTS[0]!,
-        dates: [],
+        dates: undefined,
         receiptDate,
         currency,
         merchant: `Bill ${++bills}`,
@@ -224,7 +224,14 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       receiptDate: "2023-07-25",
       receiptDateCalendar: "bikram-sambat",
     });
-    expect((await complete(null, "US$"))?.currency).toBeNull();
+    const unread = await complete(null, "US$");
+    expect(unread?.currency).toBeNull();
+    // Listed and exported as not read, not as the column's USD default.
+    const listed = await repo((r) => r.list(c, {}, { limit: 50, offset: 0 }));
+    expect(listed.rows.find((summary) => summary.id === unread!.id)?.currency).toBeNull();
+    const pending = await run(ingestUpload({ scope: c, fileName: "p.jpg", body: JPEG, limits }));
+    await dropJob(pending.receipt.id);
+    expect(pending.receipt.currency).toBeNull();
 
     const row = await complete("2026-01-31", "USD");
     const id = row!.id;
@@ -403,8 +410,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     expect(receipt?.status).toBe("completed");
     expect(receipt?.items.length).toBeGreaterThan(0);
     expect(receipt?.fileName).toBe("lunch.jpg");
-    const [exported] = await run(Effect.flatMap(ReceiptRepo, (repo) => repo.exportRows(a, {}, 10)));
-    expect(exported?.itemCount).toBe(receipt?.items.length);
+    const exported = await run(
+      Effect.flatMap(ReceiptRepo, (repo) => repo.exportRows(a, {}, { limit: 10 })),
+    );
+    expect(exported.rows[0]?.itemCount).toBe(receipt?.items.length);
   });
 
   it("an impersonated upload's job carries the admin into its attempt event", async () => {
@@ -447,7 +456,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     const recent = await repo((r) => r.list(a, {}, { limit: 50, offset: 0, total: false }));
     expect(recent.total).toBeNull();
     expect(recent.rows.map((row) => row.id)).toContain(receiptId);
-    expect(await repo((r) => r.exportRows(b, {}, 50))).toEqual([]);
+    expect(await repo((r) => r.exportRows(b, {}, { limit: 50 }))).toEqual({
+      rows: [],
+      leftOut: 0,
+    });
     expect(await repo((r) => r.update(receiptId, b, { merchant: "pwned" }))).toBe(false);
     expect(await repo((r) => r.claimRetry(receiptId, b, g))).toEqual({ kind: "not-found" });
     const deleted = await runExit(deleteReceipt({ receiptId, scope: b }));
@@ -803,6 +815,10 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     expect(reading.total).toBe(inFlight.inFlight);
     expect(reading.rows.map((row) => row.id)).toContain(fresh.receipt.id);
     const g = await gate();
+    const member = { organizationId: a.organizationId, userId: b.userId, role: "member" };
+    expect(
+      await run(Effect.flatMap(ReceiptRepo, (r) => r.claimRetry(stuck.receipt.id, member, g))),
+    ).toEqual({ kind: "not-found" });
     expect(
       await run(Effect.flatMap(ReceiptRepo, (r) => r.claimRetry(stuck.receipt.id, a, g))),
     ).toMatchObject({
@@ -839,6 +855,32 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     attempt += 1;
     await markFailed();
     expect(await repo((r) => r.claimRetry(id, a, g))).toEqual({ kind: "attempts-exhausted" });
+  });
+
+  it("only the uploader or a workspace owner or admin can retry a receipt", async () => {
+    const failed = await run(
+      ingestUpload({ scope: a, fileName: "smudged.jpg", body: JPEG, limits }),
+    );
+    const id = failed.receipt.id;
+    const repo = <A>(f: (r: typeof ReceiptRepo.Service) => Effect.Effect<A, unknown>) =>
+      run(Effect.flatMap(ReceiptRepo, f) as Effect.Effect<A, never, AppServices>);
+    expect(await repo((r) => r.fail(id, a, 1, "unreadable", []))).toBe(true);
+
+    const member = { organizationId: a.organizationId, userId: b.userId, role: "member" };
+    expect(await repo((r) => r.claimRetry(id, member, g))).toEqual({ kind: "not-found" });
+    expect(await repo((r) => r.get(id, a))).toMatchObject({ status: "failed", attempts: 1 });
+
+    const admin = { ...member, role: "admin" };
+    expect(await repo((r) => r.claimRetry(id, admin, g))).toMatchObject({ kind: "claimed" });
+    expect(await repo((r) => r.fail(id, a, 2, "unreadable", []))).toBe(true);
+    const uploader = { ...a, role: "member" };
+    // Once the uploader's account is deleted, only an owner or admin can.
+    await db((d) => d.update(receipts).set({ userId: null }).where(eq(receipts.id, id)));
+    expect(await repo((r) => r.claimRetry(id, uploader, g))).toEqual({ kind: "not-found" });
+    await db((d) => d.update(receipts).set({ userId: a.userId }).where(eq(receipts.id, id)));
+    expect(await repo((r) => r.claimRetry(id, uploader, g))).toMatchObject({ kind: "claimed" });
+
+    await run(deleteReceipt({ receiptId: id, scope: a }));
   });
 
   it("only the current attempt can complete or fail a receipt; every run's calls are kept", async () => {

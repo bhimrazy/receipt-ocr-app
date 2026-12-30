@@ -27,6 +27,8 @@ import { Ocr } from "../src/ocr";
 import { MB } from "../src/plans";
 import { Storage } from "../src/services";
 import { decideStorage } from "../src/storage-quota";
+import { withWideEvent } from "../src/telemetry/current";
+import type { WideEvent } from "../src/telemetry/schema";
 
 const scope = { organizationId: "org-a", userId: "user-a" };
 const limits = { perMinute: 10, perDay: 20 };
@@ -178,6 +180,7 @@ function harness(
     exportRows: () => Effect.die("unused"),
     update: () => Effect.die("unused"),
     setReviewed: () => Effect.die("unused"),
+    nextToReview: () => Effect.die("unused"),
     setDuplicateDismissed: () => Effect.die("unused"),
     removeMany: (_scope, target) =>
       Effect.sync(() => {
@@ -243,6 +246,7 @@ function harness(
                 kind: "invalid-output",
                 ms: 9,
                 usage: USAGE,
+                stopReason: "length",
               },
               { model: "fixture", step: 1, kind: "provider-error", ms: 1, usage: null },
             ],
@@ -557,6 +561,19 @@ describe("runExtraction", () => {
     ]);
   });
 
+  it("puts the finish reason of a cut-off reply on the wide event", async () => {
+    const h = harness({ ocr: "fail" });
+    const ingested = await h.run(ingestUpload({ scope, fileName: "r.jpg", body: JPEG, limits }));
+    if (!Exit.isSuccess(ingested)) throw new Error("ingest failed");
+    const wide: WideEvent = { event: "job.attempt" };
+    await h.run(
+      runExtraction({ receiptId: ingested.value.receipt.id, scope, round: 1, jobAttempt: 1 }).pipe(
+        withWideEvent(wide),
+      ),
+    );
+    expect(wide.ocr).toMatchObject({ stop_reason: "length", failure_kind: "provider-error" });
+  });
+
   it("a failed attempt leaves the receipt processing; settling marks it failed for the UI", async () => {
     const h = harness({ ocr: "fail" });
     const { id, exit } = await ingestAndExtract(h);
@@ -721,6 +738,8 @@ describe("ocrCallRows", () => {
       calls: 1,
       model: "google:gemini-3.8-flash",
       prompt_version: PROMPT_VERSION,
+      fallback: true,
+      primary_failure_kind: "unsupported-file",
     });
     // Only skips: no model read anything, so no prompt version either.
     expect(ocrFields(rows.slice(0, 1)).prompt_version).toBeUndefined();
@@ -758,7 +777,13 @@ describe("ocrCallRows", () => {
       outputTokens: null,
     });
     expect(rows.map(isEstimatedCost)).toEqual([true, false]);
-    expect(ocrFields(rows)).toMatchObject({ estimated_calls: 1, tokens_in: 1000 });
+    expect(ocrFields(rows)).toMatchObject({
+      estimated_calls: 1,
+      tokens_in: 1000,
+      primary_failure_kind: "timeout",
+    });
+    // Without a fallback there is no first failure to name.
+    expect(ocrFields(rows.slice(0, 1)).primary_failure_kind).toBeUndefined();
   });
 
   it("leaves a timeout unpriced when the file's pages are unknown, and other failures unpriced", () => {

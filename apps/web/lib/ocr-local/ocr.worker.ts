@@ -1,4 +1,5 @@
 import {
+  detectUpright,
   errorDetail,
   errorKind,
   readPage,
@@ -37,6 +38,16 @@ async function handle(message: WorkerRequest): Promise<WorkerReply> {
     const t0 = performance.now();
     await load(message.id);
     return { type: "ready", id: message.id, initMs: performance.now() - t0 };
+  }
+  if (message.type === "upright") {
+    try {
+      const loaded = await load(message.id);
+      const page = pixels(message.bitmap);
+      const result = await detectUpright(page, SUMOOCR_TINY, loaded.decoder, loaded.engine);
+      return { type: "upright", id: message.id, result };
+    } finally {
+      message.bitmap.close();
+    }
   }
   try {
     const loaded = await load(message.id);

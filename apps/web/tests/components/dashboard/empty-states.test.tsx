@@ -26,4 +26,16 @@ describe("NothingInRange", () => {
       renderToStaticMarkup(<NothingInRange {...props} widerHref="/app/spending?range=12m" />),
     ).toContain('href="/app/spending?range=12m"');
   });
+
+  it("uses the given title in place of the built one", () => {
+    const html = renderToStaticMarkup(
+      <NothingInRange
+        what="XXX receipts"
+        span="in the last 30 days"
+        title="No receipts dated in the last 30 days are missing a currency."
+      />,
+    );
+    expect(html).toContain("No receipts dated in the last 30 days are missing a currency.");
+    expect(html).not.toContain("XXX");
+  });
 });

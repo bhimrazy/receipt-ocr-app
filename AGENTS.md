@@ -20,8 +20,10 @@ Tests: in each package and in `apps/web`, `tests/` mirrors `src/` (`apps/web` ha
 
 ## Status and Plans
 
-Start with `docs/STATUS.md`: what has shipped, what is in flight, open owner decisions and the roadmap. Dated plans
-are in `docs/plans/`, reviews in `docs/reviews/` and external research in `docs/research/`; write new ones there, not in local notes.
+Start with `docs/status.md`: what is in flight, launch blockers, open owner decisions and the roadmap. The index of all
+docs is [`docs/README.md`](docs/README.md). Guides in `docs/` are kept current; plans and reviews are dated records.
+Dated plans are in `docs/plans/`, reviews in `docs/reviews/` and external research in `docs/research/`; write new ones
+there, not in local notes. Finished ones are in `docs/archive/`, which isn't maintained.
 
 ## Design Source
 
@@ -52,11 +54,11 @@ The app implements the Claude Design handoff for `Receipt OCR.html`:
 
 - Find gaps proactively: review against a production-readiness checklist (security, privacy, reliability, infra,
   observability, product) and raise or plan missing pieces without waiting to be asked. Track them in
-  `docs/STATUS.md`.
+  `docs/status.md`.
 - Look at changes through several lenses: principal engineer (simplicity, reversibility), research engineer
   (accuracy, cost, measured not guessed), infrastructure (hosting limits, scaling, backups, incidents) and product
   (what paying users need next).
-- Keep the remote current: push work as it lands and keep `docs/STATUS.md` up to date so work can resume from any
+- Keep the remote current: push work as it lands and keep `docs/status.md` up to date so work can resume from any
   machine.
 
 ## Coding Rules
@@ -110,9 +112,11 @@ the description. The repository is public, so use test data only: no real receip
 
 Until launch, Vercel previews deploy only for PRs labelled `preview` (the free plan's 100 deployments a day are shared
 with production). When a PR with a visible change (UI, copy, flows) is ready for review and CI is green, add the label
-once: `gh pr edit <number> --add-label preview`. It deploys once; later pushes don't. After a fix round the owner needs
+once: `gh pr edit <number> --add-label preview`. It deploys once; later pushes don't. The workflow writes the
+URL into the description's **Preview:** line; add the paths to review after it (`<url>/pricing`). After a fix round the owner needs
 to see, re-add it (`--remove-label` then `--add-label`); otherwise leave it. Don't add it to docs, CI, test or
 backend-only PRs.
+Never add the `preview` label to a Dependabot PR.
 
 ## Validation
 

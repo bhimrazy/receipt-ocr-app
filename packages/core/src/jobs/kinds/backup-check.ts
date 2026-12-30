@@ -14,7 +14,7 @@ import { enqueueJob } from "../queue";
 export const BACKUP_CHECK = "backup.check";
 const BACKUP_CHECK_MAX_ATTEMPTS = 3;
 
-/** 2 h 30 min after the 21:15 UTC backup: room for a delayed start and a 30-minute run. */
+/** 2 h 30 min after the 21:15 UTC slot; overdue is judged by the copy's age, not by this time. */
 const CHECK_TIME_UTC = "23:45:00";
 
 const backupCheckPayload = z.object({});
@@ -56,8 +56,9 @@ export const scheduleBackupCheck = () =>
 
 /**
  * Closes runs a dead runner left in flight, then raises `backup.overdue` (error level, for the
- * alert) when scheduled backups are on and no good copy has finished since today's 21:15 UTC slot
- * (a late run counts). It runs at 23:45 UTC, after the slot's grace.
+ * alert) when scheduled backups are on and the newest good copy is older than
+ * `BACKUP_MAX_AGE_HOURS`, so a run GitHub starts hours late doesn't alert; a missed day does, at the
+ * next check. It runs daily at 23:45 UTC.
  */
 export const backupCheck: JobDefinition<BackupCheckPayload, Db> = {
   kind: BACKUP_CHECK,

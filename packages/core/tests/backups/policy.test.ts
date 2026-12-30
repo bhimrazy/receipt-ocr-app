@@ -5,7 +5,6 @@ import {
   backupRetentionDates,
   backupRunPhase,
   backupTierFor,
-  dueScheduledBackup,
   lastScheduledBackup,
   nextScheduledBackup,
   type BackupRunState,
@@ -100,20 +99,41 @@ describe("backupHealth", () => {
   const good = (iso: string) => ({ finishedAt: at(iso) });
   const on = { scheduleEnabled: true, enabledAt: at("2026-11-01T00:00:00Z") };
 
-  it("is off, never or ok while the newest slot isn't due yet", () => {
-    const now = at("2026-12-06T22:00:00Z"); // 45 min after today's 21:15: yesterday's slot is due
+  it("is off, never or ok when backups are off, new, or on time", () => {
+    const now = at("2026-12-06T22:00:00Z");
     expect(backupHealth({ scheduleEnabled: false, newestGood: null, now })).toBe("off");
     expect(backupHealth({ scheduleEnabled: true, enabledAt: now, newestGood: null, now })).toBe(
       "never",
     );
-    expect(backupHealth({ ...on, newestGood: good("2026-12-05T21:20:00Z"), now })).toBe("ok");
+    expect(backupHealth({ ...on, newestGood: good("2026-12-06T21:20:00Z"), now })).toBe("ok");
   });
 
-  it("counts a late run at the 23:45 check, and flags a copy older than the slot", () => {
+  it("doesn't alert on a late start: the day's run still unfinished at the 23:45 check", () => {
     const now = at("2026-12-06T23:45:00Z");
+    // Yesterday's copy finished on time, today's run has not started yet: 26 h old.
+    expect(backupHealth({ ...on, newestGood: good("2026-12-05T21:45:00Z"), now })).toBe("ok");
+    // Yesterday's run was 18 h late and finished 8 h ago.
+    expect(backupHealth({ ...on, newestGood: good("2026-12-06T15:45:00Z"), now })).toBe("ok");
     expect(backupHealth({ ...on, newestGood: good("2026-12-06T22:40:00Z"), now })).toBe("ok");
-    expect(backupHealth({ ...on, newestGood: good("2026-12-06T20:00:00Z"), now })).toBe("overdue");
+  });
+
+  it("is overdue after a missed day", () => {
+    const now = at("2026-12-07T23:45:00Z");
+    expect(backupHealth({ ...on, newestGood: good("2026-12-05T21:45:00Z"), now })).toBe("overdue");
     expect(backupHealth({ ...on, newestGood: null, now })).toBe("overdue");
+  });
+
+  it("is overdue just past the 30-hour limit and ok just inside it", () => {
+    const now = at("2026-12-07T12:00:00Z");
+    expect(backupHealth({ ...on, newestGood: good("2026-12-06T06:30:00Z"), now })).toBe("ok");
+    expect(backupHealth({ ...on, newestGood: good("2026-12-06T05:30:00Z"), now })).toBe("overdue");
+  });
+
+  it("waits out the limit after backups are turned on", () => {
+    const now = at("2026-12-07T12:00:00Z");
+    const recent = { scheduleEnabled: true, enabledAt: at("2026-12-07T00:00:00Z") };
+    expect(backupHealth({ ...recent, newestGood: null, now })).toBe("never");
+    expect(backupHealth({ ...recent, newestGood: good("2026-12-01T00:00:00Z"), now })).toBe("ok");
   });
 
   it("is failing when the newest run that ended failed but the slot is covered", () => {
@@ -129,11 +149,9 @@ describe("backupHealth", () => {
   });
 });
 
-describe("dueScheduledBackup and lastScheduledBackup", () => {
-  it("is the slot at least 2 hours old", () => {
+describe("lastScheduledBackup", () => {
+  it("is the newest slot at or before the time", () => {
     expect(lastScheduledBackup(at("2026-12-06T21:15:00Z"))).toEqual(at("2026-12-06T21:15:00Z"));
     expect(lastScheduledBackup(at("2026-12-06T21:14:00Z"))).toEqual(at("2026-12-05T21:15:00Z"));
-    expect(dueScheduledBackup(at("2026-12-06T23:15:00Z"))).toEqual(at("2026-12-06T21:15:00Z"));
-    expect(dueScheduledBackup(at("2026-12-06T23:14:00Z"))).toEqual(at("2026-12-05T21:15:00Z"));
   });
 });

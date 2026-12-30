@@ -1,3 +1,4 @@
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3004";
@@ -13,7 +14,12 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  reporter: [
+    ["list"],
+    ...(process.env.CI ? [["html", { open: "never" }] as const] : []),
+    // Picks the tests of `--shard`, so it must stay in every configuration that shards.
+    ["./e2e/shard-reporter.ts"],
+  ],
   use: {
     baseURL,
     trace: "retain-on-failure",
@@ -37,7 +43,13 @@ export default defineConfig({
         hasTouch: true,
         permissions: ["camera"],
         launchOptions: {
-          args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+          args: [
+            "--use-fake-device-for-media-stream",
+            "--use-fake-ui-for-media-stream",
+            // One still of a synthetic, well-lit receipt. About a third of the frames of Chromium's own
+            // moving pattern count as dark, and then the photo check's warning shows.
+            `--use-file-for-fake-video-capture=${path.join(import.meta.dirname, "e2e/fixtures/lit-receipt.mjpeg")}`,
+          ],
         },
       },
     },

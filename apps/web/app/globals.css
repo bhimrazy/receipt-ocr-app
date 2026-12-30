@@ -26,13 +26,59 @@
   background-size: 64px 64px;
 }
 
+/* The home hero's grid sits behind the example on the right only. */
+.grid-mask-right {
+  mask-image: radial-gradient(ellipse 50% 60% at 74% 45%, black 10%, transparent 70%);
+}
+
+/* One still glow behind the hero example: a gradient, not a blur filter, so it costs one paint. */
+.hero-glow {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--primary) 16%, transparent),
+    transparent
+  );
+}
+.light .hero-glow {
+  opacity: 0.6;
+}
+
+/* The hero example's entrance, once: the corner marks close in on the photo, then the fields
+   appear top to bottom (--row orders them), all within 1.2 s. The hero text never fades, so the
+   h1 stays the largest contentful paint. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-corner {
+    animation: corner-snap 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+  }
+  .hero-row {
+    animation: row-in 0.3s ease-out both;
+    animation-delay: calc(0.4s + var(--row, 0) * 40ms);
+  }
+}
+
+@keyframes corner-snap {
+  from {
+    opacity: 0;
+    transform: translate(var(--snap-x, 0), var(--snap-y, 0));
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.paper-torn {
+  mask:
+    linear-gradient(black, black) top / 100% calc(100% - 6px) no-repeat,
+    radial-gradient(circle 6px at 50% 100%, transparent 98%, black) bottom / 16px 12px repeat-x;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .glow-orb {
     animation: orb-float 8s ease-in-out infinite;
-  }
-
-  .floating-receipt {
-    animation: card-float 6s ease-in-out infinite;
   }
 }
 
@@ -79,7 +125,7 @@
   content: none;
 }
 
-/* Scanner sweep on the product-preview receipt suggesting live extraction. */
+/* Scanner sweep on an example receipt suggesting live extraction. */
 .scan-line {
   height: 44px;
   background: linear-gradient(
@@ -117,7 +163,7 @@
   }
 }
 
-/* The read in progress on /receipt-to-csv: a sweep down the photo, faster than the hero's so it
+/* The read in progress on /receipt-to-csv: a sweep down the photo, faster than .scan-line so it
    reads as work. Under reduced motion the photo gets a still frame instead (set where it is used). */
 .reading-sweep {
   position: absolute;
@@ -206,16 +252,6 @@
   }
   50% {
     transform: translate(-50%, -52%) scale(1.08);
-  }
-}
-
-@keyframes card-float {
-  0%,
-  100% {
-    transform: rotate(var(--r, 0deg)) translateY(0);
-  }
-  50% {
-    transform: rotate(var(--r, 0deg)) translateY(-12px);
   }
 }
 

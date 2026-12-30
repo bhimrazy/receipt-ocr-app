@@ -49,8 +49,8 @@ function contrast(a: Rgb, b: Rgb) {
   return (hi! + 0.05) / (lo! + 0.05);
 }
 
-// [text or UI token, surface token, minimum]. A surface like `primary/15` is that tint over --card.
-type Pair = [string, string, number];
+// [text or UI token, surface token, minimum, what a tinted surface sits on (default --card)].
+type Pair = [string, string, number, string?];
 
 const TEXT = 4.5;
 const UI = 3;
@@ -81,6 +81,10 @@ const shared: Pair[] = [
     [`group-${g}`, "card", UI],
     [`group-${g}`, "popover", UI],
   ]),
+  // Example receipts on the home page: paper is light in both themes.
+  ["paper-ink", "paper", TEXT],
+  ["paper-warning", "paper", TEXT],
+  ["paper-warning", "paper-warning/10", TEXT, "paper"],
 ];
 
 // Light also clears the tinted chips and rows, and the gradient stops.
@@ -101,7 +105,12 @@ const lightOnly: Pair[] = [
 
 function failures(theme: Theme, pairs: Pair[]) {
   return pairs
-    .map(([fg, bg, min]) => ({ fg, bg, min, ratio: contrast(color(theme, fg), color(theme, bg)) }))
+    .map(([fg, bg, min, over]) => ({
+      fg,
+      bg,
+      min,
+      ratio: contrast(color(theme, fg), color(theme, bg, over)),
+    }))
     .filter((p) => p.ratio < p.min)
     .map((p) => `${p.fg} on ${p.bg}: ${p.ratio.toFixed(2)} < ${p.min}`);
 }

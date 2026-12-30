@@ -71,4 +71,10 @@ export function canSelectAllMatching(
 
 const count = new Intl.NumberFormat("en");
 
+/** The parts that apply, as sentences; undefined when none does. */
+export function sentence(parts: (string | null | false)[]): string | undefined {
+  const kept = parts.filter(Boolean);
+  return kept.length ? `${kept.join(". ")}.` : undefined;
+}
+
 export const receiptCount = (n: number) => `${count.format(n)} ${n === 1 ? "receipt" : "receipts"}`;

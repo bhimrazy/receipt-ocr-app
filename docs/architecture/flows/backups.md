@@ -1,9 +1,10 @@
 # Database backups
 
 A GitHub Actions workflow makes an encrypted copy of the database every day, checks that it restores, and stores it in
-a separate bucket. Admins control and watch it from **Admin → Settings → Database backups**. Nothing runs until the
+a separate bucket. Admins control and watch it from **Admin → Settings → Database backups**. No copy is made until the
 owner sets it up ([production environment, section 11](../../production-environment.md#11-database-backups)) and turns
-scheduled backups on. Decisions and sources: [plan](../../plans/2026-12-06-database-backups.md).
+scheduled backups on: before the set-up every run fails, so a missing backup is never green. The schedule is skipped in
+forks. Decisions and sources: [plan](../../archive/plans/2026-12-06-database-backups.md).
 
 | Part                                                          | Where                                                                                                                    |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -64,7 +65,7 @@ already in flight blocks another (`backup_runs_one_live_idx`).
   restore fails; a test checks it (`step_up_events.session_id` lost its FK for this).
 - **Connections:** a remote database is always verified (`verify-full`, against `BACKUP_DATABASE_SSL_CA` or the
   public CAs). `pg_dump` waits at most 60 s for a lock and each Docker step has a time limit. Tool errors print only
-  their first lines to the public log; the full text stays in the run's work directory, which is removed.
+  their first lines to the public log, without hosts, users or quoted values; the full text stays in the run's work directory, which is removed.
 
 ## Retention
 
@@ -83,12 +84,16 @@ Delete in the panel is offered only for a manual copy past its lock that isn't t
 flowchart LR
   drain["/api/jobs/drain"] -- "queues tomorrow's" --> check["backup.check<br/>23:45 UTC"]
   check -- "runs in flight over 60 min" --> failed["backup_runs: failed, timed_out"]
-  check -- "on, and no good copy since today's 21:15 slot" --> overdue["backup.overdue (error)<br/>→ Axiom monitor email"]
+  check -- "on, and newest good copy over 30 h old" --> overdue["backup.overdue (error)<br/>→ Axiom monitor email"]
   runs[(backup_runs)] --> page["Database backups page"]
   runs --> ops["Operations banner"]
   runs --> summary["Settings summary"]
   gh["red workflow run"] --> email["GitHub email"]
 ```
+
+Overdue is the age of the newest good copy (`BACKUP_MAX_AGE_HOURS`, 30), not "a copy since today's slot": GitHub
+starts scheduled runs hours late, so a run that is late but still in the daily cycle doesn't alert, and a missed day
+does at the next check. A copy the check finds at most ~26 h old is normal on a day whose run hasn't finished yet.
 
 The runner logs one `backup.run` wide event per run (sizes, table count, stage timings), never row counts, hosts or
 keys: Actions logs of this repository are public.

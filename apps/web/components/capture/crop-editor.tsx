@@ -59,7 +59,7 @@ function resizeCursor(angle: number) {
  * bigger steps), and Escape cancels a drag.
  *
  * With no edit yet the photo shows as it is: no dimming, frame or handles. When the edit arrives
- * or changes from outside (Use outline, Full image) the frame glides to the new corners; the edit
+ * or changes from outside (Auto crop, Full image) the frame glides to the new corners; the edit
  * itself changes at once. A change the editor made itself, by drag or key, is never delayed.
  */
 export function CropEditor({

@@ -163,6 +163,8 @@ const WIRE_SCHEMAS: Record<PromptVersion, z.ZodType<ReceiptExtraction>> = {
   v1: buildV2Schema(false),
   v2: buildV2Schema(true),
   v3: receiptExtractionSchema,
+  "v4-short": receiptExtractionSchema,
+  "v4-nepal": receiptExtractionSchema,
 };
 
 function withoutKeywords(node: unknown, keywords: readonly string[]): unknown {

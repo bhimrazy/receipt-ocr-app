@@ -14,6 +14,8 @@ bun run bench:ocr --dry-run --models anthropic:claude-haiku-5-5,anthropic:claude
 bun run bench:ocr --fixtures ~/receipt-ocr-real-receipts/nepal --prep none,app,long:1568,long:2400,short:1000 --dry-run
 # A/B of the extraction prompt (default: the app's PROMPT_VERSION).
 bun run bench:ocr --prompt v1 --models anthropic:claude-haiku-5-5 --prep app --concurrency 1
+# v4-short (v3 in fewer words) and v4-nepal (v3 plus South Asian bill context) are experiments: one run per version.
+bun run bench:ocr --prompt v4-short --set tune --models anthropic:claude-haiku-5-5 --prep app --dry-run
 ```
 
 Real provider calls, billed to the keys. `--models` takes any id in `OCR_MODELS`; a missing key for a chosen provider
@@ -69,7 +71,7 @@ test's receipt) are skipped.
 - **Prep** (`--prep`, comma-separated, default `none`; [`prep.ts`](prep.ts), unit-tested). Images are prepared in
   memory; sources are only read. PDFs are always sent as is, as in the app (`prepApplied: false`).
   - `none`: the file as is.
-  - `app`: the app's own shrinking from [`apps/web/lib/upload-prep.ts`](../apps/web/lib/upload-prep.ts) (`planSize`:
+  - `app`: the app's own shrinking from [`apps/web/lib/upload-prep.ts`](../../apps/web/lib/upload-prep.ts) (`planSize`:
     ~3 MP budget, short edge kept at 1000 px or more, long edge at most 6000 px; `encodeToTarget`: ~500 KB target,
     quality steps 0.85 / 0.72 / 0.6, then scaling), with sharp 0.35 in place of the browser canvas. Differences from a
     browser: sharp resamples with Lanczos-3 where Chrome's canvas uses Skia's high-quality smoothing, and libvips'
@@ -79,8 +81,26 @@ test's receipt) are skipped.
   - `long:<px>`: longest edge at most px. `short:<px>[/<maxLong>]`: shortest edge brought down to px with the
     longest edge capped (default 6000), which keeps tall receipts readable where a long-edge cap alone would not.
     Both never upscale and re-encode as JPEG quality 85 with sharp.
-  - Each run records the prep, bytes, media type and pixel size sent, input tokens, latency and field scores; the
-    summary has one row per model x prep.
+  - Image steps go before the sizing, joined with `+` in this order: `crop-hand` or `crop-detect`, then `upright`,
+    then `enhance` or `enhance-strong` (e.g. `crop-hand+upright+enhance+long:1200`).
+    - `crop-hand` straightens to hand-placed corners (`warpQuad` from `packages/vision`, each side out by 0.5% of the
+      long edge). `crop-detect` straightens to the app's `detectQuad` outline (found on a ~256 px copy, as in the
+      app) when its level is `suggest` or `apply`, and sends the photo whole otherwise.
+    - `upright` turns the photo by the labelled quarter turn; after `crop-hand` it is a no-op, as the corners start
+      at the text's top left.
+    - `enhance` is greyscale, CLAHE (tiles 1/8 of the long edge, slope cap 3) and a light unsharp mask, applied after
+      resizing; `enhance-strong` adds a full-range stretch and slope cap 5.
+    - Hand labels come from `--labels <file.json>` (`{ "<id>": { "corners": { "tl", "tr", "br", "bl" }, "rotation" } }`,
+      corners normalised, rotation the clockwise turn to upright), else from each truth's `_meta`. A photo without
+      a label goes uncropped or unturned, and the raw results say so.
+  - Each run records the prep, what each step did (`prepSteps`), bytes, media type and pixel size sent, input tokens,
+    latency and field scores; the summary has one row per model x prep and how often each crop step cropped. The dry
+    run adds the Claude image tokens per variant (ceil(w/28) x ceil(h/28)), to read accuracy against cost.
+- **OCR hint** (`--ocr-hint`). Runs the on-device OCR (`packages/ocr-local`, SumoOCR tiny, free) on each prepared
+  image and sends its lines right after the image, wrapped as untrusted text (`ocrText` in `extractReceipt`; unset,
+  the request is unchanged). Rows read `<prep>+ocr-hint`. Check first with
+  `bun packages/bench/hint-check.ts --fixtures <dir>[,<dir>] --prep app[,...] [--labels f.json] [--out f.md]`, which
+  scores how well that OCR reads each bill number; a hint that reads worse than the model is likely to mislead it.
 - **Reading resolution results.** Claude Haiku, Sonnet and Opus 5.5 are on Anthropic's high-resolution tier ("Claude
   4.7 and later"): an image whose long edge is over **2576 px** or whose cost would exceed **4784 visual tokens** is
   downscaled by the API, and an image costs ceil(w/28) x ceil(h/28) tokens. Older models are on the standard tier,
@@ -144,6 +164,24 @@ bun run bench:encode
 
 Runs `apps/web/lib/upload-prep.ts` in headless Chromium over the fixture PNGs and synthetic noisy photos (a 12 MP
 photo, tall 1:4 and 1:6 receipts) and prints dimensions, bytes, final quality and encode attempts. No model calls.
+
+## Lighthouse (public pages)
+
+```bash
+bun run bench:lighthouse --base https://receipt-ocr.bhimraj.com.np / /pricing /sign-in   # mobile and desktop, median of 3
+bun run bench:lighthouse --base http://localhost:3004 --runs 5 --only mobile --out /tmp/lh /
+```
+
+Prints a Markdown table of the four category scores and the load metrics, then the audits that cost points. `--out`
+keeps every run's JSON report (open one at <https://googlechrome.github.io/lighthouse/viewer/>). It drives the
+installed Chrome with a temporary profile; `CHROME_PATH` picks another build. It is a real page visit, so runs against
+production count in its page analytics.
+
+Reading the numbers: the load metrics are simulated (slow 4G on mobile), but from the server and CDN timings each run
+measures, so compare builds only from the same machine and network. A perf difference inside the printed range is noise.
+SEO reads 63 to 66 wherever a page is noindex on purpose: sign-in and sign-up everywhere, and every page on localhost
+and previews. Headless browsers also get a visible Turnstile challenge on production's sign-in and sign-up, which most
+visitors never see.
 
 ## Load test (small server)
 
@@ -234,7 +272,7 @@ Caveats: k6, the app, Postgres and RustFS share one Docker host, so a busy lapto
 numbers; the report prints the host load average per run. A failed run on a loaded host is worth repeating before
 believing it. The fixture model costs a timer, not CPU or tokens, so real extractions will use somewhat more memory and
 socket time than measured here. Postgres runs locally, so round trips cost microseconds; with Supabase in another
-region every one of the 10-12 sequential round trips per upload ([CTO review](../docs/reviews/2026-11-06-cto.md))
+region every one of the 10-12 sequential round trips per upload ([CTO review](../../docs/archive/reviews/2026-11-06-cto.md))
 adds its network latency.
 
-How the benchmark and tooling fit the rest of the repo: [docs/architecture/tooling.md](../docs/architecture/tooling.md).
+How the benchmark and tooling fit the rest of the repo: [docs/architecture/tooling.md](../../docs/architecture/tooling.md).

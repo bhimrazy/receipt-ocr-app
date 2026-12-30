@@ -5,7 +5,7 @@
 create extension if not exists pg_stat_statements;
 
 insert into app_settings (key, value)
-values ('plans', '{"free":{"workspaces":5,"receiptsPerDay":100000,"receiptsPerMinute":1000},"pro":{"workspaces":5,"receiptsPerDay":100000,"receiptsPerMinute":1000}}'::jsonb)
+values ('plans', '{"free":{"workspaces":5,"receiptsPerDay":100000,"receiptsPerMonth":1000000,"poolPerDay":null,"receiptsPerMinute":1000},"pro":{"workspaces":5,"receiptsPerDay":100000,"receiptsPerMonth":1000000,"poolPerDay":null,"receiptsPerMinute":1000}}'::jsonb)
 on conflict (key) do update set value = excluded.value, updated_at = now();
 
 with owners as (

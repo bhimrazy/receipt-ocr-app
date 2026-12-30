@@ -1,6 +1,7 @@
 import type { ReceiptExtraction } from "@receipt-ocr/ai";
 import { describe, expect, it } from "vitest";
 import { storedExtraction } from "../src/extraction-fields";
+import { REPEATED_ITEMS_LIMIT } from "../src/review-reasons";
 
 const UPLOAD_DAY = "2026-11-10";
 
@@ -69,6 +70,23 @@ describe("storedExtraction", () => {
     expect(stored.reviewReasons).toEqual(["date_ambiguous"]);
   });
 
+  it("trusts the model's order when it is the currency's, and its reading of a date it can't parse", () => {
+    const stored = (text: string, currency: string) =>
+      storedExtraction(
+        reply({ dates: [printed(text, "Date")], receiptDate: "2026-06-05", currency }),
+        UPLOAD_DAY,
+      );
+    expect(stored("06/05/2026", "USD")).toMatchObject({
+      receiptDate: "2026-06-05",
+      reviewReasons: [],
+    });
+    expect(stored("5 czerwca 2026", "PLN")).toMatchObject({
+      receiptDate: "2026-06-05",
+      receiptDateCalendar: null,
+      reviewReasons: ["date_ambiguous"],
+    });
+  });
+
   it("ignores a due date and a fiscal-year token when deciding the date", () => {
     const dates = [
       printed("FY 2082/83"),
@@ -85,6 +103,87 @@ describe("storedExtraction", () => {
     );
     expect(stored).toMatchObject({ merchant: null, total: null, currency: null });
     expect(stored.reviewReasons).toEqual(["no_merchant", "no_total", "no_currency"]);
+  });
+
+  /** Nothing the app could mistake for a reading: no upload day, no 0, no USD. */
+  const UNREAD = {
+    merchant: null,
+    receiptDate: null,
+    receiptDateCalendar: null,
+    invoiceNumber: null,
+    merchantTaxId: null,
+    currency: null,
+    subtotal: null,
+    discount: null,
+    serviceCharge: null,
+    tax: null,
+    tip: null,
+    total: null,
+  };
+
+  it("stores null, never a default, for every field the model returned as unreadable", () => {
+    const stored = storedExtraction(
+      reply({
+        merchant: null,
+        receiptDate: null,
+        dates: [],
+        invoiceNumber: null,
+        merchantTaxId: null,
+        currency: null,
+        subtotal: null,
+        discount: null,
+        serviceCharge: null,
+        tax: null,
+        tip: null,
+        total: null,
+      }),
+      UPLOAD_DAY,
+    );
+    expect(stored).toMatchObject(UNREAD);
+    expect(stored.reviewReasons).toEqual(["no_merchant", "no_date", "no_total", "no_currency"]);
+  });
+
+  it("stores no date when the model gives one but copied none from the receipt", () => {
+    const due: Date3 = { ...printed("2026-12-01", "Due date"), role: "other" };
+    for (const dates of [[], [due]]) {
+      const stored = storedExtraction(reply({ receiptDate: UPLOAD_DAY, dates }), UPLOAD_DAY);
+      expect(stored.receiptDate).toBeNull();
+      expect(stored.reviewReasons).toContain("no_date");
+    }
+  });
+
+  it("stores null for fields an older reply leaves out or fills with blanks", () => {
+    // A v1 or v2 reply (raw_json from before v3) has no dates, bill number, tax id, discount or service charge.
+    const old = {
+      merchant: "  ",
+      receiptDate: null,
+      category: "Meals",
+      currency: " ",
+      subtotal: null,
+      tax: null,
+      tip: null,
+      total: Number.NaN,
+      confidence: 0.4,
+      items: [],
+    } as unknown as ReceiptExtraction;
+    const stored = storedExtraction(old, UPLOAD_DAY);
+    expect(stored).toMatchObject(UNREAD);
+    expect(stored.reviewReasons).toEqual(["no_merchant", "no_date", "no_total", "no_currency"]);
+  });
+
+  it("keeps a total read as zero and flags it, since the model may have written 0 for an unreadable one", () => {
+    const stored = storedExtraction(
+      reply({ subtotal: null, serviceCharge: null, tax: null, total: 0, items: [] }),
+      UPLOAD_DAY,
+    );
+    expect(stored.total).toBe("0");
+    expect(stored.reviewReasons).toEqual(["zero_total"]);
+  });
+
+  it("keeps a currency that isn't an ISO code out, instead of guessing one", () => {
+    for (const currency of ["Rs", "$", "N/A", "rupees"]) {
+      expect(storedExtraction(reply({ currency }), UPLOAD_DAY).currency).toBeNull();
+    }
   });
 
   it("drops a bill number that is the seller's PAN, whatever its spacing", () => {
@@ -151,6 +250,27 @@ describe("storedExtraction", () => {
       discount: null,
       reviewReasons: [],
     });
+  });
+
+  it("flags an item list that loops, and keeps every line as read", () => {
+    const tea = {
+      name: "Masala Tea",
+      quantity: 1,
+      unitPrice: 100,
+      totalPrice: 100,
+      confidence: 0.9,
+    };
+    const looped = storedExtraction(
+      reply({ items: Array.from({ length: REPEATED_ITEMS_LIMIT }, () => tea) }),
+      UPLOAD_DAY,
+    );
+    expect(looped.reviewReasons).toContain("repeated_items");
+    expect(looped.items).toHaveLength(REPEATED_ITEMS_LIMIT);
+    const fewer = storedExtraction(
+      reply({ items: Array.from({ length: REPEATED_ITEMS_LIMIT - 1 }, () => tea) }),
+      UPLOAD_DAY,
+    );
+    expect(fewer.reviewReasons).not.toContain("repeated_items");
   });
 
   it("drops a date after the upload day", () => {

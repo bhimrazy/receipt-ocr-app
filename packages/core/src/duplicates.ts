@@ -26,6 +26,16 @@ export type BillValues = {
   merchantTaxId: string | null;
 };
 
+/** The fields a person can correct that a match reads: changing one means looking for a copy again. */
+export const BILL_FIELDS = [
+  "merchant",
+  "receiptDate",
+  "currency",
+  "total",
+  "invoiceNumber",
+  "merchantTaxId",
+] as const satisfies readonly (keyof BillValues)[];
+
 /** `alias`'s columns. Qualified by hand: Drizzle renders columns unqualified in a single-table select. */
 const billOf = (alias: string): Bill => {
   const col = (name: string) => sql.raw(`${alias}.${name}`);

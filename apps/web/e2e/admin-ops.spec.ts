@@ -62,7 +62,10 @@ async function seedDeadJob(email: string) {
 test("operations page shows KPIs and charts, keeps the range in the URL, and has data tables", async ({
   browser,
 }) => {
-  const { page } = await adminPage(browser);
+  const { email, page } = await adminPage(browser);
+  // The charts, their "Previous period" key and their data tables render only once the range has
+  // a receipt in it. A fresh database has none until another spec uploads one.
+  await seedDeadJob(email);
   await page.goto("/admin");
   await page.getByRole("link", { name: "Operations" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Operations" })).toBeVisible();

@@ -2,7 +2,12 @@ import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  scope: null as null | { organizationId: string; userId: string; role: string },
+  scope: null as null | {
+    organizationId: string;
+    userId: string;
+    role: string;
+    impersonatedBy?: string;
+  },
 }));
 const core = vi.hoisted(() => ({
   listGroups: vi.fn(),
@@ -113,6 +118,24 @@ describe("same-origin and session checks", () => {
   it("rejects every cross-origin mutation before touching core", async () => {
     for (const call of mutations) expect((await call()).status).toBe(403);
     for (const fn of Object.values(core)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("refuses every mutation while an admin is signed in as the user, and still reads", async () => {
+    state.scope = { organizationId: "o1", userId: "u1", role: "owner", impersonatedBy: "admin-1" };
+    const sameOrigin = { origin: ORIGIN };
+    const calls = [
+      () => groups.POST(request("POST", { name: "Trip", color: "green" }, sameOrigin)),
+      () => group.PATCH(request("PATCH", { color: "red" }), params(GROUP_ID)),
+      () => group.DELETE(request("DELETE"), params(GROUP_ID)),
+      () => members.POST(request("POST", { receiptIds: [RECEIPT_ID] }), params(GROUP_ID)),
+      () => members.DELETE(request("DELETE", { receiptIds: [RECEIPT_ID] }), params(GROUP_ID)),
+      () => receiptGroups.POST(request("POST", { groupId: GROUP_ID }), params(RECEIPT_ID)),
+      () => receiptGroups.DELETE(request("DELETE", { groupId: GROUP_ID }), params(RECEIPT_ID)),
+    ];
+    for (const call of calls) expect((await call()).status).toBe(403);
+    for (const fn of Object.values(core)) expect(fn).not.toHaveBeenCalled();
+    core.listGroups.mockReturnValue(Effect.succeed([]));
+    expect((await groups.GET(request("GET"))).status).toBe(200);
   });
 
   it("answers 401 without a workspace session", async () => {

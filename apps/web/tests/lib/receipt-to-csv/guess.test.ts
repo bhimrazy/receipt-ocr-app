@@ -268,6 +268,36 @@ describe("guessFields", () => {
       expect(guess([["Shop"], ["Date:", "10/21/2026"], ["Miti:", "09/07/2083"]]).date).toBeNull();
     });
 
+    it("reads a Miti year written as 083", () => {
+      const agrees = guess([["Shop"], ["Date:", "10/21/2026"], ["Miti:", "083-07-04"]]);
+      expect(agrees.date?.value).toBe("2026-10-21");
+      expect(guess([["Shop"], ["Date:", "10/21/2026"], ["Miti:", "083-07-09"]]).date).toBeNull();
+    });
+
+    it("still refuses a year-first short date, labelled or not", () => {
+      expect(guess([["Shop"], ["Date:", "26-10-12"]]).date).toBeNull();
+    });
+
+    it("does not read an unlabelled 083 date as Gregorian", () => {
+      expect(guess([["Shop"], ["083-07-04"]]).date).toBeNull();
+    });
+
+    it("trusts a month-name short year only next to a date label", () => {
+      expect(guess([["Shop"], ["17-OCT-26"]]).date).toBeNull();
+      expect(guess([["Shop"], ["Date:", "17-OCT-26"]]).date?.value).toBe("2026-10-17");
+    });
+
+    it("reads a dual date glued with a bracket as the Gregorian one", () => {
+      const g = guess([["Shop"], ["Date: 12/10/26(26/08/2083)"]]);
+      expect(g.date?.value).toBe("2026-10-12");
+      expect(guess([["Shop"], ["2026-10-12(2083-06-26)"]]).date?.value).toBe("2026-10-12");
+    });
+
+    it("does not take a phone number, amount or time for a month-name date", () => {
+      expect(guess([["Shop"], ["Tel: 011 17 2026"], ["Total", "OC1 26.50"]]).date).toBeNull();
+      expect(guess([["Shop"], ["Date:", "17 Oct 12:30"]]).date).toBeNull();
+    });
+
     it("uses the Miti date to settle a day-month swap", () => {
       const g = guess([["Shop"], ["Date:", "05/06/2026"], ["Miti:", "22/02/2083"]]);
       expect(g.date).toMatchObject({ value: "2026-06-05", alternative: null });
