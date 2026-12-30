@@ -112,7 +112,7 @@ test("an invited person signs up, confirms their email and joins the workspace",
     id: string;
   }[];
   const res = await page.request.post("/api/auth/organization/invite-member", {
-    data: { email: invitee, role: "member", organizationId: orgs[0]!.id },
+    data: { email: invitee, role: "admin", organizationId: orgs[0]!.id },
     headers: { origin: baseURL! },
   });
   expect(res.ok(), await res.text()).toBe(true);
@@ -153,6 +153,7 @@ test("an invited person signs up, confirms their email and joins the workspace",
     // One whose role is lowered while the page is open: after Join.
     await guest.goto(`/accept-invitation/${id}`);
     await expect(guest.getByText(invitee)).toBeVisible();
+    await expect(guest.getByText("Manager", { exact: true })).toBeVisible();
     const setInviter = (role: string) =>
       sql`update member set role = ${role} where organization_id = ${orgs[0]!.id}`;
     await setInviter("member");

@@ -21,10 +21,15 @@ describe("PendingInvites", () => {
     );
 
   it("offers the link only while it can be accepted, and says what to do otherwise", () => {
-    expect(render(true)).toContain("Copy link");
-    expect(render(true)).not.toContain("Cancel this invite, then");
-    expect(render(false)).not.toContain("Copy link");
-    expect(render(false)).toContain("Cancel this invite, then");
-    expect(render(false)).toContain("Cancel invite");
+    const works = render(true);
+    expect(works).toContain("Copy link");
+    expect(works).toContain("Expires");
+    expect(works).not.toContain("No longer works");
+    const refused = render(false);
+    expect(refused).not.toContain("Copy link");
+    expect(refused).not.toContain("Expires");
+    expect(refused).toContain("No longer works");
+    expect(refused).toContain("Cancel it, then send a new invite to this address.");
+    expect(refused).toContain("Cancel invite");
   });
 });

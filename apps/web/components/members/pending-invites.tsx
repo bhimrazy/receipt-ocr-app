@@ -1,6 +1,7 @@
 "use client";
 
 import { settle } from "@/lib/api-request";
+import { Badge } from "@receipt-ocr/ui/components/badge";
 import { Button } from "@receipt-ocr/ui/components/button";
 import {
   Card,
@@ -51,16 +52,27 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
             return (
               <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5" key={inv.id}>
                 <div className={cn("min-w-48 flex-1", inv.usable ? null : "max-sm:basis-full")}>
-                  <p className="truncate text-sm font-medium">{inv.email}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {roleLabel(inv.role)}
-                    {expires && inv.usable ? ` · Expires ${expires}` : null}
-                  </p>
-                  {inv.usable ? null : (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      The person who sent this can no longer offer this role. Cancel this invite,
-                      then invite the address again.
-                    </p>
+                  {inv.usable ? (
+                    <>
+                      <p className="truncate text-sm font-medium">{inv.email}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {roleLabel(inv.role)}
+                        {expires ? ` · Expires ${expires}` : null}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      {/* In full: it has to be typed again. */}
+                      <p className="text-sm font-medium wrap-anywhere">{inv.email}</p>
+                      <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        {roleLabel(inv.role)}
+                        <Badge variant="warning">No longer works</Badge>
+                      </p>
+                      <p className="mt-1.5 text-xs text-muted-foreground">
+                        The person who sent this can no longer offer this role. Cancel it, then send
+                        a new invite to this address.
+                      </p>
+                    </>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
@@ -100,7 +112,11 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
         <ConfirmDialog
           cancelLabel="Keep invite"
           confirmLabel="Cancel invite"
-          description="Their invite link stops working. You can invite them again later."
+          description={
+            cancelling.usable
+              ? "Their invite link stops working. You can invite them again later."
+              : "This invite link no longer works. You can send a new invite afterwards."
+          }
           destructive
           onConfirm={() => cancelInvite(cancelling)}
           onOpenChange={setConfirmOpen}

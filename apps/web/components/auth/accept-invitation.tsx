@@ -10,6 +10,7 @@ import { authErrorMessage, INVITER_CANNOT_INVITE } from "@/lib/auth-errors";
 import { settle } from "@/lib/api-request";
 import { authClient, signOutAndClearHint } from "@/lib/auth-client";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
+import { roleLabel, toRole } from "@/components/members/roles";
 import { AuthError, AuthMessage, AuthNotice, authCardClass } from "./auth-field";
 import { FocusHeading } from "./focus-heading";
 
@@ -30,10 +31,6 @@ function problemFromCode(code: string | undefined): LoadProblem {
     return "inviter";
   }
   return "unusable";
-}
-
-function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 const appLink = cn(buttonVariants({ variant: "ghost" }), "h-11 w-full");
@@ -242,7 +239,7 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
 
   const details = [
     { label: "Workspace", value: invitation.organizationName },
-    { label: "Role", value: capitalize(invitation.role) },
+    { label: "Role", value: roleLabel(toRole(invitation.role)) },
     { label: "Invited by", value: invitation.inviterEmail, mono: true },
     { label: "Signed in as", value: email, mono: true },
   ];
