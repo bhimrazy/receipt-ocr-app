@@ -4,7 +4,7 @@ import { ConsentManager } from "@/components/consent/consent-manager";
 import { Pwa } from "@/components/pwa";
 import { NavigationTracker } from "@/components/standalone";
 import { ThemeProvider } from "@/components/theme-provider";
-import { gaMeasurementId } from "@/lib/consent/env";
+import { gaMeasurementId, visitorPostHog } from "@/lib/consent/env";
 import { DISPLAY_MODE_SCRIPT } from "@/lib/display-mode";
 import { startupImages } from "@/lib/ios-splash";
 import { buildIsIndexable } from "@/lib/seo-hosts";
@@ -98,6 +98,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* VERCEL is set in Vercel builds only; Docker images run no page counts. */}
         <ConsentManager
           gaMeasurementId={gaMeasurementId}
+          postHog={visitorPostHog}
           vercelAnalytics={process.env.VERCEL === "1"}
         />
       </body>

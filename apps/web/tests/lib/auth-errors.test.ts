@@ -82,6 +82,10 @@ describe("callbackErrorMessage", () => {
     expect(callbackErrorMessage("access_denied")).toMatch(/cancelled/);
   });
 
+  it("tells a Google or GitHub sign-in onto an existing account where to connect it", () => {
+    expect(callbackErrorMessage("account_not_linked")).toMatch(/Settings → Security/);
+  });
+
   it("never echoes an unknown query value", () => {
     expect(callbackErrorMessage("<script>")).not.toContain("<script>");
     expect(callbackErrorMessage(undefined)).toBeUndefined();

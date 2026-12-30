@@ -35,6 +35,11 @@ describe("cleanDisplayName", () => {
     expect(cleanDisplayName(`Asha${char(10)}${char(13)}${char(9)}Rai${NUL}x`)).toBe("Asha Rai x");
   });
 
+  it("replaces half a surrogate pair, as Postgres stores it", () => {
+    expect(cleanDisplayName("Al\ud800ice\udc00")).toBe("Al\ufffdice\ufffd");
+    expect(cleanDisplayName("Alice \u{1f600}")).toBe("Alice \u{1f600}");
+  });
+
   it("caps at 80 graphemes without splitting an emoji, a flag or an accent", () => {
     expect(cleanDisplayName("x".repeat(500))).toHaveLength(DISPLAY_NAME_MAX);
     for (const tail of [EMOJI, FLAG, COMBINING, FAMILY]) {

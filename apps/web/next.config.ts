@@ -7,6 +7,7 @@ import {
 } from "./lib/consent/config";
 import { buildContentSecurityPolicy } from "./lib/csp";
 import { PRODUCTION_HOST, nonProductionRobotsHeader, onProductionHost } from "./lib/seo-hosts";
+import { parsePostHog } from "./lib/telemetry/posthog-config";
 import { parseSentryDsn, sentryEnvironment, sentryRelease } from "./lib/telemetry/sentry-config";
 
 // Browser error reporting is built in only with a valid SENTRY_DSN (a DSN is public by design).
@@ -18,6 +19,13 @@ const sentryBrowserEnv = {
   NEXT_PUBLIC_SENTRY_ENVIRONMENT: sentry ? sentryEnvironment(process.env) : "",
 };
 
+// Inlined for lib/consent/env.ts, the only reader. A project key is public by design.
+const postHog = parsePostHog(process.env);
+const visitorPostHogEnv = {
+  VISITOR_POSTHOG_KEY: postHog?.key ?? "",
+  VISITOR_POSTHOG_HOST: postHog?.host ?? "",
+};
+
 // Set only by the production workflow, which uploads the maps to Sentry and deletes them before
 // deploy. Other builds (previews, Docker) ship none: browser maps are served as static files.
 const emitSourceMaps = process.env.UPLOAD_SOURCE_MAPS === "1";
@@ -27,6 +35,7 @@ const contentSecurityPolicy = buildContentSecurityPolicy(
   {
     googleAnalytics: Boolean(parseGaMeasurementId(process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID)),
     sentryIngest: sentry?.ingestOrigin,
+    postHogHost: postHog?.host,
     paddle: Boolean(process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN?.trim()),
   },
 );
@@ -54,6 +63,7 @@ const noindexPaths = [
   "/sign-up",
   "/forgot-password",
   "/reset-password",
+  "/confirm-email",
   "/accept-invitation",
   "/accept-invitation/:path*",
   "/account-deleted",
@@ -84,7 +94,7 @@ const nextConfig: NextConfig = {
   ],
   poweredByHeader: false,
   productionBrowserSourceMaps: emitSourceMaps,
-  env: sentryBrowserEnv,
+  env: { ...sentryBrowserEnv, ...visitorPostHogEnv },
   // Loaded only when SENTRY_DSN is set; kept out of the bundle, as Sentry's Node SDK expects.
   serverExternalPackages: ["@sentry/node"],
   experimental: {

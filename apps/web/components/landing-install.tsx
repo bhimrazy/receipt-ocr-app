@@ -54,7 +54,7 @@ function isAndroidPhone() {
 
 /**
  * The home page's timed install sheet: Android phones with Chrome's prompt only, after the
- * visitor engaged, never with the cookie banner or support panel up, and within its snooze
+ * visitor engaged, never with the consent card or support panel up, and within its snooze
  * (7 days after Not now, 3 shows ever, none within 7 days of any dismissal). Once shown it stays
  * until answered, even if the show used up the last of the cap.
  */
@@ -63,7 +63,7 @@ export function LandingInstallOffer() {
   const { start } = useInstallAction("landing_sheet", "landing");
   const engaged = useEngaged();
   const settled = useConsentSettled();
-  const bannerUp = useBottomHeld("cookie-banner");
+  const cardUp = useBottomHeld("consent-card");
   const supportOpen = useBottomHeld("support");
   const [phase, setPhase] = useState<"waiting" | "open" | "done">("waiting");
 
@@ -72,7 +72,7 @@ export function LandingInstallOffer() {
     path?.kind === "prompt" &&
     engaged &&
     settled &&
-    !bannerUp &&
+    !cardUp &&
     !supportOpen &&
     canOffer("landing") &&
     isAndroidPhone();
@@ -85,8 +85,8 @@ export function LandingInstallOffer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  // A late cookie banner or the support panel takes the slot back; the prompt may be gone too.
-  const visible = phase === "open" && !bannerUp && !supportOpen && path?.kind === "prompt";
+  // A late consent card or the support panel takes the slot back; the prompt may be gone too.
+  const visible = phase === "open" && !cardUp && !supportOpen && path?.kind === "prompt";
   if (!visible) return null;
   return (
     <LandingInstallSheet

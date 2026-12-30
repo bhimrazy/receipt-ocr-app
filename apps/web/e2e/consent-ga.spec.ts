@@ -5,6 +5,9 @@ import { signUp, uniqueEmail } from "./helpers";
 // Google is never contacted: gtag.js is answered with a stub and collection hits are aborted.
 test.skip(!process.env.E2E_GA, "E2E_GA=1 with a GA build only");
 
+// No saved choice: a first visit.
+test.use({ storageState: { cookies: [], origins: [] } });
+
 const GTAG = /^https:\/\/www\.googletagmanager\.com\/gtag\/js/;
 
 async function stubGoogle(page: Page) {
@@ -25,25 +28,22 @@ const dataLayer = (page: Page) =>
     ),
   );
 
-const banner = (page: Page) => page.getByRole("region", { name: "Cookies on ReceiptOCR" });
+const card = (page: Page) => page.getByRole("region", { name: "Cookie notice" });
 
-test("Reject all loads no GA, and the choice persists", async ({ page, context }) => {
+test("Decline loads no GA, and the choice persists", async ({ page, context }) => {
   const gtagLoads = await stubGoogle(page);
   await page.goto("/");
-  await expect(banner(page)).toBeVisible();
-  // Equal weight: the three choices are the same size.
+  await expect(card(page)).toBeVisible();
+  // Equal weight: the two answers are the same size.
   const boxes = await Promise.all(
-    ["Accept all", "Reject all", "Customise"].map((name) =>
-      banner(page).getByRole("button", { name }).boundingBox(),
-    ),
+    ["Accept", "Decline"].map((name) => card(page).getByRole("button", { name }).boundingBox()),
   );
   expect(new Set(boxes.map((b) => `${Math.round(b!.width)}x${Math.round(b!.height)}`)).size).toBe(
     1,
   );
 
-  await banner(page).getByRole("button", { name: "Reject all" }).click();
-  await expect(page.getByRole("status")).toContainText("You rejected analytics cookies");
-  await expect(page.getByRole("status")).toBeFocused();
+  await card(page).getByRole("button", { name: "Decline" }).click();
+  await expect(card(page).getByText("Saved.")).toBeFocused();
 
   const consent = (await context.cookies()).find((c) => c.name === "consent");
   expect(decodeURIComponent(consent!.value)).toContain("analytics=0");
@@ -51,14 +51,14 @@ test("Reject all loads no GA, and the choice persists", async ({ page, context }
   expect(consent!.expires * 1000 - Date.now()).toBeGreaterThan(180 * 86_400_000);
 
   await page.goto("/sign-in");
-  await expect(banner(page)).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
   expect(gtagLoads).toEqual([]);
 });
 
-test("Accept all loads GA with only analytics consent granted", async ({ page }) => {
+test("Accept loads GA with only analytics consent granted", async ({ page }) => {
   const gtagLoads = await stubGoogle(page);
   await page.goto("/sign-in?redirect=/app/receipts/secret-id");
-  await banner(page).getByRole("button", { name: "Accept all" }).click();
+  await card(page).getByRole("button", { name: "Accept" }).click();
   await expect.poll(() => gtagLoads.length).toBe(1);
 
   const layer = await dataLayer(page);
@@ -88,7 +88,7 @@ test("Accept all loads GA with only analytics consent granted", async ({ page })
 
   // Persists: the next page loads GA without asking.
   await page.goto("/");
-  await expect(banner(page)).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
   await expect.poll(() => gtagLoads.length).toBe(2);
 });
 
@@ -99,15 +99,15 @@ test("Cookie settings in the footer reopens the choice and withdrawing deletes G
 }) => {
   await stubGoogle(page);
   await page.goto("/");
-  await banner(page).getByRole("button", { name: "Accept all" }).click();
+  await card(page).getByRole("button", { name: "Accept" }).click();
   await context.addCookies([{ name: "_ga", value: "GA1.1.123.456", url: baseURL! }]);
 
   await page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
-  const toggle = dialog.getByRole("switch", { name: "Analytics cookies (Google Analytics)" });
+  const toggle = dialog.getByRole("switch", { name: "Analytics" });
   await expect(toggle).toBeChecked();
   await toggle.click();
-  await dialog.getByRole("button", { name: "Save choices" }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await expect
@@ -120,20 +120,18 @@ test("Cookie settings in the footer reopens the choice and withdrawing deletes G
   ]);
 });
 
-test("Customise starts with analytics off and Escape closes it", async ({ page }) => {
+test("Cookie settings starts with analytics off and Escape closes it", async ({ page }) => {
   await stubGoogle(page);
   await page.goto("/");
-  await banner(page).getByRole("button", { name: "Customise" }).click();
+  await card(page).getByRole("button", { name: "Cookie settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
-  await expect(dialog.getByRole("switch", { name: /Google Analytics/ })).not.toBeChecked();
+  await expect(dialog.getByRole("switch", { name: "Analytics" })).not.toBeChecked();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(banner(page)).toBeVisible();
+  await expect(card(page)).toBeVisible();
 });
 
-test("Global Privacy Control answers for the visitor: no banner, GA stays off", async ({
-  page,
-}) => {
+test("Global Privacy Control answers for the visitor: no card, GA stays off", async ({ page }) => {
   const gtagLoads = await stubGoogle(page);
   await page.addInitScript(() =>
     Object.defineProperty(Navigator.prototype, "globalPrivacyControl", { get: () => true }),
@@ -141,16 +139,16 @@ test("Global Privacy Control answers for the visitor: no banner, GA stays off", 
   await page.goto("/");
   await page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
-  await expect(dialog).toContainText("Your browser sends Global Privacy Control");
-  await expect(dialog.getByRole("switch", { name: /Google Analytics/ })).toBeDisabled();
-  await expect(banner(page)).toHaveCount(0);
+  await expect(dialog).toContainText("Your browser sends a Global Privacy Control signal");
+  await expect(dialog.getByRole("switch", { name: "Analytics" })).toBeDisabled();
+  await expect(card(page)).toHaveCount(0);
   expect(gtagLoads).toEqual([]);
 });
 
 test("nothing loads in the app, even after an accept", async ({ page }) => {
   const gtagLoads = await stubGoogle(page);
   await page.goto("/sign-up");
-  await banner(page).getByRole("button", { name: "Accept all" }).click();
+  await card(page).getByRole("button", { name: "Accept" }).click();
   await expect.poll(() => gtagLoads.length).toBe(1);
 
   // Client-side navigation into /app: gtag.js is on the page but switched off.
@@ -161,9 +159,9 @@ test("nothing loads in the app, even after an accept", async ({ page }) => {
     ),
   ).toBe(true);
 
-  // A full load of /app never requests gtag.js and shows no banner.
+  // A full load of /app never requests gtag.js and shows no card.
   const before = gtagLoads.length;
   await page.goto("/app");
-  await expect(banner(page)).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
   expect(gtagLoads.length).toBe(before);
 });

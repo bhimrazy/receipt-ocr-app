@@ -162,10 +162,11 @@ jobs:
             echo "React Email reached the server bundle (see the files above)." >&2
             exit 1
           fi
-      # CI builds with no SENTRY_DSN, so no Sentry code may ship to the browser.
+      # CI builds with no SENTRY_DSN, so no Sentry code may ship to the browser. PostHog's lazy chunk
+      # links to sentry.io, so this looks for names only Sentry's SDK has.
       - name: No Sentry in the browser bundle without a DSN
         run: |
-          if grep -rlE --include='*.js' 'sentry\.io|BrowserClient|__SENTRY' apps/web/.next/static; then
+          if grep -rlE --include='*.js' 'sentry\.javascript|__SENTRY' apps/web/.next/static; then
             echo "Sentry code reached the browser bundle without a DSN (see the files above)." >&2
             exit 1
           fi
@@ -201,7 +202,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
         # Same image as docker-compose.yml.
-        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin
@@ -279,7 +280,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
         # Same image as docker-compose.yml.
-        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin
@@ -336,7 +337,12 @@ jobs:
         with:
           scope: e2e
       - uses: ./.github/actions/playwright
+      # Turns visitor analytics on, with a host that doesn't exist. Not set when the server runs, so
+      # its own events stay off.
       - run: bun run build
+        env:
+          POSTHOG_KEY: phc_e2eNotARealProjectKey
+          POSTHOG_HOST: https://posthog.invalid
       # The total comes from the matrix, so every test runs whatever the number of shards;
       # e2e/shard-reporter.ts picks each shard's tests.
       - name: Playwright shard
@@ -344,6 +350,7 @@ jobs:
         run: bunx playwright test --shard="$SHARD"
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          E2E_VISITOR_ANALYTICS: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -374,7 +381,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
         # Same image as docker-compose.yml.
-        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin
@@ -489,7 +496,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
       rustfs:
         # Same image as docker-compose.yml.
-        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
           RUSTFS_ACCESS_KEY: rustfsadmin
           RUSTFS_SECRET_KEY: rustfsadmin

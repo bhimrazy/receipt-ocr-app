@@ -77,7 +77,7 @@ export function useSupportNudge(pathname: string, enabled: boolean, busy: () => 
         allowed: mayNudge(browserStores()),
         visible: document.visibilityState === "visible",
         busy: busy(),
-        crowded: isTyping() || isBottomHeld("cookie-banner"),
+        crowded: isTyping() || isBottomHeld("consent-card"),
       });
       if (step === "stop") return stop();
       if (step === "retry") return arm(preview ? 500 : NUDGE_TIMING.retryMs);
