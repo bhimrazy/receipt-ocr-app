@@ -172,7 +172,11 @@ export default function PrivacyPage() {
               ? [
                   {
                     label: ANALYTICS,
-                    text: `${policyCopy.collected(consentFeatures)} ${policyCopy.choice(consentFeatures)}`,
+                    text: [
+                      policyCopy.collected(consentFeatures),
+                      policyCopy.choice(consentFeatures),
+                      ...(consentFeatures.postHog ? [policyCopy.linked] : []),
+                    ].join(" "),
                   },
                   `You can change your choice in ${COOKIE_SETTINGS} at any time.`,
                 ]

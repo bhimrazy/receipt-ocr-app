@@ -21,6 +21,7 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
 const tag = `int-counts-${Date.now()}`;
 const password = "int-password-123";
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+const POSTHOG_KEY = "phc_intNotARealProjectKey";
 const DAY = 24 * 60 * 60 * 1000;
 // A new /64 per run and test: earlier runs may have left sessions behind.
 const run = Date.now().toString(16).slice(-8);
@@ -40,6 +41,8 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
   const events: ProductEvent[] = [];
 
   beforeAll(async () => {
+    // Read once when lib/consent/env.ts loads.
+    vi.stubEnv("VISITOR_POSTHOG_KEY", POSTHOG_KEY);
     ({ auth } = await import("@/lib/auth"));
     analytics = await import("@/lib/telemetry/analytics");
     analytics.setProductEventSender((event) => events.push(event));
@@ -51,6 +54,7 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
 
   afterAll(async () => {
     analytics?.setProductEventSender(undefined);
+    vi.unstubAllEnvs();
     const rows = await db
       .select({ id: user.id })
       .from(user)
@@ -117,6 +121,37 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
     await post("/sign-in/email", { email, password }, jar, ip());
     await remove(first.id);
     expect((await signUp("kept-third", jar, newNetwork()())).counts).toEqual([3, 1]);
+  });
+
+  it("links a browser's visits to the first account only, and its id to every account", async () => {
+    const device = crypto.randomUUID();
+    const visitor = crypto.randomUUID();
+    const visits = (id: string) => ({
+      [`ph_${POSTHOG_KEY}_posthog`]: encodeURIComponent(
+        JSON.stringify({ distinct_id: id, $device_id: device }),
+      ),
+    });
+    const jar: Jar = visits(visitor);
+    const ip = newNetwork();
+    await signUp("visit-first", jar, ip());
+    expect(events.at(-1)).toMatchObject({ visitorId: visitor, props: { $device_id: device } });
+    expect(jar.visits_linked).toBe("1");
+
+    // No public page has run since, so the browser still has the first account's visitor id.
+    await signUp("visit-second", jar, ip());
+    expect(events.at(-1)!.visitorId).toBeUndefined();
+    expect(events.at(-1)!.props).toMatchObject({ $device_id: device });
+
+    const declined = {
+      ...visits(crypto.randomUUID()),
+      consent: encodeURIComponent(
+        `v=3&ts=${Math.floor(Date.now() / 1000)}&analytics=0&marketing=0&pagecounts=0`,
+      ),
+    };
+    await signUp("visit-declined", declined, newNetwork()());
+    expect(events.at(-1)!.visitorId).toBeUndefined();
+    expect(events.at(-1)!.props).not.toHaveProperty("$device_id");
+    expect(declined).not.toHaveProperty("visits_linked");
   });
 
   it("keeps browsers apart, and leaves out old accounts and impersonation on the network", async () => {

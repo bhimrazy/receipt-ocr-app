@@ -262,6 +262,8 @@ flowchart TD
   ([`visitor-id.ts`](../../apps/web/lib/consent/visitor-id.ts)) on the next page, `/app` included. With GA also
   configured, the ID stays in memory until Accept. What is sent:
   [observability](flows/observability.md#visitor-analytics-in-the-browser).
+- **Linking visits to an account.** A sign-up joins the browser's earlier visits to the new account, only while analytics
+  is on ([how](flows/observability.md#a-sign-up-and-the-visits-before-it)). `CONSENT_VERSION` 3 covers it.
 - **GA.** With GA configured nothing runs before a choice, visit counts included.
   [`lib/consent/gtag.ts`](../../apps/web/lib/consent/gtag.ts) queues `consent default` (all four signals
   denied) before `config`, then grants only `analytics_storage`. `send_page_view` is off and page views carry

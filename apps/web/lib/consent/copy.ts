@@ -59,6 +59,7 @@ export const policyCopy = {
         "It saves a cookie, for about 6 months at a time, to recognise a return visit. If you decline, analytics is turned off and the cookie is deleted."
       : `It uses no cookies, and you can turn it off in ${COOKIE_SETTINGS}.`;
   },
+  linked: "If you create an account, earlier visits from the same browser may be linked to it.",
   signals:
     "If your browser sends a Global Privacy Control or Do Not Track signal, analytics stays off and we don't ask.",
 };

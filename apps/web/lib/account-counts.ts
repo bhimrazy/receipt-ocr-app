@@ -123,6 +123,14 @@ type AfterHookContext = GenericEndpointContext & {
 };
 
 /**
+ * In `hooks.after`: whether this request is a sign-up that went through. True for an email sign-up
+ * whose address already had an account too: the answer must not tell the two apart.
+ */
+export const signedUpHere = (ctx: AfterHookContext) =>
+  createdBy.has(ctx.context) ||
+  (ctx.path === "/sign-up/email" && !isAPIError(ctx.context.returned));
+
+/**
  * For `hooks.after`: adds the account a request created or gave a session to (a sign-up, any
  * sign-in, a confirmation link, the daily session renewal) to the browser's cookie. An admin's
  * impersonation session adds nothing. An email sign-up always sets the cookie, unchanged when the
@@ -133,8 +141,7 @@ export async function rememberDeviceAccount(ctx: AfterHookContext): Promise<void
     const current = ctx.context.newSession;
     if (!ctx.headers || current?.session.impersonatedBy) return;
     const userId = createdBy.get(ctx.context) ?? current?.user.id;
-    const signedUp = ctx.path === "/sign-up/email" && !isAPIError(ctx.context.returned);
-    if (!userId && !signedUp) return;
+    if (!userId && !signedUpHere(ctx)) return;
     const key = ctx.context.secretConfig;
     const known = await openDeviceAccounts(ctx.headers.get("cookie"), key);
     const device = userId ? addDeviceAccount(known, userId) : known;

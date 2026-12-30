@@ -28,13 +28,17 @@ export function isAnalyticsPath(pathname: string): boolean {
 }
 
 /**
- * What an "Accept" covers. Version 2 added PostHog's visitor cookie. Bump it before analytics
+ * What an "Accept" covers. Version 2 added PostHog's visitor cookie, version 3 linking a browser's
+ * visits to an account created in it. Bump it before analytics
  * cookies cover anything more, turning Google Analytics on included: older records then keep their
  * objection to visit counts, but the card asks about analytics cookies again (parseConsent).
  */
-export const CONSENT_VERSION = 2;
+export const CONSENT_VERSION = 3;
 export const CONSENT_COOKIE = "consent";
 export const CONSENT_MAX_AGE_SECONDS = 60 * 60 * 24 * 183;
+
+/** Set by the server when a sign-up took this browser's visits, until the page has a new visitor id. */
+export const LINKED_VISITS_COOKIE = "visits_linked";
 
 /**
  * GA4 measurement ids look like `G-XXXXXXXXXX`. Anything else (a pasted API secret, a UA- id) is

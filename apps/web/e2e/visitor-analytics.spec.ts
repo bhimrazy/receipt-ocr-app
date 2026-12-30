@@ -260,6 +260,25 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   for (const id of [receipt!, another!]) expect(JSON.stringify(sent)).not.toContain(id);
 });
 
+test("a sign-up gets the visits before it; the next ones have a new visitor ID on the same device", async ({
+  page,
+}) => {
+  const { named, paths, started } = await collect(page);
+  await page.goto("/pricing");
+  await started();
+  await expect.poll(() => visitorCookie(page)).toBeDefined();
+  await signUp(page, uniqueEmail("visitor"));
+  await signOut(page);
+  await expect.poll(() => paths().at(-1)).toBe("/");
+
+  const before = named("$pageview")[0]!.properties;
+  const after = named("$pageview").at(-1)!.properties;
+  expect(after.distinct_id).not.toBe(before.distinct_id);
+  expect(after.$device_id).toBe(before.$device_id);
+  const cookies = await page.context().cookies();
+  expect(cookies.map((c) => c.name)).not.toContain("visits_linked");
+});
+
 test("never sends what people type, answer or write to support", async ({ page }) => {
   const { sent, started } = await collect(page);
   await page.goto("/sign-in");
@@ -430,14 +449,14 @@ test.describe("analytics cookies", () => {
     page,
   }) => {
     const { started } = await collect(page);
-    await savedChoice(page, 173, "v=2&analytics=1&marketing=0&pagecounts=1");
+    await savedChoice(page, 173, "v=3&analytics=1&marketing=0&pagecounts=1");
     await page.goto("/");
     await started();
     await expect.poll(() => visitorCookie(page)).toBeDefined();
     const cookie = await visitorCookie(page);
     expect((cookie!.expires * 1000 - Date.now()) / 86_400_000).toBeLessThanOrEqual(10);
 
-    await savedChoice(page, 184, "v=2&analytics=1&marketing=0&pagecounts=1");
+    await savedChoice(page, 184, "v=3&analytics=1&marketing=0&pagecounts=1");
     await page.goto("/pricing");
     await expect(card(page)).toBeVisible();
   });

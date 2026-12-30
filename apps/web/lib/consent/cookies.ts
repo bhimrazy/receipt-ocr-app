@@ -303,6 +303,15 @@ export const storageEntries: StorageEntry[] = [
     duration: "Until you close the tab",
   },
   {
+    name: "visits_linked",
+    kind: "cookie",
+    setBy: "ReceiptOCR",
+    category: "analytics",
+    purpose:
+      "Set when you create an account, so later visits from this browser are counted separately. It holds only the value 1.",
+    duration: "About 6 months, or until your next visit to a public page or you decline",
+  },
+  {
     name: "_ga",
     kind: "cookie",
     setBy: "Google",

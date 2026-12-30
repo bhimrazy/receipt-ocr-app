@@ -11,7 +11,7 @@ import { requestLocation, type RequestLocation } from "./geo";
  * smuggle a field in.
  */
 
-type Kind = "token" | "int" | "bool";
+type Kind = "token" | "int" | "bool" | "uuid";
 
 const EVENTS = {
   signed_up: {
@@ -20,6 +20,8 @@ const EVENTS = {
     entry: "token",
     device_accounts: "int",
     network_accounts: "int",
+    // PostHog's own property name: the browser's id, from the visitor cookie (visit-link.ts).
+    $device_id: "uuid",
   },
   receipt_uploaded: { mode: "token", plan: "token", size_choice: "token" },
   receipt_scanned: {
@@ -65,14 +67,18 @@ export type ProductEvent = {
   props?: Record<string, string | number | boolean | undefined>;
   /** When it happened, if that isn't when it is sent. */
   at?: Date;
+  /** A PostHog visitor id whose earlier visits become this user's, linked before the event. */
+  visitorId?: string;
 };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const TOKEN = /^[a-z0-9][a-z0-9_.:/-]{0,63}$/i;
+/** posthog-js makes UUIDs for visitors and devices. */
+export const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const valid = (kind: Kind, value: unknown) =>
-  kind === "token"
-    ? typeof value === "string" && TOKEN.test(value)
+  kind === "token" || kind === "uuid"
+    ? typeof value === "string" && (kind === "token" ? TOKEN : VISITOR_ID).test(value)
     : kind === "int"
       ? Number.isInteger(value)
       : typeof value === "boolean";
@@ -94,6 +100,7 @@ export function checkEvent(event: ProductEvent): ProductEvent | null {
     userId: event.userId,
     ...(event.workspaceId ? { workspaceId: event.workspaceId } : {}),
     ...(event.at && Number.isFinite(event.at.getTime()) ? { at: event.at } : {}),
+    ...(event.visitorId && VISITOR_ID.test(event.visitorId) ? { visitorId: event.visitorId } : {}),
     props,
   };
 }

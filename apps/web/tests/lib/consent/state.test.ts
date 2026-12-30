@@ -47,6 +47,14 @@ describe("consent record", () => {
     expect(needsAnswer(record, none, live)).toBe(true);
   });
 
+  it("asks again after version 2, and keeps an objection made then", () => {
+    const accepted = parseConsent("v=2&ts=1800000000&analytics=1&marketing=0&pagecounts=1", now);
+    expect(needsAnswer(accepted, none, live)).toBe(true);
+    const declined = parseConsent("v=2&ts=1800000000&analytics=0&marketing=0&pagecounts=0", now);
+    expect(allowedTools(declined, none, live)).toEqual(off);
+    expect(needsAnswer(declined, none, live)).toBe(false);
+  });
+
   it("keeps a version 1 objection to visit counts, and doesn't ask that visitor for more", () => {
     const record = parseConsent("v=1&ts=1800000000&analytics=0&marketing=0&pagecounts=0", now);
     expect(allowedTools(record, none, live)).toEqual(off);
