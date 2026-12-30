@@ -14,7 +14,13 @@ import { requestLocation, type RequestLocation } from "./geo";
 type Kind = "token" | "int" | "bool";
 
 const EVENTS = {
-  signed_up: { method: "token", standalone: "bool", entry: "token" },
+  signed_up: {
+    method: "token",
+    standalone: "bool",
+    entry: "token",
+    device_accounts: "int",
+    network_sign_ups_today: "int",
+  },
   receipt_uploaded: { mode: "token", plan: "token", size_choice: "token" },
   receipt_scanned: {
     trigger: "token",
