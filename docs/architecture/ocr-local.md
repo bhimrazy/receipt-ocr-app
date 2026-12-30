@@ -206,10 +206,10 @@ flowchart TD
   switch](../runbook.md#turn-off-the-camera-outline-model)), on a device where loading it crashed the page (next point), where `unsupportedReason()` is not null or Save-Data is
   on, and for library photos on a device without touch (`(any-pointer: coarse)` false) unless the service worker
   already holds the model, so a desktop upload downloads nothing extra.
-- Crash guard ([`model-load-guard.ts`](../../apps/web/lib/capture/model-load-guard.ts)). Starting the runtime can end the
-  whole page, and nothing on the page survives to report it. So a localStorage marker (`receiptocr.corner-model`) is
+- Crash guard ([`model-load-guard.ts`](../../apps/web/lib/capture/model-load-guard.ts)). Starting the runtime, or the
+  model's first run, can end the whole page, and nothing on the page survives to report it. So a localStorage marker (`receiptocr.corner-model`) is
   written before the model loads and removed when the worker says it is ready or failed, or when the worker is
-  dropped. A later page that finds the marker uses the classical detector and neither loads nor prefetches the model
+  dropped. The load includes one run on a blank frame, so "ready" means the model has run. A later page that finds the marker uses the classical detector and neither loads nor prefetches the model
   (`crop.fallback: crashed`). It tries again when the model or runtime file changes, or after 30 days: a device that
   always crashes then does so at most monthly, and new browser versions get a chance. The marker is lifted while the
   page is hidden or being left, since phones end background pages. A Web Lock is held for the whole load, so a second
