@@ -62,9 +62,13 @@ import {
 import {
   authMethodOf,
   authMethodSessionField,
+  FACTOR_REMOVED,
   factorChangedAfter,
+  forgetFactorProofsAfter,
+  forgetLinksOnEmailWrite,
   guardPasskeyName,
   hideSessionTokens,
+  noteEmailWrite,
   rememberRemovedPasskey,
   replaceSessionOnSignIn,
   trustDeviceIdentifier,
@@ -101,6 +105,7 @@ import {
 import {
   allowAuthEmail,
   allowPasswordChange,
+  allowRequestedEmail,
   allowSignInAttempt,
   clearSignInAttempts,
   type AuthEmailKind,
@@ -115,6 +120,7 @@ import {
   requireEmailVerification,
   turnstileEnv,
 } from "./env";
+import { clientIp } from "./http";
 import { errorFields, logger } from "./log";
 import { mailer } from "./mailer";
 import { hashPassword, verifyPassword } from "./password";
@@ -219,6 +225,7 @@ const ENDS_OWN_IMPERSONATIONS = new Set([
   "/change-password",
   "/revoke-sessions",
   "/revoke-other-sessions",
+  ...FACTOR_REMOVED,
 ]);
 /** Admin calls after which the target's impersonation sessions end, whatever their role now. */
 const ENDS_IMPERSONATIONS = new Set([
@@ -475,8 +482,9 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     resetPasswordTokenExpiresIn: RESET_LINK_SECONDS,
     requireEmailVerification,
-    sendResetPassword: async ({ user, url }) => {
-      if (!(await allowAuthEmail("password-reset", user.email))) return;
+    sendResetPassword: async ({ user, url }, request) => {
+      const ip = request ? clientIp(request) : null;
+      if (!(await allowRequestedEmail("password-reset", user.email, ip))) return;
       await deliver({
         to: user.email,
         ...passwordResetEmail(emailContext, {
@@ -487,6 +495,7 @@ export const auth = betterAuth({
     },
     // Changes through Settings are noticed by the after hook below.
     onPasswordReset: async ({ user }) => {
+      await clearSignInAttempts(user.email);
       await endImpersonations(user.id);
       // A reset proves the inbox as a confirmation link does, so it confirms a never-confirmed
       // account the same way; it is that account's first password, so no change notice.
@@ -522,7 +531,10 @@ export const auth = betterAuth({
     onExistingUserSignUp: async ({ user }, request) => {
       const callbackURL = await signUpCallbackURL(request);
       if (!user.emailVerified) {
-        await auth.api.sendVerificationEmail({ body: { email: user.email, callbackURL } });
+        await verificationSend.run(
+          { suppressed: false, ip: request ? clientIp(request) : null },
+          async () => auth.api.sendVerificationEmail({ body: { email: user.email, callbackURL } }),
+        );
         return;
       }
       if (!(await allowAuthEmail("account-exists", user.email))) return;
@@ -540,9 +552,10 @@ export const auth = betterAuth({
     sendOnSignIn: requireEmailVerification,
     autoSignInAfterVerification: true,
     expiresIn: VERIFY_LINK_SECONDS,
-    sendVerificationEmail: async ({ user, url, token }) => {
-      if (!(await allowAuthEmail("verification", user.email))) {
-        const report = verificationSend.getStore();
+    sendVerificationEmail: async ({ user, url, token }, request) => {
+      const report = verificationSend.getStore();
+      const ip = request ? clientIp(request) : (report?.ip ?? null);
+      if (!(await allowRequestedEmail("verification", user.email, ip))) {
         if (report) report.suppressed = true;
         return;
       }
@@ -724,6 +737,7 @@ export const auth = betterAuth({
     }),
     after: createAuthMiddleware(async (ctx) => {
       await proveSignUpBrowser(db, ctx, { required: requireEmailVerification, hash: hashPassword });
+      await forgetFactorProofsAfter(ctx);
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);
@@ -868,12 +882,16 @@ export const auth = betterAuth({
         },
       },
       update: {
-        before: async (data) => {
+        before: async (data, ctx) => {
+          noteEmailWrite(data, ctx);
           const cleaned = nameOnUpdate(data);
           if (cleaned === null) throw new APIError("BAD_REQUEST", { message: "Enter your name." });
           return cleaned;
         },
-        after: twoFactorUserUpdated(deliver),
+        after: async (user, ctx) => {
+          await forgetLinksOnEmailWrite(user, ctx);
+          await twoFactorUserUpdated(deliver)(user, ctx);
+        },
       },
     },
     account: {

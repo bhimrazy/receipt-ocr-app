@@ -6,6 +6,7 @@ import {
   gte,
   inArray,
   isNull,
+  ne,
   or,
   passkey,
   session,
@@ -22,12 +23,14 @@ import { insertAudit, transact, type AuditActor, type Tx } from "../audit";
 import { LOCK_NAMESPACES } from "../locks";
 import { Db } from "../services";
 import {
+  SECOND_FACTORS,
   STEP_UP_CODE_MAX_ATTEMPTS,
   STEP_UP_CODE_TTL_MS,
   STEP_UP_CODE_WINDOW_MS,
   STEP_UP_CODES_PER_WINDOW,
   STEP_UP_LOCKOUT_MS,
   STEP_UP_MAX_FAILURES,
+  STRONG_SIGN_INS,
   type StepUpMethod,
 } from "./policy";
 
@@ -343,6 +346,50 @@ export const forgetTrustedDevices = (userId: string) =>
           and(
             eq(verification.value, userId),
             sql`${verification.identifier} like ${`${TRUST_DEVICE_STORED_PREFIX}%`}`,
+          ),
+        ),
+    ),
+  );
+
+/**
+ * After the user's email changed: deletes the links sent to the old address (password reset,
+ * account deletion). Identifiers are hashed, so every row but device trust goes, a two-step
+ * sign-in waiting for its code included.
+ */
+export const forgetEmailedLinks = (userId: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use((db) =>
+      db
+        .delete(verification)
+        .where(
+          and(
+            eq(verification.value, userId),
+            sql`${verification.identifier} not like ${`${TRUST_DEVICE_STORED_PREFIX}%`}`,
+          ),
+        ),
+    ),
+  );
+
+/**
+ * After a factor was removed or replaced: the user's other sessions stay signed in but must prove
+ * a current factor again. A session doesn't record which passkey or authenticator it proved, so
+ * checking that the user still has one isn't enough. `sessionId` made the change and keeps its
+ * proof: the step-up it needed is minutes old.
+ */
+export const forgetFactorProofs = (userId: string, sessionId: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use((db) =>
+      db
+        .update(session)
+        .set({ authMethod: "unknown", stepUpAt: null, stepUpMethod: null })
+        .where(
+          and(
+            eq(session.userId, userId),
+            ne(session.id, sessionId),
+            or(
+              inArray(session.authMethod, STRONG_SIGN_INS),
+              inArray(session.stepUpMethod, SECOND_FACTORS),
+            ),
           ),
         ),
     ),

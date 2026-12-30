@@ -2,6 +2,8 @@ import "server-only";
 import {
   adoptPasskeySession,
   findPasskey,
+  forgetEmailedLinks,
+  forgetFactorProofs,
   forgetTrustedDevices,
   loadTotpSecret,
   replacePreviousSession,
@@ -236,6 +238,35 @@ export function hideSessionTokens(ctx: AfterContext & { request?: Request }) {
   for (const listed of returned.sessions as Record<string, unknown>[]) delete listed.token;
 }
 
+/** Calls that remove a factor, or replace the backup codes. */
+export const FACTOR_REMOVED = new Set([
+  "/two-factor/disable",
+  "/two-factor/generate-backup-codes",
+  "/passkey/delete-passkey",
+]);
+
+/**
+ * In `hooks.after`: what the user's other sessions proved with a factor stops counting once a
+ * factor is gone. The removal has already happened, so a failure is logged.
+ */
+export async function forgetFactorProofsAfter(ctx: AfterContext) {
+  if (!FACTOR_REMOVED.has(ctx.path) || isAPIError(ctx.context.returned)) return;
+  // Turning two-step sign-in off replaces the caller's session.
+  const current = ctx.context.newSession ?? ctx.context.session;
+  if (!current) return;
+  const userId = current.user.id;
+  try {
+    await runtime.runPromise(forgetFactorProofs(userId, current.session.id));
+  } catch (error) {
+    logger.error({
+      event: "auth.factor_proofs_forget_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
+  }
+}
+
 const AFTER_PATHS = new Set([
   "/two-factor/generate-backup-codes",
   "/passkey/verify-authentication",
@@ -342,6 +373,32 @@ export async function factorChangedAfter(ctx: AfterContext, deliver: Deliver) {
       },
       "passkey_removed",
     );
+  }
+}
+
+/**
+ * Better Auth calls that wrote a user's email. Only the update's `before` hook sees which fields
+ * change and only its `after` hook sees the user; both get the same context object.
+ */
+const emailWrites = new WeakSet<object>();
+
+/** For `databaseHooks.user.update.before`. */
+export function noteEmailWrite(data: { email?: unknown }, ctx: object | null) {
+  if (ctx && typeof data.email === "string") emailWrites.add(ctx);
+}
+
+/** For `databaseHooks.user.update.after`: links sent to an address stop working when it changes. */
+export async function forgetLinksOnEmailWrite(user: { id: string }, ctx: object | null) {
+  if (!ctx || !emailWrites.has(ctx)) return;
+  try {
+    await runtime.runPromise(forgetEmailedLinks(user.id));
+  } catch (error) {
+    logger.error({
+      event: "auth.emailed_links_forget_failed",
+      unit: "log",
+      user_id: user.id,
+      error: errorFields(error),
+    });
   }
 }
 

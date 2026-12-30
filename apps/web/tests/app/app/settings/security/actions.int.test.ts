@@ -3,7 +3,7 @@
  * INTEGRATION=1 (see lib/auth.int.test.ts for the setup).
  */
 import { createHash } from "node:crypto";
-import { createDb, sql, user } from "@receipt-ocr/db";
+import { appRateLimits, createDb, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -42,10 +42,10 @@ describe.skipIf(!enabled)("sendVerificationAction against Postgres", () => {
       .join("; ");
     request.headers = new Headers({ cookie });
     // Sign-up may have sent the first link; start the hourly count from zero.
-    const { runtime } = await import("@/lib/runtime");
-    const { clearRateLimit } = await import("@receipt-ocr/core");
     const digest = createHash("sha256").update(email).digest("hex");
-    await runtime.runPromise(clearRateLimit(`email:verification:${digest}`));
+    await db
+      .delete(appRateLimits)
+      .where(sql`${appRateLimits.key} like ${`email:verification:${digest}%`}`);
   });
 
   afterAll(async () => {

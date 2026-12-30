@@ -58,8 +58,8 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    | `health.not_ready`                    | A readiness check failed (logged once per fresh check); `checks` says which                                |
    | `db.timeouts_missing`                 | The app's database role has no server-side timeout; `checks` says which ([fix][role-settings])             |
    | `email.send_failed`                   | Resend rejected or could not be reached; `error.kind` is Resend's error name                               |
-   | `auth.email_rate_limited`             | An address hit 3 emails of one `kind` (reset, verification, deletion...) an hour                           |
-   | `auth.sign_in_locked`                 | An address reached 10 failed sign-ins in 15 minutes; sign-in answers 429 until the window ends             |
+   | `auth.email_rate_limited`             | An address hit its hourly cap for one `kind`: 3, or for reset and verification 3 per IP and 10 in all      |
+   | `auth.sign_in_locked`                 | An address reached 10 failed sign-ins in 15 minutes; 429 until the window ends or the password is reset    |
    | `user.delete_requested`               | A deletion link was emailed; `user.deleted` follows only if the link was used                              |
    | `auth.step_up_required`               | A delete or email change was refused until the user signs in again (`action`)                              |
    | `auth.notice_sent`, `delivered:false` | A "password changed" notice did not go out; the change itself went through                                 |
