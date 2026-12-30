@@ -36,7 +36,7 @@ const receiptOcr: GuidePage = {
       "The synthetic `eur-comma` receipt from the worked example below. The tool decides three values that the paper does not spell out: the date order, the currency and the decimal mark.",
     alt: "Diagram of the synthetic bakery receipt at five stages. A photo of the receipt. Lines of text: Bäckerei Sonnenschein, 04.11.2026, four items, Subtotal 23,50 €, Tax 1,65 €, TOTAL 25,15 €. Labelled fields: merchant Bäckerei Sonnenschein, receiptDate 2026-11-04, currency EUR, total 25.15. Four checks, all passing. One CSV row with receipt_date 2026-11-04, currency EUR and total 25.15. A marker over the last three stages says most errors happen after the text is read.",
   },
-  published: "2026-12-19",
+  published: "2026-12-30",
   updated: "2026-12-30",
   checked: "2026-12-19",
   sections: [
@@ -332,7 +332,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
         { kind: "h3", text: "Test a tool on your own receipts" },
         {
           kind: "p",
-          text: "No published number describes your receipts, so run your own test. It takes an afternoon.",
+          text: "No published number describes your receipts, so run your own small test.",
         },
         {
           kind: "list",
@@ -651,7 +651,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
     },
   ],
   howWeWrote: [
-    "Every receipt in this guide is synthetic, and no merchant or person in it is real. Each number links to its source, and we read each source on December 19, 2026. An AI assistant helped draft the text; the author checked each claim against its source. ReceiptOCR is our product, so weigh what we say about it accordingly.",
+    "Every receipt in this guide is synthetic, and no merchant or person in it is real. Each number links to its source, last read on December 19, 2026. An AI assistant helped research and draft the text. ReceiptOCR is our product, so weigh what we say about it accordingly.",
   ],
   related: ["/use-cases/expense-reports", "/use-cases/bookkeeping"],
   cta: {
