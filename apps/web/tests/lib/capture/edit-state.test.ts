@@ -457,7 +457,7 @@ describe("liveFromSteady", () => {
     expect(liveFromSteady({ quad: q, sure: false, steadyMs: 5000 }, 0)?.sure).toBe(false);
   });
 
-  it("ignores an outline from a check answered more than half a second before the tap", () => {
+  it("ignores an outline last found more than half a second before the tap", () => {
     const steady = { quad: q, sure: true, steadyMs: 1000 };
     expect(liveFromSteady(steady, 500)?.sure).toBe(true);
     expect(liveFromSteady(steady, 501)).toBeNull();

@@ -66,7 +66,7 @@ flowchart LR
   agrees ([gate](../vision.md#the-corner-model-gate)). `createStabiliser` smooths those checks into one
   steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
   it every animation frame, with a one-line hint. The shutter hands the review sheet that outline,
-  unless the last check answered more than half a second ago. The saved photo is
+  unless the frame it was last found in is more than half a second old. The saved photo is
   always detected again: a solid outline becomes its crop if the photo shows the same paper and passes the same gate;
   otherwise the photo's own detection is used, as unsure (see Review), so an outline left behind by a moved phone is never applied; see the
   [design spec](../../archive/plans/2026-12-06-steady-camera-outline-spec.md) and the
