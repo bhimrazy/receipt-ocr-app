@@ -48,16 +48,19 @@ const authorLinkClass =
 /** `narrow` matches the max-w-3xl column of legal and error pages. Hidden in the installed app. */
 export function SiteFooter({ narrow = false }: { narrow?: boolean }) {
   return (
-    <footer className="border-t border-border px-5 pb-10 pt-14 standalone:hidden">
+    // Bottom padding on phones keeps the last line clear of the 56 px support launcher.
+    <footer className="border-t border-border px-5 pt-14 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:pb-10 standalone:hidden">
       <div className={cn("mx-auto", narrow ? "max-w-3xl" : "max-w-6xl")}>
         <div
           className={cn(
             "grid grid-cols-2 gap-x-6 gap-y-8",
-            narrow ? "sm:grid-cols-4" : "md:grid-cols-[1.5fr_repeat(4,1fr)]",
+            narrow
+              ? "sm:grid-cols-3 md:grid-cols-5"
+              : "sm:grid-cols-3 lg:grid-cols-[1.5fr_repeat(5,1fr)]",
           )}
         >
           {!narrow && (
-            <div className="col-span-2 max-w-xs md:col-span-1">
+            <div className="col-span-2 max-w-xs sm:col-span-3 lg:col-span-1">
               <Brand />
               <p className="mt-4 text-sm leading-6 text-muted-foreground">
                 Receipts in, spreadsheet out. Check every number before it reaches your books.
