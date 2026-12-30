@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { authErrorMessage, passkeyErrorMessage } from "@/lib/auth-errors";
+import { separateNextVisits } from "@/components/consent/visitor-analytics";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
@@ -165,6 +166,7 @@ export function CredentialsForm({
           fetchOptions: turnstile.fetchOptions,
         } as Parameters<typeof authClient.signUp.email>[0]),
       );
+      separateNextVisits();
       turnstile.reset();
       if (authError) {
         setError({

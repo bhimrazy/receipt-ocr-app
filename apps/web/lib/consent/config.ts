@@ -36,6 +36,9 @@ export const CONSENT_VERSION = 2;
 export const CONSENT_COOKIE = "consent";
 export const CONSENT_MAX_AGE_SECONDS = 60 * 60 * 24 * 183;
 
+/** Set by the server when a sign-up took this browser's visits, until the page has a new visitor id. */
+export const LINKED_VISITS_COOKIE = "visits_linked";
+
 /**
  * GA4 measurement ids look like `G-XXXXXXXXXX`. Anything else (a pasted API secret, a UA- id) is
  * refused and GA stays off.

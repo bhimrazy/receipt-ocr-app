@@ -9,6 +9,12 @@ import { deleteVisitorId } from "@/lib/consent/visitor-id";
 /** Set once the library is on the page, where it stays across client navigations. */
 let library: typeof import("@/lib/consent/visitor-analytics") | null = null;
 
+/**
+ * For the sign-up form, as soon as it is answered: the page can stay open for whoever is next. Too
+ * late on the next navigation, whose page view is sent before React runs effects.
+ */
+export const separateNextVisits = () => library?.separateNextVisits();
+
 /** Loads PostHog once a public page has finished loading and the browser is idle. */
 export function VisitorAnalytics({
   projectKey,

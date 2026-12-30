@@ -44,7 +44,7 @@ const summary = [
         {
           name: ANALYTICS,
           purpose: "Recognises a return visit with a random ID.",
-          setBy: "PostHog",
+          setBy: "PostHog and ReceiptOCR",
           lasts: googleAnalytics
             ? "About 6 months, only if you accept"
             : "About 6 months at a time, or until you decline",

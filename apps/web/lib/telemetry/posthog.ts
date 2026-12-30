@@ -14,7 +14,8 @@ import {
  * autocapture, no session recording and no GeoIP lookup: these events carry no
  * IP address. Visits to public pages are lib/consent/visitor-analytics.ts. The only person properties are the ones
  * `noteCaller` builds: approximate location (country, region, city) from the
- * host's geolocation headers (`geo.ts`) and the internal-user mark. Loaded by `register()` only when
+ * host's geolocation headers (`geo.ts`) and the internal-user mark. A sign-up also links the
+ * browser's earlier visits to the account (`visit-link.ts`). Loaded by `register()` only when
  * POSTHOG_KEY is a project key; importing this module is what loads the SDK.
  *
  * Events are queued in memory and sent by the event-sink flush, one `after()`
@@ -38,19 +39,30 @@ export function notePostHogFailure(error: unknown, now = Date.now()): void {
 export function startPostHog(
   config: { key: string; host: string },
   env: Record<string, string | undefined> = process.env,
-  client: Pick<PostHog, "capture" | "flush" | "shutdown" | "on"> = new PostHog(config.key, {
-    host: config.host,
-    flushAt: 20,
-    flushInterval: env.VERCEL === "1" ? 0 : 10_000,
-    disableGeoip: true,
-    // Sentry owns errors; no AI prompt or output ever goes to PostHog.
-    enableExceptionAutocapture: false,
-    privacyMode: true,
-    requestTimeout: 3_000,
-    fetchRetryCount: 1,
-  }),
+  client: Pick<PostHog, "capture" | "identify" | "flush" | "shutdown" | "on"> = new PostHog(
+    config.key,
+    {
+      host: config.host,
+      flushAt: 20,
+      flushInterval: env.VERCEL === "1" ? 0 : 10_000,
+      disableGeoip: true,
+      // Sentry owns errors; no AI prompt or output ever goes to PostHog.
+      enableExceptionAutocapture: false,
+      privacyMode: true,
+      requestTimeout: 3_000,
+      fetchRetryCount: 1,
+    },
+  ),
 ): void {
   const send = (event: ProductEvent) => {
+    // PostHog refuses a visitor id that already belongs to another user, so accounts never merge.
+    if (event.visitorId) {
+      client.identify({
+        distinctId: event.userId,
+        properties: { $anon_distinct_id: event.visitorId },
+        disableGeoip: true,
+      });
+    }
     client.capture({
       distinctId: event.userId,
       event: event.name,

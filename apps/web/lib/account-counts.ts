@@ -18,8 +18,9 @@ import { productEventsOn } from "./telemetry/analytics";
  * `signed_up`. Only a measurement: nothing here refuses or fails a request.
  *
  * The browser's accounts are in a sealed httpOnly cookie, as short hashes of the user ids keyed
- * with a salt of the cookie's own, so they survive a rotation of the auth secret. Signing out and
- * deleting an account leave it as it is.
+ * with a salt of the cookie's own. After a rotation of the auth secret the cookie opens only while
+ * the old secret is still listed; without it the count starts again. Signing out and deleting an
+ * account leave it as it is.
  */
 export const DEVICE_ACCOUNTS_COOKIE = "__Host-device-accounts";
 const PURPOSE = "device-accounts";
@@ -125,6 +126,14 @@ type AfterHookContext = GenericEndpointContext & {
 };
 
 /**
+ * In `hooks.after`: whether this request is a sign-up that went through. True for an email sign-up
+ * whose address already had an account too: the answer must not tell the two apart.
+ */
+export const signedUpHere = (ctx: AfterHookContext) =>
+  createdBy.has(ctx.context) ||
+  (ctx.path === "/sign-up/email" && !isAPIError(ctx.context.returned));
+
+/**
  * For `hooks.after`: adds the account a request created or gave a session to (a sign-up, a
  * sign-in, a confirmation link, a session renewal whose response can set a cookie) to the
  * browser's cookie. An admin's impersonation session adds nothing. An email sign-up always sets
@@ -139,8 +148,7 @@ export async function rememberDeviceAccount(ctx: AfterHookContext): Promise<void
     // code is checked. `/two-factor/verify-*` records the account.
     if (ctx.path === "/sign-in/email" && current?.user.twoFactorEnabled) return;
     const userId = createdBy.get(ctx.context) ?? current?.user.id;
-    const signedUp = ctx.path === "/sign-up/email" && !isAPIError(ctx.context.returned);
-    if (!userId && !signedUp) return;
+    if (!userId && !signedUpHere(ctx)) return;
     const key = ctx.context.secretConfig;
     const known = await openDeviceAccounts(ctx.headers.get("cookie"), key);
     const device = userId ? addDeviceAccount(known, userId) : known;

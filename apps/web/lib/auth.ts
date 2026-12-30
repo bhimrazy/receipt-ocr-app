@@ -122,6 +122,7 @@ import { queueWelcomeEmail, welcomeAtCreation } from "./welcome";
 import { runtime } from "./runtime";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
 import { noteCaller, signUpMethod, track } from "./telemetry/analytics";
+import { markVisitsLinked, signUpVisitor } from "./telemetry/visit-link";
 import {
   DELETE_TOKEN_SECONDS,
   WORKSPACE_HAS_SUBSCRIPTION,
@@ -694,6 +695,7 @@ export const auth = betterAuth({
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);
       await rememberDeviceAccount(ctx);
+      markVisitsLinked(ctx);
       if (ctx.path === "/sign-in/email") {
         // Only a successful sign-in (the real password) resets the count.
         const email = signInEmail(ctx.body);
@@ -806,9 +808,11 @@ export const auth = betterAuth({
           // First, so PostHog has the country when `signed_up` arrives.
           if (headers) noteCaller({ userId: user.id }, headers);
           const counts = await countSignUp(user.id, ctx);
+          const visitor = signUpVisitor(ctx);
           track({
             name: "signed_up",
             userId: user.id,
+            visitorId: visitor?.visitorId,
             props: {
               method: signUpMethod(ctx?.path, typeof provider === "string" ? provider : undefined),
               standalone: standaloneFromCookies(headers?.get("cookie")),
@@ -819,6 +823,7 @@ export const auth = betterAuth({
                 await getOAuthState().catch(() => null),
               ),
               ...counts,
+              $device_id: visitor?.deviceId,
             },
           });
         },
