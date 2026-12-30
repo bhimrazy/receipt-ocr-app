@@ -28,7 +28,7 @@ export function AuthHeading({ title, children }: { title: string; children?: Rea
   );
 }
 
-export type AuthFieldProps = React.InputHTMLAttributes<HTMLInputElement> & {
+export type AuthFieldProps = React.ComponentProps<"input"> & {
   ref?: React.Ref<HTMLInputElement>;
   id: string;
   label: string;
@@ -94,12 +94,16 @@ export function EmailField(props: Omit<AuthFieldProps, "type">) {
 export function AuthError({
   children,
   className,
+  id,
 }: {
   children: React.ReactNode;
   className?: string;
+  /** For a field's `aria-describedby`. */
+  id?: string;
 }) {
   return (
     <div
+      id={id}
       className={cn(
         "flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-left text-sm leading-5 text-destructive ring-1 ring-inset ring-destructive/30",
         className,
@@ -161,12 +165,15 @@ export function AuthMessage({
   title,
   children,
   actions,
+  footer,
 }: {
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   tone?: "primary" | "warning" | "destructive";
   title: string;
   children: React.ReactNode;
   actions?: React.ReactNode;
+  /** The card's closing row (`authFooterClass`). */
+  footer?: React.ReactNode;
 }) {
   return (
     <div className={authCardClass}>
@@ -187,6 +194,7 @@ export function AuthMessage({
         {children}
       </div>
       {actions ? <div className="mt-6 flex flex-col gap-2.5">{actions}</div> : null}
+      {footer}
     </div>
   );
 }

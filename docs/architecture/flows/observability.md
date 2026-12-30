@@ -208,8 +208,8 @@ from the server, described here, and [visits to the public pages](#visitor-analy
   geolocation headers on Vercel ([`geo.ts`](../../../apps/web/lib/telemetry/geo.ts): country, region, city, each
   validated), sent as a `$set` of `$geoip_country_code`, `$geoip_subdivision_1_code` and `$geoip_city_name`, PostHog's
   own names, so its location breakdowns and map work. Sent only when something changed since that server instance last
-  sent it, and never while impersonating. Never in the logs: the wide event has no city field. `signed_up` and
-  `install_offer` don't send it, so a new user's `signed_up` has no country.
+  sent it, and never while impersonating. Never in the logs: the wide event has no city field. The `user.create.after`
+  hook sends the location before `signed_up`; `install_offer` doesn't send it.
 - **Off the request path:** captures are queued in memory and sent by the same `after()` flush as OTLP. On Vercel the
   SDK's timer is off (`flushInterval: 0`); Docker keeps a 10 s timer and shuts down on `SIGTERM`. Exception
   autocapture is off (Sentry owns errors).

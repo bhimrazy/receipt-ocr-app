@@ -27,6 +27,8 @@ export function cleanDisplayName(name: string): string {
     codePoints += 1;
   }
   plain = plain
+    // Half a surrogate pair, as Postgres would store it.
+    .replace(/\p{Cs}/gu, "\uFFFD")
     .replace(/\p{Cf}/gu, (char) => (JOINERS.has(char) ? char : ""))
     .replace(/[\p{Cc}\s]+/gu, " ")
     .trim();
@@ -49,6 +51,15 @@ export function nameOnCreate(user: { name?: unknown; email: string }) {
   const name = typeof user.name === "string" ? cleanDisplayName(user.name) : "";
   return { data: { name: name || cleanDisplayName(user.email.split("@")[0] ?? "") || "User" } };
 }
+
+/**
+ * What an email sign-up stores of its name and image. The form asks for no image, so one in the
+ * request is dropped; Google and GitHub profiles keep theirs.
+ */
+export const emailSignUpFields = (user: { name?: unknown; email: string }) => ({
+  ...nameOnCreate(user).data,
+  image: null,
+});
 
 /**
  * For `databaseHooks.user.update.before`: only the cleaned name, so other hooks' changes stand.

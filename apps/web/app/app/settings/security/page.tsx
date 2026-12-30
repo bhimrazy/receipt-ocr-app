@@ -37,6 +37,7 @@ type Params = {
   link?: string | string[];
   linked?: string | string[];
   error?: string | string[];
+  connect?: string | string[];
 };
 
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -73,6 +74,11 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
     };
   });
   const outcome = linkOutcome(params, PROVIDER_LABELS, session.user.email);
+  // Sent here after a Google or GitHub sign-in found this account but no link to it.
+  const connectId = Array.isArray(params.connect) ? params.connect[0] : params.connect;
+  const connectPrompt = impersonating
+    ? undefined
+    : providers.find((p) => p.id === connectId && !p.accountId);
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -113,6 +119,14 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         id="sign-in-methods-heading"
         title="Sign-in methods"
       >
+        {connectPrompt ? (
+          <Alert className="mb-4" variant="info">
+            Connect {connectPrompt.label} to use it next time you sign in.
+            {enabled
+              ? ` Signing in with ${connectPrompt.label} won't ask for your authenticator code.`
+              : null}
+          </Alert>
+        ) : null}
         <SignInMethodsCard
           email={session.user.email}
           hasPassword={hasPassword}

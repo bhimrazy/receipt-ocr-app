@@ -8,7 +8,8 @@ import { runtime } from "./runtime";
 /** Auth emails of one kind (reset, verification, ...) one address may receive per hour. */
 export const AUTH_EMAILS_PER_HOUR = 3;
 
-export type AuthEmailKind = "password-reset" | "verification" | "delete-account" | "change-email";
+export type AuthEmailKind =
+  "password-reset" | "verification" | "delete-account" | "change-email" | "account-exists";
 
 /**
  * Per-address cap for Better Auth's email hooks. Better Auth limits these
@@ -102,6 +103,8 @@ export const SIGN_IN_ATTEMPTS_PER_WINDOW = 10;
 export const SIGN_IN_WINDOW_MS = 15 * 60 * 1000;
 /** Password-change attempts one user may make per window. */
 export const PASSWORD_CHANGES_PER_WINDOW = 10;
+/** Passwords one address's confirmation links may submit on /confirm-email per window. */
+export const PASSWORD_CHOICES_PER_WINDOW = 10;
 
 const digestOf = (value: string) =>
   createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
@@ -146,6 +149,27 @@ export async function allowPasswordChange(userId: string): Promise<boolean> {
   try {
     const { allowed } = await runtime.runPromise(
       hitRateLimit(`pwchange:${userId}`, SIGN_IN_WINDOW_MS, PASSWORD_CHANGES_PER_WINDOW),
+    );
+    return allowed;
+  } catch (error) {
+    logger.error({ event: "auth.sign_in_limit_failed", unit: "log", error: errorFields(error) });
+    return true;
+  }
+}
+
+/**
+ * Counts a password sent from /confirm-email, before it is hashed; false once the address is over
+ * the cap. Call it only with the address of a link whose signature was checked: that link was
+ * mailed to the address, so nobody else can use up its attempts.
+ */
+export async function allowPasswordChoice(email: string): Promise<boolean> {
+  try {
+    const { allowed } = await runtime.runPromise(
+      hitRateLimit(
+        `confirm-email:${digestOf(email)}`,
+        SIGN_IN_WINDOW_MS,
+        PASSWORD_CHOICES_PER_WINDOW,
+      ),
     );
     return allowed;
   } catch (error) {
