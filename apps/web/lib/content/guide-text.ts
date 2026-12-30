@@ -50,6 +50,10 @@ function blockText(block: GuideBlock): string[] {
       return block.steps.flatMap((step) => [step.name, step.text]);
     case "figure":
       return [block.title, block.caption];
+    case "checklist":
+      return block.items.flatMap((item) => [item.check, item.numbers]);
+    case "action":
+      return [block.label];
     case "code":
     case "image":
       return [];
@@ -60,6 +64,7 @@ function blockText(block: GuideBlock): string[] {
 export function guideTexts(guide: GuidePage): string[] {
   return [
     ...guide.lead,
+    ...guide.summary.flatMap((point) => [point.value, point.text]),
     ...(guide.leadFigure ? blockText(guide.leadFigure) : []),
     ...guide.sections.flatMap((section) => section.blocks.flatMap(blockText)),
     ...guide.howWeWrote,
@@ -68,7 +73,16 @@ export function guideTexts(guide: GuidePage): string[] {
 
 const WORDS_PER_MINUTE = 230;
 
+/** Leaves out collapsed tables: they stay closed for most readers and repeat the figure above. */
 export function readingMinutes(guide: GuidePage): number {
-  const words = guideTexts(guide).map(visibleText).join(" ").split(/\s+/).filter(Boolean).length;
+  const open = guide.sections.map((section) => ({
+    ...section,
+    blocks: section.blocks.filter((block) => block.kind !== "table" || !block.collapsed),
+  }));
+  const words = guideTexts({ ...guide, sections: open })
+    .map(visibleText)
+    .join(" ")
+    .split(/\s+/)
+    .filter(Boolean).length;
   return Math.ceil(words / WORDS_PER_MINUTE);
 }
