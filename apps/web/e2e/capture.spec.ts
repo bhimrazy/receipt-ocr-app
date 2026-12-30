@@ -1146,12 +1146,16 @@ async function edgelessPhoto(page: Page, name: string, paper: string) {
   return { name, mimeType: "image/jpeg", buffer: Buffer.from(data.split(",")[1]!, "base64") };
 }
 
-/** The review sheet open on Preview with these files picked. */
+/**
+ * The review sheet open on Preview with these files picked. A test that uploads them starts `from`
+ * the upload page: Home replaces its upload box, and the message in it, once there is a receipt.
+ */
 async function pickFiles(
   page: Page,
   files: { name: string; mimeType: string; buffer: Buffer }[],
+  from = "/app",
 ): Promise<Locator> {
-  await page.goto("/app");
+  await page.goto(from);
   await expect(page.locator("[data-ready]")).toBeAttached();
   await page.locator('input[type="file"][multiple]').setInputFiles(files);
   const review = page.getByRole("dialog", { name: "Review photos" });
@@ -1241,7 +1245,7 @@ test("while an upload is being prepared, nothing in the batch can be dropped or 
   await signUp(page, uniqueEmail("preparing"));
   const uploaded = await recordUploads(page);
   const large = await largePhoto(page);
-  const review = await pickFiles(page, [large, { ...large, name: "two.jpg" }]);
+  const review = await pickFiles(page, [large, { ...large, name: "two.jpg" }], "/app/upload");
   await expect(review.getByTestId("size-change")).toBeVisible({ timeout: 15_000 });
   await review.getByTestId("size-change").click();
   const letGo = await hold(page, "encode");
@@ -1390,7 +1394,7 @@ test("a filter changes only its own photo, so each picture in the strip is what 
     await edgelessPhoto(page, "one.jpg", "#d8b070"),
     await edgelessPhoto(page, "two.jpg", "#d8b070"),
   ];
-  const review = await pickFiles(page, photos);
+  const review = await pickFiles(page, photos, "/app/upload");
   const strip = review.getByRole("list", { name: "Photos to upload" });
   // The mark comes with the picture of the crop, so the picture is no longer the plain photo.
   await expect(strip.getByTestId("crop-mark")).toHaveCount(2, { timeout: 15_000 });
@@ -1416,7 +1420,7 @@ test("a filter changes only its own photo, so each picture in the strip is what 
   expect(sent[1]).toBeGreaterThan(50);
 
   // The next batch starts with it.
-  await pickFiles(page, photos);
+  await pickFiles(page, photos, "/app/upload");
   await expect(greyscale).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
   await expect(strip.getByTestId("crop-mark")).toHaveCount(2, { timeout: 15_000 });
   for (const colour of await shown()) expect(colour).toBeLessThan(5);
