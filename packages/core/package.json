@@ -9,6 +9,7 @@
     "./telemetry": "./src/telemetry/index.ts",
     "./telemetry/otlp": "./src/telemetry/otlp.ts",
     "./upload-limits": "./src/upload-limits.ts",
+    "./bulk-limits": "./src/bulk-limits.ts",
     "./group-rules": "./src/group-rules.ts",
     "./interest": "./src/interest.ts",
     "./receipt-fields": "./src/receipt-fields.ts",

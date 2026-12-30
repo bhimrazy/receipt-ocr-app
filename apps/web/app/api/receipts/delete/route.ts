@@ -1,6 +1,7 @@
 import { deleteReceipts, MAX_BULK_DELETE } from "@receipt-ocr/core";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
+import { confirmedDelete } from "@/lib/confirm-delete";
 import {
   annotateCaller,
   crossOriginResponse,
@@ -14,17 +15,9 @@ import type { WideEvent } from "@/lib/log";
 import { strictFiltersFromQuery, viewerZone, WORKSPACE_CHANGED } from "@/lib/receipts";
 import { getActiveScope, getSession } from "@/lib/session";
 import { readOnlyRefusal } from "@/lib/read-only";
-import { requireStepUp, StepUpRequiredError } from "@/lib/step-up-check";
 
 /** Room for MAX_BULK_DELETE ids. */
 const MAX_BODY_BYTES = 64 * 1024;
-
-/**
- * More than this many needs a recent "Confirm it's you". It is one page of the list at its default
- * size: ticking a page doesn't ask, and "Select all that match", offered only past a page, does.
- * A filter counts by its `expected`, since nothing is deleted unless exactly that many match.
- */
-const CONFIRM_OVER = 25;
 
 const workspace = { organizationId: z.string().min(1) };
 
@@ -53,8 +46,8 @@ export const maxDuration = 60;
  * expected }` for everything matching History's filters. `organizationId` is the workspace
  * the selection was made in: `409` once the session's active workspace is another one.
  * Members delete only their own uploads; the rest are reported as skipped. `403` while an
- * admin impersonates, or with the code `STEP_UP_REQUIRED` for more than CONFIRM_OVER receipts
- * without a recent check. The stored files go with a `storage.delete` job, started after the
+ * admin impersonates, or with the code `STEP_UP_REQUIRED` when it needs a recent check
+ * (`confirmedDelete`). The stored files go with a `storage.delete` job, started after the
  * response.
  */
 export const POST = withRequestEvent(
@@ -86,20 +79,12 @@ async function remove(request: Request, _context: unknown, event: WideEvent) {
     target = { filters: { ...filters, timeZone: await viewerZone() }, expected: body.expected };
   }
   event.mode = "ids" in body ? "ids" : "filter";
+  // A filter counts by its `expected`: nothing is deleted unless exactly that many match.
   const count = "ids" in body ? body.ids.length : body.expected;
   event.count = count;
 
-  if (count > CONFIRM_OVER) {
-    try {
-      await requireStepUp(session, "receipts.delete_all");
-    } catch (error) {
-      if (!(error instanceof StepUpRequiredError)) throw error;
-      return NextResponse.json({ error: error.message, code: error.code }, { status: 403 });
-    }
-  }
-
   return runRoute(
-    deleteReceipts({ scope, target }),
+    confirmedDelete(session, count, (checked) => deleteReceipts({ scope, target, checked })),
     ({ jobId, ...result }) => {
       event.counts = {
         deleted: result.deleted,

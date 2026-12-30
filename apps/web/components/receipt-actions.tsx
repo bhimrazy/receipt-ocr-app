@@ -39,6 +39,7 @@ import { recordReceiptExported } from "@/lib/app-use-actions";
 import { csvFilename, receiptItemsToCsv } from "@/lib/csv";
 import { EDITOR_ID, ReceiptEditor } from "@/components/receipt-editor";
 import { DuplicateNotice, ReceiptChecks, useReview } from "@/components/receipt-review";
+import { deleteWithCheck } from "@/components/step-up/confirm-delete";
 import { useRetryReceipt } from "@/components/retry-receipt-button";
 import { AppBarActions } from "@/components/app-nav";
 import { downloadThenCount } from "@/lib/download-then-count";
@@ -57,11 +58,13 @@ function downloadBlob(contents: string, filename: string, type: string) {
 function useDeleteReceipt(receipt: ReceiptWithItems) {
   const router = useRouter();
   return async (): Promise<string | void> => {
-    const result = await apiRequest(
-      `/api/receipts/${receipt.id}`,
-      "DELETE",
-      undefined,
-      "Couldn't delete this receipt. Try again.",
+    const result = await deleteWithCheck(1, () =>
+      apiRequest(
+        `/api/receipts/${receipt.id}`,
+        "DELETE",
+        undefined,
+        "Couldn't delete this receipt. Try again.",
+      ),
     );
     if (!result.ok) return result.error;
     notify.success("Deleted the receipt");

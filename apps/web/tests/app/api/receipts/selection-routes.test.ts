@@ -151,7 +151,7 @@ describe("POST /api/receipts/delete", () => {
       await remove.POST(post("/api/receipts/delete", { organizationId: ORG, ids: [A] })),
     );
     expect(res).toEqual({ status: 200, body: { deleted: 1, skipped: 0, notFound: 0 } });
-    expect(repo.removeMany).toHaveBeenCalledWith(owner, { ids: [A] });
+    expect(repo.removeMany).toHaveBeenCalledWith(owner, { ids: [A] }, false);
     expect(kickJob).toHaveBeenCalledWith("job-1", expect.objectContaining({ trigger: "delete" }));
   });
 
@@ -165,10 +165,18 @@ describe("POST /api/receipts/delete", () => {
       }),
     );
     expect(res.status).toBe(409);
-    expect(repo.removeMany).toHaveBeenCalledWith(owner, {
-      filters: expect.objectContaining({ status: "failed", q: "cafe", timeZone: "Asia/Kathmandu" }),
-      expected: 3,
-    });
+    expect(repo.removeMany).toHaveBeenCalledWith(
+      owner,
+      {
+        filters: expect.objectContaining({
+          status: "failed",
+          q: "cafe",
+          timeZone: "Asia/Kathmandu",
+        }),
+        expected: 3,
+      },
+      false,
+    );
     expect(kickJob).not.toHaveBeenCalled();
   });
 
@@ -205,9 +213,10 @@ describe("POST /api/receipts/delete", () => {
 
   it("deletes nothing when the check itself fails", async () => {
     requireStepUp.mockRejectedValue(new Error("database down"));
-    await expect(
-      remove.POST(post("/api/receipts/delete", { organizationId: ORG, ids: many(26) })),
-    ).rejects.toThrow("database down");
+    const res = await json(
+      await remove.POST(post("/api/receipts/delete", { organizationId: ORG, ids: many(26) })),
+    );
+    expect(res).toEqual({ status: 500, body: { error: "Something went wrong. Try again." } });
     expect(repo.removeMany).not.toHaveBeenCalled();
   });
 

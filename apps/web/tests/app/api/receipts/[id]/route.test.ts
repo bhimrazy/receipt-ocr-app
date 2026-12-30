@@ -31,7 +31,9 @@ vi.mock("@/lib/jobs", () => ({ kickJob }));
 const scope = vi.hoisted(() => ({
   impersonatedBy: undefined as string | undefined,
 }));
+vi.mock("@/lib/confirm-delete", () => ({ confirmedDelete: vi.fn() }));
 vi.mock("@/lib/session", () => ({
+  getSession: async () => ({ session: { id: "s1" }, user: { id: "u1" } }),
   getActiveScope: async () => ({
     userId: "u1",
     organizationId: "o1",
