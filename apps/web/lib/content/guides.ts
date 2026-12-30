@@ -11,7 +11,7 @@ export const guidesCollection: ContentCollection = {
   intro:
     "How receipt readers work, how to check what they return, and how to get receipts into a spreadsheet. Each guide links its sources.",
   ogImageAlt: "ReceiptOCR guides",
-  updated: "2026-12-19",
+  updated: "2026-12-30",
 };
 
 const receiptOcr: GuidePage = {
@@ -37,7 +37,7 @@ const receiptOcr: GuidePage = {
     alt: "Diagram of the synthetic bakery receipt at five stages. A photo of the receipt. Lines of text: Bäckerei Sonnenschein, 04.11.2026, four items, Subtotal 23,50 €, Tax 1,65 €, TOTAL 25,15 €. Labelled fields: merchant Bäckerei Sonnenschein, receiptDate 2026-11-04, currency EUR, total 25.15. Four checks, all passing. One CSV row with receipt_date 2026-11-04, currency EUR and total 25.15. A marker over the last three stages says most errors happen after the text is read.",
   },
   published: "2026-12-19",
-  updated: "2026-12-19",
+  updated: "2026-12-30",
   checked: "2026-12-19",
   sections: [
     {
@@ -347,7 +347,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
         },
         {
           kind: "p",
-          text: "Fifty receipts will not give you a precise percentage. They will show you which mistakes the tool makes on your paper, and the count from step 5 is the one that costs money. [ReceiptOCR](/) has a free plan you can run this test on.",
+          text: "Fifty receipts will not give you a precise percentage. They will show you which mistakes the tool makes on your paper, and the count from step 5 is the one that costs money. [ReceiptOCR](/) has a free plan you can run this test on, over a few days because of its daily limit.",
         },
       ],
     },
