@@ -133,6 +133,18 @@ export const EVENT_SCHEMA = {
       source: "token",
     },
   },
+  /**
+   * `receipt.original`: how the browser says the kept photo was edited, checked against our own
+   * values. The photo's size is in `file`. No key, file name or corners; no PII.
+   */
+  original: {
+    group: {
+      /** Clockwise degrees the receipt was turned: 0, 90, 180 or 270. */
+      rotation: "int",
+      /** Filter id: `original`, `enhance`, `grey` or `bw`. */
+      filter: "token",
+    },
+  },
   /** On-device photo check from the review sheet; client-reported, checked against our own values. */
   photo_check: {
     group: {
@@ -363,7 +375,7 @@ export const EVENT_SCHEMA = {
   // Event-specific
   checks: "token_map",
   counts: "number_map",
-  /** `settings.invalid_row` (error level): a saved settings row that can't be read; `kind` is its key (`plans`, `ocr`). */
+  /** `settings.invalid_row` (error level): a saved settings row that can't be read; `kind` is its key (`plans`, `ocr`, `originals`). */
   settings: {
     group: {
       /** What is used instead (`UnreadableSource`): `last_read`, `readable_steps` or `defaults`. */
@@ -384,7 +396,7 @@ export const EVENT_SCHEMA = {
   /** Contact form: the stored message is linked to a receipt in the sender's workspace. */
   has_receipt: "bool",
   turnstile_errors: "tokens",
-  /** Orphan sweep: a sample of stored-file keys no receipt row points at (`users/<user id>/receipts/<receipt id>.<ext>`). */
+  /** Orphan sweep: a sample of stored-file keys no row points at (`users/<user id>/receipts/<receipt id>.<ext>`, `originals/<receipt id>-<nonce>.jpg`). */
   storage_keys: "tokens",
   /** Newsletter routes and the sign-up opt-in job: the step and its result (`confirm_sent`, `opted_out`, `rate_limited`). No address. */
   newsletter: "token",

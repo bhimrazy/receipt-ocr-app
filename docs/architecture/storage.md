@@ -12,6 +12,7 @@ All in [`src/index.ts`](../../packages/storage/src/index.ts):
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `S3StorageConfig`                             | `endpoint`, `region`, `bucket`, `accessKeyId`, `secretAccessKey`, `forcePathStyle`                             |
 | `receiptObjectKey(userId, id, type)`          | `users/<userId>/receipts/<receiptId>.<ext>`                                                                    |
+| `originalObjectKey(receiptId, nonce)`         | `originals/<receiptId>-<nonce>.jpg`, the full photo behind an edited receipt                                   |
 | `putObject`, `getObject`                      | Store and read one object; `getObject` throws `ObjectNotFound` for a missing key (the SDK's typed `NoSuchKey`) |
 | `objectSize(config, key)`                     | The object's size from a HEAD (nothing downloaded); a 404 throws `ObjectNotFound`                              |
 | `listObjects(config, { prefix, startAfter })` | One page (up to 1,000) of keys and their `LastModified`, in key order; `next` resumes after the last key       |
@@ -42,8 +43,8 @@ for AWS), `S3_REGION` (default `auto`, right for R2), `S3_BUCKET`, `S3_ACCESS_KE
 
 ## Design principles and invariants
 
-- **Keys never contain user input.** The key is built from the user id, the receipt id and the extension of the
-  type sniffed from the file's bytes. The uploaded file name is stored in `receipts.file_name` only.
+- **Keys never contain user input.** A receipt's key is built from the user id, the receipt id and the extension of the
+  type sniffed from the file's bytes. An [original](flows/upload-and-extraction.md#original-photos)'s holds only the receipt id and a nonce. The uploaded file name is stored in `receipts.file_name` only.
 - **The bucket stays private.** Images reach the browser only through signed URLs.
 - **Signed URLs are cacheable, privately.** The signature is dated at the start of a 5-minute window, so repeat renders get the
   same URL. It is signed for `expiresIn` plus that window, so a URL handed out late in a window still works for the
@@ -77,4 +78,4 @@ Real reads and writes run in the core integration suite and the e2e job against 
 - **Move to another S3-compatible store.** Change the `S3_*` variables; the code does not change. Create the bucket
   private, with a token that can list, read, write and delete objects (on AWS, `s3:ListBucket` too: the orphan sweep
   lists keys). Give each database its own bucket: the [orphan sweep](flows/jobs.md#orphan-sweep) treats every receipt
-  file whose row isn't in its database as orphaned.
+  file and original whose row isn't in its database as orphaned.

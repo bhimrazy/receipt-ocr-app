@@ -264,6 +264,57 @@ flowchart TD
   look2 -- other --> rm["409, remove own object"]
 ```
 
+### Original photos
+
+Only the cropped, edited photo is uploaded as the receipt. While the admin setting **Original photos** applies (off by
+default; see [Settings cache](settings-cache.md)), the full photo is sent too, to look up a bad crop and to benchmark
+crop detection. The app never shows it and nothing in the upload flow mentions it. `/receipt-to-csv` and signed-out
+pages have no part in it.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Upload panel
+  participant O as original-queue.ts
+  participant R as POST /api/receipts/{id}/original
+  participant K as keepOriginal (core)
+  participant S as Object storage
+
+  P->>P: receipt uploaded, photo was cropped, turned or filtered
+  P->>O: add the picked photo (compressed, never decoded)
+  P->>O: busy, while receipts upload or the camera or review is open
+  loop one photo at a time, when idle and not busy
+    O->>O: load send-originals.ts, decode, re-encode as JPEG at Sharpest, release
+    O->>R: photo and edit (low priority, 60 s at most)
+    R->>K: setting applies, own upload, none kept yet?
+    K->>K: remove the JPEG's metadata
+    K->>S: put originals/{receiptId}-{nonce}.jpg
+    K->>K: insert receipt_originals, or remove the file if one is there
+    R-->>O: 201 kept, 204 already there, 403 off
+  end
+```
+
+- **Best effort.** Nothing waits for it and no error is shown. No answer within 60 s or a `5xx` gets one retry, at the
+  back of the queue; anything else is dropped. The queue outlives the page, so opening the receipt doesn't stop it, and
+  the code that encodes and sends is loaded with the first photo. Nothing is sent when the browser asks to save data, for an unedited photo (its upload already shows
+  it all), for a PDF, or for a photo the browser couldn't decode or whose size it can't read first. A closed tab loses what wasn't sent.
+- **Corners** are 0..1 across the photo as stored: EXIF orientation applied, before the turn, clockwise from its own top
+  left. The pixel size is read on the server from the JPEG's header.
+- **Who placed them** is `crop_source`: `automatic` (the detected outline, unchanged), `adjusted` (a detected outline
+  someone moved), `manual` (none was detected, someone cropped) or `none` (not cropped, the corners are the whole photo).
+  It doesn't name the detector, so it holds for the next one. `seen` says whether the photo was open in review. For the
+  bench, `seen` with anything but `none` is a crop a person let stand; `automatic` and not `seen` is only the detector's
+  answer. Both are what the browser reports, checked against the allowed values.
+- **The server decides.** The page only says whether to try. The route checks Origin, session, workspace, read-only
+  mode, the setting, that the caller uploaded this receipt, a limit of 60 a minute, the size (2 MB) and the sniffed type
+  (JPEG only). An original doesn't count towards the workspace's storage.
+- **No file without a row.** When storing the file fails or takes over 20 s, or its row can't be added, the file is
+  deleted. After a lost database answer the row is looked up first. What still slips through is found by the
+  [orphan sweep](jobs.md#orphan-sweep).
+- **Deletion.** It goes with its receipt, or with the daily purge once it is 90 days old
+  ([data model](../data-model.md#what-happens-on-delete)). To look one up or delete them all:
+  [runbook](../../runbook.md#original-photos-look-one-up-or-delete-them-now).
+
 ## 4. Inside extraction: the fallback chain
 
 [`runChain`](../../../packages/core/src/ocr.ts) tries the admin's model chain in order. The chain is the saved one,

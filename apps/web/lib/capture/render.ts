@@ -64,11 +64,13 @@ function naturalSize(blob: Blob): Promise<{ width: number; height: number } | nu
 /**
  * Decodes with EXIF orientation applied, so picked phone photos come out upright. Photos over
  * SOURCE_BUDGET are decoded straight to that size (a 48 MP photo would need ~200 MB as a full
- * bitmap); the size is read from the header first.
+ * bitmap); the size is read from the header first. A caller that sets its own `budget` works in the
+ * background, so a photo of unknown size is refused rather than decoded in full.
  */
-export async function loadImage(blob: Blob): Promise<ImageBitmap> {
+export async function loadImage(blob: Blob, budget?: number): Promise<ImageBitmap> {
   const size = await naturalSize(blob);
-  const scale = size ? Math.sqrt(SOURCE_BUDGET / (size.width * size.height)) : 1;
+  if (!size && budget !== undefined) throw new Error("photo size unknown");
+  const scale = size ? Math.sqrt((budget ?? SOURCE_BUDGET) / (size.width * size.height)) : 1;
   if (!size || scale >= 1) return decode(blob);
   const width = Math.max(1, Math.floor(size.width * scale));
   const height = Math.max(1, Math.floor(size.height * scale));

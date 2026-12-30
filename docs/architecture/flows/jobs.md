@@ -281,6 +281,7 @@ deletes data past its retention period, each table in turn:
 
 | Table                     | Deleted                                                                                                                                          | Function                                      |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `receipt_originals`       | 90 days after `created_at`; its file goes to a `storage.delete` job in the same transaction, and the receipt stays                               | `purgeOriginals` (`originals.ts`)             |
 | `support_messages`        | 12 months after `closed_at`, or, while a message isn't closed, 12 months after the later of `created_at` and `updated_at` (a reopen restarts it) | `purgeSupportMessages` (`support.ts`)         |
 | `step_up_codes`           | 1 day after `expires_at` (a code lives 10 minutes; the send limit counts the last 10 minutes)                                                    | `purgeStepUpCodes` (`step-up/store.ts`)       |
 | `jobs`, succeeded         | 30 days after `finished_at`: the Operations page's longest range                                                                                 | `purgeFinishedJobs` (`jobs/retention.ts`)     |
@@ -292,6 +293,8 @@ deletes data past its retention period, each table in turn:
 | `admin_audit_log`         | 2 years after `created_at`                                                                                                                       | `purgeAdminAuditLog` (`retention.ts`)         |
 | `app_rate_limits`         | 2 days after `window_start` (the longest window is a day)                                                                                        | `purgeRateLimits` (`workspace.ts`)            |
 | `account`, tokens only    | Nulls Google and GitHub tokens on any row that has one (written by an older release during a deploy, or a path the account hooks miss)           | `clearProviderTokens` (`account-security.ts`) |
+
+Originals go first, so a backlog in another table can't use up the run's 30 s before them.
 
 Each delete repeats its predicate on the locked rows, so a row changed meanwhile (a reopened message, a job an admin
 re-ran) is kept. Deleting a finished job frees no idempotency key: keys only dedupe against live jobs, and an email's
@@ -317,29 +320,31 @@ never claimed (the old registry doesn't run it) and waits, queued, until the rol
 ### Orphan sweep
 
 `storage.orphan_sweep` ([`kinds/storage-orphan-sweep.ts`](../../../packages/core/src/jobs/kinds/storage-orphan-sweep.ts))
-finds stored receipt files that no receipt row points at: an upload whose insert failed or may have committed
+finds stored receipt files and [original photos](upload-and-extraction.md#original-photos) that no row points at: an upload whose insert failed or may have committed
 (`receipt.ingest_unknown`), or a `storage.delete` job that died.
-Each `maintenance.purge` run queues the day's first part as its last step, keyed `storage.orphan_sweep:<day>::0`.
+Each `maintenance.purge` run queues the day's first part for each prefix, `users/` and `originals/`, as its last step,
+keyed `storage.orphan_sweep:<day>:<prefix>:0`.
 
 ```mermaid
 flowchart LR
   purge["maintenance.purge<br/>(daily)"] -->|queues part 0| part["storage.orphan_sweep<br/>part n"]
-  part -->|"ListObjectsV2 users/,<br/>10 pages of 1,000 keys"| bucket[(Bucket)]
-  part -->|"select id from receipts<br/>where id in (ids from the keys)"| db[(Postgres)]
+  part -->|"ListObjectsV2 users/ or originals/,<br/>10 pages of 1,000 keys"| bucket[(Bucket)]
+  part -->|"select key from receipts or receipt_originals<br/>where id in (ids from the keys)"| db[(Postgres)]
   part -->|more to list| next["part n+1<br/>startAfter = last key"]
   part -->|"STORAGE_ORPHAN_SWEEP_DELETE=true"| del["storage.delete<br/>(1,000 keys a job)"]
 ```
 
-- **What counts.** Only keys `receiptObjectKey` makes (`users/<user>/receipts/<uuid>.<ext>`) whose `LastModified` is
+- **What counts.** Only keys `receiptObjectKey` (`users/<user>/receipts/<uuid>.<ext>`) and `originalObjectKey`
+  (`originals/<uuid>-<nonce>.jpg`) make, whose `LastModified` is
   more than 24 hours ago, so an upload in flight (file stored, row not yet committed) is never touched. A key carries
   its receipt's id and only that row ever points at it, so a primary-key lookup per page decides. Any other key under
-  `users/` is counted as `unrecognised` and never deleted.
+  the prefix is counted as `unrecognised` and never deleted.
 - **Report-only by default.** The run's event has `counts` (`listed`, `recent`, `referenced`, `unrecognised`,
   `orphaned`, `delete_jobs`, `part`), `flags` (`orphan_delete`, `more`, `capped`) and up to 20 orphaned keys in
   `storage_keys`. With `STORAGE_ORPHAN_SWEEP_DELETE=true` the orphans go to `storage.delete` jobs (no workspace), which
   retry on their own; any other value keeps it report-only.
 - **Bounded.** A part lists 10 pages of 1,000 keys, then queues the next part with `startAfter` set to its last key (a
-  key, not a continuation token, so a later job can resume). At most 20 parts a day (200,000 files); a sweep that
+  key, not a continuation token, so a later job can resume). At most 20 parts a day for each prefix (200,000 files); a sweep that
   reaches the cap sets `capped` and starts over the next day.
 - **One bucket per database.** A file whose row lives in another database looks orphaned, so staging and production
   must never share a bucket. The managed bucket only: BYOK buckets aren't listed.

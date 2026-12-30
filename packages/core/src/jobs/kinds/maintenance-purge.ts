@@ -10,6 +10,7 @@ import {
   purgeVerifications,
 } from "../../retention";
 import type { DbError } from "../../errors";
+import { purgeOriginals } from "../../originals";
 import { Db } from "../../services";
 import { purgeRateLimits } from "../../workspace";
 import { purgeStepUpCodes } from "../../step-up/store";
@@ -20,7 +21,7 @@ import { errorFields } from "../../telemetry/redact";
 import { RetryableJobError, type JobDefinition, type NewJob } from "../definition";
 import { enqueueJob } from "../queue";
 import { purgeFinishedJobs } from "../retention";
-import { storageOrphanSweepJob } from "./storage-orphan-sweep";
+import { SWEPT_PREFIXES, storageOrphanSweepJob } from "./storage-orphan-sweep";
 
 export const MAINTENANCE_PURGE = "maintenance.purge";
 const MAINTENANCE_PURGE_MAX_ATTEMPTS = 5;
@@ -78,14 +79,17 @@ export const scheduleMaintenance = () =>
     ),
   );
 
-/** Queues today's orphan sweep (UTC, by the database clock); a no-op while one is live. */
+/** Queues today's orphan sweeps (UTC, by the database clock), one per prefix; a no-op while one is live. */
 const queueOrphanSweep = Effect.flatMap(Db, ({ use }) =>
   use(async (db) => {
     const { rows } = await db.execute<{ day: string }>(
       sql`select to_char((now() at time zone 'UTC')::date, 'YYYY-MM-DD') as day`,
     );
     const day = rows[0]?.day;
-    if (day) await enqueueJob(db, storageOrphanSweepJob({ day, part: 0 }));
+    if (!day) return;
+    for (const prefix of SWEPT_PREFIXES) {
+      await enqueueJob(db, storageOrphanSweepJob({ day, part: 0, prefix }));
+    }
   }),
 );
 
@@ -112,6 +116,8 @@ const inBatches = <R>(
 
 /** In run order; the keys name the tables in the run's `counts` and `failed_tables`. */
 const PURGES = {
+  // First: full photos have a deadline the settings page states, and must not wait on a backlog below.
+  originals: purgeOriginals,
   support_messages: purgeSupportMessages,
   step_up_codes: purgeStepUpCodes,
   jobs_succeeded: (n: number) => purgeFinishedJobs("succeeded", n),

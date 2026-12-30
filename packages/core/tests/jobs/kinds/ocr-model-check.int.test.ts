@@ -32,6 +32,7 @@ const layer = Layer.mergeAll(
   Layer.succeed(Settings, {
     get: unused,
     plans: unused,
+    originals: unused,
     ocr: Effect.sync(() => ({
       chain: chain.map((model) => ({ model, enabled: true, timeoutMs: 30_000 })),
     })),

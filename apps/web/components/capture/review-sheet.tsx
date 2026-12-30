@@ -44,6 +44,7 @@ import {
   warnedIssues,
   type Checked,
 } from "@/lib/capture/photo-check";
+import { noteOriginal } from "@/lib/capture/note-original";
 import { EditFailedError, encodeOptions, preparePhoto } from "@/lib/capture/prepare-photo";
 import {
   checkOnBitmap,
@@ -632,6 +633,7 @@ export default function ReviewSheet({
             if (photoCheck) attachPhotoCheck(file, photoCheck);
             const upright = uprightOf(image)(saved);
             if (upright) attachUpright(file, upright);
+            noteOriginal(file, image.blob, saved, true);
             files.push(file);
             continue;
           }
@@ -1029,7 +1031,7 @@ export default function ReviewSheet({
                 ) : (
                   <p className="h-12">
                     {plan?.long ? "Long receipt: sent at the highest size the model reads. " : null}
-                    {fullSize ? null : "Tap the preview to see exactly what uploads."}
+                    {fullSize ? null : "Tap the preview to see it at full size."}
                     {edit?.filter === "bw"
                       ? chosen?.id === "compact" || chosen?.id === "smaller"
                         ? ` At ${SIZE_LABELS[chosen.id]}, B&W can lose light print.`

@@ -91,7 +91,7 @@ test("take two photos, edit one, and upload both", async ({ page }) => {
   await expect(review.getByTestId("resolution")).toHaveText(/^\d+ × \d+ px · \d+ (KB|MB)$/, {
     timeout: 15_000,
   });
-  await expect(review.getByText("Tap the preview to see exactly what uploads.")).toBeVisible();
+  await expect(review.getByText("Tap the preview to see it at full size.")).toBeVisible();
   // Escape goes back to the corners, not out of the sheet.
   await page.keyboard.press("Escape");
   await expect(review.getByRole("heading", { name: "Adjust corners" })).toBeVisible();

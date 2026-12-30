@@ -36,7 +36,7 @@ describe the code as it is; anything not built is under [Planned](#planned).
 | Class                   | What it holds                                                                                                                                                                                             | Sensitivity                           |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | C1 Credentials          | Passwords, session tokens, verification and reset tokens, step-up codes, TOTP seeds, backup codes, application keys. Google and GitHub tokens are not stored                                              | Highest: each one grants access       |
-| C2 Customer content     | Receipt files in object storage; `receipts` (merchant, amounts, dates, seller tax id, the structured extraction, file name); `receipt_items`; support messages                                            | High: financial records and free text |
+| C2 Customer content     | Receipt files and original photos in object storage; `receipts` (merchant, amounts, dates, seller tax id, the structured extraction, file name); `receipt_items`; support messages                        | High: financial records and free text |
 | C3 Identity and contact | `user` (email, name, image); `invitation.email`; session IP and user agent; `step_up_events.ip`; the admin audit log (actor email, IP, target, reason); a contact-form visitor's address in a job payload | Personal data                         |
 | C4 Billing identifiers  | Paddle customer, subscription and transaction ids; normalized webhook events. No card data, address or tax number: Paddle is the merchant of record                                                       | Low: identifiers, not credentials     |
 | C5 Operational          | The usage ledger (`ocr_rounds`, `ocr_calls`), job records, rate-limit counters, settings                                                                                                                  | Low: ids, counts and states           |
@@ -83,7 +83,15 @@ still serving during a migration), `account.updateAccountOnSignIn` is off so a s
 the app cannot revoke the provider's grant when an account is deleted; users remove it in their Google or GitHub
 settings.
 
-**Uploaded files keep their metadata.** The browser re-encodes most images, which removes EXIF and GPS. PDFs, HEIC
+**Original photos** (off by default) are the full photo behind a cropped receipt, so they can show more than the receipt:
+a table, a hand, another paper. The browser re-encodes them, and the server removes the metadata of whatever it receives
+before storing it: EXIF with its location, XMP, IPTC, comments and anything after the image
+([`jpeg-metadata.ts`](../../../packages/core/src/jpeg-metadata.ts)). They are stored under
+`originals/<receipt id>-<nonce>.jpg`, never sent to a model provider and never shown in the app. **Off** stores only the
+cropped receipt; **Admin workspaces only** also stores the full photo in workspaces an administrator owns; **Everyone**
+also stores it in every workspace ([flow](../flows/upload-and-extraction.md#original-photos)).
+
+**Uploaded receipt files keep their metadata.** The browser re-encodes most images, which removes EXIF and GPS. PDFs, HEIC
 outside Safari, shared files and direct API uploads are stored, and sent to the model provider, as received.
 
 ## Keys and secrets
@@ -112,6 +120,7 @@ outside Safari, shared files and direct API uploads are stored, and sent to the 
 | Data                                              | Kept                                                                                          | Enforced by                                                                                                                     |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Account, workspaces, receipts, files              | Until the user deletes them                                                                   | Delete flows ([data model](../data-model.md#what-happens-on-delete)); files by `storage.delete` jobs queued with the row delete |
+| Original photos                                   | 90 days, or until the receipt, workspace or uploader's account is deleted                     | `maintenance.purge`, daily; delete flows, as above; a bucket lifecycle rule at 91 days as the backstop                          |
 | Support messages                                  | 12 months after closing, or after the last change if never closed                             | `maintenance.purge`, daily                                                                                                      |
 | Verification rows                                 | 1 day after expiry                                                                            | Better Auth deletes an expired row it reads; `maintenance.purge`, daily, deletes the rest                                       |
 | Better Auth's rate-limit counters                 | About an hour                                                                                 | Better Auth prunes rows older than its longest window                                                                           |

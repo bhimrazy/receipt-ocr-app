@@ -33,6 +33,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
+import { getKeepsOriginals } from "@/lib/originals";
 import { getCurrentPlan, getPlanTable } from "@/lib/plan-limits";
 import { getReceiptCounts, getUsageSummary, listRecentReceipts } from "@/lib/receipts";
 import { logPageRender } from "@/lib/page-event";
@@ -204,13 +205,14 @@ async function HomeDescription() {
 
 /** Below md the Scan tab replaces the panel, except in an empty workspace where it is the only action. */
 async function UploadSection() {
-  const [usage, { plan, policy }, offer, plans, counts, scope] = await Promise.all([
+  const [usage, { plan, policy }, offer, plans, counts, scope, keepsOriginals] = await Promise.all([
     getUsageSummary(),
     getCurrentPlan(),
     getUpgradeOffer(),
     getPlanTable(),
     getReceiptCounts(),
     getActiveScope(),
+    getKeepsOriginals(),
   ]);
   const limitPlan: LimitPlan = {
     plan,
@@ -226,6 +228,7 @@ async function UploadSection() {
         <SectionBoundary label="Upload">
           <UploadPanel
             batchMax={policy.batchMax}
+            keepsOriginals={keepsOriginals}
             organizationId={scope?.organizationId}
             plan={limitPlan}
             resetsIn={resetsIn}
