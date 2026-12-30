@@ -145,10 +145,13 @@ export function stopStream(stream: MediaStream | null | undefined) {
 }
 
 type TorchCapabilities = MediaTrackCapabilities & { torch?: boolean };
+type TorchSettings = MediaTrackSettings & { torch?: boolean };
 
-export function torchSupported(track: MediaStreamTrack | undefined): boolean {
+/** What the torch button shows. Read from the track: an interruption can turn the torch off. */
+export function torchState(track: MediaStreamTrack | undefined) {
   const caps = track?.getCapabilities?.() as TorchCapabilities | undefined;
-  return caps?.torch === true;
+  const settings = track?.getSettings?.() as TorchSettings | undefined;
+  return { supported: caps?.torch === true, on: settings?.torch === true };
 }
 
 export async function setTorch(track: MediaStreamTrack, on: boolean): Promise<boolean> {
@@ -158,6 +161,22 @@ export async function setTorch(track: MediaStreamTrack, on: boolean): Promise<bo
   } catch {
     return false;
   }
+}
+
+/** Gives up on a paint after this long: a hidden page gets no animation frames. */
+export const PAINT_TIMEOUT_MS = 500;
+
+/** Resolves once what React has just rendered is on screen: the second frame follows its paint. */
+export function painted(): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, PAINT_TIMEOUT_MS);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      }),
+    );
+  });
 }
 
 export const CAPTURE_JPEG_QUALITY = 0.92;
@@ -182,9 +201,10 @@ export function framePoster(video: HTMLVideoElement): string | undefined {
   canvas.height = Math.round(video.videoHeight * scale);
   try {
     const ctx = canvas.getContext("2d");
-    if (!ctx) return undefined;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.7);
+    ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return ctx ? canvas.toDataURL("image/jpeg", 0.7) : undefined;
+  } catch {
+    return undefined;
   } finally {
     canvas.width = canvas.height = 0;
   }
@@ -202,8 +222,8 @@ function jpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
 
 /**
  * Takes the photo: the current video frame at full resolution as a JPEG with no metadata, and a
- * small copy for the tray, so showing it doesn't decode the full photo. The frame is read before
- * this first waits, so it is the one on screen at the tap.
+ * small copy for the tray, so showing it doesn't decode the full photo. Reading the frame can hold
+ * the page for a second on a phone, so anything to show first must already be `painted`.
  */
 export async function takePhoto(video: HTMLVideoElement): Promise<Photo> {
   const canvas = document.createElement("canvas");
