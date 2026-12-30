@@ -1,6 +1,5 @@
 import { DOC_CORNER_LEAN, unsupportedReason } from "@receipt-ocr/ocr-local";
 import { DETECT_EDGE, detectQuad, gateDetections, type Detection } from "@receipt-ocr/vision";
-import { cornerModelRequested, cornerModelSwitchedOff } from "./corner-prefetch";
 import { beginModelLoad, type ModelLoad } from "./model-load-guard";
 import {
   MODEL_SIZE,
@@ -79,6 +78,10 @@ const defaultWorker = (): WorkerLike | null => {
     return null;
   }
 };
+
+/** The production off switch, inlined at build: `NEXT_PUBLIC_CORNER_MODEL=off` (docs/runbook.md). */
+const cornerModelSwitchedOff = () =>
+  process.env.NEXT_PUBLIC_CORNER_MODEL?.trim().toLowerCase() === "off";
 
 /** A worker hung starting the model on this page; the next one would too, so it isn't tried again. */
 let modelHung = false;
@@ -388,10 +391,7 @@ export function acquireOutlineDetector(
     shared.detector.close();
     shared = null;
   }
-  if (!shared) {
-    cornerModelRequested();
-    shared = { detector: create(), users: 0 };
-  }
+  shared ??= { detector: create(), users: 0 };
   const held = shared;
   clearTimeout(held.idle);
   held.users++;
