@@ -257,49 +257,61 @@ describe("startingDetection", () => {
   const same = rect(0.21, 0.11, 0.79, 0.9);
   const moved = rect(0.05, 0.05, 0.4, 0.5);
   const found =
-    (quad: Quad | null, level: "apply" | "suggest" | "none" = "apply") =>
-    () => ({
-      quad,
-      level,
-    });
+    (
+      quad: Quad | null,
+      level: "apply" | "suggest" | "none" = "apply",
+      detector?: "model" | "classical",
+    ) =>
+    async () => ({ quad, level, ...(detector ? { detector } : {}) });
 
-  it("leaves photos that did not come from the camera on the plain detection", () => {
-    expect(startingDetection(undefined, found(same))).toEqual({ quad: same, level: "apply" });
+  it("leaves photos that did not come from the camera on the plain detection", async () => {
+    await expect(startingDetection(undefined, found(same))).resolves.toEqual({
+      quad: same,
+      level: "apply",
+    });
   });
 
-  it("applies a sure outline only when the photo shows the same paper", () => {
-    expect(startingDetection({ quad: live, sure: true }, found(same))).toEqual({
+  it("applies a sure outline only when the photo shows the same paper", async () => {
+    await expect(startingDetection({ quad: live, sure: true }, found(same))).resolves.toEqual({
       quad: live,
       level: "apply",
     });
   });
 
-  it("suggests a sure outline when the photo disagrees or finds nothing", () => {
-    expect(startingDetection({ quad: live, sure: true }, found(moved))).toEqual({
+  it("suggests a sure outline when the photo disagrees or finds nothing", async () => {
+    await expect(startingDetection({ quad: live, sure: true }, found(moved))).resolves.toEqual({
       quad: live,
       level: "suggest",
     });
-    expect(startingDetection({ quad: live, sure: true }, found(null, "none"))).toEqual({
+    await expect(
+      startingDetection({ quad: live, sure: true }, found(null, "none")),
+    ).resolves.toEqual({
       quad: live,
       level: "suggest",
     });
   });
 
-  it("suggests a dashed outline without detecting again", () => {
+  it("suggests a dashed outline without detecting again", async () => {
     const detect = vi.fn(found(same));
-    expect(startingDetection({ quad: live, sure: false }, detect)).toEqual({
+    await expect(startingDetection({ quad: live, sure: false }, detect)).resolves.toEqual({
       quad: live,
       level: "suggest",
     });
     expect(detect).not.toHaveBeenCalled();
   });
 
-  it("detects on the photo when the viewfinder showed nothing, and never applies it", () => {
-    expect(startingDetection(null, found(same))).toEqual({ quad: same, level: "suggest" });
-    expect(startingDetection(null, found(null, "none"))).toEqual({ quad: null, level: "none" });
+  it("detects on the photo when the viewfinder showed nothing, and never applies it", async () => {
+    await expect(startingDetection(null, found(same))).resolves.toEqual({
+      quad: same,
+      level: "suggest",
+    });
+    await expect(startingDetection(null, found(null, "none"))).resolves.toEqual({
+      quad: null,
+      level: "none",
+    });
   });
 
-  it("suggests when a sure outline was left behind by one missed check or one odd check", () => {
+  it("suggests when a sure outline was left behind by one missed check or one odd check", async () => {
     const step = 1000 / 6;
     for (const next of [
       { quad: null, level: "none" as const },
@@ -313,11 +325,51 @@ describe("startingDetection", () => {
       steady = s.push(next, (t += step));
       const shot = liveFromSteady({ ...steady, steadyMs: 1000 });
       expect(shot?.sure).toBe(true);
-      expect(startingDetection(shot, found(next.quad))).toEqual({
+      await expect(startingDetection(shot, found(next.quad))).resolves.toEqual({
         quad: shot!.quad,
         level: "suggest",
       });
     }
+  });
+  it("with the corner model, applies a sure outline only if the photo passes the gate too", async () => {
+    const shot = { quad: live, sure: true, detector: "model" as const };
+    await expect(startingDetection(shot, found(same, "apply", "model"))).resolves.toEqual({
+      quad: live,
+      level: "apply",
+      detector: "model",
+    });
+    // Same paper, but the two detectors disagree on the saved photo.
+    await expect(startingDetection(shot, found(same, "suggest", "model"))).resolves.toEqual({
+      quad: live,
+      level: "suggest",
+      detector: "model",
+    });
+  });
+
+  it("keeps the #345 rule when the classical detector alone looked at the photo", async () => {
+    const shot = { quad: live, sure: true, detector: "model" as const };
+    await expect(
+      startingDetection(shot, found(same, "suggest", "classical")),
+    ).resolves.toMatchObject({ level: "apply" });
+  });
+
+  it("labels a sure photo with the detector that settled its veto, a dashed one with the live outline's", async () => {
+    const shot = { quad: live, sure: true, detector: "model" as const };
+    await expect(
+      startingDetection(shot, found(same, "suggest", "classical")),
+    ).resolves.toMatchObject({ detector: "classical" });
+    const dashed = { quad: live, sure: false, detector: "model" as const };
+    await expect(startingDetection(dashed, found(same))).resolves.toMatchObject({
+      detector: "model",
+    });
+  });
+
+  it("carries the photo's detector through when it decides", async () => {
+    await expect(startingDetection(null, found(same, "apply", "model"))).resolves.toEqual({
+      quad: same,
+      level: "suggest",
+      detector: "model",
+    });
   });
 });
 

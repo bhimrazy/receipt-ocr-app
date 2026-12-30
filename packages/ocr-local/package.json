@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./node": "./bench/node.ts",
-    "./runtime": "./src/runtime.ts"
+    "./runtime": "./src/runtime.ts",
+    "./corners-runtime": "./src/corners/runtime.ts"
   },
   "scripts": {
     "build": "bun check",
