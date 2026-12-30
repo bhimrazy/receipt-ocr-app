@@ -1,24 +1,24 @@
+import type { Quad } from "@receipt-ocr/vision";
 import { isDetected, isFullFrame, type EditState } from "./edit-state";
 
 /**
- * What the Crop step shows and offers, from the edit alone.
+ * What the Crop step shows and offers, from the edit in the editor alone.
  * - `finding`: no edit yet (decoding or detecting).
  * - `on-outline`: the crop is on the receipt we found.
- * - `full-kept`: the user chose the full image where a receipt was found.
- * - `unsure-full`: the photo started whole because the receipt's edges were unsure.
+ * - `unsure-outline`: the same, but detection only suggested that outline and nobody has settled it.
+ * - `full-kept`: the user chose the whole photo where a receipt was found.
  * - `adjusted`: the crop was moved by hand, with a receipt found.
  * - `none-found`: detection found nothing.
  */
 export type AdjustState =
-  "finding" | "on-outline" | "full-kept" | "unsure-full" | "adjusted" | "none-found";
+  "finding" | "on-outline" | "unsure-outline" | "full-kept" | "adjusted" | "none-found";
 
-/** `chose`: the user has already pressed Auto crop, Full image or Done on this photo. */
+/** `chose`: the user has already pressed Auto crop, Whole photo, Use this crop or Done here. */
 export function adjustState(edit: EditState | null, chose = false): AdjustState {
   if (!edit) return "finding";
   if (!edit.detected) return "none-found";
-  if (isDetected(edit)) return "on-outline";
-  if (!isFullFrame(edit.quad)) return "adjusted";
-  return edit.start === "full" && !chose ? "unsure-full" : "full-kept";
+  if (isDetected(edit)) return edit.level === "suggest" && !chose ? "unsure-outline" : "on-outline";
+  return isFullFrame(edit.quad) ? "full-kept" : "adjusted";
 }
 
 /**
@@ -29,11 +29,15 @@ export const isUncropped = (edit: EditState, chose: boolean) =>
   isFullFrame(edit.quad) && edit.start === "full" && !chose;
 
 /**
- * The photo is cropped to an outline the two detectors disagree on, and nobody has settled it. Such
- * an outline is often wrong, so it must never look like a sure crop.
+ * The outline of a photo left whole because we weren't sure of it: drawn on the photo in Preview,
+ * and where the frame starts in Crop. Null when there is none or the user has settled the crop.
  */
-export const isUnsureCrop = (edit: EditState, chose: boolean) =>
-  edit.start === "outline" && edit.level === "suggest" && isDetected(edit) && !chose;
+export const guessOf = (edit: EditState, chose: boolean): Quad | null =>
+  isUncropped(edit, chose) ? edit.detected : null;
+
+/** The user took the outline we weren't sure of, so they can also go back to the whole photo. */
+export const tookGuess = (edit: EditState, chose: boolean) =>
+  edit.start === "full" && isDetected(edit) && chose;
 
 /** Which tools act now. An unavailable one is `aria-disabled`, not `disabled`, so focus stays. */
 export function adjustTools(edit: EditState | null) {
@@ -49,8 +53,8 @@ export function foundAnnouncement(edit: EditState): string {
   if (!edit.detected) return "Couldn't find the receipt's edges.";
   return isDetected(edit)
     ? "Receipt found and cropped. Check the edges."
-    : "Receipt edges unclear. Starting with the full image.";
+    : "Not sure of the receipt's edges. The whole photo is kept.";
 }
 
 export const AUTO_CROP_ANNOUNCEMENT = "Cropped to the receipt.";
-export const FULL_IMAGE_ANNOUNCEMENT = "Using the full image.";
+export const FULL_IMAGE_ANNOUNCEMENT = "Using the whole photo.";

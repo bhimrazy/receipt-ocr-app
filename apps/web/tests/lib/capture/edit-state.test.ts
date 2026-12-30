@@ -51,63 +51,27 @@ describe("editFromDetection", () => {
     expect(s.filter).toBe("enhance");
   });
 
-  describe("which quad a photo starts on", () => {
-    const rows = [
-      {
-        name: "apply from the model",
-        d: { quad: detected, level: "apply", detector: "model" },
-        shown: "outline",
-        unseen: "outline",
-      },
-      {
-        name: "apply from the classical detector",
-        d: { quad: detected, level: "apply", detector: "classical" },
-        shown: "outline",
-        unseen: "outline",
-      },
-      {
-        name: "suggest from the model",
-        d: { quad: detected, level: "suggest", detector: "model" },
-        shown: "outline",
-        unseen: "full",
-      },
-      {
-        name: "suggest from the classical detector alone",
-        d: { quad: detected, level: "suggest", detector: "classical" },
-        shown: "full",
-        unseen: "full",
-      },
-      { name: "none", d: { quad: null, level: "none" }, shown: "full", unseen: "full" },
-    ] as const;
-    for (const row of rows) {
-      it(`${row.name}: shown ${row.shown}, unseen ${row.unseen}`, () => {
-        const shown = editFromDetection(row.d, null, { shown: true });
-        const unseen = editFromDetection(row.d, null);
-        expect(shown.start).toBe(row.shown);
-        expect(unseen.start).toBe(row.unseen);
-        expect(isFullFrame(shown.quad)).toBe(row.shown === "full");
-        expect(isFullFrame(unseen.quad)).toBe(row.unseen === "full");
-        // The default filter follows the starting crop.
-        expect(shown.filter).toBe(row.shown === "outline" ? "enhance" : "original");
-      });
-    }
-
-    it("keeps the found outline for Auto crop when the photo starts whole", () => {
-      const s = editFromDetection(
-        { quad: detected, level: "suggest", detector: "classical" },
-        null,
-        {
-          shown: true,
-        },
-      );
-      expect(resetToDetected(fullImage(s)).quad).toEqual(detected);
-      expect(fullImage(editFromDetection({ quad: detected, level: "apply" }, null)).start).toBe(
-        "outline",
-      );
-    });
+  it.each([
+    ["apply from the model", { quad: detected, level: "apply", detector: "model" }, "outline"],
+    ["apply from the classical detector", { quad: detected, level: "apply" }, "outline"],
+    ["suggest from the model", { quad: detected, level: "suggest", detector: "model" }, "full"],
+    ["suggest from the classical detector", { quad: detected, level: "suggest" }, "full"],
+    ["none", { quad: null, level: "none" }, "full"],
+  ] as const)("starts on the outline only when sure: %s", (_, detection, start) => {
+    const s = editFromDetection(detection, null);
+    expect(s.start).toBe(start);
+    expect(isFullFrame(s.quad)).toBe(start === "full");
+    // The default filter follows the starting crop.
+    expect(s.filter).toBe(start === "outline" ? "enhance" : "original");
   });
 
-  it("starts an unsure outline on the full image, offered through Auto crop", () => {
+  it("keeps where it started after the crop changes", () => {
+    expect(fullImage(editFromDetection({ quad: detected, level: "apply" }, null)).start).toBe(
+      "outline",
+    );
+  });
+
+  it("starts an unsure outline on the whole photo, and keeps the outline to offer", () => {
     const s = editFromDetection({ quad: detected, level: "suggest" }, null);
     expect(isFullFrame(s.quad)).toBe(true);
     expect(s.filter).toBe("original");
@@ -352,22 +316,18 @@ describe("startingDetection", () => {
   });
 
   it.each([
-    ["sure live, photo disagrees", true, moved, "apply", moved],
-    ["sure live, model finds nothing", true, null, "none", FULL_QUAD],
-    ["dashed live, photo disagrees", false, moved, "apply", moved],
-    ["dashed live, model finds nothing", false, null, "none", FULL_QUAD],
+    ["sure live, photo disagrees", true, moved, "apply"],
+    ["sure live, model finds nothing", true, null, "none"],
+    ["dashed live, photo disagrees", false, moved, "apply"],
+    ["dashed live, model finds nothing", false, null, "none"],
   ] as const)(
-    "never starts the shown photo on a stale viewfinder outline: %s",
-    async (_, sure, quad, level, start) => {
+    "never crops to a stale viewfinder outline, and offers only the photo's own: %s",
+    async (_, sure, quad, level) => {
       const detection = await startingDetection({ quad: live, sure }, found(quad, level, "model"));
-      const edit = editFromDetection(detection, null, { shown: true });
-      expect(edit.quad).toEqual(start);
+      const edit = editFromDetection(detection, null);
+      expect(edit.quad).toEqual(FULL_QUAD);
       expect(edit.detected).toEqual(quad);
-      expect(edit.start).toBe(quad ? "outline" : "full");
-      // Uploaded without opening it: the whole photo, nothing cropped.
-      const unseen = editFromDetection(detection, null);
-      expect(unseen.quad).toEqual(FULL_QUAD);
-      expect(unseen.start).toBe("full");
+      expect(edit.start).toBe("full");
     },
   );
 

@@ -116,20 +116,15 @@ export async function startingDetection(
 }
 
 /**
- * The edit a photo starts on. The unseen edit, which a photo nobody opens is uploaded with, is
- * cropped only when detection is sure enough to apply the outline unseen. The shown edit, for the
- * photo on screen, also starts on the outline when the corner model found it but the gate was not
- * sure: the user sees it and can fix it. Otherwise the photo starts whole, and "Auto crop" applies
- * the outline.
+ * The edit a photo starts on, and uploads with if nobody changes it: cropped only when detection is
+ * sure of the outline, else whole. It is the same whether or not the photo is opened, so looking at
+ * a photo never changes what is sent.
  */
 export function editFromDetection(
   detection: StartingDetection,
   rememberedFilter: Filter | null,
-  { shown = false }: { shown?: boolean } = {},
 ): EditState {
-  const onOutline =
-    detection.level === "apply" ||
-    (shown && detection.level === "suggest" && detection.detector === "model");
+  const onOutline = detection.level === "apply";
   const edit: EditState = {
     ...initialEdit(detection.quad, defaultFilter(rememberedFilter, onOutline), detection.level),
     ...detectedBy(detection),
