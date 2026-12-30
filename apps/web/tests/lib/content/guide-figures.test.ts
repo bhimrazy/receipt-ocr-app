@@ -131,7 +131,7 @@ describe("the receipt OCR guide's figures", () => {
   });
 
   it("the failure map follows the section's paragraphs, in order", () => {
-    const leads = section("where-it-fails").flatMap((b) => {
+    const leads = section("why-receipts-are-hard").flatMap((b) => {
       const first = parseInline(text(b))[0];
       return first?.kind === "bold" ? [first.text.replace(/\.$/, "")] : [];
     });

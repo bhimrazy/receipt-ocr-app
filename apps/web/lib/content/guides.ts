@@ -6,7 +6,7 @@ export const guidesCollection: ContentCollection = {
   label: "Guides",
   title: "Receipt OCR Guides",
   description:
-    "Plain guides to receipt OCR: how receipt readers work, how accurate they are, where they fail, and how to check the data before it reaches your books.",
+    "Plain guides to receipt OCR: how receipt readers work, how accurate they are, common mistakes, and how to check the data before it reaches your books.",
   h1: "Guides to receipt OCR and receipt data",
   intro:
     "How receipt readers work, how to check what they return, and how to get receipts into a spreadsheet. Each guide links its sources.",
@@ -20,10 +20,10 @@ const receiptOcr: GuidePage = {
   title: "Receipt OCR: How It Works, Accuracy and Cost",
   absoluteTitle: true,
   description:
-    "Receipt OCR turns a receipt photo into fields: merchant, date, line items, tax and total. How it works, how accurate it is, where it fails, what it costs.",
-  h1: "What is receipt OCR? How it works, where it fails, and what it costs",
+    "Receipt OCR turns a receipt photo into fields: merchant, date, line items, tax and total. How it works, how accurate it is, common mistakes, what it costs.",
+  h1: "What is receipt OCR? How it works, common mistakes, and what it costs",
   navLabel: "Receipt OCR",
-  dek: "What a receipt OCR tool does with your photo, how often it is right, and how to find the receipts it gets wrong.",
+  dek: "What a receipt OCR tool does with your photo, how often it is right, and how to spot a mistake before it reaches your books.",
   lead: [
     "Receipt OCR is software that reads a photo or PDF of a receipt and returns its contents as named fields: merchant, date, line items, tax and total. You get rows for a spreadsheet instead of a block of text.",
     "Most of the work, and most of the errors, come after the characters are read. This guide follows one receipt through the whole process, shows what public tests measured, and spends most of its time on the errors that no automatic check reports, because those are the ones that reach your books.",
@@ -352,13 +352,13 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
       ],
     },
     {
-      id: "where-it-fails",
-      heading: "Where receipt OCR fails",
+      id: "why-receipts-are-hard",
+      heading: "Why receipts are hard for OCR",
       blocks: [
         {
           kind: "figure",
           figure: "failure-map",
-          title: "Five places a receipt goes wrong",
+          title: "Five things that make a receipt hard to read",
           caption: "A drawn receipt, not a real one. The numbers follow the paragraphs below.",
           alt: "A drawn receipt with five numbered marks. 1, faded print at the top. 2, a fold across the item lines. 3, a block of subtotal, tax, total, cash and change. 4, the date 03/08/2026. 5, the total Rp 155.100. Folds are caught only when the subtotal is in the photo, and several totals only when a subtotal is printed. Day and month order and decimal marks fail no check.",
         },
@@ -660,7 +660,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,23.50,1.65,,25.15,,4`,
   },
   og: {
     headline: "What is receipt OCR?",
-    accent: "How it works and fails",
+    accent: "How it works",
     caption: "How accurate it is, and what it costs",
   },
 };

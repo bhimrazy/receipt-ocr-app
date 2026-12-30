@@ -604,7 +604,7 @@ function SampleSize() {
   );
 }
 
-/* 6. A drawn receipt with the five places it goes wrong. */
+/* 6. A drawn receipt with the five things that make it hard to read. */
 
 function Badge({ n, x, y }: { n: number; x: number; y: number }) {
   return (
