@@ -31,7 +31,7 @@ export const PURGE_BATCH = 500;
 const PURGE_MAX_BATCHES = 20;
 /**
  * No batch starts after this much of the run. One batch can take the client's 15 s query timeout,
- * so the run ends within about 45 s: inside the drain route's 60 s and the 120 s lease.
+ * so the run ends within about 45 s: inside the 60 s a drain leaves its last job and the 120 s lease.
  */
 export const PURGE_BUDGET_MS = 30_000;
 /** Tables in a row that may fail before the run stops: past that the database is likely down. */

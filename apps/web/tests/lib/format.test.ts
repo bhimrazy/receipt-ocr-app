@@ -37,6 +37,8 @@ describe("formatReceiptMoney", () => {
   it("adds the symbol only for a currency that was read, never a default one", () => {
     expect(formatReceiptMoney("12.5", "USD")).toBe("$12.50");
     expect(formatReceiptMoney("12.5", null)).toBe("12.50");
+    expect(formatReceiptMoney("1200.00", "JPY")).toBe("¥1,200");
+    expect(formatReceiptMoney("10.5", "JPY")).toBe("¥10.50");
     expect(formatReceiptMoney(null, null)).toBeNull();
     expect(formatReceiptMoney(null, "USD")).toBeNull();
   });

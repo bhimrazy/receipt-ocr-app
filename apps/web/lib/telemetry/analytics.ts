@@ -225,7 +225,7 @@ export function fromRecord(record: EventRecord): ProductEvent | null {
         },
       };
     }
-    if (queue.outcome === "dead") {
+    if (queue.outcome === "dead" && queue.kind === "receipt.extract") {
       return {
         name: "receipt_scan_failed",
         userId,

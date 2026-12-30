@@ -363,6 +363,15 @@ export const EVENT_SCHEMA = {
   // Event-specific
   checks: "token_map",
   counts: "number_map",
+  /** `settings.invalid_row` (error level): a saved settings row that can't be read; `kind` is its key (`plans`, `ocr`). */
+  settings: {
+    group: {
+      /** What is used instead (`UnreadableSource`): `last_read`, `readable_steps` or `defaults`. */
+      source: "token",
+      /** The schema paths that failed (`pro.receiptsPerDay`, `chain.0.model`). Never a value; no PII. */
+      invalid_paths: "tokens",
+    },
+  },
   /** maintenance.purge: the tables whose purge failed this run (`sessions`, `verifications`). */
   failed_tables: "tokens",
   topic: "token",

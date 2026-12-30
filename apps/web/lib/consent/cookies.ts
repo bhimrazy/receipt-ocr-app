@@ -185,6 +185,15 @@ export const storageEntries: StorageEntry[] = [
     duration: "Until you clear site data",
   },
   {
+    name: "receiptocr:excel-tip-shown",
+    kind: "localStorage",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Notes that you have seen the tip on opening an exported CSV in Excel, so it is shown only once. It holds only the value 1.",
+    duration: "Until you clear site data",
+  },
+  {
     name: "support-nudge-until",
     kind: "localStorage",
     setBy: "ReceiptOCR",

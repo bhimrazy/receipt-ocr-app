@@ -66,7 +66,13 @@ test.describe("with Turnstile on and a passing secret", () => {
   test("the product updates form passes the check and asks the visitor to check their inbox", async ({
     page,
   }) => {
-    await page.goto("/");
+    const checkRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("challenges.cloudflare.com")) checkRequests.push(request.url());
+    });
+    await page.goto("/", { waitUntil: "networkidle" });
+    // The form is far below the fold: the check loads when it's near, not with the page.
+    expect(checkRequests).toEqual([]);
     const section = page.getByRole("region", { name: "Hear when something new ships" });
     await section.getByLabel("Email address").fill(uniqueEmail("turnstile-updates"));
     await expect(section.locator('[data-turnstile="ready"]')).toBeAttached({ timeout: 30_000 });

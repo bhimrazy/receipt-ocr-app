@@ -401,7 +401,8 @@ export function MobileTopBar({
             className="flex min-h-11 min-w-11 shrink-0 items-center gap-0.5 rounded-full pr-3 pl-1 text-sm font-medium text-primary outline-none select-none focus-visible:ring-2 focus-visible:ring-ring active:bg-wash"
             href={back.href}
             onClick={(event) => {
-              if (visit.previous !== back.href) return;
+              // Held by a page's LeaveGuard.
+              if (event.defaultPrevented || visit.previous !== back.href) return;
               event.preventDefault();
               backWithTransition(() => router.back());
             }}

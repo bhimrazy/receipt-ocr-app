@@ -34,12 +34,15 @@ export function OcrChainForm({
   models,
   providers,
   available,
+  unreadable = false,
 }: {
   current: Step[];
   models: OcrModel[];
   providers: OcrProvider[];
   /** Provider id → API key present on the server. */
   available: Record<string, boolean>;
+  /** The saved row can't be read: `current` can be saved unchanged, to replace it. */
+  unreadable?: boolean;
 }) {
   const id = useId();
   const [chain, setChain] = useState<Step[]>(current);
@@ -305,7 +308,7 @@ export function OcrChainForm({
         </div>
       ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button disabled={!dirty || pending || order.length === 0} onClick={save}>
+        <Button disabled={(!dirty && !unreadable) || pending || order.length === 0} onClick={save}>
           {pending ? (
             <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
           ) : null}

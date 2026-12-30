@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { csvFilename } from "@/lib/csv";
-import { CSV_BOM, receiptCsv, receiptCsvFilename } from "@/lib/receipt-to-csv/csv";
+import { CSV_BOM } from "@/lib/csv-cells";
+import { receiptCsv, receiptCsvFilename } from "@/lib/receipt-to-csv/csv";
 
 const fields = {
   merchant: "Blue Door Bistro",

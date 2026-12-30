@@ -33,8 +33,7 @@ import { imageFields, readUploadInfo } from "@/lib/upload-telemetry";
 
 /**
  * Long enough for `after()` to run the queue through a receipt's automatic
- * retries (about 10 s, 20 s, 40 s of backoff). Until a worker or drain route
- * exists, this request is what runs the job.
+ * retries (about 10 s, 20 s, 40 s of backoff); the cron drain is the backstop.
  */
 export const maxDuration = 300;
 

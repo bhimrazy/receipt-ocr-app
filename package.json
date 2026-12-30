@@ -28,7 +28,7 @@
     "db:generate": "bun run --filter @receipt-ocr/web db:generate",
     "db:studio": "bun run --filter @receipt-ocr/web db:studio",
     "test": "vitest run --project unit",
-    "test:int": "vitest run --project int",
+    "test:int": "vitest run --project 'int*'",
     "test:watch": "vitest",
     "test:e2e": "bun run --filter @receipt-ocr/web test:e2e",
     "splash:ios": "bun scripts/splash-ios.ts",
@@ -38,6 +38,7 @@
     "bench:encode": "bun run --filter @receipt-ocr/bench encode",
     "bench:quality": "bun run --filter @receipt-ocr/bench quality",
     "bench:segment": "bun run --filter @receipt-ocr/bench segment",
+    "bench:lighthouse": "bun packages/bench/lighthouse.ts",
     "email:generate": "bun packages/email/scripts/generate.ts",
     "email:check": "bun packages/email/scripts/generate.ts --check",
     "email:preview": "bun scripts/email-preview.ts"

@@ -3,16 +3,11 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ReceiptSummary } from "@/lib/receipts";
-import {
-  DuplicateBadge,
-  ReviewStatus,
-  StatusBadge,
-  isInFlight,
-  reviewState,
-} from "@/components/receipt-status";
+import { DuplicateBadge, ReviewStatus, StatusBadge, isInFlight } from "@/components/receipt-status";
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
 import { formatReceiptDate, formatReceiptMoney } from "@/lib/format";
 import { shortReason } from "@/lib/receipt-checks";
+import { reviewState } from "@/lib/receipt-labels";
 import { canEditReceipt } from "@/lib/receipt-permissions";
 
 /** What a row is called: the merchant once read, the uploaded file name until then. */

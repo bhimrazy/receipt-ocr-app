@@ -11,7 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
     "test:e2e": "playwright test",
-    "test:int": "vitest run --root ../.. --project int apps/web/",
+    "test:int": "vitest run --root ../.. --project 'int*' apps/web/",
     "start": "next start --port ${PORT:-3004}"
   },
   "dependencies": {

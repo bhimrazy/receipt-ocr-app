@@ -267,11 +267,13 @@ describe.skipIf(!enabled)("receipt groups against Postgres", () => {
     expect(either.total).toBe(2);
     expect(either.rows.map((row) => row.id)).not.toContain(solo);
 
-    const exported = await repo((r) => r.exportRows(owner, { groups: [accounting.id] }, 10));
+    const { rows: exported } = await repo((r) =>
+      r.exportRows(owner, { groups: [accounting.id] }, { limit: 10 }),
+    );
     expect(exported).toHaveLength(1);
     expect(exported[0]!.groups).toEqual(["Accounting", "Berlin trip"]);
-    const all = await repo((r) => r.exportRows(owner, {}, 10));
-    expect(all.find((row) => row.id === solo)?.groups).toEqual([]);
+    const all = await repo((r) => r.exportRows(owner, {}, { limit: 10 }));
+    expect(all.rows.find((row) => row.id === solo)?.groups).toEqual([]);
   });
 
   it("permissions: members manage receipts in any group but rename or delete only their own", async () => {
@@ -471,7 +473,9 @@ describe.skipIf(!enabled)("receipt groups against Postgres", () => {
         addedBy: other.userId,
       }),
     );
-    const rows = await run(Effect.flatMap(ReceiptRepo, (r) => r.exportRows(owner, {}, 500)));
+    const { rows } = await run(
+      Effect.flatMap(ReceiptRepo, (r) => r.exportRows(owner, {}, { limit: 500 })),
+    );
     expect(rows.find((row) => row.id === mine)?.groups).toEqual([]);
     await db((d) => d.delete(receiptGroupMembers).where(eq(receiptGroupMembers.receiptId, mine)));
   });

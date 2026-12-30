@@ -65,6 +65,8 @@ describe("nudgeFor", () => {
   it("stays off the app, admin, auth, legal and checkout pages", () => {
     for (const path of [
       "/app",
+      "/app/receipts",
+      "/app/receipts/3f0c",
       "/app/settings",
       "/admin",
       "/sign-in",

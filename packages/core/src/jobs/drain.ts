@@ -11,6 +11,8 @@ export type DrainOptions<R> = {
   trigger: string;
   /** Wall-clock budget for the whole call, claimed jobs' run time included. */
   budgetMs: number;
+  /** Epoch ms the budget counts from; see `TickOptions.startedAt`. */
+  startedAt?: number;
   /** Stop claiming this long before the budget ends, so a claimed job can finish. */
   stopClaimingBeforeMs?: number;
   /** Claim at most this many jobs. */
@@ -70,6 +72,7 @@ export const drainOnce = <R>(options: DrainOptions<R>) =>
       worker: options.worker,
       registry: options.registry,
       budgetMs: options.budgetMs,
+      startedAt: options.startedAt,
       stopClaimingBeforeMs: options.stopClaimingBeforeMs,
       concurrency: options.concurrency,
       maxJobs: options.maxJobs,
@@ -79,7 +82,7 @@ export const drainOnce = <R>(options: DrainOptions<R>) =>
     return summarize(stats, options, (yield* Clock.currentTimeMillis) - started);
   });
 
-export type WorkerLoopOptions<R> = Omit<DrainOptions<R>, "trigger"> & {
+export type WorkerLoopOptions<R> = Omit<DrainOptions<R>, "trigger" | "startedAt"> & {
   /** Stops the loop: the pass in progress finishes, then it returns. */
   signal: AbortSignal;
   /** Sleep after a pass that did nothing. */
