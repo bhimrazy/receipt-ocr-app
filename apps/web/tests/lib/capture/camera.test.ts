@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CAMERA_MEDIA_QUERY,
   MUTED_RESTART_MS,
+  painted,
+  PAINT_TIMEOUT_MS,
   takePhoto,
   THUMB,
   wantsCamera,
@@ -27,6 +29,38 @@ describe("wantsCamera", () => {
 
   it("is false without a window", () => {
     expect(wantsCamera()).toBe(false);
+  });
+});
+
+describe("painted", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function setup() {
+    vi.useFakeTimers();
+    const frames: (() => void)[] = [];
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => frames.push(fn));
+    const done = vi.fn();
+    void painted().then(done);
+    return { done, frame: () => frames.shift()!() };
+  }
+
+  it("waits for the frame after the one that paints", async () => {
+    const { done, frame } = setup();
+    frame();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).not.toHaveBeenCalled();
+    frame();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  it("goes on without a frame when the page is hidden", async () => {
+    const { done } = setup();
+    await vi.advanceTimersByTimeAsync(PAINT_TIMEOUT_MS);
+    expect(done).toHaveBeenCalledOnce();
   });
 });
 
