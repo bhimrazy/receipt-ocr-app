@@ -73,6 +73,7 @@ const calls: [string, () => Promise<unknown>][] = [
   ],
   ["savePlansAction", () => actions.savePlansAction({})],
   ["saveOcrAction", () => actions.saveOcrAction({})],
+  ["saveOriginalsAction", () => actions.saveOriginalsAction({ keep: "off" })],
   ["checkConnectionsAction", () => actions.checkConnectionsAction()],
   ["checkChainProvidersAction", () => actions.checkChainProvidersAction({})],
   ["sendTestEmailAction", () => actions.sendTestEmailAction()],

@@ -3,7 +3,6 @@ import {
   eq,
   inArray,
   invitation,
-  isNotNull,
   member,
   organization,
   receipts,
@@ -16,8 +15,13 @@ import { chargingWorkspacesOf, hasChargingSubscription } from "./billing/service
 import { MAX_BULK_DELETE } from "./bulk-limits";
 import { Conflict, NotFound } from "./errors";
 import { clearGroupCreator } from "./groups";
-import { enqueueJob } from "./jobs/queue";
-import { storageDeleteJob } from "./jobs/storage-delete-job";
+import {
+  deleteLockedReceipts,
+  deleteOriginalBatchOfUser,
+  deleteOriginalsOfUser,
+  enqueueFileDeletes,
+  takeOriginals,
+} from "./originals";
 import type { PlanId } from "./plans";
 import { Db } from "./services";
 import { deleteSupportMessagesFrom } from "./support";
@@ -71,22 +75,23 @@ const queueFileDeletes = async (tx: Tx, organizationIds: string[]) => {
     .where(inArray(organization.id, organizationIds))
     .orderBy(organization.id)
     .for("update");
-  const rows = await tx
-    .select({ organizationId: receipts.organizationId, key: receipts.imageObjectKey })
-    .from(receipts)
-    .where(
-      and(inArray(receipts.organizationId, organizationIds), isNotNull(receipts.imageObjectKey)),
-    );
+  let files = 0;
   for (const organizationId of organizationIds) {
-    const keys = rows.flatMap((row) =>
-      row.organizationId === organizationId && row.key ? [row.key] : [],
+    const rows = await tx
+      .select({ id: receipts.id, key: receipts.imageObjectKey })
+      .from(receipts)
+      .where(eq(receipts.organizationId, organizationId))
+      .orderBy(receipts.id)
+      .for("update");
+    const originals = await takeOriginals(
+      tx,
+      rows.map((row) => row.id),
     );
-    for (let start = 0; start < keys.length; start += MAX_BULK_DELETE) {
-      const batch = keys.slice(start, start + MAX_BULK_DELETE);
-      await enqueueJob(tx, storageDeleteJob(batch, organizationId));
-    }
+    const keys = [...rows, ...originals].flatMap((row) => (row.key ? [row.key] : []));
+    await enqueueFileDeletes(tx, keys, organizationId);
+    files += keys.length;
   }
-  return rows.length;
+  return files;
 };
 
 /**
@@ -102,23 +107,19 @@ const deleteReceiptsInBatches = (organizationIds: string[]) =>
     for (const organizationId of organizationIds) {
       for (;;) {
         const deleted = yield* transact(async (tx) => {
-          const rows = await tx
-            .delete(receipts)
-            .where(
-              inArray(
-                receipts.id,
-                tx
-                  .select({ id: receipts.id })
-                  .from(receipts)
-                  .where(eq(receipts.organizationId, organizationId))
-                  .orderBy(receipts.id)
-                  .limit(MAX_BULK_DELETE),
-              ),
-            )
-            .returning({ key: receipts.imageObjectKey });
-          const keys = rows.flatMap((row) => (row.key ? [row.key] : []));
-          if (keys.length > 0) await enqueueJob(tx, storageDeleteJob(keys, organizationId));
-          return { rows: rows.length, files: keys.length };
+          const locked = await tx
+            .select({ id: receipts.id })
+            .from(receipts)
+            .where(eq(receipts.organizationId, organizationId))
+            .orderBy(receipts.id)
+            .limit(MAX_BULK_DELETE)
+            .for("update");
+          const { ids, keys } = await deleteLockedReceipts(
+            tx,
+            locked.map((row) => row.id),
+          );
+          await enqueueFileDeletes(tx, keys, organizationId);
+          return { rows: ids.length, files: keys.length };
         });
         files += deleted.files;
         if (deleted.rows < MAX_BULK_DELETE) break;
@@ -237,7 +238,7 @@ export const deleteWorkspace = (organizationId: string, audit?: AuditActor) =>
  * Clears the way for deleting a user. Workspaces where they are the only
  * member go with them. A workspace they own that has other members and no
  * other owner blocks the deletion: those members would lose their owner.
- * Receipts they uploaded to other workspaces stay (`user_id` is set to null).
+ * Receipts they uploaded to other workspaces stay (`user_id` is set to null), without their originals.
  * With `audit`, the `user.delete` row commits with the workspace deletions.
  */
 type MemberRow = { organizationId: string; userId: string; role: string };
@@ -367,7 +368,8 @@ export const prepareUserDeletion = (userId: string, audit?: AuditActor) =>
       });
       return solo;
     });
-    const batched = yield* deleteReceiptsInBatches(checked);
+    const batched =
+      (yield* deleteReceiptsInBatches(checked)) + (yield* deleteOriginalsOfUser(userId));
     return yield* finishUserDeletion(userId, checked, batched, audit);
   });
 
@@ -379,7 +381,11 @@ const finishUserDeletion = (
 ) =>
   transact(async (tx) => {
     const solo = await soloWorkspacesToDelete(tx, userId, decided);
-    const files = batched + (solo.length > 0 ? await queueFileDeletes(tx, solo) : 0);
+    const files =
+      batched +
+      (solo.length > 0 ? await queueFileDeletes(tx, solo) : 0) +
+      // Again, for one that arrived since the batches: once the user is gone, nothing links it to them.
+      (await deleteOriginalBatchOfUser(tx, userId));
     if (solo.length > 0) await tx.delete(organization).where(inArray(organization.id, solo));
     const [target] = await tx
       .select({ email: user.email })

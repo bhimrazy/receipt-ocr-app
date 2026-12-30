@@ -1,13 +1,14 @@
 # Settings cache
 
-Two settings can be changed at runtime from **Admin → Settings**, without a deploy:
+Three settings can be changed at runtime from **Admin → Settings**, without a deploy:
 
-| Key     | Holds                                                                                                                | Code default                                                                                                             |
-| ------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `plans` | Per plan: workspaces a user may own, receipts per UTC day, per minute, images per upload batch (`batchMax`, 1 to 20) | `DEFAULT_PLANS` in [`plans.ts`](../../../packages/core/src/plans.ts): Free 1 / 20 / 10 / 10, Pro 5 / 1,000 / 30 / 10     |
-| `ocr`   | The model chain: up to 5 steps, each with a model, on/off and a timeout                                              | Claude Haiku 5.5, Gemini 3.5 Flash-Lite, Qwen 3.8 27B on Groq (or only `fixture` when `OCR_PROVIDER=fixture`), 30 s each |
+| Key         | Holds                                                                                                                                        | Code default                                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `plans`     | Per plan: workspaces a user may own, receipts per UTC day, per minute, images per upload batch (`batchMax`, 1 to 20)                         | `DEFAULT_PLANS` in [`plans.ts`](../../../packages/core/src/plans.ts): Free 1 / 20 / 10 / 10, Pro 5 / 1,000 / 30 / 10     |
+| `ocr`       | The model chain: up to 5 steps, each with a model, on/off and a timeout                                                                      | Claude Haiku 5.5, Gemini 3.5 Flash-Lite, Qwen 3.8 27B on Groq (or only `fixture` when `OCR_PROVIDER=fixture`), 30 s each |
+| `originals` | Whose [original photos](upload-and-extraction.md#original-photos) are kept: `off`, `admins` (workspaces an administrator owns) or `everyone` | `off`                                                                                                                    |
 
-Both are JSON rows in `app_settings`, read and written by the `Settings` service in
+They are JSON rows in `app_settings`, read and written by the `Settings` service in
 [`settings.ts`](../../../packages/core/src/settings.ts).
 
 ## Reading
@@ -30,6 +31,7 @@ flowchart TD
   `ManagedRuntime`). On Vercel each warm function instance has its own.
 - A failed load is cached like a successful one, so during a database outage the last values this process read (the
   defaults, if it has read none) are served for up to 30 s before the next attempt.
+- `originals` is the exception: whenever its row can't be read, for either reason, no originals are kept.
 - Defaults are never "unlimited". An unknown plan id gets the default plan's limits (`policyFor`).
 - The web app's `getPlanTable()` ([`lib/plan-limits.ts`](../../../apps/web/lib/plan-limits.ts)) wraps the read in a
   3 s timeout and also falls back to the defaults.
@@ -43,10 +45,11 @@ once per key and process every 30 s (a save reloads sooner), and Sentry gets one
 **Admin, Settings** also says so above the form, which can then be saved unchanged to replace the row. What is used,
 first that applies:
 
-| Key     | In use                                                                                     | Why                                                                                                                                 |
-| ------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `plans` | The last limits this process read, else the defaults                                       | The last read ones are the admin's. The defaults are finite; saved and default numbers aren't mixed, as limits depend on each other |
-| `ocr`   | The last chain this process read, else the saved steps that still parse, else the defaults | A step stands alone, so the readable ones are still the admin's choice. A default model the row turns off stays off                 |
+| Key         | In use                                                                                     | Why                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `plans`     | The last limits this process read, else the defaults                                       | The last read ones are the admin's. The defaults are finite; saved and default numbers aren't mixed, as limits depend on each other |
+| `ocr`       | The last chain this process read, else the saved steps that still parse, else the defaults | A step stands alone, so the readable ones are still the admin's choice. A default model the row turns off stays off                 |
+| `originals` | Off                                                                                        | Photos are kept only on a readable yes                                                                                              |
 
 A process started by the release that broke the row has read nothing before, so it gets the second choice. Give every
 new field of a stored schema a default; `settings.test.ts` parses rows as saved today.
@@ -57,7 +60,7 @@ new field of a stored schema a default; `settings.test.ts` parses rows as saved 
 sequenceDiagram
   autonumber
   participant A as Admin
-  participant SA as saveOcrAction / savePlansAction
+  participant SA as saveOcrAction / savePlansAction / saveOriginalsAction
   participant S as Settings.save
   participant DB as Postgres
 
@@ -76,6 +79,7 @@ sequenceDiagram
 Validation rules:
 
 - Plans: counts are whole numbers from 1 to a cap; the per-minute limit can't exceed the daily one.
+- Original photos: one of the three audiences.
 - OCR chain: 1 to 5 steps, each model on the allowlist (`OCR_MODELS`) and listed once, timeouts 5 to 50 s, at least
   one step enabled, and no enabled step whose provider has no API key on the server.
 

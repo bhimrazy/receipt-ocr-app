@@ -1,4 +1,5 @@
-import { inArray, receipts } from "@receipt-ocr/db";
+import { inArray, receiptOriginals, receipts, type DbClient } from "@receipt-ocr/db";
+import { ORIGINALS_PREFIX } from "@receipt-ocr/storage";
 import { Effect } from "effect";
 import { z } from "zod";
 import { MAX_BULK_DELETE } from "../../bulk-limits";
@@ -16,15 +17,17 @@ import {
 import { enqueueJob } from "../queue";
 import { storageDeleteJob } from "../storage-delete-job";
 
-/** Finds stored receipt files no receipt row points at; deletes them only when enabled. */
+/** Finds stored receipt files and originals no row points at; deletes them only when enabled. */
 export const STORAGE_ORPHAN_SWEEP = "storage.orphan_sweep";
 const STORAGE_ORPHAN_SWEEP_MAX_ATTEMPTS = 5;
 
 /** Every receipt file lives under here (`receiptObjectKey`). */
 const RECEIPTS_PREFIX = "users/";
+/** Each is swept on its own, every day. */
+export const SWEPT_PREFIXES = [RECEIPTS_PREFIX, ORIGINALS_PREFIX] as const;
 /** An upload stores the file before its row commits; a day is far past any upload still in flight. */
 const ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
-/** Parts per day: with the default part size the sweep covers 200,000 files a day, then starts over. */
+/** Parts per day and prefix: with the default part size the sweep covers 200,000 files a day, then starts over. */
 const MAX_PARTS = 20;
 /** At most this many orphaned keys go on the run's event, for review. */
 const SAMPLE_KEYS = 20;
@@ -32,17 +35,23 @@ const SAMPLE_KEYS = 20;
 /** `<id>.<ext>` (before uploads carried a nonce) or `<id>-<nonce>.<ext>`. */
 const RECEIPT_KEY = /^users\/[^/]+\/receipts\/([0-9a-f-]{36})(?:-[0-9a-f]{8})?\.[a-z]+$/;
 
-/** The receipt id a key was made for, or undefined for a key `receiptObjectKey` didn't make. */
+const ORIGINAL_KEY = /^originals\/([0-9a-f-]{36})-[0-9a-f]{8}\.jpg$/;
+
+/** The receipt id a key was made for, or undefined for a key our key functions didn't make. */
 export const receiptIdOfKey = (key: string) => {
-  const id = RECEIPT_KEY.exec(key)?.[1];
+  const id = (RECEIPT_KEY.exec(key) ?? ORIGINAL_KEY.exec(key))?.[1];
   return id && isUuid(id) ? id : undefined;
 };
 
 const storageOrphanSweepPayload = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   part: z.number().int().min(0).max(MAX_PARTS),
-  /** Narrows the sweep below `users/` (one user's files). */
-  prefix: z.string().startsWith(RECEIPTS_PREFIX).max(512).optional(),
+  /** One of `SWEPT_PREFIXES`, or narrower (one user's files). Jobs queued before originals have none. */
+  prefix: z
+    .string()
+    .max(512)
+    .refine((prefix) => SWEPT_PREFIXES.some((swept) => prefix.startsWith(swept)))
+    .optional(),
   startAfter: z.string().min(1).max(1024).optional(),
 });
 type StorageOrphanSweepPayload = z.infer<typeof storageOrphanSweepPayload>;
@@ -64,16 +73,28 @@ type SweepResult = {
   /** Modified after `olderThan`: possibly an upload in flight, never touched. */
   recent: number;
   referenced: number;
-  /** Keys under the prefix that `receiptObjectKey` didn't make: reported, never deleted. */
+  /** Keys under the prefix that our key functions didn't make: reported, never deleted. */
   unrecognised: number;
   orphaned: string[];
   /** Where the next part starts; absent once the listing is done. */
   next?: string;
 };
 
+/** The keys the rows of these receipts point at, in the table that owns files under `prefix`. */
+const pointedAtKeys = (db: DbClient, prefix: string, receiptIds: string[]) =>
+  prefix.startsWith(ORIGINALS_PREFIX)
+    ? db
+        .select({ key: receiptOriginals.objectKey })
+        .from(receiptOriginals)
+        .where(inArray(receiptOriginals.receiptId, receiptIds))
+    : db
+        .select({ key: receipts.imageObjectKey })
+        .from(receipts)
+        .where(inArray(receipts.id, receiptIds));
+
 /**
  * Lists up to `pages` pages of `prefix` after `startAfter` and returns the files older than
- * `olderThan` that no receipt row points at. A key carries its receipt's id, so a primary-key lookup
+ * `olderThan` that no row points at. A key carries its receipt's id, so a primary-key lookup
  * finds the one row that could; it must name this very key, since a request that lost an
  * upload-id race leaves a file under the winner's id that no row points at. Cross-workspace on purpose: this is
  * platform maintenance, not a tenant read.
@@ -112,13 +133,8 @@ export const sweepOrphans = (input: {
       }
       if (candidates.size > 0) {
         const ids = [...new Set(candidates.values())];
-        const rows = yield* use((db) =>
-          db
-            .select({ id: receipts.id, key: receipts.imageObjectKey })
-            .from(receipts)
-            .where(inArray(receipts.id, ids)),
-        );
-        const pointedAt = new Set(rows.map((r) => r.key));
+        const rows = yield* use(async (db) => pointedAtKeys(db, input.prefix, ids));
+        const pointedAt = new Set<string | null>(rows.map((r) => r.key));
         for (const [key] of candidates) {
           if (pointedAt.has(key)) result.referenced += 1;
           else result.orphaned.push(key);

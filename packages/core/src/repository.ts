@@ -18,6 +18,7 @@ import {
   or,
   organization,
   receiptItems,
+  receiptOriginals,
   receipts,
   sql,
   OCR_CALL_STATUSES,
@@ -34,7 +35,7 @@ import { Conflict, DbError, InvalidInput } from "./errors";
 import { liveReceiptJob, STALE_AFTER_MS } from "./jobs/live";
 import { enqueueJob } from "./jobs/queue";
 import { PRIORITY_INTERACTIVE, receiptExtractJob } from "./jobs/receipt-extract-job";
-import { storageDeleteJob } from "./jobs/storage-delete-job";
+import { deleteLockedReceipts, enqueueFileDeletes } from "./originals";
 import { MAX_BULK_DELETE } from "./bulk-limits";
 import type { QuotaVerdict } from "./quota";
 import { Db } from "./services";
@@ -668,7 +669,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
     ) => Effect.Effect<boolean, DbError>;
     /**
      * Deletes the receipts the caller may delete (items and group memberships cascade) and
-     * enqueues one job for their stored files, in one transaction. Others' uploads are
+     * enqueues the deletion of their stored files, in one transaction. Others' uploads are
      * skipped for a plain member; other workspaces' ids count as not found. Refuses, deleting
      * nothing, over MAX_BULK_DELETE or when a filter's match count isn't `expected`.
      */
@@ -676,7 +677,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       scope: ReceiptScope,
       target: DeleteTarget,
     ) => Effect.Effect<BulkDeleteResult, DbError>;
-    /** Object keys of every receipt in a workspace or uploaded by a user, before a cascade delete. */
+    /** Object keys, originals included, of every receipt in a workspace or uploaded by a user. */
     readonly objectKeys: (
       owner: { organizationId: string } | { userId: string },
     ) => Effect.Effect<string[], DbError>;
@@ -1250,32 +1251,33 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
               return { kind: "changed", matched };
             }
             if (deletable > MAX_BULK_DELETE) return { kind: "too-many", deletable };
-            const rows =
+            const locked =
               deletable === 0
                 ? []
                 : await tx
-                    .delete(receipts)
+                    .select({ id: receipts.id })
+                    .from(receipts)
                     .where(and(match, mine))
-                    .returning({ id: receipts.id, key: receipts.imageObjectKey });
+                    .orderBy(receipts.id)
+                    .for("update");
+            const { ids: deleted, keys } = await deleteLockedReceipts(
+              tx,
+              locked.map((row) => row.id),
+            );
             // Rows can change between the count and the delete (read committed). A filter
             // delete must remove exactly what was confirmed; and never more than one job's keys.
             if (
-              rows.length > MAX_BULK_DELETE ||
-              ("expected" in target && rows.length !== deletable)
+              deleted.length > MAX_BULK_DELETE ||
+              ("expected" in target && deleted.length !== deletable)
             ) {
               throw new ListChanged(matched);
             }
-            const keys = rows.flatMap((row) => (row.key ? [row.key] : []));
-            const job =
-              keys.length > 0
-                ? await enqueueJob(tx, storageDeleteJob(keys, scope.organizationId))
-                : null;
             return {
               kind: "deleted",
-              deleted: rows.map((row) => row.id),
-              skipped: Math.max(0, matched - rows.length),
+              deleted,
+              skipped: Math.max(0, matched - deleted.length),
               notFound: ids ? Math.max(0, ids.length - matched) : 0,
-              jobId: job && "id" in job ? job.id : null,
+              jobId: await enqueueFileDeletes(tx, keys, scope.organizationId),
             };
           });
           try {
@@ -1289,14 +1291,15 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
       objectKeys: (owner) =>
         use(async (db) => {
           const rows = await db
-            .select({ key: receipts.imageObjectKey })
+            .select({ key: receipts.imageObjectKey, original: receiptOriginals.objectKey })
             .from(receipts)
+            .leftJoin(receiptOriginals, eq(receiptOriginals.receiptId, receipts.id))
             .where(
               "organizationId" in owner
                 ? eq(receipts.organizationId, owner.organizationId)
                 : eq(receipts.userId, owner.userId),
             );
-          return rows.flatMap((row) => (row.key ? [row.key] : []));
+          return rows.flatMap((row) => [row.key, row.original].filter((key) => key !== null));
         }),
 
       usage: (subject, window) => use((db) => countUsage(db, subject, window)),

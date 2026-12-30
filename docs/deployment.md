@@ -56,6 +56,9 @@ On Supabase, also (staging first, then production):
 Create a private bucket (for example `receipt-ocr`) and an API token with read and write access to it. Receipt
 images are served through short-lived signed URLs, so the bucket stays private.
 
+Add an object lifecycle rule for the prefix `originals/` that deletes objects after 91 days
+([why](#original-photos-migration-0016)). Give it that prefix and no other: receipts live in the same bucket.
+
 ### 3. OAuth apps (optional)
 
 Each provider turns on only when both its ID and secret are set. Use these callback URLs:
@@ -445,6 +448,22 @@ codes sent in the last 10 minutes.
 ## Release notes
 
 Steps specific to one release, newest first.
+
+### Original photos (migration 0016)
+
+- **`0016_receipt_originals`** creates `receipt_originals` with row-level security, a foreign key to `receipts` and an
+  index on `created_at`. New empty table, `lock_timeout` 3 s; adding the key briefly holds back writes to `receipts`.
+- **Run Database Migration** on `staging-db`, then `production-db`, **then** deploy: the new code reads the table on
+  every receipt deletion. The old code ignores it.
+- **Owner step, before turning it on:** in the bucket's **Settings → Object lifecycle rules**, add a rule for the prefix
+  `originals/` that deletes objects after 91 days. The app deletes each photo itself at 90 days; the rule is the backstop
+  for a purge that isn't running, and for a file left without a row by an upload that was cut off. Check the prefix
+  before saving: a rule without one deletes every receipt older than 91 days.
+- The feature is off until an admin turns it on under **Admin, Settings, Original photos**.
+- To look one up, or to delete them all at once in an incident:
+  [runbook](runbook.md#original-photos-look-one-up-or-delete-them-now).
+- **Rolling back past this release** after originals were kept needs two steps first, or deleting those receipts fails:
+  [runbook, Rollback](runbook.md#rollback).
 
 ### App rate limits in their own table (migration 0011)
 

@@ -12,6 +12,7 @@ import { withWideEvent } from "../../../src/telemetry/current";
 import type { WideEvent } from "../../../src/telemetry/schema";
 
 const TABLES = [
+  "originals",
   "support_messages",
   "step_up_codes",
   "jobs_succeeded",
@@ -110,9 +111,9 @@ describe("maintenance.purge", () => {
     );
     expect(Exit.isFailure(exit)).toBe(true);
     expect(wide.failed_tables).toEqual(["sessions", "step_up_events"]);
-    expect(Object.keys(wide.counts ?? {})).toEqual(TABLES.slice(0, 6));
-    // Four tables, the two failures, and nothing after them.
-    expect(calls).toBe(6);
+    expect(Object.keys(wide.counts ?? {})).toEqual(TABLES.slice(0, 7));
+    // Five tables, the two failures, and nothing after them.
+    expect(calls).toBe(7);
   });
 
   it("starts no batch once the time budget is spent, and still succeeds with what it did", async () => {
@@ -128,14 +129,15 @@ describe("maintenance.purge", () => {
     expect(Exit.isSuccess(exit)).toBe(true);
     // The budget ran out during sessions' first batch: a full batch, but no second one and no later table.
     expect(wide.counts).toEqual({
+      originals: 1,
       support_messages: 1,
       step_up_codes: 1,
       jobs_succeeded: PURGE_BATCH + 2,
       jobs_failed: 1,
       sessions: PURGE_BATCH,
     });
-    // Six batches over the first five tables, then the sweep.
-    expect(calls).toBe(6 + 1);
+    // Seven batches over the first six tables, then the sweep.
+    expect(calls).toBe(7 + 1);
   });
 
   it("runs a table's batches until one comes back short", async () => {

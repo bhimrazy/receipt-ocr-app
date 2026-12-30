@@ -519,6 +519,16 @@ export async function saveOcrAction(value: unknown) {
   });
 }
 
+export async function saveOriginalsAction(value: unknown) {
+  return run("settings.originals", async (ctx) => {
+    await core(
+      Effect.flatMap(Settings, (settings) => settings.save("originals", value, ctx.audit)),
+    );
+    revalidatePath("/admin", "layout");
+    revalidatePath("/app", "layout");
+  });
+}
+
 export type ConnectionsResult = { ok: true; rows: ConnectionRow[] } | { ok: false; error: string };
 
 const wait = (seconds: number) =>
