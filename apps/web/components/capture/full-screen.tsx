@@ -2,11 +2,15 @@
 
 import { Dialog, DialogContent, DialogTitle } from "@receipt-ocr/ui/components/dialog";
 import { cn } from "@receipt-ocr/ui/lib/utils";
-import type { ComponentProps, ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 /**
  * A modal that covers the whole screen like a native camera or editor: focus trap, Escape and
  * scroll lock come from the dialog; padding keeps controls clear of notches and home bars.
+ *
+ * It fades in over 150 ms, opacity only, so it can open over another full-screen sheet.
+ * `onShown` runs once the fade has finished (or 250 ms after mounting, if the callback never
+ * comes), and at once when the user prefers reduced motion, where there is no fade.
  */
 export function FullScreen({
   open,
@@ -15,6 +19,8 @@ export function FullScreen({
   children,
   className,
   initialFocus,
+  inert,
+  onShown,
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,17 +28,48 @@ export function FullScreen({
   children: ReactNode;
   className?: string;
   initialFocus?: ComponentProps<typeof DialogContent>["initialFocus"];
+  /** Not interactive, for a sheet that is about to be covered. */
+  inert?: boolean;
+  onShown?: () => void;
 }) {
+  const shown = useRef(onShown);
+  useEffect(() => {
+    shown.current = onShown;
+  });
+  const done = useRef(false);
+  // One call per time the sheet opens, whichever of the three triggers comes first.
+  const announce = useCallback(() => {
+    if (done.current) return;
+    done.current = true;
+    shown.current?.();
+  }, []);
+  useEffect(() => {
+    if (!open) {
+      done.current = false;
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      announce();
+      return;
+    }
+    const timer = window.setTimeout(announce, 250);
+    return () => window.clearTimeout(timer);
+  }, [open, announce]);
   return (
-    <Dialog onOpenChange={(next) => !next && onClose()} open={open}>
+    <Dialog
+      onOpenChange={(next) => !next && onClose()}
+      onOpenChangeComplete={(next) => next && announce()}
+      open={open}
+    >
       <DialogContent
         className={cn(
           "top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 p-0 ring-0 sm:max-w-none",
           "pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
-          "data-open:zoom-in-100 data-closed:zoom-out-100",
+          "duration-150 ease-out data-open:zoom-in-100 data-closed:zoom-out-100 motion-reduce:animate-none",
           className,
         )}
         initialFocus={initialFocus}
+        inert={inert}
         phoneSheet={false}
         showCloseButton={false}
       >

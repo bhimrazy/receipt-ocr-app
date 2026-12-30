@@ -1,5 +1,5 @@
 import { createStabiliser, isConvex, type Point, type Quad } from "@receipt-ocr/vision";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   arrowDelta,
   dragCorner,
@@ -51,7 +51,63 @@ describe("editFromDetection", () => {
     expect(s.filter).toBe("enhance");
   });
 
-  it("starts an unsure outline on the full image, offered through Reset to detected", () => {
+  describe("which quad a photo starts on", () => {
+    const rows = [
+      {
+        name: "apply from the model",
+        d: { quad: detected, level: "apply", detector: "model" },
+        shown: "outline",
+        unseen: "outline",
+      },
+      {
+        name: "apply from the classical detector",
+        d: { quad: detected, level: "apply", detector: "classical" },
+        shown: "outline",
+        unseen: "outline",
+      },
+      {
+        name: "suggest from the model",
+        d: { quad: detected, level: "suggest", detector: "model" },
+        shown: "outline",
+        unseen: "full",
+      },
+      {
+        name: "suggest from the classical detector alone",
+        d: { quad: detected, level: "suggest", detector: "classical" },
+        shown: "full",
+        unseen: "full",
+      },
+      { name: "none", d: { quad: null, level: "none" }, shown: "full", unseen: "full" },
+    ] as const;
+    for (const row of rows) {
+      it(`${row.name}: shown ${row.shown}, unseen ${row.unseen}`, () => {
+        const shown = editFromDetection(row.d, null, { shown: true });
+        const unseen = editFromDetection(row.d, null);
+        expect(shown.start).toBe(row.shown);
+        expect(unseen.start).toBe(row.unseen);
+        expect(isFullFrame(shown.quad)).toBe(row.shown === "full");
+        expect(isFullFrame(unseen.quad)).toBe(row.unseen === "full");
+        // The default filter follows the starting crop.
+        expect(shown.filter).toBe(row.shown === "outline" ? "enhance" : "original");
+      });
+    }
+
+    it("keeps the found outline for Auto crop when the photo starts whole", () => {
+      const s = editFromDetection(
+        { quad: detected, level: "suggest", detector: "classical" },
+        null,
+        {
+          shown: true,
+        },
+      );
+      expect(resetToDetected(fullImage(s)).quad).toEqual(detected);
+      expect(fullImage(editFromDetection({ quad: detected, level: "apply" }, null)).start).toBe(
+        "outline",
+      );
+    });
+  });
+
+  it("starts an unsure outline on the full image, offered through Auto crop", () => {
     const s = editFromDetection({ quad: detected, level: "suggest" }, null);
     expect(isFullFrame(s.quad)).toBe(true);
     expect(s.filter).toBe("original");
@@ -278,27 +334,42 @@ describe("startingDetection", () => {
     });
   });
 
-  it("suggests a sure outline when the photo disagrees or finds nothing", async () => {
+  it("uses the photo's own detection, held to suggest, when it disagrees with a sure outline", async () => {
     await expect(startingDetection({ quad: live, sure: true }, found(moved))).resolves.toEqual({
-      quad: live,
+      quad: moved,
       level: "suggest",
     });
     await expect(
       startingDetection({ quad: live, sure: true }, found(null, "none")),
-    ).resolves.toEqual({
-      quad: live,
+    ).resolves.toEqual({ quad: null, level: "none" });
+  });
+
+  it("uses the photo's own detection, held to suggest, for a dashed outline", async () => {
+    await expect(startingDetection({ quad: live, sure: false }, found(same))).resolves.toEqual({
+      quad: same,
       level: "suggest",
     });
   });
 
-  it("suggests a dashed outline without detecting again", async () => {
-    const detect = vi.fn(found(same));
-    await expect(startingDetection({ quad: live, sure: false }, detect)).resolves.toEqual({
-      quad: live,
-      level: "suggest",
-    });
-    expect(detect).not.toHaveBeenCalled();
-  });
+  it.each([
+    ["sure live, photo disagrees", true, moved, "apply", moved],
+    ["sure live, model finds nothing", true, null, "none", FULL_QUAD],
+    ["dashed live, photo disagrees", false, moved, "apply", moved],
+    ["dashed live, model finds nothing", false, null, "none", FULL_QUAD],
+  ] as const)(
+    "never starts the shown photo on a stale viewfinder outline: %s",
+    async (_, sure, quad, level, start) => {
+      const detection = await startingDetection({ quad: live, sure }, found(quad, level, "model"));
+      const edit = editFromDetection(detection, null, { shown: true });
+      expect(edit.quad).toEqual(start);
+      expect(edit.detected).toEqual(quad);
+      expect(edit.start).toBe(quad ? "outline" : "full");
+      // Uploaded without opening it: the whole photo, nothing cropped.
+      const unseen = editFromDetection(detection, null);
+      expect(unseen.quad).toEqual(FULL_QUAD);
+      expect(unseen.start).toBe("full");
+    },
+  );
 
   it("detects on the photo when the viewfinder showed nothing, and never applies it", async () => {
     await expect(startingDetection(null, found(same))).resolves.toEqual({
@@ -311,7 +382,7 @@ describe("startingDetection", () => {
     });
   });
 
-  it("suggests when a sure outline was left behind by one missed check or one odd check", async () => {
+  it("drops a sure outline left behind by one missed check or one odd check", async () => {
     const step = 1000 / 6;
     for (const next of [
       { quad: null, level: "none" as const },
@@ -323,16 +394,16 @@ describe("startingDetection", () => {
       while (!steady.sure && t < 5000) steady = s.push({ quad: live, level: "apply" }, (t += step));
       expect(steady.sure).toBe(true);
       steady = s.push(next, (t += step));
-      const shot = liveFromSteady({ ...steady, steadyMs: 1000 });
+      const shot = liveFromSteady({ ...steady, steadyMs: 1000 }, 0);
       expect(shot?.sure).toBe(true);
-      await expect(startingDetection(shot, found(next.quad))).resolves.toEqual({
-        quad: shot!.quad,
-        level: "suggest",
+      await expect(startingDetection(shot, found(next.quad, next.level))).resolves.toEqual({
+        quad: next.quad,
+        level: next.quad ? "suggest" : "none",
       });
     }
   });
   it("with the corner model, applies a sure outline only if the photo passes the gate too", async () => {
-    const shot = { quad: live, sure: true, detector: "model" as const };
+    const shot = { quad: live, sure: true };
     await expect(startingDetection(shot, found(same, "apply", "model"))).resolves.toEqual({
       quad: live,
       level: "apply",
@@ -340,28 +411,23 @@ describe("startingDetection", () => {
     });
     // Same paper, but the two detectors disagree on the saved photo.
     await expect(startingDetection(shot, found(same, "suggest", "model"))).resolves.toEqual({
-      quad: live,
+      quad: same,
       level: "suggest",
       detector: "model",
     });
   });
 
   it("keeps the #345 rule when the classical detector alone looked at the photo", async () => {
-    const shot = { quad: live, sure: true, detector: "model" as const };
+    const shot = { quad: live, sure: true };
     await expect(
       startingDetection(shot, found(same, "suggest", "classical")),
     ).resolves.toMatchObject({ level: "apply" });
   });
 
-  it("labels a sure photo with the detector that settled its veto, a dashed one with the live outline's", async () => {
-    const shot = { quad: live, sure: true, detector: "model" as const };
+  it("labels a sure photo with the detector that looked at the photo", async () => {
     await expect(
-      startingDetection(shot, found(same, "suggest", "classical")),
+      startingDetection({ quad: live, sure: true }, found(same, "suggest", "classical")),
     ).resolves.toMatchObject({ detector: "classical" });
-    const dashed = { quad: live, sure: false, detector: "model" as const };
-    await expect(startingDetection(dashed, found(same))).resolves.toMatchObject({
-      detector: "model",
-    });
   });
 
   it("carries the photo's detector through when it decides", async () => {
@@ -382,12 +448,18 @@ describe("liveFromSteady", () => {
   ];
 
   it("has no outline when none shows", () => {
-    expect(liveFromSteady({ quad: null, sure: false, steadyMs: 0 })).toBeNull();
+    expect(liveFromSteady({ quad: null, sure: false, steadyMs: 0 }, 0)).toBeNull();
   });
 
   it("calls a sure outline sure only after it has held still for 300 ms", () => {
-    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 299 })?.sure).toBe(false);
-    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 300 })?.sure).toBe(true);
-    expect(liveFromSteady({ quad: q, sure: false, steadyMs: 5000 })?.sure).toBe(false);
+    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 299 }, 0)?.sure).toBe(false);
+    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 300 }, 0)?.sure).toBe(true);
+    expect(liveFromSteady({ quad: q, sure: false, steadyMs: 5000 }, 0)?.sure).toBe(false);
+  });
+
+  it("ignores an outline last found more than half a second before the tap", () => {
+    const steady = { quad: q, sure: true, steadyMs: 1000 };
+    expect(liveFromSteady(steady, 500)?.sure).toBe(true);
+    expect(liveFromSteady(steady, 501)).toBeNull();
   });
 });

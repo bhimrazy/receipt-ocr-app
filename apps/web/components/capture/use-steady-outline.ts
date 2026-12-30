@@ -8,7 +8,7 @@ import {
   type Quad,
 } from "@receipt-ocr/vision";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { liveFromSteady, type LiveOutline } from "@/lib/capture/edit-state";
+import { createLiveOutline } from "@/lib/capture/live-outline";
 import {
   containBox,
   createAnnouncer,
@@ -55,8 +55,7 @@ export function useSteadyOutline(
   pausedRef: RefObject<boolean>,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
-  /** The latest steady outline, for the shutter. */
-  const liveRef = useRef<LiveOutline | null>(null);
+  const [live] = useState(createLiveOutline);
   const [mounted, setMounted] = useState<Shown | null>(null);
   const [fade, setFade] = useState<Fade>({ visible: false, fadeMs: FADE_MS });
   const [stage, setStage] = useState<{ w: number; h: number } | null>(null);
@@ -146,6 +145,7 @@ export function useSteadyOutline(
     const tick = async () => {
       const el = videoRef.current;
       if (stopped || !el || pausedRef.current || document.visibilityState !== "visible") return;
+      const answer = live.startCheck();
       const detection = await detector.detect(el);
       if (stopped || detection === undefined) return;
       const now = performance.now();
@@ -160,7 +160,7 @@ export function useSteadyOutline(
         setVideo(size);
       }
       const steady = stabiliser.push(detection, now);
-      liveRef.current = liveFromSteady(steady, detection ?? undefined);
+      answer(steady, detection?.quad);
 
       // Outline: appear, follow, fade on loss, fade across a big move.
       if (steady.quad) {
@@ -250,15 +250,15 @@ export function useSteadyOutline(
       window.clearTimeout(lossTimer);
       if (frame) cancelAnimationFrame(frame);
       release();
-      liveRef.current = null;
+      live.clear();
       setMounted(null);
       setHint(null);
       setAnnouncement(null);
     };
-  }, [active, videoRef, pausedRef]);
+  }, [active, videoRef, pausedRef, live]);
 
   const box = stage && video ? containBox(stage.w, stage.h, video.w, video.h) : null;
   const view: OutlineView | null =
     mounted && box ? { box, ...mounted, visible: fade.visible, fadeMs: fade.fadeMs } : null;
-  return { svgRef, liveRef, view, hint, announcement };
+  return { svgRef, readLive: live.read, view, hint, announcement };
 }
