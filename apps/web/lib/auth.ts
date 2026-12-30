@@ -118,6 +118,7 @@ import { errorFields, logger } from "./log";
 import { mailer } from "./mailer";
 import { hashPassword, verifyPassword } from "./password";
 import { upgradePasswordHash } from "./password-upgrade";
+import { refuseThrowawayEmail } from "./throwaway-email";
 import { queueWelcomeEmail, welcomeAtCreation } from "./welcome";
 import { runtime } from "./runtime";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
@@ -605,6 +606,9 @@ export const auth = betterAuth({
         if (requireEmailVerification) await refuseUnconfirmedMove(db, ctx);
         return ownReturnPage(ctx);
       }
+      if (ctx.path === "/sign-up/email") {
+        await refuseThrowawayEmail(signInEmail(ctx.body), "sign-up");
+      }
       if (ctx.path === "/sign-up/email" || ctx.path === "/send-verification-email") {
         return ownReturnPage(ctx);
       }
@@ -680,6 +684,8 @@ export const auth = betterAuth({
             message: "Confirm your current email address first, then change it.",
           });
         }
+        const { newEmail } = (ctx.body ?? {}) as { newEmail?: unknown };
+        await refuseThrowawayEmail(newEmail, "email-change");
         await limitSignedInEmail("change-email", current.user.email);
         return;
       }

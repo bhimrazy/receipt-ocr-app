@@ -55,7 +55,7 @@ The owner's standing decisions, and what has to happen later because of them. Op
 
 ### On a date
 
-None right now.
+- **By 2027-03-31:** refresh the throwaway-domain list ([steps](architecture/flows/auth.md#throwaway-addresses)).
 
 ### When something ships
 
