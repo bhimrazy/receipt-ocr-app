@@ -237,7 +237,7 @@ sequenceDiagram
   S->>P: $identify: V belongs to user A
   S->>P: signed_up by A, $device_id D
   S-->>B: visits_linked cookie
-  Note over B: on the next page: posthog.reset(), visitor id W, still device D
+  Note over B: once answered: posthog.reset(), visitor id W, still device D
   B->>P: later visits (W, D), not joined to A
 ```
 
@@ -246,14 +246,15 @@ sequenceDiagram
 - **Two ids.** `$device_id` stays the same for the browser, so sign-ups can be grouped by it. The visitor id is one
   person's visits: an `$identify` event with `$anon_distinct_id` joins them to the user. The joined page views carry the
   first page, referrer and campaign; the person has no `$initial_*` properties, so break sign-ups down by the first page view.
-- **Several accounts in one browser never merge.** The server sets `visits_linked` with the sign-up, and the page then
-  calls `posthog.reset()`, which makes a new visitor id and keeps the device id. While the mark is still there, another
+- **Several accounts in one browser never merge.** The server sets `visits_linked` with the sign-up. The sign-up form
+  calls `posthog.reset()` as soon as it is answered, because the page can stay open for whoever is next; after Google or
+  GitHub the next public page does, before its first page view. That makes a new visitor id and keeps the device id. While the mark is still there, another
   sign-up sends `$device_id` only. PostHog also refuses to merge a visitor id that belongs to an identified user.
 - **Sign-up only.** Nothing runs in `/app`, and signing in links nothing. An account an admin creates gets no visits. Both ids must be UUIDs; anything else counts
   as no cookie, and a failure never reaches the sign-up. Like the device cookie, the mark is set for every email sign-up
   that is answered, so the answer is the same for an address that already has an account.
 - **Reading the numbers.** The first account made in a browser gets the visits, even one made with a mistyped address that
-  is never confirmed; the next one has `$device_id` only. A sign-up attempt for an address that already has an account links
+  is never confirmed; the next one gets only the visits after that. A sign-up attempt for an address that already has an account links
   nothing but still starts a new visitor id.
 
 ### Visitor analytics in the browser

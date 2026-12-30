@@ -2,7 +2,7 @@
  * `signed_up` carries how many accounts the browser has and how many sign-ups its network made today, through the HTTP handler
  * against real Postgres. Skipped unless INTEGRATION=1.
  */
-import { createDb, eq, sql, user } from "@receipt-ocr/db";
+import { createDb, eq, session, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProductEvent } from "@/lib/telemetry/analytics";
@@ -191,13 +191,20 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
   it("gives an account an admin creates none of the admin's visits", async () => {
     const jar: Jar = {};
     const admin = await signUp("visit-admin", jar, newNetwork()());
-    await db.update(user).set({ role: "admin" }).where(eq(user.id, admin.id));
-    const session = Object.entries(jar).filter(([name]) => name.includes("session_token"));
+    await db
+      .update(user)
+      .set({ role: "admin", twoFactorEnabled: true })
+      .where(eq(user.id, admin.id));
+    await db
+      .update(session)
+      .set({ stepUpAt: new Date(), stepUpMethod: "totp" })
+      .where(eq(session.userId, admin.id));
+    const signedIn = Object.entries(jar).filter(([name]) => name.includes("session_token"));
     const made = await auth.api.createUser({
       body: { email: `${tag}-visit-made@example.com`, password, name: "Made" },
       headers: new Headers({
         cookie: cookieHeader({
-          ...Object.fromEntries(session),
+          ...Object.fromEntries(signedIn),
           ...visits(crypto.randomUUID(), crypto.randomUUID()),
         }),
       }),

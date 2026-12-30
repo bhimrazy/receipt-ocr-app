@@ -59,6 +59,8 @@ export function startVisitorAnalytics(
       return filterVisitorEvent(event, location);
     },
   });
+  // Back to a page kept from before a Google or GitHub sign-up: the library is still in its memory.
+  window.addEventListener("pageshow", separateNextVisits);
 }
 
 /**

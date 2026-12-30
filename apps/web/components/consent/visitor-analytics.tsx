@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { whenIdle } from "@/lib/capture/idle";
 import { allowedTools, consentDaysLeft } from "@/lib/consent/state";
@@ -9,6 +8,12 @@ import { deleteVisitorId } from "@/lib/consent/visitor-id";
 
 /** Set once the library is on the page, where it stays across client navigations. */
 let library: typeof import("@/lib/consent/visitor-analytics") | null = null;
+
+/**
+ * For the sign-up form, as soon as it is answered: the page can stay open for whoever is next. Too
+ * late on the next navigation, whose page view is sent before React runs effects.
+ */
+export const separateNextVisits = () => library?.separateNextVisits();
 
 /** Loads PostHog once a public page has finished loading and the browser is idle. */
 export function VisitorAnalytics({
@@ -31,10 +36,6 @@ export function VisitorAnalytics({
     // Also clears an ID that a decline elsewhere or a new privacy signal overrules.
     if (!keepId) deleteVisitorId(projectKey);
   }, [keepId, projectKey]);
-
-  // The library stays loaded from the sign-up page into the app and back out after signing out.
-  const pathname = usePathname();
-  useEffect(() => library?.separateNextVisits(), [pathname]);
 
   useEffect(() => {
     if (!on) return;
