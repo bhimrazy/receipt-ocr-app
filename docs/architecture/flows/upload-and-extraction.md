@@ -264,6 +264,45 @@ flowchart TD
   look2 -- other --> rm["409, remove own object"]
 ```
 
+### Original photos
+
+Only the cropped, edited photo is uploaded as the receipt. While the admin setting **Original photos** applies (off by
+default; see [Settings cache](settings-cache.md)), the full photo is sent too, to look up a bad crop and to benchmark
+crop detection. The app never shows it and nothing in the upload flow mentions it. `/receipt-to-csv` and signed-out
+pages have no part in it.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Upload panel
+  participant O as send-originals.ts
+  participant R as POST /api/receipts/{id}/original
+  participant K as keepOriginal (core)
+  participant S as Object storage
+
+  P->>P: receipt uploaded, photo was cropped, turned or filtered
+  P->>O: hold the picked photo (compressed, never decoded)
+  P->>O: flush, once no receipt is waiting to upload
+  loop one photo at a time, when the browser is idle
+    O->>O: decode, re-encode as JPEG at Sharpest, release the bitmap and canvas
+    O->>R: photo, crop corners, rotation, filter (low priority)
+    R->>K: setting applies, own upload, none kept yet?
+    K->>S: put originals/{receiptId}-{nonce}.jpg
+    K->>K: insert receipt_originals, or remove the file if one is there
+    R-->>O: 201 kept, 204 already there, 403 off
+  end
+```
+
+- **Best effort.** Nothing waits for it and no error is shown. No answer or a `5xx` gets one retry after 5 s; anything
+  else is dropped. Nothing is sent when the browser asks to save data, for an unedited photo (its upload already shows
+  it all), for a PDF, or for a photo the browser couldn't decode. A closed tab loses what wasn't sent.
+- **Corners** are 0..1 across the photo as stored: EXIF orientation applied, before the turn, clockwise from its own top
+  left. The pixel size is read on the server from the JPEG's header. Together they are a labelled crop for the bench.
+- **The server decides.** The page only says whether to try. The route checks Origin, session, workspace, read-only
+  mode, the setting, that the caller uploaded this receipt, a limit of 60 a minute, the size (2 MB) and the sniffed type
+  (JPEG only). An original doesn't count towards the workspace's storage.
+- **Deletion.** It goes with its receipt, or after 90 days ([data model](../data-model.md#what-happens-on-delete)).
+
 ## 4. Inside extraction: the fallback chain
 
 [`runChain`](../../../packages/core/src/ocr.ts) tries the admin's model chain in order. The chain is the saved one,

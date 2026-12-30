@@ -144,6 +144,7 @@ erDiagram
   user |o--o{ receipts : "uploaded (user_id)"
   user |o--o{ receipts : "reviewed (reviewed_by)"
   receipts ||--o{ receipt_items : "has"
+  receipts ||--o| receipt_originals : "full photo, no cascade"
   receipts ||..o{ ocr_rounds : "receipt_id, no FK"
   ocr_rounds ||..o{ ocr_calls : "same receipt_id and round"
   organization |o--o{ ocr_rounds : "organization_id"
@@ -181,6 +182,17 @@ erDiagram
     text name
     int quantity "CHECK >= 1"
     numeric total_price
+  }
+  receipt_originals {
+    uuid receipt_id PK, FK "no cascade"
+    text object_key
+    int bytes "with width and height, CHECK >= 1"
+    int width
+    int height
+    jsonb corners "the crop, 0..1 on this photo"
+    smallint rotation "CHECK 0, 90, 180 or 270"
+    text filter
+    timestamptz created_at
   }
   ocr_rounds {
     uuid id PK
@@ -240,6 +252,12 @@ never logged (a sole trader's PAN is personal data). `discount` (BT-107) and `se
 document-level amounts the totals check uses: `subtotal − discount + service_charge + tax + tip = total`.
 `receipt_items.position` is the printed order; items are read `ORDER BY position, ctid`. Extraction v3 fills these;
 before it, they stay null.
+
+**`receipt_originals`** has a row for each [original photo](flows/upload-and-extraction.md#original-photos) kept, at most
+one per receipt. Its foreign key to `receipts` has no cascade on purpose: a cascade would drop the row and leave the
+file behind, so a delete that forgets the original fails instead. Every delete path removes the row and queues the file
+in the same transaction (`deleteLockedReceipts`, `takeOriginals` in
+[`originals.ts`](../../packages/core/src/originals.ts)).
 
 **Needs review** is `status = 'completed' AND review_reasons <> '{}' AND reviewed_at IS NULL` (History filter and
 the Home count, and every warning badge). `review_reasons` holds the codes of the deterministic checks that failed,
@@ -535,6 +553,9 @@ erDiagram
 | A workspace          | `member`, `invitation`, `receipts` (and through them `receipt_items`), `receipt_groups`, `billing_checkouts`                                                | `ocr_rounds.organization_id`, `ocr_calls.organization_id`, `billing_subscriptions.organization_id`, `support_messages.organization_id`                                                                                                                       |
 | A receipt            | `receipt_items`, its `receipt_group_members` rows                                                                                                           | `support_messages.receipt_id`; the ledger has no foreign key to `receipts` and keeps its rows                                                                                                                                                                |
 
+`receipt_originals` never cascades: core deletes those rows with the receipts, and their files with the receipts' files.
+Deleting an account also deletes the originals of receipts the user added to shared workspaces, where the receipts stay.
+
 Two rules sit on top of the cascades, in [packages/core](core.md):
 
 - Before a user is deleted, `prepareUserDeletion` deletes workspaces where they are the only member, and refuses if
@@ -576,6 +597,7 @@ Two rules sit on top of the cascades, in [packages/core](core.md):
 | `receipts`              | `receipts_discount_check`, `receipts_service_charge_check`: `>= 0`                                                                                                                            | One sign convention: both are amounts, and the totals check subtracts or adds them                                                                                  |
 | `receipt_items`         | `receipt_items_quantity_check`: `>= 1`                                                                                                                                                        | Core rounds a weight or a 0 up to 1, and reads one over 1,000,000 as 1                                                                                              |
 | `receipt_items`         | `receipt_items_position_check`: `>= 0`                                                                                                                                                        | Printed order from 0                                                                                                                                                |
+| `receipt_originals`     | Primary key and foreign key on `receipt_id`, no cascade; `receipt_originals_size_check`, `receipt_originals_rotation_check`                                                                   | One original per receipt, and none outlives it (migration `0016_receipt_originals`)                                                                                 |
 | `receipt_groups`        | `receipt_groups_org_name_idx` on `(organization_id, lower(name))`                                                                                                                             | Group names are unique per workspace, ignoring case                                                                                                                 |
 | `receipt_group_members` | Primary key on `(group_id, receipt_id)`                                                                                                                                                       | A receipt is in a group once                                                                                                                                        |
 | `app_settings`          | Primary key on `key`                                                                                                                                                                          | One row per setting, upserted on save                                                                                                                               |
@@ -593,6 +615,7 @@ Two rules sit on top of the cascades, in [packages/core](core.md):
 | `receipts_created_at_idx`                                                                                                                                                                                                                                | Admin upload charts and counts across workspaces                                                                                                            |
 | `receipts_reviewed_by_idx` (`reviewed_by` where not null)                                                                                                                                                                                                | The set-null on account delete; partial, since most receipts are never reviewed                                                                             |
 | `receipt_items_receipt_id_idx`                                                                                                                                                                                                                           | Loading items, cascade delete                                                                                                                               |
+| `receipt_originals_created_at_idx`                                                                                                                                                                                                                       | The daily purge of originals older than 90 days                                                                                                             |
 | `ocr_rounds_user_created_at_idx`                                                                                                                                                                                                                         | Per-user quota windows                                                                                                                                      |
 | `ocr_rounds_org_created_at_idx` (`organization_id, created_at`)                                                                                                                                                                                          | A Pro workspace's day and month counts; also the set-null when a workspace is deleted (replaces `ocr_rounds_organization_id_idx`, migration `0001_billing`) |
 | `ocr_rounds_created_at_idx`                                                                                                                                                                                                                              | Global daily cap                                                                                                                                            |

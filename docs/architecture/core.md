@@ -56,7 +56,7 @@ flowchart TD
 | `Storage` ([`services.ts`](../../packages/core/src/services.ts))               | `put`, `get`, `remove`, `signedUrl` over [packages/storage](storage.md). Reads `S3_*` per call                                   |
 | `ReceiptRepo` ([`repository.ts`](../../packages/core/src/repository.ts))       | Every receipt query and write, all scoped to a workspace                                                                         |
 | `Ocr` ([`ocr.ts`](../../packages/core/src/ocr.ts))                             | `extract(file)` runs the chain; `ready` fails with `NotConfigured` when no model can run                                         |
-| `Settings` ([`settings.ts`](../../packages/core/src/settings.ts))              | Plan limits and the OCR chain from `app_settings`, cached 30 s; `save` with audit                                                |
+| `Settings` ([`settings.ts`](../../packages/core/src/settings.ts))              | Plan limits, the OCR chain and whose originals are kept, from `app_settings`, cached 30 s; `save` with audit                     |
 | `Billing` ([`billing/service.ts`](../../packages/core/src/billing/service.ts)) | `receiveWebhook` (verify, parse, store, enqueue) and `portalLinks`. Off (`NotConfigured`) unless every `PADDLE_*` setting is set |
 
 `AppLayer` in [`index.ts`](../../packages/core/src/index.ts) wires them: `Settings` and `Db` are provided once and
@@ -229,7 +229,7 @@ workspace (`FOR UPDATE`) so the "at least one owner" check can't race another ad
 **Files after rows.** Deletes remove database rows first and stored objects afterwards. Every delete path enqueues
 `storage.delete` jobs with the object keys in the transaction that deletes the rows, so the files go if and only if
 the rows did; the job retries until the bucket answers. A user's delete (one receipt or many, `ReceiptRepo.removeMany`)
-queues one job. A workspace delete (`deleteWorkspace`: the owner through Better Auth or an admin) and account deletion
+queues one job (a second when [original photos](flows/upload-and-extraction.md#original-photos) take it past 1,000 files). A workspace delete (`deleteWorkspace`: the owner through Better Auth or an admin) and account deletion
 (`prepareUserDeletion`, for the workspaces only that user belongs to) first run their checks, then delete the
 receipts in transactions of 1,000 (`MAX_BULK_DELETE`), each queueing its files' job, so a full workspace never has to
 cascade through every receipt and item in one statement under the 10 s timeout. The checking transaction locks the

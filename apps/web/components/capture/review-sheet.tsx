@@ -1031,7 +1031,7 @@ export default function ReviewSheet({
                 ) : (
                   <p className="h-12">
                     {plan?.long ? "Long receipt: sent at the highest size the model reads. " : null}
-                    {fullSize ? null : "Tap the preview to see exactly what uploads."}
+                    {fullSize ? null : "Tap the preview to see it at full size."}
                     {edit?.filter === "bw"
                       ? chosen?.id === "compact" || chosen?.id === "smaller"
                         ? ` At ${SIZE_LABELS[chosen.id]}, B&W can lose light print.`

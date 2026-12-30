@@ -1,10 +1,9 @@
--- Hand-edited: the SET LOCAL lines and these comments. A new, empty table that only new code reads, so it is safe to
+-- Hand-edited: the SET LOCAL line and these comments. A new, empty table that only new code reads, so it is safe to
 -- run before the deploy. Adding the foreign key takes SHARE ROW EXCLUSIVE on receipts (reads go on, writes wait) for
 -- the moment it takes on an empty table; lock_timeout makes it give up rather than queue behind uploads. The key has
 -- no cascade on purpose: deleting a receipt fails while its original is still recorded, so no path can drop the row
 -- and leave the file.
-SET LOCAL lock_timeout = '10s';--> statement-breakpoint
-SET LOCAL statement_timeout = '60s';--> statement-breakpoint
+SET LOCAL lock_timeout = '3s';--> statement-breakpoint
 CREATE TABLE "receipt_originals" (
 	"receipt_id" uuid PRIMARY KEY NOT NULL,
 	"object_key" text NOT NULL,

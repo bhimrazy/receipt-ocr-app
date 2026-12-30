@@ -445,6 +445,17 @@ codes sent in the last 10 minutes.
 
 Steps specific to one release, newest first.
 
+### Original photos (migration 0016)
+
+- **`0016_receipt_originals`** creates `receipt_originals` with row-level security, a foreign key to `receipts` and an
+  index on `created_at`. New empty table, `lock_timeout` 3 s; adding the key briefly holds back writes to `receipts`.
+- **Run Database Migration** on `staging-db`, then `production-db`, **then** deploy: the new code reads the table on
+  every receipt deletion. The old code ignores it.
+- The feature is off until an admin turns it on under **Admin, Settings, Original photos**.
+- **Rolling back past this release** after originals were kept: the key has no cascade, so the old code can't delete a
+  receipt that has one (nor its workspace or, through it, the account). Turn the setting off, delete the files under
+  `originals/` and empty the table first, or roll forward.
+
 ### App rate limits in their own table (migration 0011)
 
 - **`0011_app_rate_limits`** creates `app_rate_limits` (`key` primary key, `count`, `window_start`) with row-level
