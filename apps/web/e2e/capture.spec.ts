@@ -1437,7 +1437,7 @@ test("focus moves into Crop and back to its button, and Escape closes the toolti
   await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeFocused();
 
   const crop = review.getByRole("button", { name: "Crop photo 1" });
-  const tooltip = page.getByText("Adjust the corners or rotate");
+  const tooltip = page.getByText("Adjust the corners");
   await review.getByRole("button", { name: "Done" }).press("Enter");
   await expect(crop).toBeFocused();
   // Keyboard focus shows what the button does. The first Escape only closes that.
@@ -1467,7 +1467,7 @@ test.describe("with a mouse", () => {
     ]);
     await review.getByRole("button", { name: /^Photo 1/ }).focus();
     await review.getByRole("button", { name: "Crop photo 1" }).hover();
-    const tooltip = page.getByText("Adjust the corners or rotate");
+    const tooltip = page.getByText("Adjust the corners");
     await expect(tooltip).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(tooltip).toHaveCount(0);

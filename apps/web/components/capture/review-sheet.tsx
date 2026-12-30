@@ -272,7 +272,7 @@ function MessageRow({
   return (
     <div
       className={cn(
-        "flex min-h-12 items-center gap-2 rounded-lg border py-px pr-1.5 pl-3 text-left text-foreground",
+        "flex min-h-12 items-center gap-2 rounded-lg border py-px pr-1.5 pl-3 md:min-h-17 md:py-2 text-left text-foreground",
         calm ? "border-border" : "border-warning/30 bg-warning/5",
         className,
       )}
