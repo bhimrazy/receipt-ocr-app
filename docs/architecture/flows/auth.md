@@ -150,11 +150,15 @@ sequenceDiagram
 Email sign-up and email change refuse an address at a disposable-mailbox domain with `400 THROWAWAY_EMAIL`, shown next
 to the field. [`throwaway-email.ts`](../../../apps/web/lib/throwaway-email.ts) checks the domain and its parent domains,
 in any case and in either form of an internationalised name, against a list kept in the repo. Nothing is looked up over
-the network. The list (server only) is read on the first check, about 1 ms, and stays in memory.
+the network. The list (server only) is read on the first check, about 1 ms, and stays in memory. The message links to
+support, for someone refused by mistake.
 
 - **The check runs in `hooks.before`**, ahead of any account lookup, so the answer is the same whether or not the
   address has an account. A refused sign-up creates nothing, sends nothing and sets no cookie. An email change is
-  refused after the step-up and before the per-address cap, so it doesn't count as an attempt.
+  refused after the step-up and before the per-address cap, so it doesn't count toward that cap. The per-IP limits count
+  every request, refused ones too.
+- **If the list can't be read**, the address goes through, `auth.throwaway_list_failed` is logged and the next check
+  reads it again.
 - **Existing accounts are untouched**: sign-in, password reset, confirmation links and accepting an invitation don't
   check. Someone new who signs up from an invitation is checked like anyone else.
 - **It is for addresses typed into our forms.** Google and GitHub report an address they have confirmed themselves.
@@ -169,10 +173,14 @@ the network. The list (server only) is read on the first check, about 1 ms, and 
 date and SHA-256. Refresh it about every three months:
 
 1. Pick a commit on the project's `main`, a few days old, and run `bun run throwaway:refresh <commit>`. It checks that
-   the commit is on `main`, that the licence is still CC0 and that every line is a plain domain name.
-2. Run `bunx vitest run --project unit apps/web/tests/lib/throwaway-email.test.ts`. It fails if the list was edited by
-   hand, or would block a privacy relay or a major mailbox provider.
-3. Read the added domains in the diff, and open a PR.
+   the commit is on `main`, that the licence is still CC0 and that every line is a plain domain name. It stops if more
+   than 10% of the names would go; `--accept-removals` allows that.
+2. Run `bunx vitest run --project unit apps/web/tests/lib/throwaway-email.test.ts`. It fails if the names don't match
+   the recorded checksum, or if the list would block a privacy relay, a major mailbox provider or a common country
+   suffix.
+3. Read the added domains in the diff, move the date in [decisions.md](../../decisions.md#on-a-date) and open a PR.
+4. The reviewer runs the same command with the commit in the file and sees no diff. The checksum sits beside the names,
+   so on its own it only catches an accidental edit.
 
 ## Email sign-in
 
