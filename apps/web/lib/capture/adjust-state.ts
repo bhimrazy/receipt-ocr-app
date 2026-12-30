@@ -57,4 +57,5 @@ export function foundAnnouncement(edit: EditState): string {
 }
 
 export const AUTO_CROP_ANNOUNCEMENT = "Cropped to the receipt.";
+export const TOOK_GUESS_ANNOUNCEMENT = "Cropped to our best guess. Check that nothing is cut off.";
 export const FULL_IMAGE_ANNOUNCEMENT = "Using the whole photo.";

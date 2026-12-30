@@ -89,6 +89,10 @@ export default function CameraSheet({
   const [notReady, setNotReady] = useState(false);
   const notReadyTimer = useRef(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const askingRef = useRef(false);
+  useEffect(() => {
+    askingRef.current = confirmDiscard;
+  }, [confirmDiscard]);
   const finished = useRef(false);
   // The review's code is fetched while the camera is open, so it is usually ready at Done; a
   // miss shows a spinner on Done once the wait is long enough to notice.
@@ -237,8 +241,11 @@ export default function CameraSheet({
         url: URL.createObjectURL(thumb),
       };
       setShots((current) => [...current, shot]);
-      if (retaking) finish([shot]);
+      // Not behind Close's question: keeping the photo there hands it over.
+      if (retaking && !askingRef.current) finish([shot]);
     } catch {
+      // Close was asking about this photo alone, and there is nothing left to discard.
+      if (shots.length === 0) setConfirmDiscard(false);
       setNotReady(true);
       notReadyTimer.current = window.setTimeout(() => setNotReady(false), NOT_READY_MS);
     } finally {
@@ -264,8 +271,11 @@ export default function CameraSheet({
     onDone(taken.map(({ blob, live, poster }) => ({ blob, live, poster })));
   }
 
+  // The photo being saved counts too: closing would lose it.
+  const unsaved = shots.length + (capturing ? 1 : 0);
+
   function requestClose() {
-    if (shots.length > 0) setConfirmDiscard(true);
+    if (unsaved > 0) setConfirmDiscard(true);
     else {
       stop();
       onClose();
@@ -281,7 +291,7 @@ export default function CameraSheet({
 
   const standalone = isStandalone();
   const latest = shots.at(-1);
-  const fullMessage = full ? batchFullMessage(batchMax) : null;
+  const fullMessage = full && !retaking ? batchFullMessage(batchMax) : null;
   const notice = notReady ? NOT_READY : fullMessage;
 
   return (
@@ -441,7 +451,7 @@ export default function CameraSheet({
         <div className="flex justify-end">
           <Button
             aria-busy={leaving && slow ? true : undefined}
-            disabled={shots.length === 0}
+            disabled={shots.length === 0 || capturing}
             onClick={() => finish(shots)}
           >
             {leaving && slow ? (
@@ -460,16 +470,20 @@ export default function CameraSheet({
       <ConfirmDialog
         cancelLabel="Keep them"
         confirmLabel="Discard"
-        description={`The ${shots.length === 1 ? "photo you took isn't" : `${shots.length} photos you took aren't`} saved anywhere else.`}
+        description={`The ${unsaved === 1 ? "photo you took isn't" : `${unsaved} photos you took aren't`} saved anywhere else.`}
         destructive
         onConfirm={() => {
+          finished.current = true;
           setConfirmDiscard(false);
           stop();
           onClose();
         }}
-        onOpenChange={setConfirmDiscard}
+        onOpenChange={(open) => {
+          setConfirmDiscard(open);
+          if (!open && retaking && shots.length > 0) finish(shots);
+        }}
         open={confirmDiscard}
-        title={`Discard ${shots.length === 1 ? "this photo" : `${shots.length} photos`}?`}
+        title={`Discard ${unsaved === 1 ? "this photo" : `${unsaved} photos`}?`}
       />
     </FullScreen>
   );

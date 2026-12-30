@@ -97,14 +97,15 @@ The row stays three tools: **Rotate, Auto crop, Full image** (`grid-cols-3`, one
 
 ### A.4 States and copy
 
-| State              | When                                                                   | Stage                       | Auto crop   | Full image             | Hint (visible, `text-xs text-muted-foreground`)                                                                                  |
-| ------------------ | ---------------------------------------------------------------------- | --------------------------- | ----------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Finding            | Decoding or detecting (Part 2)                                         | Photo, pill, no frame       | unavailable | unavailable            | empty (height kept)                                                                                                              |
-| On the outline     | Shown edit started on the outline, or after Auto crop                  | Frame on the outline        | unavailable | available              | Cropped to the receipt we found. Check the edges, or drag a corner or side to fix them.                                          |
-| Full, outline kept | After Full image on a photo with an outline                            | Frame on the whole photo    | available   | unavailable            | Using the full image. Tap **Auto crop** to crop to the receipt again, or drag the corners.                                       |
-| Unsure, full       | Started full because only v2 found an outline (`suggest`, `classical`) | Frame on the whole photo    | available   | unavailable            | We weren't sure of the receipt's edges, so this starts with the full image. Try **Auto crop**, or drag a corner or side to them. |
-| Adjusted           | Any drag or arrow-key move, with an outline found                      | Frame where the user put it | available   | available              | Drag a corner or side to the edge of the receipt, or select one and use the arrow keys. (today's text)                           |
-| Nothing found      | `edit.detected === null`                                               | Frame on the whole photo    | unavailable | unavailable while full | We couldn't find the receipt's edges. Drag a corner or side to them, or select one and use the arrow keys.                       |
+| State                | When                                                                       | Stage                       | Auto crop   | Full image             | Hint (visible, `text-xs text-muted-foreground`)                                                                                  |
+| -------------------- | -------------------------------------------------------------------------- | --------------------------- | ----------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Finding              | Decoding or detecting (Part 2)                                             | Photo, pill, no frame       | unavailable | unavailable            | empty (height kept)                                                                                                              |
+| On the outline       | Shown edit started on the outline, or after Auto crop                      | Frame on the outline        | unavailable | available              | Cropped to the receipt we found. Check the edges, or drag a corner or side to fix them.                                          |
+| On an unsure outline | As above, but the outline was only suggested (`suggest`; added 2026-12-30) | Frame on the outline        | unavailable | available              | We're less sure of these edges. Check them before you continue.                                                                  |
+| Full, outline kept   | After Full image on a photo with an outline                                | Frame on the whole photo    | available   | unavailable            | Using the full image. Tap **Auto crop** to crop to the receipt again, or drag the corners.                                       |
+| Unsure, full         | Started full because only v2 found an outline (`suggest`, `classical`)     | Frame on the whole photo    | available   | unavailable            | We weren't sure of the receipt's edges, so this starts with the full image. Try **Auto crop**, or drag a corner or side to them. |
+| Adjusted             | Any drag or arrow-key move, with an outline found                          | Frame where the user put it | available   | available              | Drag a corner or side to the edge of the receipt, or select one and use the arrow keys. (today's text)                           |
+| Nothing found        | `edit.detected === null`                                                   | Frame on the whole photo    | unavailable | unavailable while full | We couldn't find the receipt's edges. Drag a corner or side to them, or select one and use the arrow keys.                       |
 
 - `pointer-fine:` variant of "Tap": "Choose". The bold name is `text-foreground font-medium`, as in the mocks.
 - The photo-check warning row keeps its place under the hint in every state.
@@ -120,13 +121,14 @@ The row stays three tools: **Rotate, Auto crop, Full image** (`grid-cols-3`, one
 
 Announcements (the polite region of 1.6, cleared after 1 s):
 
-| Moment                                                                         | Announcement                                         |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| Edit ready, starts on the outline (replaces 2.7's `apply` and `suggest` lines) | Receipt found and cropped. Check the edges.          |
-| Edit ready, Unsure, full                                                       | Receipt edges unclear. Starting with the full image. |
-| Edit ready, nothing found                                                      | Couldn't find the receipt's edges. (unchanged)       |
-| After Auto crop                                                                | Cropped to the receipt.                              |
-| After Full image                                                               | Using the full image.                                |
+| Moment                                                                         | Announcement                                                                       |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Edit ready, starts on the outline (replaces 2.7's `apply` and `suggest` lines) | Receipt found and cropped. Check the edges.                                        |
+| Edit ready, starts on an unsure outline (added 2026-12-30)                     | Receipt cropped, but we're less sure of the edges. Check them before you continue. |
+| Edit ready, Unsure, full                                                       | Receipt edges unclear. Starting with the full image.                               |
+| Edit ready, nothing found                                                      | Couldn't find the receipt's edges. (unchanged)                                     |
+| After Auto crop                                                                | Cropped to the receipt.                                                            |
+| After Full image                                                               | Using the full image.                                                              |
 
 Canvas label: "Receipt photo" in every state (the "dashed outline" sentence of 1.4 goes).
 

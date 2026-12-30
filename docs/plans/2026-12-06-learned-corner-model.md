@@ -24,6 +24,7 @@ The weights are MIT (decision 60).
 > - After review: a stalled worker is restarted once, a stalled still photo fails alone (since 2026-12-30 it also drops
 >   the worker, and the photo uses the classical detection), and prefetch also needs the
 >   connection not to be cellular.
+> - **Prefetch removed (2026-12-30):** the files load only when the camera opens or a photo needs them.
 > - After the owner's phone test (a motion-blurred hand-held frame drew v2's huge outline over the hand): once the
 >   model is loaded, the outline only ever comes from it. An unsure answer (score under 0.5, a bad quad, or none)
 >   gives no outline, so the stabiliser holds the last model outline through its 500 ms miss grace and fades it.
@@ -162,7 +163,7 @@ photo uploads with the crop it would have started on.
   and is 100 KB smaller. ONNX Runtime optimises it once at session creation.
 - No per-photo precompute ahead of review: a photo's starting crop is detected when it is opened, checked in the
   background, or uploaded unopened, and kept as its edit from then on.
-- The files themselves are fetched ahead only by the idle-time prefetch above, where it is cheap.
+- The files themselves are not fetched ahead either (the idle-time prefetch was removed on 2026-12-30).
 
 ## Telemetry
 

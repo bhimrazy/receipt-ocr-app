@@ -93,6 +93,7 @@ import {
   FULL_IMAGE_ANNOUNCEMENT,
   guessOf,
   isUncropped,
+  TOOK_GUESS_ANNOUNCEMENT,
   tookGuess,
 } from "@/lib/capture/adjust-state";
 import { CropEditor } from "./crop-editor";
@@ -1045,7 +1046,7 @@ export default function ReviewSheet({
     if (!edit) return;
     update(resetToDetected(edit));
     settle(true);
-    setStatus(AUTO_CROP_ANNOUNCEMENT);
+    setStatus(TOOK_GUESS_ANNOUNCEMENT);
   }
 
   /** Back to how the photo opened: whole, with the outline drawn on it. */

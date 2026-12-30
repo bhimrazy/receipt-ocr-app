@@ -42,7 +42,6 @@ import { fitBatch } from "@/lib/capture/batch-limit";
 import { createBatchQueue, type QueueItem } from "@/lib/capture/batch-queue";
 import { cameraFlow, cameraMounted, reviewHidden } from "@/lib/capture/camera-flow";
 import { browserCameraSupport, wantsCamera, type CameraSupport } from "@/lib/capture/camera";
-import { prefetchCornerModel } from "@/lib/capture/corner-prefetch";
 import { originalQueue } from "@/lib/capture/original-queue";
 import { receiptUpload, uploadReceipt, type ReceiptUpload } from "@/lib/capture/upload-receipt";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -514,13 +513,6 @@ export function UploadPanel({
     noSubscription,
     browserCameraSupport,
     () => "unsupported",
-  );
-
-  // Where the camera works, its corner model is fetched in idle time on a fast connection. An
-  // open camera loads it itself, so a pending prefetch is cancelled rather than run alongside.
-  useEffect(
-    () => (support === "ok" && !cameraOpen ? prefetchCornerModel() : undefined),
-    [support, cameraOpen],
   );
 
   // `?capture=1` (the Scan tab and the home-screen shortcut) opens the camera on every visit.
