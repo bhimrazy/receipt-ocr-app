@@ -36,13 +36,6 @@ export const WORKSPACE_ROLES = ["owner", "admin", "member"] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
 /**
- * Whether someone holding `inviterRole` (null: not a member) may invite people as `role`. The same
- * rule Better Auth applies when an invitation is sent, for checking it again later.
- */
-export const canInviteAs = (inviterRole: string | null, role: string): boolean =>
-  inviterRole === "owner" || (inviterRole === "admin" && role !== "owner");
-
-/**
  * Locks these workspaces' organization rows (by id), then their member rows (by id), until
  * commit. Every owner or solo check that gates a destructive change goes through here, so the
  * lock order is always organization then member. An invitation accept inserts a member row, whose

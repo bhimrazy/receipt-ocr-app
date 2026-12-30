@@ -139,16 +139,26 @@ test("an invited person signs up, confirms their email and joins the workspace",
     await guest.context().clearCookies();
     await signIn(guest, invitee);
 
-    // While the inviter can't invite, joining explains it and moves focus there.
+    const refused = guest.getByRole("heading", { name: "This invitation can't be used" });
+    const nextStep = guest.getByText("Ask an owner of the workspace for a new one.");
+
+    // An inviter who has left: the page says so as it loads.
+    const [left] = await sql`delete from member where organization_id = ${orgs[0]!.id} returning *`;
+    await guest.goto(`/accept-invitation/${id}`);
+    await expect(refused).toBeFocused();
+    await expect(nextStep).toBeVisible();
+    await expect(guest.getByRole("button", { name: /^Join / })).toHaveCount(0);
+    await sql`insert into member ${sql(left!)}`;
+
+    // One whose role is lowered while the page is open: after Join.
     await guest.goto(`/accept-invitation/${id}`);
     await expect(guest.getByText(invitee)).toBeVisible();
     const setInviter = (role: string) =>
       sql`update member set role = ${role} where organization_id = ${orgs[0]!.id}`;
     await setInviter("member");
     await guest.getByRole("button", { name: /^Join / }).click();
-    const refused = guest.getByRole("heading", { name: "This invitation can't be used" });
     await expect(refused).toBeFocused();
-    await expect(guest.getByText("Ask an owner or manager there for a new one.")).toBeVisible();
+    await expect(nextStep).toBeVisible();
     await setInviter("owner");
   } finally {
     await sql.end();

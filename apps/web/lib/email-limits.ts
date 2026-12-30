@@ -42,7 +42,7 @@ export async function allowAuthEmail(kind: AuthEmailKind, email: string): Promis
 /**
  * Contact-form auto-replies: per recipient mailbox (`mailboxKey`, so aliases share the one reply)
  * and per sending IP, in one day. Sign-in and auth mail count exact addresses, so an alias can't
- * lock someone out.
+ * lock someone out; invitations count mailboxes too, but per inviter.
  */
 export const CONTACT_REPLY_LIMITS = {
   windowMs: 24 * 60 * 60 * 1000,

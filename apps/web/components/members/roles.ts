@@ -14,7 +14,7 @@ export type WorkspaceInvitation = {
   email: string;
   role: Role;
   expiresAt: Date;
-  /** The sender can still invite as this role; otherwise accepting it is refused. */
+  /** The sender could still send it (`usableInvitations`); otherwise accepting it is refused. */
   usable: boolean;
 };
 

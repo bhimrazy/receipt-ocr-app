@@ -27,6 +27,7 @@ export * from "./free-allowance";
 export * from "./groups";
 export * from "./health";
 export * from "./impersonation";
+export * from "./invitations";
 export * from "./jobs";
 export * from "./newsletter";
 export * from "./ocr";

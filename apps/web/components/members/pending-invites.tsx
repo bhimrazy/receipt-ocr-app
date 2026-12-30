@@ -58,8 +58,8 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
                   </p>
                   {inv.usable ? null : (
                     <p className="mt-1 text-xs text-muted-foreground">
-                      This invite no longer works because the person who sent it has left or has a
-                      different role. Send a new one to replace it.
+                      The person who sent this can no longer offer this role. Cancel this invite,
+                      then invite the address again.
                     </p>
                   )}
                 </div>

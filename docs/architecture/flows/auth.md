@@ -469,7 +469,7 @@ sequenceDiagram
 
   I->>BA: organization.inviteMember(email, role)
   BA->>BA: rate limit 20 per hour per IP
-  BA->>DB: hooks.before: 10 per hour per inviter, 3 to one address (app_rate_limits)
+  BA->>DB: hooks.before: 10 per hour per inviter, 3 to one mailbox (app_rate_limits)
   BA->>DB: cancel the older pending invite to this email
   BA->>BA: beforeCreateInvitation: role must be exactly owner, admin or member, and room on the plan
   BA->>DB: insert invitation (7 days)
@@ -487,11 +487,11 @@ to sign-in with a return path, resend verification, accept, decline, or sign out
 the email are escaped and restricted to plain text (`validateWorkspaceName` in
 [`auth-guards.ts`](../../../apps/web/lib/auth-guards.ts)).
 
-An invitation needs an inviter who can still send it. On accept, `assertInviterCanInvite` reads the inviter's role in the
-workspace now: an owner may invite anyone, a manager (`admin`) anyone but an owner. Otherwise the answer is 403
-`INVITER_CANNOT_INVITE`, the invitation stays pending, and the invitee is told to ask for a new one. Settings → Members
-marks such invites and hides their link; inviting the address again replaces them. Invitations go with their sender's
-account when it is deleted.
+An invitation needs an inviter who can still send it: a member without an active ban, where an owner may invite anyone
+and a manager (`admin`) anyone but an owner. Core's `usableInvitations` decides, on accept and for Settings → Members.
+When it says no, accepting answers 403 `INVITER_CANNOT_INVITE`, the invitation stays pending, and the invitee is told to
+ask an owner for a new one. Members marks such an invite and hides its link; it holds its seat until it is cancelled or
+the address is invited again. Invitations go with their sender's account when it is deleted.
 
 The hourly caps (`limitInvitations`) count every attempt once, resends included, in `hooks.before`: Better Auth cancels
 the older invite before its invitation hook runs, and logs and drops an error thrown while sending the email, so a

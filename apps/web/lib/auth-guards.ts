@@ -1,10 +1,10 @@
 import "server-only";
 import {
-  canInviteAs,
   hitRateLimit,
   memberLimitCheck,
-  memberRole,
+  mailboxKey,
   parseWorkspaceName,
+  usableInvitations,
   WORKSPACE_ROLES,
   workspaceCreationCheck,
   userPaysForWorkspace,
@@ -17,7 +17,7 @@ import { runtime } from "./runtime";
 
 /** Invitations one user may send per hour, across all their workspaces. */
 export const INVITES_PER_HOUR = 10;
-/** Of those, how many may go to one address. */
+/** Of those, how many may go to one mailbox (`mailboxKey`: aliases share the count). */
 export const INVITES_PER_ADDRESS_PER_HOUR = 3;
 
 /**
@@ -48,19 +48,20 @@ export function assertWorkspaceRole(role: unknown): void {
 }
 
 /**
- * Better Auth organization hook: accepting needs an inviter who could still send this invitation,
- * so one from someone since removed or given a lower role stops working. Reading the role before
- * Better Auth adds the member is enough: a change in between ends the same as one just after.
+ * Better Auth organization hook: accepting needs an inviter who could still send this invitation
+ * (`usableInvitations`). Checking before Better Auth adds the member is enough: a change in between
+ * ends the same as one just after.
  */
 export async function assertInviterCanInvite(invitation: {
+  id: string;
   organizationId: string;
   inviterId: string;
   role: string;
 }): Promise<void> {
-  const role = await runtime.runPromise(
-    memberRole(invitation.organizationId, invitation.inviterId),
+  const usable = await runtime.runPromise(
+    usableInvitations(invitation.organizationId, [invitation]),
   );
-  if (!canInviteAs(role, invitation.role)) throw new APIError("FORBIDDEN", INVITER_CANNOT_INVITE);
+  if (!usable.has(invitation.id)) throw new APIError("FORBIDDEN", INVITER_CANNOT_INVITE);
 }
 
 /**
@@ -86,7 +87,7 @@ export async function limitInvitations(inviterId: string, email: unknown): Promi
   await hit(`invite:${inviterId}`, INVITES_PER_HOUR, "Too many invitations. Try again later.");
   if (typeof email !== "string") return;
   await hit(
-    `invite:${inviterId}:${digestOf(email)}`,
+    `invite:${inviterId}:${digestOf(mailboxKey(email))}`,
     INVITES_PER_ADDRESS_PER_HOUR,
     "Too many invitations to this address. Try again later.",
   );
