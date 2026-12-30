@@ -22,7 +22,7 @@ export function VisitorAnalytics({
   googleAnalytics: boolean;
   /** On a public page, and the visitor hasn't objected. */
   on: boolean;
-  /** The visitor accepted the returning-visitor cookie, on this page or an earlier one. */
+  /** The visitor accepted analytics cookies, on this page or an earlier one. */
   keepId: boolean;
 }) {
   useEffect(() => {

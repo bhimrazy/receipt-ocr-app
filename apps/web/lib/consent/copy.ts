@@ -2,88 +2,50 @@ import type { ConsentFeatures } from "./state";
 
 /**
  * Every name and sentence about analytics consent, so the card, the Cookie settings dialog,
- * /cookies and /privacy say the same thing.
+ * /cookies and /privacy say the same thing. The card and the dialog stay general; /cookies has
+ * the detail.
  */
 export const COOKIE_SETTINGS = "Cookie settings";
 export const NECESSARY = "Necessary";
 export const ANALYTICS = "Analytics";
-export const VISIT_COUNTS = "Visit counts";
-/** One switch covers whatever analytics cookies the build has. */
-export const analyticsCookieName = (features: ConsentFeatures) =>
-  features.googleAnalytics ? "Analytics cookies" : "Returning-visitor cookie";
+export const VISIT_STATISTICS = "Visit statistics";
+export const ANALYTICS_COOKIES = "Analytics cookies";
 
-// "About": the library renews its cookie while a page stays open, by as long as that page has been.
-const LASTS = "up to about 6 months";
-/** Without PostHog only Vercel counts visits, and it records less. */
-const COUNTED = {
-  short: (features: ConsentFeatures) =>
-    features.postHog
-      ? "pages viewed, time spent, clicks, where you came from, browser details and approximate location"
-      : "pages viewed, the site you came from, browser details and country",
-  full: (features: ConsentFeatures) =>
-    features.postHog
-      ? "pages viewed, time on page, scrolling and clicks, page speed, the site or campaign link you came from, browser and device details, and approximate location"
-      : "pages viewed, the site you came from, browser and device type, and country",
-};
 const GOOGLE =
   "Google Analytics sets cookies (_ga) to count visits, and Google receives your IP address and browser details.";
 const whenOn = (features: ConsentFeatures) =>
-  features.googleAnalytics ? "Off until you accept." : "On unless you turn it off.";
+  features.googleAnalytics
+    ? "This is off until you accept analytics cookies."
+    : `You can turn this off in ${COOKIE_SETTINGS}.`;
 
 const sentences = (...parts: (string | false)[]) => parts.filter(Boolean).join(" ");
 
 export const cardCopy = {
-  label: "Cookie question",
+  label: "Cookie notice",
   /** For screen readers when the card appears: it is the last thing on the page. */
-  announcement: "There is a question about cookies at the end of this page.",
-  question: (features: ConsentFeatures) =>
-    features.googleAnalytics
-      ? "Can we use analytics cookies, including Google Analytics, on our public pages? Analytics stays off unless you accept."
-      : "Can we save an analytics cookie to tell returning visitors from new ones? Visits to our public pages are counted either way.",
+  announcement: "There is a cookie notice at the end of this page.",
+  text: "We use cookies to keep this site working and, if you agree, to understand how it's used so we can improve it.",
   accept: "Accept",
   decline: "Decline",
 };
 
-const ALL_OFF = "Saved. Analytics is off and no cookie is set for it.";
-
-export const savedCopy = {
-  accept: (features: ConsentFeatures) =>
-    features.googleAnalytics
-      ? "Saved. Analytics cookies are on."
-      : `Saved. This browser keeps a returning-visitor cookie for ${LASTS}.`,
-  /** With GA, declining turns visit counts off too. */
-  decline: (features: ConsentFeatures) =>
-    features.googleAnalytics
-      ? ALL_OFF
-      : "Saved. No returning-visitor cookie is set. Visits are still counted; you can turn that off in Cookie settings.",
-  rejectAll: ALL_OFF,
-  choices: "Your cookie choices are saved.",
-};
+/** After any answer. */
+export const SAVED = `Your choice is saved. You can change it any time in ${COOKIE_SETTINGS}.`;
 
 export const dialogCopy = {
-  intro:
-    "Choose what ReceiptOCR may use on its public pages. Your choice is saved in this browser for 6 months.",
-  introNothingOptional:
-    "ReceiptOCR uses only necessary cookies on this site. There is nothing optional to turn on or off.",
-  necessary:
-    "Keep you signed in, protect forms and remember this choice. The site can't work without them.",
-  analytics: "Only on our public pages, never inside the app.",
-  visitCounts: (features: ConsentFeatures, blockedBy: string | null) =>
+  intro: "Choose which cookies and analytics we can use. You can change this at any time.",
+  introNothingOptional: "We only use necessary cookies, so there is nothing to turn on or off.",
+  necessary: "Needed for the site to work, such as keeping you signed in and protecting forms.",
+  analytics: "Helps us understand how our public pages are used, so we can improve them.",
+  visitStatistics:
+    "Basic information such as pages viewed, browser and approximate location. Works without cookies.",
+  analyticsCookies: (features: ConsentFeatures) =>
     sentences(
-      `Counts ${COUNTED.short(features)}.`,
-      "Your IP address is not stored.",
-      !blockedBy && whenOn(features),
+      "Optional cookies that help us understand how people use the site over time.",
+      features.googleAnalytics && "They include Google Analytics.",
     ),
-  analyticsCookie: (features: ConsentFeatures, blockedBy: string | null) =>
-    sentences(
-      features.postHog &&
-        `Saves a random ID in this browser so we can tell a returning visitor from a new one. Lasts ${LASTS}.`,
-      features.googleAnalytics && GOOGLE,
-      !blockedBy && "Off until you accept.",
-    ),
-  needsVisitCounts: "Turn on visit counts to use this.",
-  blocked: (signal: string) =>
-    `Your browser sends ${signal}, so analytics is off and no cookie is set for it.`,
+  needsVisitStatistics: "Turn on visit statistics to use this.",
+  blocked: (signal: string) => `Your browser sends a ${signal} signal, so analytics is off.`,
   rejectAll: "Reject all",
   acceptAll: "Accept all",
   save: "Save choices",
@@ -92,31 +54,36 @@ export const dialogCopy = {
 
 /** The analytics passages of /cookies, and the short ones of /privacy. */
 export const policyCopy = {
-  visitCounts: (features: ConsentFeatures) =>
+  visitStatistics: (features: ConsentFeatures) =>
     sentences(
-      `On our public pages we collect ${COUNTED.full(features)}.`,
+      // Without PostHog only Vercel counts visits, and it records less.
+      features.postHog
+        ? "On our public pages we collect basic information about visits: pages viewed, time on page, scrolling and clicks, page speed, the site or campaign link you came from, browser and device details, and approximate location."
+        : "On our public pages we collect basic information about visits: pages viewed, the site you came from, browser and device type, and country.",
       features.googleAnalytics || features.postHog
-        ? `This uses no cookie unless you accept ${features.googleAnalytics ? "analytics cookies" : "the returning-visitor cookie"}, and no screen recording.`
-        : "This uses no cookie and no screen recording.",
-      "Your IP address is used to work out the location and is not stored.",
+        ? "It uses no cookies unless you accept analytics cookies, and we never record your screen."
+        : "It uses no cookies, and we never record your screen.",
+      "Your IP address is used to estimate your location and isn't stored.",
       whenOn(features),
     ),
-  analyticsCookie: (features: ConsentFeatures) =>
+  analyticsCookies: (features: ConsentFeatures) =>
     sentences(
-      "A small card asks for your permission first.",
+      "Optional, and off until you accept.",
+      // "About": the library renews its cookie while a page stays open, by as long as that is.
       features.postHog &&
-        `If you accept, we save a random ID in this browser, with a few details of your visit such as when it began and the site you first came from, so we can tell a returning visitor from a new one. It lasts ${LASTS} and isn't linked to your account.`,
-      features.googleAnalytics && `If you accept, ${GOOGLE}`,
+        "They keep a random ID and a few details of your visit in this browser for up to about 6 months, so we can understand how people use the site over time, including return visits. They aren't linked to your account.",
+      features.googleAnalytics && GOOGLE,
       features.googleAnalytics
         ? "If you decline, no analytics run."
-        : "If you decline, visits are still counted without it.",
+        : "If you decline, visit statistics carry on without them.",
     ),
-  visitCountsShort: (features: ConsentFeatures) =>
-    `On our public pages, never inside the app, we count ${COUNTED.short(features)}. Your IP address is not stored. ${whenOn(features)}`,
-  analyticsCookieShort: (features: ConsentFeatures) =>
-    features.googleAnalytics
-      ? "Optional, and set only if you accept, to tell returning visitors from new ones. They include Google Analytics."
-      : "Optional, and set only if you accept, to tell returning visitors from new ones.",
+  visitStatisticsShort: (features: ConsentFeatures) =>
+    `On our public pages we collect basic information, such as pages viewed, browser and approximate location, to understand how the site is used. Your IP address isn't stored. ${whenOn(features)}`,
+  analyticsCookiesShort: (features: ConsentFeatures) =>
+    sentences(
+      "Optional, and off until you accept. They help us understand how people use the site over time.",
+      features.googleAnalytics && "They include Google Analytics.",
+    ),
   signals:
-    "If your browser sends Global Privacy Control or Do Not Track, none of this runs and we don't ask.",
+    "If your browser sends a Global Privacy Control or Do Not Track signal, analytics stays off and we don't ask.",
 };

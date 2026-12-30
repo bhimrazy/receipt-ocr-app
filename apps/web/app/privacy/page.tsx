@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
-import { NECESSARY, VISIT_COUNTS, analyticsCookieName, policyCopy } from "@/lib/consent/copy";
+import { ANALYTICS_COOKIES, NECESSARY, VISIT_STATISTICS, policyCopy } from "@/lib/consent/copy";
 import { consentFeatures, turnstileOn } from "@/lib/consent/env";
 import { newsletterEnabled, newsletterListEnabled } from "@/lib/env";
 import { logStorageName, postHogRegion } from "@/lib/processors";
@@ -148,13 +148,18 @@ export default function PrivacyPage() {
               text: "A few cookies keep you signed in, protect forms and remember your choices. They are always on.",
             },
             ...(visitCounts
-              ? [{ label: VISIT_COUNTS, text: policyCopy.visitCountsShort(consentFeatures) }]
+              ? [
+                  {
+                    label: VISIT_STATISTICS,
+                    text: policyCopy.visitStatisticsShort(consentFeatures),
+                  },
+                ]
               : []),
             ...(googleAnalytics || postHog
               ? [
                   {
-                    label: analyticsCookieName(consentFeatures),
-                    text: policyCopy.analyticsCookieShort(consentFeatures),
+                    label: ANALYTICS_COOKIES,
+                    text: policyCopy.analyticsCookiesShort(consentFeatures),
                   },
                 ]
               : []),

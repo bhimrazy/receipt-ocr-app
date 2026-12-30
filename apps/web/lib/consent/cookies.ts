@@ -267,7 +267,7 @@ export const storageEntries: StorageEntry[] = [
     setBy: "PostHog",
     category: "analytics",
     purpose:
-      "Returning-visitor cookie: a random ID, with when your current visit began and the page and site you first came from.",
+      "Analytics cookie: a random ID, with when your current visit began and the page and site you first came from.",
     duration: "Up to about 6 months, or until you turn it off",
     feature: "postHog",
   },
@@ -276,9 +276,8 @@ export const storageEntries: StorageEntry[] = [
     kind: "localStorage",
     setBy: "PostHog",
     category: "analytics",
-    purpose: "The same random ID and visit details, kept with the returning-visitor cookie.",
-    duration:
-      "Until you turn the returning-visitor cookie off, or your first visit after your choice expires",
+    purpose: "The same random ID and visit details, kept with the analytics cookie.",
+    duration: "Until you turn analytics cookies off, or your first visit after your choice expires",
     feature: "postHog",
   },
   {
@@ -286,8 +285,7 @@ export const storageEntries: StorageEntry[] = [
     kind: "sessionStorage",
     setBy: "PostHog",
     category: "analytics",
-    purpose:
-      "Kept with the returning-visitor cookie, to tell this browser tab from your other ones.",
+    purpose: "Kept with the analytics cookie, to tell this browser tab from your other ones.",
     duration: "Until you close the tab",
     feature: "postHog",
   },

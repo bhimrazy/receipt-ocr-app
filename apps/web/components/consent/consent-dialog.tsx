@@ -15,12 +15,12 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import {
   ANALYTICS,
+  ANALYTICS_COOKIES,
   COOKIE_SETTINGS,
   NECESSARY,
-  VISIT_COUNTS,
-  analyticsCookieName,
+  SAVED,
+  VISIT_STATISTICS,
   dialogCopy,
-  savedCopy,
 } from "@/lib/consent/copy";
 import {
   ACCEPT_ALL,
@@ -78,7 +78,7 @@ function ConsentForm({
   });
   const cookies = features.googleAnalytics || features.postHog;
   const optional = cookies || features.visitCounts;
-  // The returning-visitor cookie only adds to the visits counted.
+  // The cookies only add to the visits counted.
   const needsVisitCounts = features.postHog && !choice.visitCounts && !blockedBy;
 
   return (
@@ -119,9 +119,9 @@ function ConsentForm({
               {features.visitCounts && (
                 <SwitchRow
                   checked={choice.visitCounts}
-                  description={dialogCopy.visitCounts(features, blockedBy)}
+                  description={dialogCopy.visitStatistics}
                   disabled={Boolean(blockedBy)}
-                  name={VISIT_COUNTS}
+                  name={VISIT_STATISTICS}
                   onChange={(visitCounts) =>
                     setChoice((c) => ({
                       ...c,
@@ -134,10 +134,10 @@ function ConsentForm({
               {cookies && (
                 <SwitchRow
                   checked={choice.analytics}
-                  description={dialogCopy.analyticsCookie(features, blockedBy)}
+                  description={dialogCopy.analyticsCookies(features)}
                   disabled={Boolean(blockedBy) || needsVisitCounts}
-                  hint={needsVisitCounts ? dialogCopy.needsVisitCounts : undefined}
-                  name={analyticsCookieName(features)}
+                  hint={needsVisitCounts ? dialogCopy.needsVisitStatistics : undefined}
+                  name={ANALYTICS_COOKIES}
                   onChange={(analytics) => setChoice((c) => ({ ...c, analytics }))}
                 />
               )}
@@ -154,7 +154,7 @@ function ConsentForm({
           >
             Read the cookie policy
           </Link>{" "}
-          for every cookie and how long it lasts.
+          for details.
         </p>
       </div>
 
@@ -163,21 +163,21 @@ function ConsentForm({
           <>
             <Button
               className="h-11"
-              onClick={() => saveConsent(REJECT_ALL, savedCopy.rejectAll)}
+              onClick={() => saveConsent(REJECT_ALL, SAVED)}
               variant="secondary"
             >
               {dialogCopy.rejectAll}
             </Button>
             <Button
               className="h-11"
-              onClick={() => saveConsent(ACCEPT_ALL, savedCopy.accept(features))}
+              onClick={() => saveConsent(ACCEPT_ALL, SAVED)}
               variant="secondary"
             >
               {dialogCopy.acceptAll}
             </Button>
             <Button
               className="col-span-2 h-11"
-              onClick={() => saveConsent(choice, savedCopy.choices)}
+              onClick={() => saveConsent(choice, SAVED)}
               variant="secondary"
             >
               {dialogCopy.save}

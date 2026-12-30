@@ -90,7 +90,7 @@ const leave = (page: Page) =>
 /** Events leave as they happen, so this is ample for one that shouldn't have been sent. */
 const settle = (page: Page) => page.waitForTimeout(1500);
 
-const card = (page: Page) => page.getByRole("region", { name: "Cookie question" });
+const card = (page: Page) => page.getByRole("region", { name: "Cookie notice" });
 
 /** What PostHog has kept in this browser, by name; its cookie with its value and expiry. */
 async function kept(page: Page) {
@@ -330,7 +330,7 @@ test.describe("when the visitor objects", () => {
       await expect(card(page)).toHaveCount(0);
       const dialog = await openSettings(page);
       await expect(dialog).toContainText(
-        `Your browser sends ${signal}, so analytics is off and no cookie is set for it.`,
+        `Your browser sends a ${signal} signal, so analytics is off.`,
       );
       for (const toggle of await dialog.getByRole("switch").all()) {
         await expect(toggle).toBeDisabled();
@@ -350,8 +350,8 @@ test.describe("when the visitor objects", () => {
     await page.goto("/pricing");
     await started();
     const dialog = await openSettings(page);
-    const counts = dialog.getByRole("switch", { name: "Visit counts" });
-    const cookie = dialog.getByRole("switch", { name: "Returning-visitor cookie" });
+    const counts = dialog.getByRole("switch", { name: "Visit statistics" });
+    const cookie = dialog.getByRole("switch", { name: "Analytics cookies" });
     await expect(counts).toBeChecked();
     await expect(cookie).not.toBeChecked();
     await cookie.click();
@@ -359,7 +359,7 @@ test.describe("when the visitor objects", () => {
     // The cookie is no use without the counts.
     await expect(cookie).not.toBeChecked();
     await expect(cookie).toBeDisabled();
-    await expect(dialog).toContainText("Turn on visit counts to use this.");
+    await expect(dialog).toContainText("Turn on visit statistics to use this.");
     const before = requests.length;
     await dialog.getByRole("button", { name: "Save choices" }).click();
     await expect(dialog).toBeHidden();
@@ -382,7 +382,7 @@ async function openSettings(page: Page) {
   return page.getByRole("dialog", { name: "Cookie settings" });
 }
 
-test.describe("the returning-visitor cookie", () => {
+test.describe("analytics cookies", () => {
   test("Accept keeps this visit's ID for later visits, no longer than the consent", async ({
     page,
   }) => {
@@ -391,7 +391,7 @@ test.describe("the returning-visitor cookie", () => {
     await started();
     expect(await kept(page)).toEqual(nothingKept);
     await card(page).getByRole("button", { name: "Accept" }).click();
-    await expect(card(page)).toContainText("This browser keeps a returning-visitor cookie");
+    await expect(card(page)).toContainText("Your choice is saved.");
     await expect.poll(() => visitorCookie(page)).toBeDefined();
     // The confirmation leaves by itself.
     await expect(card(page)).toHaveCount(0, { timeout: 8000 });
@@ -447,7 +447,7 @@ test.describe("the returning-visitor cookie", () => {
     await page.goto("/");
     await started();
     await card(page).getByRole("button", { name: "Decline" }).click();
-    await expect(card(page)).toContainText("No returning-visitor cookie is set. Visits are still");
+    await expect(card(page)).toContainText("Your choice is saved.");
     await page.goto("/pricing");
     await expect.poll(paths).toEqual(["/", "/pricing"]);
     await settle(page);
@@ -465,7 +465,7 @@ test.describe("the returning-visitor cookie", () => {
     await expect.poll(() => visitorCookie(page)).toBeDefined();
 
     const dialog = await openSettings(page);
-    await dialog.getByRole("switch", { name: "Returning-visitor cookie" }).click();
+    await dialog.getByRole("switch", { name: "Analytics cookies" }).click();
     await dialog.getByRole("button", { name: "Save choices" }).click();
     await expect.poll(() => kept(page)).toEqual(nothingKept);
     await page.getByRole("contentinfo").getByRole("link", { name: "Pricing" }).click();
@@ -516,7 +516,7 @@ test.describe("the returning-visitor cookie", () => {
       const { second, sent, named } = await twoWindows(page);
       const withdrawn = named("$pageview")[0]!.properties.distinct_id;
       const dialog = await openSettings(page);
-      await dialog.getByRole("switch", { name: "Returning-visitor cookie" }).click();
+      await dialog.getByRole("switch", { name: "Analytics cookies" }).click();
       await dialog.getByRole("button", { name: "Save choices" }).click();
       await expect.poll(() => kept(page)).toEqual(nothingKept);
 
@@ -611,14 +611,14 @@ test.describe("the consent card", () => {
                 const { sources } = entry as PerformanceEntry & {
                   sources: { node: Element | null }[];
                 };
-                if (sources.some((s) => s.node?.closest?.('[aria-label="Cookie question"]')))
+                if (sources.some((s) => s.node?.closest?.('[aria-label="Cookie notice"]')))
                   moved += 1;
               }
             }).observe({ type: "layout-shift", buffered: true });
             setTimeout(
               () =>
                 resolve({
-                  largestInCard: Boolean(largest?.closest('[aria-label="Cookie question"]')),
+                  largestInCard: Boolean(largest?.closest('[aria-label="Cookie notice"]')),
                   shift: moved,
                 }),
               500,
@@ -684,7 +684,9 @@ test.describe("the consent card", () => {
       for (const answer of answers) await expect(answer, size).toBeInViewport({ ratio: 1 });
       // It opens at its top, with focus on the title.
       await expect(dialog.getByRole("heading", { name: "Cookie settings" })).toBeFocused();
-      await expect(dialog.getByText("Choose what ReceiptOCR may use")).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByText("Choose which cookies and analytics")).toBeInViewport({
+        ratio: 1,
+      });
       const [reject, accept, save] = await Promise.all(answers.map((a) => a.boundingBox()));
       expect(accept!.y).toBe(reject!.y);
       expect(Math.round(accept!.width)).toBe(Math.round(reject!.width));
@@ -701,7 +703,9 @@ test.describe("the consent card", () => {
       await expect(settings).toBeFocused();
       await settings.click();
       await answers[2]!.click();
-      const saved = page.getByText("Your cookie choices are saved.").and(page.locator("p[id]"));
+      const saved = page
+        .getByText("Your choice is saved. You can change it any time in Cookie settings.")
+        .and(page.locator("p[id]"));
       await expect(saved).toBeFocused();
     }
   });

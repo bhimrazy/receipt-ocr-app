@@ -28,7 +28,7 @@ const dataLayer = (page: Page) =>
     ),
   );
 
-const card = (page: Page) => page.getByRole("region", { name: "Cookie question" });
+const card = (page: Page) => page.getByRole("region", { name: "Cookie notice" });
 
 test("Decline loads no GA, and the choice persists", async ({ page, context }) => {
   const gtagLoads = await stubGoogle(page);
@@ -43,7 +43,7 @@ test("Decline loads no GA, and the choice persists", async ({ page, context }) =
   );
 
   await card(page).getByRole("button", { name: "Decline" }).click();
-  await expect(card(page).getByText("Analytics is off")).toBeFocused();
+  await expect(card(page).getByText("Your choice is saved.")).toBeFocused();
 
   const consent = (await context.cookies()).find((c) => c.name === "consent");
   expect(decodeURIComponent(consent!.value)).toContain("analytics=0");
@@ -139,7 +139,7 @@ test("Global Privacy Control answers for the visitor: no card, GA stays off", as
   await page.goto("/");
   await page.getByRole("contentinfo").getByRole("button", { name: "Cookie settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Cookie settings" });
-  await expect(dialog).toContainText("Your browser sends Global Privacy Control");
+  await expect(dialog).toContainText("Your browser sends a Global Privacy Control signal");
   await expect(dialog.getByRole("switch", { name: "Analytics cookies" })).toBeDisabled();
   await expect(card(page)).toHaveCount(0);
   expect(gtagLoads).toEqual([]);

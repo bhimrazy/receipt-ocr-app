@@ -4,7 +4,7 @@ import { Button } from "@receipt-ocr/ui/components/button";
 import { Card } from "@receipt-ocr/ui/components/card";
 import { useEffect, useRef } from "react";
 import { useHoldBottom } from "@/lib/bottom-slot";
-import { COOKIE_SETTINGS, cardCopy, savedCopy } from "@/lib/consent/copy";
+import { COOKIE_SETTINGS, SAVED, cardCopy } from "@/lib/consent/copy";
 import { ACCEPT_ALL, declineChoice, type ConsentFeatures } from "@/lib/consent/state";
 import {
   CONFIRMATION_ID,
@@ -38,8 +38,6 @@ export function ConsentCard({
     return () => clearTimeout(timer);
   }, [saved]);
 
-  const answer = (choice: typeof ACCEPT_ALL, message: string) => saveConsent(choice, message);
-
   return (
     // The margins are padding here, so they count in the height that lifts the support launcher
     // and lets the page scroll clear.
@@ -65,18 +63,18 @@ export function ConsentCard({
           </p>
         ) : (
           <>
-            <p className="text-sm leading-6 text-pretty">{cardCopy.question(features)}</p>
+            <p className="text-sm leading-6 text-pretty">{cardCopy.text}</p>
             <div className="mt-3 flex items-center gap-2">
               <Button
                 className="h-11 flex-1 px-2"
-                onClick={() => answer(ACCEPT_ALL, savedCopy.accept(features))}
+                onClick={() => saveConsent(ACCEPT_ALL, SAVED)}
                 variant="secondary"
               >
                 {cardCopy.accept}
               </Button>
               <Button
                 className="h-11 flex-1 px-2"
-                onClick={() => answer(declineChoice(features), savedCopy.decline(features))}
+                onClick={() => saveConsent(declineChoice(features), SAVED)}
                 variant="secondary"
               >
                 {cardCopy.decline}

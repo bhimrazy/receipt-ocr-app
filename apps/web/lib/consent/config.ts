@@ -27,7 +27,7 @@ export function isAnalyticsPath(pathname: string): boolean {
 }
 
 /**
- * What an "Accept" covers. Version 2 added the returning-visitor cookie. Bump it before analytics
+ * What an "Accept" covers. Version 2 added PostHog's visitor cookie. Bump it before analytics
  * cookies cover anything more, turning Google Analytics on included: older records then keep their
  * objection to visit counts, but the card asks about analytics cookies again (parseConsent).
  */

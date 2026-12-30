@@ -221,8 +221,8 @@ from the server, described here, and [visits to the public pages](#visitor-analy
 
 ### Visitor analytics in the browser
 
-`posthog-js` counts visits to the public pages, signed in or not. When it runs, the consent card and the
-returning-visitor cookie are in [web.md](../web.md#consent-and-analytics).
+`posthog-js` counts visits to the public pages, signed in or not. When it runs, the consent card and its
+analytics cookies are in [web.md](../web.md#consent-and-analytics).
 
 - **Loading.** `VisitorAnalytics` imports [`visitor-analytics.ts`](../../../apps/web/lib/consent/visitor-analytics.ts)
   after the page's `load` event and an idle callback, so it is never in a page's first scripts. It is the slim build
@@ -245,7 +245,7 @@ returning-visitor cookie are in [web.md](../web.md#consent-and-analytics).
 | Referrer                                     | `document.referrer`     | No: cut to the path; dropped when it is an app page                                    |
 | `utm_*` tags                                 | Page address            | No, unless a campaign link puts some in; ad click ids and other parameters are dropped |
 | Clicked element: tag, class, text, link      | Autocapture             | No: never in forms, dialogs or the pricing question, and no typed values               |
-| Visitor, device, session and window ids      | Random, made in browser | A pseudonymous id: per page load, or about 6 months with the returning-visitor cookie  |
+| Visitor, device, session and window ids      | Random, made in browser | A pseudonymous id: per page load, or about 6 months with analytics cookies             |
 | Browser, OS, screen size, language, timezone | `navigator`             | Device details                                                                         |
 | Time on page and scroll depth                | `$prev_pageview_*`      | No: dropped when the page before wasn't a public one                                   |
 | Loading times                                | `web-vitals`            | No                                                                                     |

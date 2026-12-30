@@ -4,10 +4,10 @@ import { LegalPage } from "@/components/legal-page";
 import { entriesFor, type StorageCategory, type StorageEntry } from "@/lib/consent/cookies";
 import {
   ANALYTICS,
+  ANALYTICS_COOKIES,
   COOKIE_SETTINGS,
   NECESSARY,
-  VISIT_COUNTS,
-  analyticsCookieName,
+  VISIT_STATISTICS,
   policyCopy,
 } from "@/lib/consent/copy";
 import { consentFeatures, turnstileOn } from "@/lib/consent/env";
@@ -58,19 +58,19 @@ export default function CookiesPage() {
           heading: ANALYTICS,
           body: [
             ...(visitCounts
-              ? [{ label: VISIT_COUNTS, text: policyCopy.visitCounts(consentFeatures) }]
+              ? [{ label: VISIT_STATISTICS, text: policyCopy.visitStatistics(consentFeatures) }]
               : []),
             ...(googleAnalytics || postHog
               ? [
                   {
-                    label: analyticsCookieName(consentFeatures),
-                    text: policyCopy.analyticsCookie(consentFeatures),
+                    label: ANALYTICS_COOKIES,
+                    text: policyCopy.analyticsCookies(consentFeatures),
                   },
                 ]
               : []),
             ...(pageCounts
               ? [
-                  `Vercel Web Analytics also counts visits to public pages, under the same ${VISIT_COUNTS} switch. It sets no cookies and tells visits apart with a hash of the request that it discards after 24 hours.`,
+                  `Vercel Web Analytics also counts visits to public pages, under the same ${VISIT_STATISTICS} switch. It sets no cookies and tells visits apart with a hash of the request that it discards after 24 hours.`,
                 ]
               : []),
             visitCounts || googleAnalytics
