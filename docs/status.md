@@ -79,8 +79,9 @@ are merged and the rest follows in small batches.
 
 Open PRs (2026-12-30), both from Dependabot:
 
-- [#432](https://github.com/bhimrazy/receipt-ocr-app/pull/432): twelve updates. Take the small ones on their own; the `ai` and `@ai-sdk/*` ones wait for an OCR benchmark run,
-  `age-encryption` for the backup set-up, and `@base-ui/react` stays at its current version.
+- [#432](https://github.com/bhimrazy/receipt-ocr-app/pull/432): the updates left after [#445](https://github.com/bhimrazy/receipt-ocr-app/pull/445). The `ai` and `@ai-sdk/*` ones wait for an OCR benchmark run,
+  `age-encryption` for the backup set-up, and `@base-ui/react` stays at its current version (1.10 blocks clicks after
+  the unsaved-changes dialog).
 - [#416](https://github.com/bhimrazy/receipt-ocr-app/pull/416) `@sentry/cli` 4: needs a matching change in `production.yml`.
 
 Merged since 2026-12-19, by area:
@@ -104,6 +105,10 @@ Merged since 2026-12-19, by area:
 - CI and releases: missing backups, skipped migrations and an unready production fail loudly ([#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410)), and `main` doesn't
   repeat a proven run ([#418](https://github.com/bhimrazy/receipt-ocr-app/pull/418)). The nightly backup run stays red until backups are set up.
 - Security: [#385](https://github.com/bhimrazy/receipt-ocr-app/pull/385), [#386](https://github.com/bhimrazy/receipt-ocr-app/pull/386), [#388](https://github.com/bhimrazy/receipt-ocr-app/pull/388), [#389](https://github.com/bhimrazy/receipt-ocr-app/pull/389), [#390](https://github.com/bhimrazy/receipt-ocr-app/pull/390), [#391](https://github.com/bhimrazy/receipt-ocr-app/pull/391), [#393](https://github.com/bhimrazy/receipt-ocr-app/pull/393), [#395](https://github.com/bhimrazy/receipt-ocr-app/pull/395), [#398](https://github.com/bhimrazy/receipt-ocr-app/pull/398), [#399](https://github.com/bhimrazy/receipt-ocr-app/pull/399), [#411](https://github.com/bhimrazy/receipt-ocr-app/pull/411).
+- Account security: deleting many receipts asks to confirm it's you ([#447](https://github.com/bhimrazy/receipt-ocr-app/pull/447), [#449](https://github.com/bhimrazy/receipt-ocr-app/pull/449)); an invitation needs an
+  inviter who can still invite ([#446](https://github.com/bhimrazy/receipt-ocr-app/pull/446)); sessions, links and limits follow a change of passkey, two-step sign-in,
+  email or password ([#450](https://github.com/bhimrazy/receipt-ocr-app/pull/450)); one row per rate-limit key ([#451](https://github.com/bhimrazy/receipt-ocr-app/pull/451), migration `0018`); "Sign out other devices" in
+  Settings, Security ([#452](https://github.com/bhimrazy/receipt-ocr-app/pull/452)). Later: a list of signed-in devices, once duplicate and admin sessions are left out.
 - Capture and fields: rotated photos are turned upright on the phone ([#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362)); missing fields stay empty, with no
   guessed date or currency ([#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361)).
 - Docs: an index, and finished plans and reviews in the archive ([#412](https://github.com/bhimrazy/receipt-ocr-app/pull/412)).
