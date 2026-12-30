@@ -1,84 +1,105 @@
 import type { Metadata } from "next";
 import { CookieSettingsButton } from "@/components/consent/cookie-settings-button";
 import { LegalPage } from "@/components/legal-page";
-import { entriesFor, type StorageCategory, type StorageEntry } from "@/lib/consent/cookies";
-import { gaMeasurementId, turnstileOn } from "@/lib/consent/env";
-import { receiptToCsvEnabled } from "@/lib/receipt-to-csv/enabled";
+import { ANALYTICS, COOKIE_SETTINGS, NECESSARY, policyCopy } from "@/lib/consent/copy";
+import { consentFeatures, turnstileOn } from "@/lib/consent/env";
 import { LEGAL_UPDATED, formatLegalDate, pageMetadata } from "@/lib/seo";
 import { parsePostHog } from "@/lib/telemetry/posthog-config";
 
 export const metadata: Metadata = pageMetadata({
   title: "Cookie policy",
-  description:
-    "Every cookie and storage key ReceiptOCR uses, what it is for, how long it lasts, and how to change your choice.",
+  description: "Which cookies ReceiptOCR uses, what they are for, and how to change your choice.",
   path: "/cookies",
 });
 
-const googleAnalytics = Boolean(gaMeasurementId);
+const { googleAnalytics, postHog, visitCounts } = consentFeatures;
 const pageCounts = process.env.VERCEL === "1";
 const productAnalytics = Boolean(parsePostHog(process.env));
 
-const categoryTitle: Record<StorageCategory, string> = {
-  necessary: "Necessary",
-  analytics: "Analytics (only if you accept)",
-  marketing: "Marketing",
-};
-
-const kindLabel: Record<StorageEntry["kind"], string> = {
-  cookie: "Cookie",
-  localStorage: "Local storage",
-  sessionStorage: "Session storage",
-  cache: "Cache storage",
-};
+const summary = [
+  {
+    name: "Sign-in and security",
+    purpose: "Keep you signed in and protect your account.",
+    setBy: "ReceiptOCR",
+    lasts: "Up to 30 days",
+  },
+  {
+    name: "Preferences",
+    purpose: "Remember your choices, such as your cookie settings.",
+    setBy: "ReceiptOCR",
+    lasts: "Up to 400 days, or until you clear your browser's data",
+  },
+  ...(turnstileOn
+    ? [
+        {
+          name: "Bot check",
+          purpose: "Tells people from bots on our forms.",
+          setBy: "Cloudflare",
+          lasts: "Set by Cloudflare",
+        },
+      ]
+    : []),
+  ...(postHog
+    ? [
+        {
+          name: ANALYTICS,
+          purpose: "Recognises a return visit with a random ID.",
+          setBy: "PostHog",
+          lasts: googleAnalytics
+            ? "About 6 months, only if you accept"
+            : "About 6 months at a time, or until you decline",
+        },
+      ]
+    : []),
+  ...(googleAnalytics
+    ? [
+        {
+          name: ANALYTICS,
+          purpose: "Counts visits, only if you accept.",
+          setBy: "Google",
+          lasts: "Up to 2 years, or until you turn it off",
+        },
+      ]
+    : []),
+];
 
 export default function CookiesPage() {
-  const entries = entriesFor({ turnstile: turnstileOn, googleAnalytics });
-  const groups = (["necessary", "analytics", "marketing"] as const)
-    .map((category) => ({ category, items: entries.filter((e) => e.category === category) }))
-    .filter((group) => group.items.length > 0);
-
   return (
     <LegalPage
-      intro="This page lists every cookie and every item of browser storage ReceiptOCR uses, what each one is for and how long it lasts. It is generated from the same list the app is checked against, so it stays complete."
+      intro="This page says how ReceiptOCR uses cookies and similar browser storage, and how to change your choice."
       sections={[
         {
-          heading: "What needs your permission",
+          heading: NECESSARY,
           body: [
-            "Necessary cookies and storage keep you signed in, protect forms, remember your choices and make the signed-in app show your data correctly. They don't need permission, and you can't turn them off here; your browser can still block or delete them, but signing in won't work without them.",
-            googleAnalytics
-              ? "Google Analytics cookies are optional. They are set only after you choose Accept all, or turn on analytics in Cookie settings. Until then Google's script isn't loaded at all."
-              : "We don't use any cookies that need your permission at the moment, so we don't show a cookie banner.",
-            `Google Analytics and page counts never run inside the app or the admin area, where page addresses contain receipt and workspace ids. They run only on the home, pricing and use-case pages, ${receiptToCsvEnabled() ? "the receipt-to-CSV page, " : ""}the sign-in and sign-up pages and these legal pages, and page addresses are sent without anything after the ?.`,
+            "These keep you signed in, protect forms, remember your choices, including your answer about analytics, and make the signed-in app show your data correctly. They are always on. Your browser can block them, but signing in won't work without them.",
           ],
         },
-        ...(pageCounts
-          ? [
-              {
-                heading: "Cookie-free page counts",
-                body: [
-                  "We count visits to public pages with Vercel Web Analytics. It sets no cookies and stores nothing on your device. Vercel tells visits apart with a hash of the request that it discards after 24 hours, and keeps the page, the referring site, the country, and the browser, operating system and device type.",
-                  "You can turn page counts off in Cookie settings. Global Privacy Control and Do Not Track turn them off too. When Google Analytics is in use, they stay off until you accept.",
-                ],
-              },
-            ]
-          : []),
         {
-          heading: "Browser privacy signals",
+          heading: ANALYTICS,
           body: [
-            "If your browser sends Global Privacy Control, we treat it as a request not to sell or share your data and keep Google Analytics and page counts off. We don't sell your data either way.",
-            "If your browser sends Do Not Track, we keep Google Analytics and page counts off too.",
-            ...(productAnalytics
+            ...(visitCounts || googleAnalytics
+              ? [policyCopy.collected(consentFeatures), policyCopy.choice(consentFeatures)]
+              : []),
+            ...(pageCounts
               ? [
-                  "Inside the app, our servers record a few product events, such as a receipt being scanned, without any cookie or browser storage. Either signal turns off the one for opening the app, but not the others. The privacy policy lists them.",
+                  `Vercel Web Analytics also counts visits to public pages, under the same switch. It sets no cookies and tells visits apart with a hash of the request that it discards after 24 hours.`,
                 ]
               : []),
+            visitCounts || googleAnalytics
+              ? `None of this runs inside the app or the admin area${productAnalytics ? ". There, our servers record a few product events, such as a receipt being scanned, without any cookie" : ""}.`
+              : "We don't measure visits.",
           ],
         },
+        { heading: "Marketing", body: ["None. We don't use advertising cookies."] },
         {
-          heading: "Changing your choice",
-          body: [
-            "Use Cookie settings, below, in the footer of the public pages and the sign-in pages, or in the account menu once you are signed in, to change your choice at any time. Your choice is saved for 6 months, and we ask again sooner if this policy changes what optional tools do. Turning analytics off also deletes the Google Analytics cookies on this site.",
-          ],
+          heading: "Your choice",
+          body:
+            visitCounts || googleAnalytics
+              ? [
+                  `Use ${COOKIE_SETTINGS}, below, in the footer or in the account menu, to change your choice at any time. We save it for 6 months. Clearing your browser's cookies clears it too. Turning analytics off deletes its cookies.`,
+                  `${policyCopy.signals}${productAnalytics ? " Inside the app, those signals turn off only the event for opening the app." : ""}`,
+                ]
+              : ["There is nothing optional to turn on or off."],
           links: [{ label: "Privacy policy", href: "/privacy" }],
         },
       ]}
@@ -89,44 +110,18 @@ export default function CookiesPage() {
         <CookieSettingsButton variant="secondary" />
       </div>
 
-      <h2 className="mt-12 text-lg font-semibold tracking-tight">Everything we store</h2>
-      {groups.map((group) => (
-        <section
-          aria-labelledby={`cookies-${group.category}`}
-          className="mt-6"
-          key={group.category}
-        >
-          <h3
-            className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground"
-            id={`cookies-${group.category}`}
-          >
-            {categoryTitle[group.category]}
-          </h3>
-          <ul className="mt-3 flex flex-col gap-3">
-            {group.items.map((entry) => (
-              <li className="rounded-xl border border-border bg-card p-4" key={entry.name}>
-                <p className="break-words font-mono text-sm text-foreground">{entry.name}</p>
-                {entry.note && <p className="mt-0.5 text-xs text-muted-foreground">{entry.note}</p>}
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{entry.purpose}</p>
-                <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-3">
-                  <div>
-                    <dt className="inline text-muted-foreground">Type: </dt>
-                    <dd className="inline text-foreground">{kindLabel[entry.kind]}</dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-muted-foreground">Set by: </dt>
-                    <dd className="inline text-foreground">{entry.setBy}</dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-muted-foreground">Lasts: </dt>
-                    <dd className="inline text-foreground">{entry.duration}</dd>
-                  </div>
-                </dl>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <h2 className="mt-12 text-lg font-semibold tracking-tight">Cookies we use</h2>
+      <ul className="mt-4 divide-y divide-border rounded-xl border border-border bg-card">
+        {summary.map((row) => (
+          <li className="p-4 text-sm leading-6" key={`${row.name} ${row.setBy}`}>
+            <h3 className="font-medium text-foreground">{row.name}</h3>
+            <p className="text-muted-foreground">{row.purpose}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Set by {row.setBy} · {row.lasts}
+            </p>
+          </li>
+        ))}
+      </ul>
     </LegalPage>
   );
 }

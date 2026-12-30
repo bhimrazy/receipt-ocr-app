@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
-import { gaMeasurementId, turnstileOn } from "@/lib/consent/env";
+import { ANALYTICS, NECESSARY, policyCopy } from "@/lib/consent/copy";
+import { consentFeatures, turnstileOn } from "@/lib/consent/env";
 import { newsletterEnabled, newsletterListEnabled } from "@/lib/env";
-import { logStorageName } from "@/lib/processors";
+import { logStorageName, postHogRegion } from "@/lib/processors";
 import { parsePostHog } from "@/lib/telemetry/posthog-config";
 import { parseSentryDsn } from "@/lib/telemetry/sentry-config";
 import { formatLegalDate, LEGAL_UPDATED, pageMetadata } from "@/lib/seo";
@@ -14,9 +15,10 @@ export const metadata: Metadata = pageMetadata({
   path: "/privacy",
 });
 
-const googleAnalytics = Boolean(gaMeasurementId);
+const { googleAnalytics, postHog, visitCounts } = consentFeatures;
 const errorReporting = Boolean(parseSentryDsn(process.env.SENTRY_DSN));
-const productAnalytics = Boolean(parsePostHog(process.env));
+const productAnalytics = parsePostHog(process.env);
+const postHogHosting = postHogRegion(productAnalytics?.host);
 const logStorage = logStorageName(
   process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT || process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
 );
@@ -61,7 +63,7 @@ export default function PrivacyPage() {
             "To run the service: sign you in, scan your receipts, store your history, let you edit and export it, and send account emails such as password resets and workspace invitations.",
             "To keep the service working and secure, for example by enforcing usage limits and investigating errors.",
             "To reply when you contact us.",
-            ...(googleAnalytics || pageCounts
+            ...(googleAnalytics || visitCounts
               ? [
                   "To count visits to our public pages and see which ones help people, as described under Cookies and analytics.",
                 ]
@@ -96,7 +98,7 @@ export default function PrivacyPage() {
               : []),
             ...(productAnalytics
               ? [
-                  "PostHog, to see which features people use: our servers (never your browser) send it a few named events, such as signing up (and, for a sign-up that began on our receipt-to-CSV page, that page's name, unless your browser sends Global Privacy Control or Do Not Track), opening the app (at most once a day, and not if your browser sends either of those signals), uploading or scanning a receipt, correcting one (which fields you changed, never what they say), exporting a CSV and reaching a plan limit, each with your account's random ID, your workspace's ID and details like the upload mode, plan and AI model. It also receives your approximate location (country, region and city), which our host works out from your connection. It never receives your name, email address, IP address, cookies, receipts or what's on them, and nothing is sent while an administrator is signed in as you for support.",
+                  `PostHog${postHogHosting ? ` (hosted in ${postHogHosting})` : ""}${postHog ? ", to count visits to our public pages, as described under Cookies and analytics" : ""}. If you have an account, our servers also send PostHog a few events, such as signing up or scanning a receipt, with your account's and workspace's random IDs and your approximate location, but never your name, email address or what's on your receipts.`,
                 ]
               : []),
             "Google and GitHub, only if you choose to sign in with them.",
@@ -141,11 +143,24 @@ export default function PrivacyPage() {
         {
           heading: "Cookies and analytics",
           body: [
-            googleAnalytics
-              ? "We use necessary cookies to run the service, and Google Analytics cookies only if you accept them in the cookie banner or Cookie settings."
-              : "We use only necessary cookies, which keep you signed in, protect sign-in and remember your choices. We don't use advertising or tracking cookies.",
-            `Google Analytics and page counts never run inside the app or the admin area. We honour Global Privacy Control as a request not to sell or share your data, and Do Not Track as a request not to be measured: either one turns off Google Analytics${productAnalytics ? ", page counts and the PostHog event for opening the app" : " and page counts"}.`,
-            "You can change or withdraw your choice at any time with Cookie settings in the footer, the sign-in pages and the account menu. The cookie policy lists every cookie and storage key, what it does and how long it lasts.",
+            {
+              label: NECESSARY,
+              text: "A few cookies keep you signed in, protect forms and remember your choices. They are always on.",
+            },
+            ...(googleAnalytics || visitCounts
+              ? [
+                  {
+                    label: ANALYTICS,
+                    text: `${policyCopy.collected(consentFeatures)} ${policyCopy.choice(consentFeatures)}`,
+                  },
+                ]
+              : []),
+            ...(googleAnalytics || visitCounts
+              ? [
+                  `Cookie settings, in the footer and the account menu, turns analytics off at any time. ${policyCopy.signals}`,
+                ]
+              : []),
+            "We don't use advertising cookies. The cookie policy has the details.",
           ],
           links: [{ label: "Cookie policy", href: "/cookies" }],
         },

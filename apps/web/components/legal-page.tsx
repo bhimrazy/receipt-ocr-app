@@ -7,7 +7,8 @@ import { SupportWidget } from "@/components/support-widget";
 
 export type LegalSection = {
   heading: string;
-  body: string[];
+  /** A paragraph, or one that opens with the name of what it is about. */
+  body: (string | { label: string; text: string })[];
   /** Rendered as one line of links after the body. */
   links?: Array<{ label: string; href: string }>;
 };
@@ -81,11 +82,20 @@ export function LegalPage({
             {sections.map((section) => (
               <section key={section.heading}>
                 <h2 className="text-lg font-semibold tracking-tight">{section.heading}</h2>
-                {section.body.map((paragraph) => (
-                  <p className="mt-3 leading-7 text-muted-foreground" key={paragraph}>
-                    {paragraph}
-                  </p>
-                ))}
+                {section.body.map((paragraph) => {
+                  const { label, text } =
+                    typeof paragraph === "string" ? { label: null, text: paragraph } : paragraph;
+                  return (
+                    <p className="mt-3 leading-7 text-muted-foreground" key={text}>
+                      {label && (
+                        <>
+                          <span className="font-medium text-foreground">{label}.</span>{" "}
+                        </>
+                      )}
+                      {text}
+                    </p>
+                  );
+                })}
                 {section.links && (
                   <p className="mt-3 flex flex-wrap gap-x-4 leading-7">
                     {section.links.map((link) => (

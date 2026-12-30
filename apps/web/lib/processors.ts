@@ -3,6 +3,13 @@
  * Read at build time, like the page itself.
  */
 
+/** Where PostHog keeps what it receives, from its host; null for a host we don't know. */
+export function postHogRegion(host: string | undefined): string | null {
+  if (host === "https://us.i.posthog.com") return "the United States";
+  if (host === "https://eu.i.posthog.com") return "the European Union";
+  return null;
+}
+
 /** "Axiom" for its endpoints, a generic name for any other OTLP backend, null when export is off. */
 export function logStorageName(endpoint: string | undefined): string | null {
   const value = endpoint?.trim();

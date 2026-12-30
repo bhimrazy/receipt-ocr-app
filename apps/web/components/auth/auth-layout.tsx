@@ -66,7 +66,9 @@ export async function AuthLayout({
 }) {
   const plans = await getPlanTable();
   return (
-    <div className="relative grid min-h-dvh overflow-x-clip bg-background lg:grid-cols-2">
+    // From lg the consent card lies over the left panel, clear of every link, so the page doesn't
+    // grow for it (globals.css) and gain a scrollbar.
+    <div className="relative grid min-h-dvh overflow-x-clip bg-background lg:mb-[calc(var(--site-bottom-inset,0px)*-1)] lg:grid-cols-2">
       <aside className="relative hidden flex-col justify-between gap-8 border-r border-border bg-secondary/20 p-10 lg:flex xl:p-12">
         <div
           aria-hidden
