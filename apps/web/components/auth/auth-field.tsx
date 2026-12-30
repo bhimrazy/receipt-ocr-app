@@ -34,6 +34,8 @@ export type AuthFieldProps = React.ComponentProps<"input"> & {
   label: string;
   hint?: React.ReactNode;
   aside?: React.ReactNode;
+  /** What is wrong with this field, shown under it. */
+  error?: React.ReactNode;
 };
 
 export function FieldShell({
@@ -64,15 +66,18 @@ export function FieldShell({
   );
 }
 
-export function AuthField({ id, label, hint, aside, className, ...props }: AuthFieldProps) {
+export function AuthField({ id, label, hint, aside, error, className, ...props }: AuthFieldProps) {
+  const describedBy = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ");
   return (
     <FieldShell aside={aside} hint={hint} id={id} label={label}>
       <Input
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={describedBy || undefined}
+        aria-invalid={error ? true : undefined}
         className={cn("h-11", className)}
         id={id}
         {...props}
       />
+      {error ? <AuthError id={`${id}-error`}>{error}</AuthError> : null}
     </FieldShell>
   );
 }
@@ -113,6 +118,23 @@ export function AuthError({
       <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
       <div>{children}</div>
     </div>
+  );
+}
+
+/** Ends a refusal that can be wrong. Empty without a support address to write to. */
+export function MistakeHelp({ supportEmail }: { supportEmail?: string }) {
+  if (!supportEmail) return null;
+  return (
+    <>
+      Is this a mistake?{" "}
+      <a
+        className={cn(authLinkClass, "text-destructive underline")}
+        href={`mailto:${supportEmail}`}
+      >
+        Contact support
+      </a>
+      .
+    </>
   );
 }
 

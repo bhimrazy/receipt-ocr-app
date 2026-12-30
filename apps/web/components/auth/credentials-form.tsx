@@ -7,7 +7,7 @@ import { Fingerprint, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { authErrorMessage, passkeyErrorMessage } from "@/lib/auth-errors";
+import { authErrorMessage, passkeyErrorMessage, THROWAWAY_EMAIL } from "@/lib/auth-errors";
 import { separateNextVisits } from "@/components/consent/visitor-analytics";
 import { Turnstile, useTurnstile } from "@/components/turnstile";
 import { settle } from "@/lib/api-request";
@@ -23,6 +23,7 @@ import {
   AuthHeading,
   AuthNotice,
   EmailField,
+  MistakeHelp,
   authCardClass,
   authFooterClass,
   authLinkClass,
@@ -62,7 +63,7 @@ const providerIcons: Record<SocialProvider, React.ComponentType> = {
   github: GitHubIcon,
 };
 
-type FormError = { message: string; signInInstead?: boolean };
+type FormError = { message: string; signInInstead?: boolean; field?: "email" };
 
 const subscribeNever = () => () => {};
 
@@ -75,6 +76,7 @@ export function CredentialsForm({
   freeAllowance,
   entry,
   productUpdates = false,
+  supportEmail,
 }: {
   mode: "sign-in" | "sign-up";
   /** The free plan's saved daily limit, shown on sign-up. */
@@ -91,6 +93,8 @@ export function CredentialsForm({
   entry?: SignUpEntry;
   /** Sign-up only: offer the unticked product-updates box (the newsletter is configured). */
   productUpdates?: boolean;
+  /** Sign-up only: who to write to when an address is refused by mistake. */
+  supportEmail?: string;
 }) {
   const router = useRouter();
   const turnstile = useTurnstile();
@@ -169,10 +173,13 @@ export function CredentialsForm({
       separateNextVisits();
       turnstile.reset();
       if (authError) {
+        const wrongEmail = authError.code === THROWAWAY_EMAIL.code;
         setError({
           message: authErrorMessage(authError),
           signInInstead: authError.code?.startsWith("USER_ALREADY_EXISTS"),
+          field: wrongEmail ? "email" : undefined,
         });
+        if (wrongEmail) emailRef.current?.focus();
         setPending(null);
         return;
       }
@@ -284,9 +291,17 @@ export function CredentialsForm({
   }
 
   const busy = pending !== null;
-  // One slot under the submit button for every error, so showing or clearing one never moves the
-  // buttons above it. A submit clears the callback error before it can set its own.
-  const shownError: FormError | null = error ?? (callbackError ? { message: callbackError } : null);
+  const emailError =
+    error?.field === "email" ? (
+      <>
+        {error.message} <MistakeHelp supportEmail={supportEmail} />
+      </>
+    ) : undefined;
+  // One slot under the submit button for every other error, so showing or clearing one never moves
+  // the buttons above it. A submit clears the callback error before it can set its own.
+  const shownError: FormError | null = emailError
+    ? null
+    : (error ?? (callbackError ? { message: callbackError } : null));
   const switchHref = isSignUp ? `/sign-in${redirectQuery}` : `/sign-up${redirectQuery}`;
 
   return (
@@ -372,9 +387,13 @@ export function CredentialsForm({
         <EmailField
           // "webauthn" lets the browser offer saved passkeys here (passkey autofill).
           autoComplete={isSignUp ? "email" : "username webauthn"}
+          error={emailError}
           id="auth-email"
           label="Email"
-          onChange={(event) => setEmail(event.target.value)}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            if (error?.field === "email") setError(null);
+          }}
           ref={emailRef}
           placeholder="name@example.com"
           required

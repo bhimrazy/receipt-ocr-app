@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { PASSWORD, signIn, signUp, uniqueEmail, waitForAuthForm } from "./helpers";
+import {
+  giveFreshClientIp,
+  PASSWORD,
+  signIn,
+  signUp,
+  uniqueEmail,
+  waitForAuthForm,
+} from "./helpers";
 
 test("sign-in explains a wrong password in plain words", async ({ page }) => {
   await page.goto("/sign-in");
@@ -37,6 +44,27 @@ test("sign-up with a taken email points to sign in", async ({ page, browser }) =
   await fresh.getByRole("link", { name: "Sign in instead" }).click();
   await expect(fresh).toHaveURL(/\/sign-in/);
   await fresh.close();
+});
+
+test("sign-up refuses a throwaway address next to the field and keeps what was typed", async ({
+  page,
+}) => {
+  await giveFreshClientIp(page);
+  await page.goto("/sign-up");
+  await waitForAuthForm(page);
+  await page.getByLabel("Name").fill("Someone");
+  const email = page.getByLabel("Email");
+  await email.fill("someone@mailinator.com");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(email).toHaveAccessibleDescription(/use a permanent email address/);
+  await expect(email).toBeFocused();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue(PASSWORD);
+  await email.fill(uniqueEmail("permanent"));
+  await expect(email).not.toHaveAttribute("aria-invalid");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/app(\/|\?|$)/);
 });
 
 test("using a different email after sign-up keeps the password", async ({ page }) => {
