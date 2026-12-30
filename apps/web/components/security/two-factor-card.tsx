@@ -239,7 +239,10 @@ type Purpose = "enable" | "regenerate" | "disable";
 /** With a password, each action asks for it first; the sentence says what it is for. */
 const PASSWORD_COPY = {
   enable: { hint: "Needed to set up an authenticator app.", button: "Continue" },
-  regenerate: { hint: "Needed to make new backup codes.", button: "Make new codes" },
+  regenerate: {
+    hint: "Needed to make new backup codes. Next time you sign in with your password, even here, you'll need your authenticator app or a backup code.",
+    button: "Make new codes",
+  },
   disable: {
     hint: "Turning this off means your password alone signs you in. You can turn it back on at any time.",
     button: "Turn off",

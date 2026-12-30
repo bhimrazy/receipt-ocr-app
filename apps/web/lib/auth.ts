@@ -68,18 +68,17 @@ import {
   factorChangedAfter,
   forgetDeviceTrust,
   forgetFactorProofsAfter,
-  forgetTrustOnAdminAction,
-  forgetTrustOnPasswordChange,
+  forgetTrustAfter,
   guardPasskeyName,
   hideSessionTokens,
   rememberRemovedPasskey,
   replaceSessionOnSignIn,
   signOutOthersAfter,
-  trustDeviceIdentifier,
   passkeyPlugin,
   stepUpGate,
   twoFactorPlugin,
   twoFactorUserUpdated,
+  verificationIdentifiers,
 } from "./auth-two-factor";
 import { CAPTCHA_ENDPOINTS } from "./captcha-endpoints";
 import {
@@ -608,9 +607,7 @@ export const auth = betterAuth({
     customRules: authRateLimitRules,
   },
   // Reset and verification tokens are stored as hashes: a database read alone can't use them.
-  verification: {
-    storeIdentifier: { default: "hashed", overrides: { "trust-device-": trustDeviceIdentifier } },
-  },
+  verification: { storeIdentifier: verificationIdentifiers },
   // Provider tokens are dropped by the account hooks below; sealing stays on in case a Better Auth
   // upgrade writes one through a path the hooks don't see.
   account: { encryptOAuthTokens: true, updateAccountOnSignIn: false, accountLinking },
@@ -748,8 +745,7 @@ export const auth = betterAuth({
       await proveSignUpBrowser(db, ctx, { required: requireEmailVerification, hash: hashPassword });
       await forgetFactorProofsAfter(ctx);
       await signOutOthersAfter(ctx);
-      await forgetTrustOnPasswordChange(ctx);
-      await forgetTrustOnAdminAction(ctx);
+      await forgetTrustAfter(ctx);
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);
@@ -786,8 +782,8 @@ export const auth = betterAuth({
         if (returned.user) await notifyPasswordChanged(returned.user, "change");
         return;
       }
-      const userId = (ctx.body as { userId?: unknown } | undefined)?.userId;
-      if (typeof userId !== "string") return;
+      const userId = adminTargetId(ctx.body);
+      if (!userId) return;
       const [target] = await db
         .select({ id: userTable.id, email: userTable.email })
         .from(userTable)
