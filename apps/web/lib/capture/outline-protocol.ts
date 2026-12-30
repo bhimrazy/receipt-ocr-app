@@ -25,12 +25,14 @@ export type OutlineReply = {
 };
 
 /**
- * Why the classical detector decided alone: the model was still loading or timed out
- * (`not_loaded`), failed in this session (`failed`), cannot run in this browser
- * (`unsupported`), was skipped for Save-Data (`save_data`), or for a library photo on a device
- * without touch where the model was not already cached (`desktop`). Sent with the crop telemetry.
+ * Why the classical detector decided alone: the model was switched off for everyone (`off`),
+ * was still loading or timed out (`not_loaded`), failed in this session (`failed`), cannot run in
+ * this browser (`unsupported`), was skipped for Save-Data (`save_data`), or for a library photo on
+ * a device without touch where the model was not already cached (`desktop`). Sent with the crop
+ * telemetry.
  */
 export const MODEL_FALLBACKS = [
+  "off",
   "not_loaded",
   "failed",
   "unsupported",

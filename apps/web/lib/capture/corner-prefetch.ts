@@ -27,6 +27,10 @@ export function shouldPrefetch(env: {
  */
 let prefetched = false;
 
+/** The production off switch, inlined at build: `NEXT_PUBLIC_CORNER_MODEL=off` (docs/runbook.md). */
+export const cornerModelSwitchedOff = () =>
+  process.env.NEXT_PUBLIC_CORNER_MODEL?.trim().toLowerCase() === "off";
+
 /** Called when the outline worker starts, which loads the model on its own. */
 export function cornerModelRequested() {
   prefetched = true;
@@ -47,7 +51,7 @@ export function prefetchCornerModel(): () => void {
   if (prefetched) return () => {};
   const env = {
     coarsePointer: window.matchMedia?.("(pointer: coarse)").matches === true,
-    modelRuns: unsupportedReason() === null,
+    modelRuns: !cornerModelSwitchedOff() && unsupportedReason() === null,
     connection: (navigator as Navigator & { connection?: Connection }).connection,
   };
   if (!shouldPrefetch(env)) return () => {};

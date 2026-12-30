@@ -1,6 +1,6 @@
 import { DOC_CORNER_LEAN, unsupportedReason } from "@receipt-ocr/ocr-local";
 import { DETECT_EDGE, detectQuad, gateDetections, type Detection } from "@receipt-ocr/vision";
-import { cornerModelRequested } from "./corner-prefetch";
+import { cornerModelRequested, cornerModelSwitchedOff } from "./corner-prefetch";
 import {
   MODEL_SIZE,
   MODEL_WAIT_MS,
@@ -15,7 +15,7 @@ import { detectOnBitmap } from "./render";
 /** Viewfinder outline checks a second; each runs off the main thread where the browser allows. */
 export const OUTLINE_CHECKS_PER_SECOND = 6;
 export const OUTLINE_INTERVAL_MS = 1000 / OUTLINE_CHECKS_PER_SECOND;
-/** A worker that has not answered a camera check after this long is dropped. */
+/** A worker that has not answered a camera check after this long is dropped; a still also gets MODEL_WAIT_MS. */
 const WORKER_TIMEOUT_MS = 2000;
 /** A dropped worker is started again this many times, so one stall does not end the model for the session. */
 const WORKER_RESTARTS = 1;
@@ -62,13 +62,15 @@ const defaultWorker = (): WorkerLike | null => {
 
 type Connection = { saveData?: boolean };
 
-/** Why the model can't run here (no runtime support, or the browser asks to save data), or null. */
+/** Why the model doesn't run here (switched off, no runtime support, or Save-Data), or null. */
 export function modelOffReason(
-  env: { unsupported: string | null; connection?: Connection } = {
+  env: { switchedOff?: boolean; unsupported: string | null; connection?: Connection } = {
+    switchedOff: cornerModelSwitchedOff(),
     unsupported: unsupportedReason(),
     connection: (navigator as Navigator & { connection?: Connection }).connection,
   },
 ): ModelFallback | null {
+  if (env.switchedOff) return "off";
   if (env.unsupported !== null) return "unsupported";
   return env.connection?.saveData === true ? "save_data" : null;
 }
@@ -107,10 +109,10 @@ async function square(source: ImageBitmapSource): Promise<ImageBitmap | null> {
  * Live checks run one at a time, never queued: while one runs, `detect` answers `undefined`.
  * Each check sends the worker a frame shrunk for the classical detector and, with the model on,
  * a 224 px square for it; the page then gates the two (`gateDetections`). The model loads in the
- * worker on first use, in the background. A camera check that stalls or a worker that errors
- * drops the worker; the next check starts a new one, up to WORKER_RESTARTS times, and after
- * that checks run the classical detector on the page, as before the model. A still photo that
- * times out fails alone.
+ * worker on first use, in the background. A camera check or still photo that stalls, or a worker
+ * that errors, drops the worker; the next one starts a new worker, up to WORKER_RESTARTS times,
+ * and after that the classical detector runs alone on the page, as before the model. A still
+ * photo the worker never answered uses the classical detection.
  */
 export function createOutlineDetector({
   createWorker = defaultWorker,
@@ -160,7 +162,7 @@ export function createOutlineDetector({
   /** No worker can be had any more: its model is as good as failed. */
   const workerGone = () => started && !worker && restarts >= WORKER_RESTARTS;
 
-  const ask = (request: Omit<OutlineRequest, "id">, timeoutMs: number, dropOnTimeout: boolean) =>
+  const ask = (request: Omit<OutlineRequest, "id">, timeoutMs: number) =>
     new Promise<OutlineReply | null>((resolve) => {
       const id = nextId++;
       const finish = (reply: OutlineReply | null) => {
@@ -168,7 +170,7 @@ export function createOutlineDetector({
         waiting.delete(id);
         resolve(reply);
       };
-      const timer = setTimeout(() => (dropOnTimeout ? dropWorker() : finish(null)), timeoutMs);
+      const timer = setTimeout(dropWorker, timeoutMs);
       waiting.set(id, (reply) => {
         if (reply) modelState = reply.modelState;
         finish(reply);
@@ -182,11 +184,14 @@ export function createOutlineDetector({
       }
     });
 
-  /** The gate over a classical detection and whatever the model said (or why it said nothing). */
+  /**
+   * The gate over a classical detection and whatever the model said (or why it said nothing).
+   * Only an answer from a ready model can rule an outline out; no reply at all cannot.
+   */
   const gated = (classical: Detection | null, reply: OutlineReply | null): OutlineDetection => {
     if (reply?.model) return gateDetections(classical, reply.model);
     if (modelOff) return { ...gateDetections(classical, null), fallback: modelOff };
-    if (modelState === "ready") return gateDetections(classical, null, { loaded: true });
+    if (reply?.modelState === "ready") return gateDetections(classical, null, { loaded: true });
     const fallback = modelState === "failed" || workerGone() ? "failed" : "not_loaded";
     return { ...gateDetections(classical, null), fallback };
   };
@@ -207,7 +212,7 @@ export function createOutlineDetector({
       small?.close();
       throw new Error("frame not usable");
     }
-    return ask({ frame, square: small, wait: false }, WORKER_TIMEOUT_MS, true);
+    return ask({ frame, square: small, wait: false }, WORKER_TIMEOUT_MS);
   }
 
   return {
@@ -246,8 +251,7 @@ export function createOutlineDetector({
       const reply = await ask(
         { frame: null, square: small, wait: true },
         WORKER_TIMEOUT_MS + MODEL_WAIT_MS,
-        false,
-      ).catch(() => null);
+      );
       return gated(classical, reply);
     },
     close() {

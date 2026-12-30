@@ -143,7 +143,7 @@ flowchart LR
   found nothing, or `none`), `crop_level` (the detector's `apply`, `suggest` or `none`), `crop_seen` (the photo was open
   in the review sheet, so the outcome is a choice and not a default), `crop_source` (`camera`, `camera_app` for the
   phone's camera app, or `library`), `crop_detector` (`model` when the corner model's gate set the level,
-  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `not_loaded`, `failed`,
+  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `off`, `not_loaded`, `failed`,
   `unsupported`, `save_data` or `desktop`). The server keeps the crop only if outcome, level and seen are all valid, and writes
   them as `crop.outcome`, `crop.level`, `crop.seen`, `crop.source`, `crop.detector` and `crop.fallback`; a source, detector or fallback outside its list is dropped alone.
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,

@@ -77,6 +77,7 @@ function workers() {
 beforeEach(() => stubBitmaps());
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -260,7 +261,7 @@ describe("createOutlineDetector, still photos", () => {
     });
   });
 
-  it("times out a still alone: the worker stays, and the next still uses it", async () => {
+  it("drops a worker that never answers a still, retries once, then stops waiting", async () => {
     vi.useFakeTimers();
     const pool = workers();
     const found = classical(paper);
@@ -268,25 +269,35 @@ describe("createOutlineDetector, still photos", () => {
       createWorker: pool.create,
       classicalStill: () => found,
     });
-    const pending = detector.detectStill(photo);
+    const first = detector.detectStill(photo);
     await vi.advanceTimersByTimeAsync(4500);
-    await expect(pending).resolves.toEqual({
+    await expect(first).resolves.toEqual({
       ...found,
       detector: "classical",
       fallback: "not_loaded",
     });
-    expect(pool.made[0]!.terminated).toBe(false);
-    void detector.detectStill(photo);
-    await vi.waitFor(() => expect(pool.made[0]!.posted).toHaveLength(2));
-    expect(pool.made).toHaveLength(1);
+    expect(pool.made[0]!.terminated).toBe(true);
+
+    const second = detector.detectStill(photo);
+    await vi.advanceTimersByTimeAsync(4500);
+    await expect(second).resolves.toMatchObject({ ...found, fallback: "failed" });
+    expect(pool.made[1]!.terminated).toBe(true);
+
+    // No worker is left, so the third photo does not wait at all.
+    await expect(detector.detectStill(photo)).resolves.toMatchObject({
+      ...found,
+      fallback: "failed",
+    });
+    expect(pool.made).toHaveLength(2);
   });
 
-  it("gives a timed-out still no outline when the model was ready", async () => {
+  it("gives a timed-out still the classical detection, even when the model was ready", async () => {
     vi.useFakeTimers();
     const worker = new FakeWorker();
+    const found = classical(paper, "apply");
     const detector = createOutlineDetector({
       createWorker: () => worker,
-      classicalStill: () => classical(paper, "apply"),
+      classicalStill: () => found,
     });
     const first = detector.detectStill(photo);
     await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
@@ -294,7 +305,23 @@ describe("createOutlineDetector, still photos", () => {
     await first;
     const second = detector.detectStill(photo);
     await vi.advanceTimersByTimeAsync(4500);
-    await expect(second).resolves.toMatchObject({ quad: null, level: "none", detector: "model" });
+    await expect(second).resolves.toEqual({
+      ...found,
+      detector: "classical",
+      fallback: "not_loaded",
+    });
+  });
+
+  it("gives a still no outline when the ready model answered without one", async () => {
+    const worker = new FakeWorker();
+    const detector = createOutlineDetector({
+      createWorker: () => worker,
+      classicalStill: () => classical(paper, "apply"),
+    });
+    const pending = detector.detectStill(photo);
+    await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
+    worker.reply({ id: worker.last().id, modelState: "ready" });
+    await expect(pending).resolves.toMatchObject({ quad: null, level: "none", detector: "model" });
   });
 
   it("falls back to the classical detection when the photo cannot be posted", async () => {
@@ -317,6 +344,14 @@ describe("modelOffReason", () => {
     expect(modelOffReason({ unsupported: null, connection: { saveData: false } })).toBeNull();
     expect(modelOffReason({ unsupported: null, connection: { saveData: true } })).toBe("save_data");
     expect(modelOffReason({ unsupported: "no-simd", connection: undefined })).toBe("unsupported");
+  });
+
+  it("is off for everyone when the build sets NEXT_PUBLIC_CORNER_MODEL=off", () => {
+    vi.stubGlobal("navigator", {});
+    vi.stubEnv("NEXT_PUBLIC_CORNER_MODEL", "off");
+    expect(modelOffReason()).toBe("off");
+    vi.stubEnv("NEXT_PUBLIC_CORNER_MODEL", "");
+    expect(modelOffReason()).not.toBe("off");
   });
 });
 
