@@ -387,6 +387,7 @@ describe.skipIf(!enabled)("original photos against Postgres + S3", () => {
         deleteReceipts({
           scope: owner,
           target: { filters: { q }, expected: MAX_BULK_DELETE },
+          checked: true,
         }),
       );
       expect(result.deleted).toBe(MAX_BULK_DELETE);

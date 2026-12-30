@@ -117,6 +117,55 @@ test("the row menu, then delete all that match a filter across pages after confi
   await expect(page.getByRole("table").getByRole("link", { name: "Hardware" })).toBeVisible();
 });
 
+test("past 100 receipts in a day, deleting from the receipt page asks once", async ({ page }) => {
+  const email = uniqueEmail("delete-total");
+  await signUp(page, email);
+  const { key } = await enrolAuthenticator(page, email);
+  await seedReceipts(email, ["Bakery", "Cafe"]);
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
+  try {
+    await sql`insert into app_rate_limits (key, count, window_start)
+              select 'receipt-delete:' || id, 100, ${Date.now()} from "user" where email = ${email}`;
+  } finally {
+    await sql.end();
+  }
+
+  await page.goto("/app/receipts");
+  await page.getByRole("table").getByRole("link", { name: "Bakery" }).click();
+  const more = page.getByRole("button", { name: "More actions" });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Delete receipt" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Delete the Bakery receipt?" });
+  const confirmButton = confirm.getByRole("button", { name: "Delete receipt" });
+  await confirmButton.click();
+
+  const stepUp = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(stepUp).toContainText(
+    "We check it's you when more than 100 receipts are deleted in a day. This receipt is deleted as soon as you confirm.",
+  );
+  await page.keyboard.press("Escape");
+  await expect(confirm.getByRole("alert")).toHaveText(
+    "Nothing was deleted. Confirm it's you to continue.",
+  );
+  await expect(confirm.getByRole("button", { name: "Keep receipt" })).toBeFocused();
+
+  await confirmButton.click();
+  await stepUp.getByLabel(/^Code from your app/).pressSequentially(totpCode(key));
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+  await expect(page.getByText("Deleted the receipt")).toBeVisible();
+
+  // The next one goes without asking.
+  await page.getByRole("table").getByRole("link", { name: "Cafe" }).click();
+  await more.click();
+  await page.getByRole("menuitem", { name: "Delete receipt" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Delete the Cafe receipt?" })
+    .getByRole("button", { name: "Delete receipt" })
+    .click();
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+  await expect(stepUp).toBeHidden();
+});
+
 test("an admin with no second factor leaves the check for Security settings", async ({ page }) => {
   const email = uniqueEmail("bulk-admin");
   await signUp(page, email);

@@ -344,8 +344,7 @@ sequenceDiagram
   owner grants through `/organization/update-member-role` or `/organization/invite-member`, and every mutating
   `/admin/*` endpoint. Calling the API directly can't skip it. Left open on purpose: ending sessions
   (`/revoke-session`, `/revoke-other-sessions`, `/revoke-sessions`), the victim's way out, and renaming a passkey.
-  Deleting more than 25 receipts at once (`receipts.delete_all`) calls it in `POST /api/receipts/delete`, after the
-  workspace and body checks.
+  Deleting many receipts (`receipts.delete_all`) calls it too, [below](#deleting-many-receipts).
 - **Methods come from the enrolled factors** on every check, even while the session is fresh, so a user with a factor
   can't pass or refresh a check with the emailed code.
 - **Signing in again replaces the session.** A sign-in (`/sign-in/email`, `/sign-in/social`, `/callback/*`) from a
@@ -362,6 +361,26 @@ sequenceDiagram
 - **Lockout.** Each guess is recorded before its code is checked, one at a time per user
   (`claimStepUpAttempt`, advisory lock `LOCK_NAMESPACES.stepUp`), so concurrent guesses count like sequential ones.
 - **Audit.** Every send, pass and failure is a `step_up_events` row and an `auth.step_up` wide event.
+
+#### Deleting many receipts
+
+Both delete routes (`POST /api/receipts/delete` and `DELETE /api/receipts/:id`) go through `confirmedDelete`
+([`confirm-delete.ts`](../../../apps/web/lib/confirm-delete.ts)). It needs a recent check for more than 25 receipts at
+once, or when smaller deletes add up to more than 100 in a day (both limits are in
+[`bulk-limits.ts`](../../../packages/core/src/bulk-limits.ts)).
+
+- **What counts.** Receipts actually deleted, per person across all their workspaces. Receipts that were skipped or
+  already gone, and deletes that were refused or failed, add nothing.
+- **How.** `addToDeleteTotal` ([`delete-total.ts`](../../../packages/core/src/delete-total.ts)) adds to one
+  `app_rate_limits` row as the last statement of the delete's transaction. Past the limit nothing is added and the
+  delete rolls back. The row's lock makes a person's parallel deletes take turns. If the row can't be read or written,
+  the delete fails and rolls back too.
+- **After a check.** Only a delete that goes over reads the check. One that passes it deletes the total, so the next
+  100 don't ask.
+- **The day** starts at the first delete counted and lasts 24 hours. It isn't a rolling day, so up to 200 can go
+  without a check around the moment it ends.
+- **Not counted.** Deleting a group keeps its receipts. Trying a receipt again and a failed upload's clean-up delete no
+  receipt. Deleting an account or a workspace has its own check.
 
 ## Passkeys
 

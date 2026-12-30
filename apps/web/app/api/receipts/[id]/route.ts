@@ -8,6 +8,7 @@ import {
 import { Effect } from "effect";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
+import { confirmedDelete } from "@/lib/confirm-delete";
 import {
   annotateCaller,
   crossOriginResponse,
@@ -18,7 +19,7 @@ import {
 import { MAX_FORM_JSON_BYTES, readJson } from "@/lib/json-body";
 import { kickJob } from "@/lib/jobs";
 import type { WideEvent } from "@/lib/log";
-import { getActiveScope } from "@/lib/session";
+import { getActiveScope, getSession } from "@/lib/session";
 import { readOnlyRefusal } from "@/lib/read-only";
 
 type Params = { params: Promise<{ id: string }> };
@@ -164,7 +165,8 @@ async function update(request: Request, { params }: Params, event: WideEvent) {
 /**
  * Deletes the receipt. Its stored file goes with the `storage.delete` job the delete enqueued,
  * started after the response (the next drain runs it otherwise). Members may delete only their
- * own uploads.
+ * own uploads. `403` with the code `STEP_UP_REQUIRED` when it needs a recent check
+ * (`confirmedDelete`).
  */
 export const DELETE = withRequestEvent(
   { event: "receipt.delete", route: "/api/receipts/[id]" },
@@ -174,15 +176,16 @@ export const DELETE = withRequestEvent(
 async function remove(request: Request, { params }: Params, event: WideEvent) {
   const forbidden = crossOriginResponse(request);
   if (forbidden) return forbidden;
-  const scope = await getActiveScope();
-  if (!scope) return jsonError(401, "Unauthorized");
+  const session = await getSession();
+  const scope = session && (await getActiveScope(session));
+  if (!session || !scope) return jsonError(401, "Unauthorized");
   annotateCaller(event, { scope });
   const refused = readOnlyRefusal(scope);
   if (refused) return refused;
   const { id } = await params;
   event.receipt_id = id;
   return runRoute(
-    deleteReceipt({ receiptId: id, scope }),
+    confirmedDelete(session, 1, (checked) => deleteReceipt({ receiptId: id, scope, checked })),
     ({ jobId }) => {
       if (jobId) {
         event.job_id = jobId;
