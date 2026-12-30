@@ -1,10 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { createHmac } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
-import postgres from "postgres";
 import {
   giveFreshClientIp,
+  linkToken,
   PASSWORD,
+  query,
   uniqueEmail,
   waitForAuthForm,
   waitForHydrated,
@@ -50,15 +50,6 @@ test.afterAll(() => {
   if (server?.pid) process.kill(-server.pid);
 });
 
-async function query<T>(run: (sql: postgres.Sql) => Promise<T>) {
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    return await run(sql);
-  } finally {
-    await sql.end();
-  }
-}
-
 const confirmed = (email: string) =>
   query(async (sql) => {
     const [row] = await sql`select email_verified from "user" where email = ${email}`;
@@ -68,11 +59,7 @@ const confirmed = (email: string) =>
 /** The link the confirmation email carries, signed as Better Auth signs it: no mail is sent here. */
 async function confirmationLink(email: string, lifetime = 3600) {
   const [row] = await query((sql) => sql`select id from "user" where email = ${email}`);
-  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const iat = Math.floor(Date.now() / 1000);
-  const body = `${part({ alg: "HS256" })}.${part({ email, userId: row!.id, iat, exp: iat + lifetime })}`;
-  const signature = createHmac("sha256", process.env.BETTER_AUTH_SECRET!).update(body);
-  const token = `${body}.${signature.digest("base64url")}`;
+  const token = linkToken({ email, userId: row!.id }, lifetime);
   return `/api/auth/verify-email?token=${token}&callbackURL=${encodeURIComponent("/sign-in?link=1")}`;
 }
 
