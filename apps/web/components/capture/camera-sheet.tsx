@@ -227,12 +227,13 @@ export default function CameraSheet({
       window.setTimeout(() => setFlash(false), FLASH_MS);
       const taking = takePhoto(video);
       const poster = framePoster(video);
-      const { blob, thumb } = await taking;
+      const { blob, thumb, retried } = await taking;
       const shot = {
         id: crypto.randomUUID(),
         blob,
-        live,
-        poster,
+        live: retried ? null : live,
+        // The frame at the tap was blank too.
+        poster: retried ? framePoster(video) : poster,
         url: URL.createObjectURL(thumb),
       };
       setShots((current) => [...current, shot]);

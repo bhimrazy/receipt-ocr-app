@@ -2,7 +2,7 @@
  * Camera access for the in-app capture sheet. Frames stay in memory on the device until the
  * user uploads them.
  */
-import { hasFrame } from "./video-frame";
+import { hasFrame, nextFrame } from "./video-frame";
 
 export type CameraSupport = "ok" | "insecure" | "unsupported";
 
@@ -86,11 +86,16 @@ export function cameraProblemMessage(problem: CameraProblem, standalone: boolean
   }
 }
 
-/** The back camera at the highest resolution it offers; ideal values never fail. */
-const CAMERA_CONSTRAINTS: MediaTrackConstraints = {
+/**
+ * Asks for the back camera at about 5 MP, 4:3: a receipt that fills the frame then about fills an
+ * upload (`MODEL_LONG_EDGE`), and a 12 MP frame holds the page for a second when it is read.
+ * Landscape numbers in either orientation: browsers match them to the sensor and turn the frame.
+ * Ideal values never fail; a phone may still give another size.
+ */
+export const CAMERA_CONSTRAINTS: MediaTrackConstraints = {
   facingMode: { ideal: "environment" },
-  width: { ideal: 4096 },
-  height: { ideal: 4096 },
+  width: { ideal: 2560 },
+  height: { ideal: 1920 },
 };
 
 /** Opens the camera; retries with any camera when the constraints can't be met. */
@@ -184,7 +189,8 @@ export const CAPTURE_JPEG_QUALITY = 0.92;
 /** The tray shows 48 x 64 CSS px; this is that at 3x. */
 export const THUMB = { width: 144, height: 192 };
 
-export type Photo = { blob: Blob; thumb: Blob };
+/** `retried`: the frame came after the tap, so what the viewfinder showed at the tap no longer fits. */
+export type Photo = { blob: Blob; thumb: Blob; retried: boolean };
 
 /** Long side of the poster: rough at the size of the review's picture, and about 40 KB. */
 const POSTER_EDGE = 480;
@@ -221,31 +227,66 @@ function jpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
 }
 
 /**
+ * A frame with no picture: no channel of any pixel above BLANK_LEVEL (of 255), or one colour all
+ * over, give or take UNIFORM_SPREAD in each channel. A dark or plain photo passes as long as
+ * something in it is brighter, or its light uneven.
+ */
+export const BLANK_LEVEL = 8;
+export const UNIFORM_SPREAD = 2;
+/** A blank frame is read again this many times, after a wait: the camera may still be starting. */
+export const BLANK_RETRIES = 2;
+export const BLANK_WAIT_MS = 300;
+
+function isBlank({ data }: ImageData): boolean {
+  const low = [255, 255, 255];
+  const high = [0, 0, 0];
+  for (let i = 0; i < data.length; i++) {
+    const channel = i % 4;
+    if (channel === 3) continue;
+    low[channel] = Math.min(low[channel]!, data[i]!);
+    high[channel] = Math.max(high[channel]!, data[i]!);
+  }
+  return (
+    high.every((value) => value <= BLANK_LEVEL) ||
+    high.every((value, channel) => value - low[channel]! <= UNIFORM_SPREAD)
+  );
+}
+
+/**
  * Takes the photo: the current video frame at full resolution as a JPEG with no metadata, and a
  * small copy for the tray, so showing it doesn't decode the full photo. Reading the frame can hold
- * the page for a second on a phone, so anything to show first must already be `painted`.
+ * the page on a phone, so anything to show first must already be `painted`. Just after opening, an
+ * iPhone can give a black frame with nothing else to show for it, so a blank one is never saved.
+ * The small copy is what is judged: all of a portrait frame, the middle of a landscape one.
  */
 export async function takePhoto(video: HTMLVideoElement): Promise<Photo> {
   const canvas = document.createElement("canvas");
   const small = document.createElement("canvas");
   try {
-    if (!hasFrame(video)) throw new Error("camera not ready");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    small.width = THUMB.width;
-    small.height = THUMB.height;
     const ctx = canvas.getContext("2d");
-    const smallCtx = small.getContext("2d");
+    const smallCtx = small.getContext("2d", { willReadFrequently: true });
     if (!ctx || !smallCtx) throw new Error("camera not ready");
-    ctx.drawImage(video, 0, 0);
-    // Fills the thumbnail and crops the overflow evenly, like `object-cover`.
-    const scale = Math.max(small.width / canvas.width, small.height / canvas.height);
-    const [w, h] = [canvas.width * scale, canvas.height * scale];
-    smallCtx.drawImage(canvas, (small.width - w) / 2, (small.height - h) / 2, w, h);
+    let retries = 0;
+    for (; ; retries++) {
+      if (!hasFrame(video)) throw new Error("camera not ready");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      small.width = THUMB.width;
+      small.height = THUMB.height;
+      ctx.drawImage(video, 0, 0);
+      // Fills the thumbnail and crops the overflow evenly, like `object-cover`.
+      const scale = Math.max(small.width / canvas.width, small.height / canvas.height);
+      const [w, h] = [canvas.width * scale, canvas.height * scale];
+      smallCtx.drawImage(canvas, (small.width - w) / 2, (small.height - h) / 2, w, h);
+      if (!isBlank(smallCtx.getImageData(0, 0, small.width, small.height))) break;
+      if (retries === BLANK_RETRIES) throw new Error("camera not ready");
+      await new Promise((resolve) => setTimeout(resolve, BLANK_WAIT_MS));
+      await nextFrame(video);
+    }
     const [blob, thumb] = await Promise.all([jpeg(canvas, CAPTURE_JPEG_QUALITY), jpeg(small, 0.8)]);
-    return { blob, thumb };
+    return { blob, thumb, retried: retries > 0 };
   } finally {
-    // A 12 MP frame holds ~48 MB until garbage collection otherwise.
+    // The frame holds four bytes a pixel until garbage collection otherwise.
     canvas.width = canvas.height = 0;
     small.width = small.height = 0;
   }
