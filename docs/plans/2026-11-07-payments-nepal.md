@@ -1,6 +1,6 @@
 # Payments in Nepal: letting Nepali users pay in NPR (2026-11-07)
 
-_Research · status: proposed, nothing built, nothing signed up for · companion to [payments](2026-11-07-payments.md)_
+_Research · status: proposed, nothing built, nothing signed up for · companion to [payments](../archive/plans/2026-11-07-payments.md)_
 
 Paddle (or another merchant of record) covers card buyers abroad. It doesn't cover most of Nepal: an individual's
 NRB dollar-card allowance is about **$500 a year** for all foreign online spending (bank pages, 2026), and most

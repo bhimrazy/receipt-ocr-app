@@ -23,6 +23,7 @@ export async function setPasswordAction(input: {
 }): Promise<SetPasswordResult> {
   const session = await getSession();
   if (!session) return SIGNED_OUT;
+  if (session.session.impersonatedBy) return IMPERSONATING;
   return setFirstPassword(session, await headers(), input?.newPassword);
 }
 

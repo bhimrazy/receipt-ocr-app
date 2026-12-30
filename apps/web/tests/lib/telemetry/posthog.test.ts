@@ -1,6 +1,11 @@
 import { flushEventSinks, logger, shutdownEventSinks } from "@receipt-ocr/core/telemetry";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { setProductEventSender, track } from "@/lib/telemetry/analytics";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  noteCaller,
+  setPersonSender,
+  setProductEventSender,
+  track,
+} from "@/lib/telemetry/analytics";
 import { parsePostHog } from "@/lib/telemetry/posthog-config";
 import { notePostHogFailure, startPostHog } from "@/lib/telemetry/posthog";
 
@@ -24,6 +29,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   setProductEventSender(undefined);
+  setPersonSender(undefined);
   await shutdownEventSinks();
   vi.restoreAllMocks();
 });
@@ -116,6 +122,56 @@ describe("PostHog send failures", () => {
     notePostHogFailure(new Error("later"), Date.now() + 61_000);
     expect(emit).toHaveBeenCalledTimes(2);
     emit.mockRestore();
+  });
+});
+
+describe("person properties", () => {
+  const from = (country?: string, region?: string, city?: string) =>
+    new Headers({
+      ...(country ? { "x-vercel-ip-country": country } : {}),
+      ...(region ? { "x-vercel-ip-country-region": region } : {}),
+      ...(city ? { "x-vercel-ip-city": city } : {}),
+    });
+  const set = () => client.capture.mock.calls.map(([call]) => call.properties.$set);
+  beforeEach(() => {
+    client.capture.mockClear();
+    vi.stubEnv("VERCEL", "1");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("sets a signed-in user's location once per change", () => {
+    noteCaller({ userId: "u_loc" }, from("NP", "BA", "Kathmandu"));
+    noteCaller({ userId: "u_loc" }, from("NP", "BA", "Kathmandu"));
+    expect(client.capture).toHaveBeenCalledTimes(1);
+    expect(client.capture).toHaveBeenCalledWith({
+      distinctId: "u_loc",
+      event: "$set",
+      properties: {
+        $set: {
+          $geoip_country_code: "NP",
+          $geoip_subdivision_1_code: "BA",
+          $geoip_city_name: "Kathmandu",
+        },
+        $geoip_disable: true,
+      },
+    });
+    noteCaller({ userId: "u_loc" }, from("IN"));
+    expect(set()[1]).toEqual({ $geoip_country_code: "IN" });
+  });
+
+  it("marks a platform admin as an internal user, with or without a location", () => {
+    noteCaller({ userId: "u_admin", platformAdmin: true }, from("NP"));
+    noteCaller({ userId: "u_admin2", platformAdmin: true }, from());
+    expect(set()).toEqual([
+      { $geoip_country_code: "NP", $internal_or_test_user: true },
+      { $internal_or_test_user: true },
+    ]);
+  });
+
+  it("sends nothing without a location or for something that isn't an id", () => {
+    noteCaller({ userId: "u_loc2" }, from());
+    noteCaller({ userId: "not an id!" }, from("NP"));
+    expect(client.capture).not.toHaveBeenCalled();
   });
 });
 

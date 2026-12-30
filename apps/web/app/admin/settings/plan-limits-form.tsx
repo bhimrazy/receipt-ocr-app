@@ -114,7 +114,16 @@ const toTable = (draft: Draft) =>
   );
 
 /** One number per plan and limit; saved together so a half-applied change can't happen. */
-export function PlanLimitsForm({ current, defaults }: { current: PlanTable; defaults: PlanTable }) {
+export function PlanLimitsForm({
+  current,
+  defaults,
+  unreadable = false,
+}: {
+  current: PlanTable;
+  defaults: PlanTable;
+  /** The saved row can't be read: `current` can be saved unchanged, to replace it. */
+  unreadable?: boolean;
+}) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(current));
   const [saved, setSaved] = useState<Draft>(() => toDraft(current));
   const [pending, setPending] = useState(false);
@@ -217,7 +226,7 @@ export function PlanLimitsForm({ current, defaults }: { current: PlanTable; defa
       ) : null}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button disabled={!dirty || pending} type="submit">
+        <Button disabled={(!dirty && !unreadable) || pending} type="submit">
           {pending ? (
             <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
           ) : null}

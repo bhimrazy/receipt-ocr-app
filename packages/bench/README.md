@@ -71,7 +71,7 @@ test's receipt) are skipped.
 - **Prep** (`--prep`, comma-separated, default `none`; [`prep.ts`](prep.ts), unit-tested). Images are prepared in
   memory; sources are only read. PDFs are always sent as is, as in the app (`prepApplied: false`).
   - `none`: the file as is.
-  - `app`: the app's own shrinking from [`apps/web/lib/upload-prep.ts`](../apps/web/lib/upload-prep.ts) (`planSize`:
+  - `app`: the app's own shrinking from [`apps/web/lib/upload-prep.ts`](../../apps/web/lib/upload-prep.ts) (`planSize`:
     ~3 MP budget, short edge kept at 1000 px or more, long edge at most 6000 px; `encodeToTarget`: ~500 KB target,
     quality steps 0.85 / 0.72 / 0.6, then scaling), with sharp 0.35 in place of the browser canvas. Differences from a
     browser: sharp resamples with Lanczos-3 where Chrome's canvas uses Skia's high-quality smoothing, and libvips'
@@ -165,6 +165,24 @@ bun run bench:encode
 Runs `apps/web/lib/upload-prep.ts` in headless Chromium over the fixture PNGs and synthetic noisy photos (a 12 MP
 photo, tall 1:4 and 1:6 receipts) and prints dimensions, bytes, final quality and encode attempts. No model calls.
 
+## Lighthouse (public pages)
+
+```bash
+bun run bench:lighthouse --base https://receipt-ocr.bhimraj.com.np / /pricing /sign-in   # mobile and desktop, median of 3
+bun run bench:lighthouse --base http://localhost:3004 --runs 5 --only mobile --out /tmp/lh /
+```
+
+Prints a Markdown table of the four category scores and the load metrics, then the audits that cost points. `--out`
+keeps every run's JSON report (open one at <https://googlechrome.github.io/lighthouse/viewer/>). It drives the
+installed Chrome with a temporary profile; `CHROME_PATH` picks another build. It is a real page visit, so runs against
+production count in its page analytics.
+
+Reading the numbers: the load metrics are simulated (slow 4G on mobile), but from the server and CDN timings each run
+measures, so compare builds only from the same machine and network. A perf difference inside the printed range is noise.
+SEO reads 63 to 66 wherever a page is noindex on purpose: sign-in and sign-up everywhere, and every page on localhost
+and previews. Headless browsers also get a visible Turnstile challenge on production's sign-in and sign-up, which most
+visitors never see.
+
 ## Load test (small server)
 
 Proves what one small server holds: the production image (`docker/Dockerfile.prod`, Bun) limited to **1 vCPU and
@@ -254,7 +272,7 @@ Caveats: k6, the app, Postgres and RustFS share one Docker host, so a busy lapto
 numbers; the report prints the host load average per run. A failed run on a loaded host is worth repeating before
 believing it. The fixture model costs a timer, not CPU or tokens, so real extractions will use somewhat more memory and
 socket time than measured here. Postgres runs locally, so round trips cost microseconds; with Supabase in another
-region every one of the 10-12 sequential round trips per upload ([CTO review](../docs/reviews/2026-11-06-cto.md))
+region every one of the 10-12 sequential round trips per upload ([CTO review](../../docs/archive/reviews/2026-11-06-cto.md))
 adds its network latency.
 
-How the benchmark and tooling fit the rest of the repo: [docs/architecture/tooling.md](../docs/architecture/tooling.md).
+How the benchmark and tooling fit the rest of the repo: [docs/architecture/tooling.md](../../docs/architecture/tooling.md).

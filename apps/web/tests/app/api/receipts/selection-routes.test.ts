@@ -9,6 +9,7 @@ const repo = vi.hoisted(() => ({
   exportRows: vi.fn(),
 }));
 const kickJob = vi.hoisted(() => vi.fn());
+const limiter = vi.hoisted(() => ({ calls: [] as unknown[][], allowed: true }));
 const after = vi.hoisted(() => vi.fn((task: () => unknown) => void task()));
 
 vi.mock("@/lib/env", () => ({
@@ -21,6 +22,13 @@ vi.mock("@/lib/env", () => ({
 vi.mock("@/lib/log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/log")>()),
   logger: { emit: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
+vi.mock("@receipt-ocr/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@receipt-ocr/core")>()),
+  hitRateLimit: (...args: unknown[]) => {
+    limiter.calls.push(args);
+    return Effect.succeed({ allowed: limiter.allowed, retryAfterSeconds: 30 });
+  },
 }));
 // The repository is the only service these routes reach.
 vi.mock("@/lib/runtime", async () => {
@@ -75,6 +83,8 @@ beforeEach(() => {
   state.scope = owner;
   for (const fn of Object.values(repo)) fn.mockReset();
   kickJob.mockReset();
+  limiter.calls.length = 0;
+  limiter.allowed = true;
   after.mockClear();
 });
 
@@ -207,24 +217,82 @@ describe("/api/receipts/export", () => {
     expect(repo.exportRows).not.toHaveBeenCalled();
   });
 
+  it("refuses both exports while an admin is signed in as the user", async () => {
+    state.scope = { ...owner, impersonatedBy: "admin-1" };
+    expect((await exporter.GET(get("/api/receipts/export"))).status).toBe(403);
+    expect(
+      (await exporter.POST(post("/api/receipts/export", { organizationId: ORG, ids: [A] }))).status,
+    ).toBe(403);
+    expect(repo.exportRows).not.toHaveBeenCalled();
+  });
+
   it("POST exports only the selected ids", async () => {
-    repo.exportRows.mockReturnValue(Effect.succeed([]));
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 2 }));
     const res = await exporter.POST(
       post("/api/receipts/export", { organizationId: ORG, ids: [A] }),
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/csv");
+    expect(repo.exportRows).toHaveBeenCalledWith(owner, expect.objectContaining({ ids: [A] }), {
+      limit: 5001,
+      sort: undefined,
+      includeUnread: undefined,
+    });
+    expect(res.headers.get("x-export-rows")).toBe("0");
+    expect(res.headers.get("x-export-left-out")).toBe("2");
+    expect([...new Uint8Array(await res.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  });
+
+  it("POST keeps receipts with no data for a selection made in a list of them", async () => {
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 0 }));
+    await exporter.POST(
+      post("/api/receipts/export", { organizationId: ORG, ids: [A], includeUnread: true }),
+    );
     expect(repo.exportRows).toHaveBeenCalledWith(
       owner,
       expect.objectContaining({ ids: [A] }),
-      5001,
-      undefined,
+      expect.objectContaining({ includeUnread: true }),
     );
+  });
+
+  it("History, delete all and export read one search the same way", async () => {
+    const query = "q=1%2C180.50&category=Meals&from=2026-01-01";
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 0 }));
+    repo.matchingIds.mockReturnValue(Effect.succeed([]));
+    repo.removeMany.mockReturnValue(
+      Effect.succeed({ kind: "deleted", deleted: [], skipped: 0, notFound: 0, jobId: null }),
+    );
+    await exporter.GET(get(`/api/receipts/export?${query}`));
+    await ids.GET(get(`/api/receipts/ids?org=${ORG}&${query}`));
+    await remove.POST(
+      post("/api/receipts/delete", { organizationId: ORG, filter: query, expected: 1 }),
+    );
+    const exported = repo.exportRows.mock.lastCall![1];
+    expect(exported).toMatchObject({ q: "1,180.50", category: "Meals", from: "2026-01-01" });
+    expect(repo.matchingIds.mock.lastCall![1]).toEqual(exported);
+    expect(repo.removeMany.mock.lastCall![1].filters).toEqual(exported);
   });
 
   it("GET with ?org= from a selection is 409 for another workspace", async () => {
     expect((await exporter.GET(get("/api/receipts/export?org=org-2"))).status).toBe(409);
-    repo.exportRows.mockReturnValue(Effect.succeed([]));
+    repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 0 }));
     expect((await exporter.GET(get(`/api/receipts/export?org=${ORG}`))).status).toBe(200);
+  });
+
+  it("answers 429 past the per-user limit on both methods, before reading any rows", async () => {
+    limiter.allowed = false;
+    for (const res of [
+      await exporter.GET(get("/api/receipts/export")),
+      await exporter.POST(post("/api/receipts/export", { organizationId: ORG, ids: [A] })),
+    ]) {
+      expect(res.status).toBe(429);
+      expect(res.headers.get("Retry-After")).toBe("30");
+      expect((await res.json()).error).toMatch(/Too many exports/);
+    }
+    expect(limiter.calls).toEqual([
+      ["export:user-1", 60_000, 10],
+      ["export:user-1", 60_000, 10],
+    ]);
+    expect(repo.exportRows).not.toHaveBeenCalled();
   });
 });

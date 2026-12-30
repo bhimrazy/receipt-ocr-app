@@ -198,6 +198,7 @@ describe("content pages", () => {
   it("the Receipts CSV example is what the real exporter writes", () => {
     const page = useCasePages.find((p) => p.example?.historyRows)!;
     const lines = exampleCsv(page.example!).trimEnd().split("\n");
+    // From the first character: the page shows this text, so it has no byte-order mark.
     expect(lines[0]).toMatch(
       /^receipt_id,status,merchant,receipt_date,receipt_date_bs,category,currency,/,
     );

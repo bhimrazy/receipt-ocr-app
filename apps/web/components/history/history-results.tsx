@@ -34,6 +34,8 @@ import {
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { historyHref, isFiltered } from "@/components/history/history-href";
+import { noMatch } from "@/components/history/list-copy";
+import { useListNavigation } from "@/components/history/list-navigation";
 import { ReceiptRowContent, receiptTitle, ReviewBadge, ROW_LINK } from "@/components/receipt-list";
 import { StatusBadge } from "@/components/receipt-status";
 import { RetryReceiptButton } from "@/components/retry-receipt-button";
@@ -53,7 +55,7 @@ import {
   togglePage,
 } from "./selection";
 import { SelectionBars, SelectionDialogs, type PendingAction } from "./selection-actions";
-import { useSelection } from "./selection-context";
+import { FROM_MD, useSelection } from "./selection-context";
 
 type Viewer = { userId: string; role: string };
 
@@ -69,7 +71,7 @@ function Missing() {
 }
 
 /** The status column: the review state, or Scanning or Couldn't scan (with Try again). Never blank. */
-function RowStatus({ receipt, retry = true }: { receipt: ReceiptSummary; retry?: boolean }) {
+function RowStatus({ receipt, retry }: { receipt: ReceiptSummary; retry: boolean }) {
   if (receipt.status === "completed") return <ReviewBadge receipt={receipt} />;
   return (
     <div className="flex items-center gap-2">
@@ -189,6 +191,8 @@ function useLongPress(onLongPress: (id: string) => void) {
   return (id: string) => ({
     onPointerDown(event: React.PointerEvent) {
       if (event.pointerType === "mouse") return;
+      // From md the checkboxes are always there, and there's no "Done" to leave selection mode.
+      if (window.matchMedia(FROM_MD).matches) return;
       fired.current = false;
       start.current = { x: event.clientX, y: event.clientY };
       timer.current = setTimeout(() => {
@@ -219,7 +223,7 @@ function useLongPress(onLongPress: (id: string) => void) {
   });
 }
 
-/** One page of History: a table from md, stacked rows below; selection, actions and paging. */
+/** One page of History: a table from lg, stacked rows below; selection, actions and paging. */
 export function HistoryResults({
   receipts,
   total,
@@ -278,7 +282,8 @@ export function HistoryResults({
     return (
       <>
         <EmptyState
-          filtered={isFiltered(filters)}
+          filters={filters}
+          view={view}
           firstPage={page > 1 && total > 0 ? historyHref(filters, 1, view) : null}
         />
         {actions}
@@ -310,27 +315,31 @@ export function HistoryResults({
 
   return (
     <>
-      {/* Phones: stacked rows; "Select" or a long press turns them into checkboxes. */}
-      <Card className="overflow-hidden md:hidden">
-        {selecting ? (
-          <>
-            <div className="flex min-h-12 items-center gap-3 border-b border-border px-4">
-              <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-3 text-sm font-medium">
-                <Check
-                  checked={state === "all"}
-                  indeterminate={state === "some"}
-                  label="Select all on this page"
-                  onChange={flipPage}
-                />
-                <span aria-hidden="true">All on this page</span>
-              </label>
-              <span className="text-xs text-muted-foreground">
-                {receiptCount(allMatching ? total : selection.ids.size)} selected
-              </span>
-            </div>
-            {banner}
-          </>
-        ) : null}
+      {/* Below lg a table would cut merchant names, so stacked rows. Phones turn them into
+          checkboxes with "Select" or a long press; tablets always show the checkboxes. */}
+      <Card className="overflow-hidden lg:hidden">
+        <div
+          className={cn(
+            "flex min-h-12 items-center gap-3 border-b border-border px-4",
+            !selecting && "max-md:hidden",
+          )}
+        >
+          <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-3 text-sm font-medium">
+            <Check
+              checked={state === "all"}
+              indeterminate={state === "some"}
+              label="Select all on this page"
+              onChange={flipPage}
+            />
+            <span aria-hidden="true">All on this page</span>
+          </label>
+          {selecting || allMatching || selection.ids.size > 0 ? (
+            <span className="text-xs text-muted-foreground">
+              {receiptCount(allMatching ? total : selection.ids.size)} selected
+            </span>
+          ) : null}
+        </div>
+        {banner}
         <ul aria-label="Receipts" className="divide-y divide-border">
           {receipts.map((receipt) => {
             const title = receiptTitle(receipt);
@@ -338,10 +347,10 @@ export function HistoryResults({
             return (
               <li
                 className={cn(
-                  "group relative flex items-center gap-3 transition-colors [-webkit-touch-callout:none] focus-within:bg-wash-subtle hover:bg-wash-subtle active:bg-wash",
+                  "group relative flex items-center transition-colors [-webkit-touch-callout:none] focus-within:bg-wash-subtle hover:bg-wash-subtle active:bg-wash",
                   // Amounts and names stay selectable outside selection mode.
                   selecting && "select-none",
-                  selecting && on && "bg-primary/5",
+                  selecting ? on && "bg-primary/5" : on && "md:bg-primary/5",
                 )}
                 key={receipt.id}
                 {...longPress(receipt.id)}
@@ -371,10 +380,19 @@ export function HistoryResults({
                     />
                   </label>
                 ) : (
-                  <div className="flex w-full items-center gap-3 px-4 py-3">
+                  <div className="flex w-full items-center px-4 py-3 md:pl-0">
+                    {/* Above the row's link, which covers the whole row. */}
+                    <label className="relative z-10 -my-3 flex w-12 shrink-0 cursor-pointer items-center justify-center self-stretch max-md:hidden">
+                      <Check
+                        checked={on}
+                        label={`Select ${title.text}`}
+                        onChange={(next) => flip(receipt.id, next)}
+                      />
+                    </label>
                     <ReceiptRowContent
                       added={phoneAdded(receipt)}
                       receipt={receipt}
+                      retry={canEditReceipt(viewer, receipt)}
                       title={
                         <Link
                           className={cn(ROW_LINK, title.isFile && "font-mono text-xs")}
@@ -393,8 +411,8 @@ export function HistoryResults({
         </ul>
       </Card>
 
-      {/* From md: a table; checkboxes are always there, so no selection mode. */}
-      <Card className="hidden overflow-hidden md:block">
+      {/* From lg: a table; checkboxes are always there, so no selection mode. */}
+      <Card className="hidden overflow-hidden lg:block">
         {banner}
         <Table className="table-fixed">
           <TableHeader>
@@ -412,16 +430,16 @@ export function HistoryResults({
               <SortHeader by="merchant" filters={filters} label="Merchant" view={view} />
               <SortHeader
                 by="date"
-                className="w-32 px-2 lg:px-4"
+                className="w-32"
                 filters={filters}
                 label="Receipt date"
                 view={view}
               />
               <TableHead className="hidden w-36 xl:table-cell">Category</TableHead>
-              <TableHead className="hidden w-52 lg:table-cell">Status</TableHead>
+              <TableHead className="hidden w-52 xl:table-cell">Status</TableHead>
               <SortHeader
                 by="total"
-                className="w-32 px-2 text-right lg:px-4"
+                className="w-32 text-right"
                 filters={filters}
                 label="Total"
                 view={view}
@@ -466,12 +484,12 @@ export function HistoryResults({
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">
                       {added(receipt)}
                     </p>
-                    {/* The Status column only fits from lg; until then it sits under the name. */}
-                    <div className="mt-1 lg:hidden">
-                      <RowStatus receipt={receipt} retry={false} />
+                    {/* The Status column only fits from xl; until then it sits under the name. */}
+                    <div className="mt-1 xl:hidden">
+                      <RowStatus receipt={receipt} retry={canEditReceipt(viewer, receipt)} />
                     </div>
                   </TableCell>
-                  <TableCell className="px-2 whitespace-nowrap text-muted-foreground lg:px-4">
+                  <TableCell className="whitespace-nowrap text-muted-foreground">
                     {completed ? (
                       <ReceiptDate
                         calendar={receipt.receiptDateCalendar}
@@ -486,10 +504,10 @@ export function HistoryResults({
                   <TableCell className="hidden truncate text-muted-foreground xl:table-cell">
                     {completed && receipt.category ? receipt.category : <Missing />}
                   </TableCell>
-                  <TableCell className="hidden lg:table-cell">
-                    <RowStatus receipt={receipt} />
+                  <TableCell className="hidden xl:table-cell">
+                    <RowStatus receipt={receipt} retry={canEditReceipt(viewer, receipt)} />
                   </TableCell>
-                  <TableCell className="px-2 text-right lg:px-4">
+                  <TableCell className="text-right">
                     {amount ? (
                       <>
                         <span className="font-mono tabular-nums">{amount}</span>
@@ -559,11 +577,39 @@ export function HistoryResults({
   );
 }
 
-/** `firstPage` is set on a page past the end (its last rows were just deleted). */
-function EmptyState({ filtered, firstPage }: { filtered: boolean; firstPage: string | null }) {
-  const pastEnd = firstPage !== null;
+/** A link, so it works before the page's script runs. */
+function ClearLink({ href, children }: { href: string; children: string }) {
+  const { clear } = useListNavigation();
   return (
-    <Card className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+    <Link
+      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1")}
+      href={href}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        clear();
+      }}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** `firstPage` is set on a page past the end (its last rows were just deleted). */
+export function EmptyState({
+  filters,
+  view,
+  firstPage = null,
+}: {
+  filters: HistoryFilters;
+  view?: ListView;
+  firstPage?: string | null;
+}) {
+  const pastEnd = firstPage !== null;
+  const filtered = isFiltered(filters);
+  const none = noMatch(filters);
+  return (
+    <Card className="flex flex-col items-center gap-3 px-6 py-14 text-center max-md:py-10">
       <span className="flex size-11 items-center justify-center rounded-full border border-border bg-secondary/40 text-muted-foreground">
         {filtered || pastEnd ? (
           <Search aria-hidden="true" className="size-5" />
@@ -571,19 +617,15 @@ function EmptyState({ filtered, firstPage }: { filtered: boolean; firstPage: str
           <Upload aria-hidden="true" className="size-5" />
         )}
       </span>
-      <div>
-        <p className="text-sm font-medium">
-          {pastEnd
-            ? "No receipts on this page"
-            : filtered
-              ? "No receipts match"
-              : "No receipts yet"}
+      <div className="max-w-full">
+        <p className="text-sm font-medium wrap-break-word">
+          {pastEnd ? "No receipts on this page" : filtered ? none.title : "No receipts yet"}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
           {pastEnd
             ? "The list is shorter than this page."
             : filtered
-              ? "Try a different search, category or date range."
+              ? none.description
               : "Receipts uploaded to this workspace appear here, newest first."}
         </p>
       </div>
@@ -595,12 +637,7 @@ function EmptyState({ filtered, firstPage }: { filtered: boolean; firstPage: str
           Go to the first page
         </Link>
       ) : filtered ? (
-        <Link
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1")}
-          href="/app/receipts"
-        >
-          Clear filters
-        </Link>
+        <ClearLink href={historyHref({}, 1, view)}>{none.clear}</ClearLink>
       ) : (
         <Link className={cn(buttonVariants({ size: "sm" }), "mt-1")} href="/app">
           <Upload aria-hidden="true" />

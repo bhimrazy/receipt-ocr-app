@@ -47,7 +47,11 @@ const FIXED: Record<string, StepUpAction> = {
 const grantsOwner = (body: unknown) => {
   const role = (body as { role?: unknown } | null)?.role;
   const roles = Array.isArray(role) ? role : [role];
-  return roles.some((value) => typeof value === "string" && value.split(",").includes("owner"));
+  // Trimmed like Better Auth's parseRoleList, which stores " owner" as "owner".
+  return roles.some(
+    (value) =>
+      typeof value === "string" && value.split(",").some((part) => part.trim() === "owner"),
+  );
 };
 
 /**

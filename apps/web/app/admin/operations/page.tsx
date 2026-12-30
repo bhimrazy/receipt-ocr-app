@@ -1,4 +1,11 @@
-import { backupStatus, operationsOverview, OPS_RANGES, type OpsOverview } from "@receipt-ocr/core";
+import {
+  backupStatus,
+  currentFirstModelFailure,
+  operationsOverview,
+  OPS_RANGES,
+  type OpsOverview,
+} from "@receipt-ocr/core";
+import { errorFields, logger } from "@receipt-ocr/core/telemetry";
 import { Effect } from "effect";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -27,6 +34,7 @@ import {
   modelSlot,
 } from "@/components/admin/ops/format";
 import { OTHER, SERIES, seriesColor } from "@/components/admin/ops/palette";
+import { OcrAlarm } from "@/components/admin/ops/ocr-alarm";
 import { QueueAlarms, QueuePanel } from "@/components/admin/ops/queue-panel";
 import { BackupAlarm } from "@/components/admin/backup-status";
 import { RangeSwitcher } from "@/components/admin/ops/range-switcher";
@@ -220,10 +228,24 @@ export default async function AdminOperationsPage({
     range: Array.isArray(raw.range) ? raw.range[0] : raw.range,
     compare: Array.isArray(raw.compare) ? raw.compare[0] : raw.compare,
   });
-  const [data, backups] = await Promise.all([
+  const [data, backups, ocrFailure] = await Promise.all([
     load(range, compare),
-    // The backup alarm is a side note here: if it can't load, the rest of the page still shows.
+    // The backup and OCR alarms are side notes here: if one can't load, the rest of the page still shows.
     runtime.runPromise(backupStatus().pipe(Effect.orElseSucceed(() => null))),
+    runtime.runPromise(
+      currentFirstModelFailure.pipe(
+        Effect.catchAll((error) =>
+          Effect.sync(() => {
+            logger.error({
+              event: "ocr.model_check_failed",
+              unit: "log",
+              error: errorFields(error),
+            });
+            return null;
+          }),
+        ),
+      ),
+    ),
   ]);
   const prev = data.previous;
   const reads = data.volume.totals.ok + data.volume.totals.failed + data.volume.totals.inFlight;
@@ -245,6 +267,7 @@ export default async function AdminOperationsPage({
         </div>
       </AdminPageHeader>
 
+      {ocrFailure ? <OcrAlarm failure={ocrFailure} /> : null}
       <QueueAlarms queue={data.queue} />
       {backups ? <BackupAlarm now={new Date()} status={backups} /> : null}
 

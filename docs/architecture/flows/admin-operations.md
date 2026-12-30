@@ -17,15 +17,20 @@ flowchart LR
   calls[(ocr_calls)] --> latency[Latency p50 / p95 per model]
   calls --> cost[Cost per model and top spenders]
   calls --> failures[Failure kinds]
+  calls --> firstModel[First model keeps failing]
   jobs[(jobs, job_controls, job_ticks)] --> queue[Queue snapshot and controls]
   cost --> projection[Month projection vs OCR_MONTHLY_BUDGET_USD]
   volume --> page[Operations page]
   latency --> page
   cost --> page
   failures --> page
+  firstModel --> page
   queue --> page
   projection --> page
 ```
+
+A warning at the top shows while the first OCR model keeps failing ([the rule](../core.md#design-principles-and-invariants)):
+the model, the most common failure, since when, how many scans and what to check.
 
 Range and compare live in the URL (Zod-validated); the page refreshes every 30 seconds while the tab is visible. The
 Axiom, Sentry and PostHog links show only key names, never values.

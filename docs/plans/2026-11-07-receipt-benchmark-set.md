@@ -2,7 +2,7 @@
 
 The OCR benchmark (`bench/`) has six clean synthetic receipts. To compare Gemini with Claude Haiku, Sonnet and Opus 5.5
 (PR #59) honestly we need real photos, including receipts from Nepal and South Asia. This plan extends
-[parsers landscape §5](2026-11-06-parsers-landscape.md#5-receipt-datasets-with-ground-truth): CORD v2, SROIE,
+[parsers landscape §5](../archive/plans/2026-11-06-parsers-landscape.md#5-receipt-datasets-with-ground-truth): CORD v2, SROIE,
 WildReceipt, ExpressExpense, CORU, MC-OCR and the others listed there are not repeated here.
 
 Licence rule: the repo is public but all rights reserved (PR #60). We commit only data whose licence allows

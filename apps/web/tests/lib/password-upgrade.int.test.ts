@@ -123,7 +123,7 @@ describe.skipIf(!enabled)("password hash upgrade", { timeout: 30_000 }, () => {
     let blocked = false;
     for (let waited = 0; !blocked && waited < 10_000; waited += 20) {
       const { rows } = await db.execute<{ waiting: number }>(
-        sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and query ilike 'update "account"%'`,
+        sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike 'update "account"%'`,
       );
       blocked = rows[0]!.waiting > 0;
       if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));

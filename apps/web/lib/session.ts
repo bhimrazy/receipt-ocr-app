@@ -1,6 +1,7 @@
 import "server-only";
 import {
   ensurePersonalWorkspace,
+  impersonationAllowed,
   listMemberships,
   pickMembership,
   type Membership,
@@ -24,7 +25,15 @@ export const getSession = cache(async (): Promise<Session | null> => {
   if (!authEnabled) return null;
   // Always read the session row (the cookie cache is off in auth.ts too): a ban
   // or revoked session must apply on the next request. One indexed lookup.
-  return auth.api.getSession({ headers: await headers(), query: { disableCookieCache: true } });
+  const session = await auth.api.getSession({
+    headers: await headers(),
+    query: { disableCookieCache: true },
+  });
+  if (!session?.session.impersonatedBy) return session;
+  // Holds an impersonation session to its hour and to its admin's current role, alongside
+  // the refresh cap in auth.ts.
+  const allowed = await runtime.runPromise(impersonationAllowed(session.session));
+  return allowed ? session : null;
 });
 
 /** Session user id, or null when signed out. */
@@ -115,6 +124,8 @@ export interface ActiveScope {
   organizationId: string;
   userId: string;
   role: string;
+  /** Holds the platform's admin role: product analytics leaves them out of its user counts. */
+  platformAdmin?: true;
   /** The admin's id when an admin is signed in as this user; their work never counts as the user's. */
   impersonatedBy?: string;
 }
@@ -135,6 +146,7 @@ export const getActiveScope = cache(async (known?: Session | null): Promise<Acti
     organizationId: active.id,
     userId: session.user.id,
     role: active.role,
+    ...(isAdmin(session) ? { platformAdmin: true } : {}),
   };
   const impersonatedBy = session.session.impersonatedBy;
   return impersonatedBy ? { ...scope, impersonatedBy } : scope;

@@ -1,8 +1,7 @@
 "use client";
 
 import { Button } from "@receipt-ocr/ui/components/button";
-import { createContext, useContext, useState } from "react";
-import { AppBarActions } from "@/components/app-nav";
+import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import { NOTHING, receiptCount, selectedCount, type Selection } from "./selection";
 
 type SelectionState = {
@@ -14,6 +13,15 @@ type SelectionState = {
   /** The workspace the selection was made in; actions send it so the server can refuse a switch. */
   organizationId: string;
 };
+
+/** Tailwind's `md`: from here up the list's checkboxes are always shown. */
+export const FROM_MD = "(min-width: 48rem)";
+
+function watchWidth(onChange: () => void) {
+  const wide = window.matchMedia(FROM_MD);
+  wide.addEventListener("change", onChange);
+  return () => wide.removeEventListener("change", onChange);
+}
 
 const SelectionContext = createContext<SelectionState | null>(null);
 
@@ -34,12 +42,21 @@ export function SelectionProvider({
   children: React.ReactNode;
 }) {
   const [selection, setSelection] = useState<Selection>(NOTHING);
-  const [selecting, setSelectingState] = useState(false);
+  const [chosen, setSelectingState] = useState(false);
   const [syncedKey, setSyncedKey] = useState(filterKey);
   if (syncedKey !== filterKey) {
     setSyncedKey(filterKey);
     setSelection(NOTHING);
   }
+  const wide = useSyncExternalStore(
+    watchWidth,
+    () => window.matchMedia(FROM_MD).matches,
+    () => false,
+  );
+  // Follows the width, as a phone turned sideways crosses md: never on from md, and always on
+  // below it while rows are picked, or they would be acted on unseen.
+  const selecting = !wide && (chosen || selectedCount(selection) > 0);
+  if (selecting !== chosen) setSelectingState(selecting);
   const setSelecting = (on: boolean) => {
     setSelectingState(on);
     if (!on) setSelection(NOTHING);
@@ -67,19 +84,17 @@ export function useSelection() {
   return value;
 }
 
-/** "Select" / "Done" in the phone app bar. Desktop always shows checkboxes. */
+/** "Select" / "Done" in the phone app bar. Wider screens always show checkboxes. */
 export function PhoneSelectButton() {
   const { selecting, setSelecting } = useSelection();
   return (
-    <AppBarActions>
-      <Button
-        className="md:hidden"
-        onClick={() => setSelecting(!selecting)}
-        size="sm"
-        variant="ghost"
-      >
-        {selecting ? "Done" : "Select"}
-      </Button>
-    </AppBarActions>
+    <Button
+      className="md:hidden"
+      onClick={() => setSelecting(!selecting)}
+      size="sm"
+      variant="ghost"
+    >
+      {selecting ? "Done" : "Select"}
+    </Button>
   );
 }

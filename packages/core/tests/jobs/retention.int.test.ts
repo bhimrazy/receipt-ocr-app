@@ -34,6 +34,7 @@ import {
   WELCOME_EMAIL,
   WelcomeMailer,
 } from "../../src/jobs";
+import { NewsletterGateway } from "../../src/newsletter";
 import { STORAGE_ORPHAN_SWEEP } from "../../src/jobs/kinds/storage-orphan-sweep";
 import { purgeFinishedJobs } from "../../src/jobs/retention";
 import {
@@ -52,6 +53,7 @@ const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       WelcomeMailer.Disabled,
       ContactReplyMailer.Disabled,
+      NewsletterGateway.Disabled,
       SupportNotifyMailer.Disabled,
     ),
   ),

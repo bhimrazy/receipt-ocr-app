@@ -24,11 +24,11 @@
     "docker:app": "docker compose --profile app up --build",
     "docker:dev": "docker compose --profile dev up --build",
     "docker:logs": "docker compose logs -f",
-    "db:migrate": "bun run --filter @receipt-ocr/web db:migrate",
+    "db:migrate": "bun run --cwd apps/web db:migrate",
     "db:generate": "bun run --filter @receipt-ocr/web db:generate",
     "db:studio": "bun run --filter @receipt-ocr/web db:studio",
     "test": "vitest run --project unit",
-    "test:int": "vitest run --project int",
+    "test:int": "vitest run --project 'int*'",
     "test:watch": "vitest",
     "test:e2e": "bun run --filter @receipt-ocr/web test:e2e",
     "splash:ios": "bun scripts/splash-ios.ts",
@@ -38,28 +38,31 @@
     "bench:encode": "bun run --filter @receipt-ocr/bench encode",
     "bench:quality": "bun run --filter @receipt-ocr/bench quality",
     "bench:segment": "bun run --filter @receipt-ocr/bench segment",
+    "bench:lighthouse": "bun packages/bench/lighthouse.ts",
     "email:generate": "bun packages/email/scripts/generate.ts",
     "email:check": "bun packages/email/scripts/generate.ts --check",
     "email:preview": "bun scripts/email-preview.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.0",
     "@types/node": "25.9.1",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "eslint": "10.16.0",
-    "eslint-config-next": "16.4.6",
-    "knip": "6.49.0",
+    "eslint": "10.17.0",
+    "eslint-config-next": "16.5.3",
+    "knip": "6.56.0",
     "sharp": "0.35.6",
-    "turbo": "2.11.13",
+    "turbo": "2.11.14",
     "typescript": "6.0.3",
     "vitest": "4.1.12"
   },
   "overrides": {
-    "source-map-js": "1.2.2",
+    "source-map-js": "1.3.0",
     "cross-spawn": "7.1.2",
     "vite": "8.2.6",
     "engine.io": "6.6.13",
-    "ws": "8.23.0"
+    "ws": "8.23.0",
+    "es-toolkit": "1.53.2",
+    "domutils": "4.1.2"
   }
 }

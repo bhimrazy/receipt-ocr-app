@@ -5,7 +5,7 @@ Every unit of work writes **one** JSON line, a wide event, when it finishes: an 
 of its own. The schema, the redaction allowlist, tail sampling and the logger all live in
 [`packages/core/src/telemetry`](../../../packages/core/src/telemetry), so core, the web app and a future worker write the
 same events. The decision behind this (OTLP as the only transport, Axiom as the default destination) is in the
-[observability plan](../../plans/2026-11-06-observability.md#decided-owner-2026-11-06).
+[observability plan](../../archive/plans/2026-11-06-observability.md#decided-owner-2026-11-06).
 
 ## Where events come from
 
@@ -25,6 +25,7 @@ flowchart LR
   fmt["formatEvent<br/>sample, then allowlist"]
   out[("stdout / stderr<br/>JSON lines")]
   otlp[("OTLP/HTTP endpoint<br/>Axiom by default")]
+  sentry[("Sentry<br/>one issue per event name")]
 
   route -- "runRoute: withWideEvent" --> deep
   runner -- "withWideEvent" --> deep
@@ -38,6 +39,7 @@ flowchart LR
   email --> fmt
   fmt --> out
   fmt -. "only when OTEL_EXPORTER_OTLP_ENDPOINT is set<br/>batched, flushed in after()" .-> otlp
+  fmt -. "error level and dead jobs,<br/>only when SENTRY_DSN is set" .-> sentry
 ```
 
 | Event                              | Unit          | Written by                                                                | Sampled when routine                      |
@@ -128,10 +130,29 @@ Errors only, and only with a valid `SENTRY_DSN` (`parseSentryDsn`; anything else
   integrations: uncaught exceptions, unhandled rejections and what we report. `failureResponse` reports 5xx and
   defects (never expected 4xx, nor an `OcrError` the photo caused: `invalid-output`, `bad-image`, `refused`,
   `unsupported-file`) and `onRequestError` reports render, route and action failures, through
-  [`reportError`](../../../apps/web/lib/telemetry/errors.ts). A dead `job.attempt` becomes a `job_dead:<kind>:<error>`
-  issue. Reported errors are stand-ins: our `errorFields` as type and message plus the original's stack frames,
+  [`reportError`](../../../apps/web/lib/telemetry/errors.ts). Reported errors are stand-ins: our `errorFields` as type and message plus the original's stack frames,
   never its message or cause chain (security plan B1: AI SDK errors carry the receipt). Sending is flushed by the
   same `after()` as OTLP.
+- **Log events** ([`sentry-log-issues.ts`](../../../apps/web/lib/telemetry/sentry-log-issues.ts)): an event sink turns
+  every error-level record into an issue named after its `event`, so one alert rule covers `backup.overdue`,
+  `email.send_failed` and any event added later.
+  - A unit (request, page, job) that is an error only because of `Effect.logError` is named by that notice
+    (`error_notices`), wherever it ran. A dead `job.attempt` is `job_dead:<kind>:<error>`, also when the reaper ended
+    the job (`lease-expired`).
+  - Left out: what `reportError` already sent (`request.error`, `route.failure`, requests and pages with an `error`), and
+    `health.ready`, which `health.not_ready` covers. A 5xx a handler answers itself, such as Better Auth's, has no
+    `error` and is sent.
+  - Sent: the record's codes as tags (event, kind, action, error type, kind and code, route, status, request id, names of
+    failed checks), taken after the log allowlist. No user or workspace id.
+  - An event with an `action` or failed `checks` is one issue per action or set of checks
+    (`health.not_ready:queue`), so one failure doesn't hide another. A request's action comes from its URL, so only
+    the auth endpoints we mount count; anything else is `other`.
+  - At most one event per issue every 6 hours, or 5 minutes after a send that failed. An issue needs one event to open;
+    the logs have the counts. The limit is per process, and Vercel runs as many as traffic needs, so the real cap on the
+    free plan's 5,000 events a month is Sentry's own: spike protection and the DSN rate limit
+    ([setup](../../production-environment.md#9e-provider-privacy-and-alert-settings)).
+  - Sentry's own dedupe applies to exceptions only: it would drop a message equal to the last one sent, so an event that
+    came back would never reopen its issue.
 - **Browser** ([`sentry-client.ts`](../../../apps/web/lib/telemetry/sentry-client.ts)): `@sentry/browser`'s bare
   `BrowserClient` with global handlers, dedupe, event filters (Sentry's default ignore list, and `allowUrls` set to
   our own origin so third-party script errors from Turnstile or GA aren't sent) and navigation/fetch breadcrumbs, loaded in its own chunk from
@@ -154,20 +175,40 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
 `register()` loads [`posthog.ts`](../../../apps/web/lib/telemetry/posthog.ts) (`posthog-node`) as an event sink.
 
 - **Events are projections of wide events** ([`analytics.ts`](../../../apps/web/lib/telemetry/analytics.ts),
-  `fromRecord`): a successful `receipt.upload` becomes `receipt_uploaded`, `receipt.export` becomes `csv_exported`, a
-  `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a `job.attempt` that succeeded or died becomes `receipt_scanned`
-  or `receipt_scan_failed`. They start from the record that already passed the allowlist, so PostHog can't see a
-  field the logs don't. A `job.attempt` an admin started (`trigger: admin_rerun`) isn't the user's scan and sends
-  nothing. `signed_up` comes from Better Auth's `user.create.after` hook through `track()`, which schedules the
-  sinks' `after()` flush itself (`scheduleFlush`), so it doesn't depend on a wide event in the same request.
+  `fromRecord`): a successful `receipt.upload` becomes `receipt_uploaded` (a replayed one doesn't: it was counted the
+  first time), `receipt.export` becomes `csv_exported` with `source: list`, a `receipt.update` that corrected fields
+  becomes `receipt_edited` (which fields, never their values; marking a receipt reviewed or not a duplicate sends
+  nothing), a `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a
+  receipt `job.attempt` that succeeded or died becomes `receipt_scanned` or `receipt_scan_failed`. They start from the record that
+  already passed the allowlist, so PostHog can't see a field the logs don't. A `job.attempt` an admin started
+  (`trigger: admin_rerun`) isn't the user's scan and sends nothing.
+- **The rest go through `track()`**, which schedules the sinks' `after()` flush itself (`scheduleFlush`), so it doesn't
+  depend on a wide event in the same request: `signed_up` from Better Auth's `user.create.after` hook, and what only
+  the browser knows through server actions. In [`app-use-actions.ts`](../../../apps/web/lib/app-use-actions.ts) those are
+  `csv_exported` with `source: receipt` (the receipt page builds that file in the browser) and `app_opened`, the first
+  time a user looks at the signed-in app each UTC day. The day is a `hitRateLimit` counter, so it holds across
+  devices. `app_opened` is skipped for Global Privacy Control and Do Not Track, checked in the browser and again in
+  the request's headers. The browser never waits for either, and drops their failures.
+- **Order:** `receipt_uploaded` is dated from the start of its request. An instant upload's scan finishes inside that
+  request, so dated at the end it would come after its own `receipt_scanned` and break ordered funnels. Every other
+  event is dated when it is sent.
 - **One allowlist for both paths** (`checkEvent`): a closed set of event names, each with its own props of a known
   kind (short codes, integers, booleans). Ids must be opaque ids. Unknown props are dropped at runtime, so a cast
   can't add one.
 - **Identity:** `distinctId` is the Better Auth user id; the workspace id goes both as the plain prop `workspace_id`
-  (usable on the free plan) and as `groups.workspace` (needs the paid group-analytics add-on). No person
-  properties, no GeoIP (`$geoip_disable`), no IP (the server sends the event). Work an admin does while
+  (usable on the free plan) and as `groups.workspace` (needs the paid group-analytics add-on). No GeoIP lookup
+  (`$geoip_disable`) and no IP (the server sends the event). Work an admin does while
   impersonating is skipped: the active scope carries `impersonatedBy`, so `annotateCaller` sets `impersonated_by`
   on every scoped request, and a receipt job enqueued then carries it in its payload onto its `job.attempt` events.
+- **Person properties:** approximate location, and `$internal_or_test_user: true` for a platform admin (so the
+  project's internal-user filter leaves them out); nothing else. PostHog copies them onto each event as it arrives,
+  so they must be sent before the request's first event: `annotateCaller` does it through `noteCaller` as soon as a
+  route knows its caller, and server actions call `noteActionCaller` before `track()`. The location is the host's
+  geolocation headers on Vercel ([`geo.ts`](../../../apps/web/lib/telemetry/geo.ts): country, region, city, each
+  validated), sent as a `$set` of `$geoip_country_code`, `$geoip_subdivision_1_code` and `$geoip_city_name`, PostHog's
+  own names, so its location breakdowns and map work. Sent only when something changed since that server instance last
+  sent it, and never while impersonating. Never in the logs: the wide event has no city field. `signed_up` and
+  `install_offer` don't send it, so a new user's `signed_up` has no country.
 - **Off the request path:** captures are queued in memory and sent by the same `after()` flush as OTLP. On Vercel the
   SDK's timer is off (`flushInterval: 0`); Docker keeps a 10 s timer and shuts down on `SIGTERM`. Exception
   autocapture is off (Sentry owns errors).
@@ -176,6 +217,20 @@ Server-side product analytics, only with a project key (`POSTHOG_KEY=phc_…`; a
 - **Failures.** A failed send logs `telemetry.export_failed` (`kind: posthog`) on stdout at most once a minute, never
   through the sinks.
 - Not built: browser PostHog (page views, landing funnels) waits on a consent decision; `$ai_generation` events.
+
+## Readiness
+
+`GET /api/health/ready` ([`health.ts`](../../../packages/core/src/health.ts)) is what an outside uptime check watches. It
+answers `ok`, `down` or `not_configured` per check and nothing else, 503 when one is down.
+
+- **Queue** ([`stalled.ts`](../../../packages/core/src/jobs/stalled.ts)): down when work has been due for 17 minutes
+  (`DRAIN_STALLED_AFTER_MS`) **and** no tick drained the queue in that time. The cron calls every 5 minutes, so two calls
+  in a row can be missed (a deploy, a `pg_net` timeout) and the third still arrives in time, with 2 minutes of slack.
+  Time in backoff doesn't count: a retry is due from its `run_at`. An idle queue, a backlog, an owner at the running cap,
+  a paused queue or kind, and jobs waiting through a deploy are all `ok`.
+- **Role timeouts**: the database probe reads `statement_timeout` and `idle_in_transaction_session_timeout` instead of
+  `select 1`. When either is `0` it logs `db.timeouts_missing` once per process, and the check stays `ok`. Local and CI runs (an app on
+  localhost) don't log it.
 
 ## OTLP export
 

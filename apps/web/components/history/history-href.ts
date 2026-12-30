@@ -17,6 +17,11 @@ function filterParams(filters: HistoryFilters) {
   return params;
 }
 
+/** Takes search and every filter out of a list query, leaving sort and page size. */
+export function clearFilterParams(params: URLSearchParams) {
+  for (const key of [...FILTER_KEYS, "group", "page"]) params.delete(key);
+}
+
 /** The filters alone as a query string, for an action on "all that match". */
 export const filterQuery = (filters: HistoryFilters) => filterParams(filters).toString();
 

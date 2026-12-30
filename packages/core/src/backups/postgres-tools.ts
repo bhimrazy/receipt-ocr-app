@@ -48,9 +48,24 @@ export interface PostgresTools {
 const MINUTE_MS = 60_000;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "host.docker.internal"]);
 
+/** An error line without what it quotes or addresses: a host, a user, a value, but names too. */
+function redact(line: string) {
+  return (
+    line
+      // `invalid input syntax for type uuid: "…"`: the value may hold quotes itself, so cut to the end.
+      .replace(/: ".*$/, ': "…"')
+      .replace(/"[^"]*"?/g, '"…"')
+      // The pooler names its user, which holds the project ref, without quotes.
+      .replace(/(tenant\/user\s+)\S+/gi, "$1…")
+      .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[\da-f]{0,4}:){2,}[\da-f]{0,4}\b/gi, "…")
+      .replace(/\b(?:[a-z\d-]+\.)+[a-z]{2,}\b/gi, "…")
+  );
+}
+
 /**
- * The lines of a tool's stderr that are safe in a public CI log: the error lines themselves, cut
- * short, without the DETAIL, CONTEXT, HINT, LINE or "Command was" lines, which can quote row values.
+ * The lines of a tool's stderr that are safe in a public CI log: the error lines themselves, redacted
+ * and cut short, without the DETAIL, CONTEXT, HINT, LINE or "Command was" lines, which can quote row
+ * values.
  */
 export function publicErrorLines(stderr: string): string[] {
   return stderr
@@ -58,6 +73,7 @@ export function publicErrorLines(stderr: string): string[] {
     .map((line) => line.trim())
     .filter((line) => /\b(error|fatal)\b/i.test(line))
     .filter((line) => !/^(DETAIL|CONTEXT|HINT|LINE \d+|QUERY|Command was)\b/i.test(line))
+    .map(redact)
     .map((line) => (line.length > 200 ? `${line.slice(0, 200)}…` : line))
     .slice(0, 5);
 }

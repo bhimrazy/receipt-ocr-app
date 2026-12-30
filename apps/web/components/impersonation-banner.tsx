@@ -60,8 +60,8 @@ export function ImpersonationBanner({ email }: { email: string }) {
         <div className="flex min-w-0 items-center gap-2 sm:items-start">
           <UserCog aria-hidden="true" className="size-4 shrink-0 sm:mt-0.5" />
           <span className="min-w-0 truncate sm:break-words sm:whitespace-normal">
-            Signed in as <span className="font-medium sm:break-all">{email}</span>
-            <span className="max-sm:hidden">. Everything you do runs as this user.</span>
+            Viewing as <span className="font-medium sm:break-all">{email}</span>
+            <span className="max-sm:hidden">. Read only.</span>
           </span>
         </div>
         <Button className="shrink-0" disabled={pending} onClick={stop} size="sm" variant="outline">
@@ -69,7 +69,7 @@ export function ImpersonationBanner({ email }: { email: string }) {
             "Stopping…"
           ) : (
             <>
-              Stop<span className="max-sm:sr-only"> impersonating</span>
+              Stop<span className="max-sm:sr-only"> viewing as this user</span>
             </>
           )}
         </Button>

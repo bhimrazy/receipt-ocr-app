@@ -6,6 +6,7 @@ import {
   gte,
   inArray,
   isNull,
+  or,
   passkey,
   session,
   sql,
@@ -436,9 +437,10 @@ export const resetSecondFactor = (
       .returning({ id: passkey.id });
     await tx.update(user).set({ twoFactorEnabled: false }).where(eq(user.id, target.id));
     await tx.delete(verification).where(eq(verification.value, target.id));
+    // With the sessions they started as someone else: those rows carry the customer's user_id.
     const sessions = await tx
       .delete(session)
-      .where(eq(session.userId, target.id))
+      .where(or(eq(session.userId, target.id), eq(session.impersonatedBy, target.id)))
       .returning({ id: session.id });
     await insertAudit(tx, {
       ...audit,

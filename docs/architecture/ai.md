@@ -195,9 +195,9 @@ replaces the chain with the offline fixture. `GEMINI_MODEL` no longer exists: th
 other choice is made in **Admin → Settings → OCR models**, which replaces the default once saved.
 
 Why Haiku first: the 31-receipt [benchmark](../../packages/bench/results/2026-11-07-real.md) and the
-[two-tier review](../reviews/2026-11-07-two-tier-ocr.md) found Haiku 5.5 (about $0.0006 a receipt) and Flash-Lite
+[two-tier review](../archive/reviews/2026-11-07-two-tier-ocr.md) found Haiku 5.5 (about $0.0006 a receipt) and Flash-Lite
 (about $0.0014) scoring the same as Sonnet 5.5 (about $0.011). Qwen on Groq is the last fallback, still a preview model
-(see [Groq](#groq)); the Groq data-retention precondition in [STATUS](../STATUS.md) applies.
+(see [Groq](#groq)); the Groq data-retention precondition in [STATUS](../status.md) applies.
 
 ## Anthropic (Claude)
 
@@ -226,7 +226,9 @@ never date-suffixed). Haiku 5.5 is the first step of the [default chain](#defaul
 - **Errors:** 429 is `rate-limited` with its `retry-after`; 529 and other 5xx `provider-error`; a 400
   `invalid_request_error` that doesn't blame the image (a schema keyword, an effort value, a retired model) is
   `not-configured`, so the chain moves on; a 400 that names the image or PDF stays `bad-image`
-  (the SDK does not retry it); 401/402/403 `not-configured`; 413 `unsupported-file`; a refusal `refused`.
+  (the SDK does not retry it); 401/402/403 `not-configured`; 413 `unsupported-file`; a refusal `refused`. So a rejected
+  key, an empty credit balance (a 400 or 402) and a retired model all read as `not-configured`. Check now under Admin,
+  Settings, Connections tells the key and model access apart; the credit balance is only on the provider's billing page.
 - **Usage:** Anthropic's `input_tokens` exclude cache reads and writes; the ledger's `inputTokens` is their sum,
   with `cache_read_input_tokens` and `cache_creation_input_tokens` split out, and thinking tokens inside output.
 - **Prices:** Haiku 5.5 $0.10 / $0.50 per MTok up to a 100K-token prompt and $0.50 / $2.50 for the whole call
@@ -385,7 +387,7 @@ Core reads keys and availability by looping over `OCR_PROVIDERS[].keyEnv`, so st
 with no key env var.
 
 **Planned:** OpenAI and a capabilities field per model (file types, so core can skip a step instead of failing it)
-([AI usage and models](../plans/2026-11-06-ai-usage-models.md)).
+([AI usage and models](../archive/plans/2026-11-06-ai-usage-models.md)).
 
 ### Change the extraction schema
 

@@ -19,7 +19,7 @@ const valueProps = (freeAllowance: string | null) => [
   {
     icon: PencilLine,
     title: "You check it",
-    desc: "Fix any field it misread before it goes into your books.",
+    desc: "Fix a misread merchant, date, tax or total before it goes into your books.",
   },
   {
     icon: Download,

@@ -4,7 +4,7 @@
 
 -
 
-**Preview:** <!-- Visible change: once CI is green, add the `preview` label; the bot comments the Vercel URL. Paste it here with the pages to review (e.g. <url>/pricing). Delete this line for docs, CI, test or backend-only PRs. -->
+**Preview:** <!-- Visible change: once CI is green, add the `preview` label and the workflow fills in the Vercel URL here. Add the pages to review after it (e.g. <url>/pricing). Delete this line for docs, CI, test or backend-only PRs. -->
 
 <!-- Optional lines; delete any that don't apply. -->
 
@@ -38,7 +38,7 @@
 
 <!--
 Before review:
-- Visible change? Add the `preview` label once CI is green, then put the preview link in **Preview:**.
+- Visible change? Add the `preview` label once CI is green; the workflow fills in **Preview:**.
 - Architectural change? Update docs/architecture in this PR.
 - Delete any section you didn't use.
 -->
