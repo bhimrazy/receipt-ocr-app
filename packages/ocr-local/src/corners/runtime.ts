@@ -17,6 +17,10 @@ export type CornerModel = {
   run(rgba: Uint8ClampedArray, width: number, height: number): Promise<ModelCorners>;
 };
 
+/**
+ * Resolves once the model has run on a blank frame. A first run can fail, or end the page, where
+ * creating the session did not; inside the load, the page's crash guard covers it too.
+ */
 export async function loadCornerModel(
   model = DOC_CORNER_LEAN,
   fetchFn: typeof fetch = lowPriority,
@@ -30,7 +34,7 @@ export async function loadCornerModel(
     executionProviders: ["wasm"],
     graphOptimizationLevel: "all",
   });
-  return {
+  const corners: CornerModel = {
     async run(rgba, width, height) {
       const input = new ort.Tensor("float32", cornerInput(rgba, width, height, model), [
         1,
@@ -53,4 +57,6 @@ export async function loadCornerModel(
       }
     },
   };
+  await corners.run(new Uint8ClampedArray(model.size * model.size * 4), model.size, model.size);
+  return corners;
 }

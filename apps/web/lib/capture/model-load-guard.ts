@@ -1,7 +1,7 @@
 import { DOC_CORNER_LEAN, ortWasmUrl } from "@receipt-ocr/ocr-local";
 import type { ModelFallback } from "./outline-protocol";
 
-/** In localStorage only while the corner model loads, so one found later was left by a page that died. */
+/** In localStorage only while the corner model loads and first runs, so one found later was left by a page that died. */
 export const LOAD_MARKER_KEY = "receiptocr.corner-model";
 /**
  * How long a crash keeps the model off. A device that crashes every time then crashes at most
@@ -62,9 +62,9 @@ export type ModelLoad = {
 };
 
 /**
- * Loading the model can end the whole page (a browser crash in WebAssembly), which no code here
- * survives to report. So the marker is written before the load and cleared after it, and a page
- * that finds one keeps the model off.
+ * Loading the model, which includes its first run (`loadCornerModel`), can end the whole page (a
+ * browser crash in WebAssembly), and no code here survives to report it. So the marker is written
+ * before the load and cleared after it, and a page that finds one keeps the model off.
  *
  * The lock is held for the whole load and the browser releases it when a page dies, so the holder
  * knows a marker it finds is not another tab's running load. The marker is lifted while the page
