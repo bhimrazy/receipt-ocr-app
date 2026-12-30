@@ -312,7 +312,7 @@ How these rows become "used today" is in [core: quota ledger semantics](../core.
 ## 6. Showing the result
 
 [`app/app/receipts/[id]/page.tsx`](../../../apps/web/app/app/receipts/[id]/page.tsx) loads the receipt through
-`getReceiptForWorkspace`, which runs core's `getReceiptWithImage`: the scoped row with its items, plus a signed image URL valid for 10 minutes. A receipt with
+`getReceiptForWorkspace` (cached per request, so the tab title reads nothing extra), which runs core's `getReceiptWithImage`: the scoped row with its items, plus a signed image URL valid for 10 minutes. A receipt with
 any `review_reasons` (missing merchant, date, total or currency, totals that don't add up, an unclear date, a possible duplicate) is flagged "needs review" until someone marks it reviewed. Users correct fields through
 `PATCH /api/receipts/:id`; members may edit only their own uploads, owners and admins any.
 

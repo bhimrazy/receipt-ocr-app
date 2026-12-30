@@ -1,7 +1,13 @@
 import { parseCategory } from "@receipt-ocr/ai/categories";
 import { z } from "zod";
-import { asciiDigits, RECEIPT_CALENDARS, type ReceiptCalendar } from "@receipt-ocr/calendar";
-import { parseReceiptDate } from "./receipt-fields";
+import { RECEIPT_CALENDARS, type ReceiptCalendar } from "@receipt-ocr/calendar";
+import {
+  parseAmountField,
+  parseCurrencyField,
+  parseReceiptDate,
+  type AmountField,
+  type Parsed,
+} from "./receipt-fields";
 
 /** Fields a user may correct on an extracted receipt. Amounts are `numeric(12,2)` literals; null clears a field. */
 export type ReceiptPatch = {
@@ -19,54 +25,6 @@ export type ReceiptPatch = {
   serviceCharge?: string | null;
   total?: string | null;
 };
-
-type Parsed<T> = { value: T } | { error: string };
-
-/** `numeric(12,2)`: at most 10 digits before the point. */
-const MAX_INTEGER_DIGITS = 10;
-
-/**
- * A typed amount as a `numeric(12,2)` literal (`"1234.50"`), null for an empty field, or an error. Spaces and
- * currency symbols are dropped. A dot is always the decimal mark, with at most 2 decimals. Commas group thousands,
- * Western or Indian (`1,234,567`, `1,23,456.50`). The one other comma read is a decimal comma that can't be a
- * grouping (`12,50`). Anything else, exponents included, is an error: never a guess.
- */
-export function parseAmount(input: unknown, { negative = true } = {}): Parsed<string | null> {
-  if (input === null || input === undefined) return { value: null };
-  if (typeof input === "number") return fromNumber(input, negative);
-  if (typeof input !== "string") return { error: "invalid" };
-  const text = asciiDigits(input).replace(/[\s\p{Sc}]/gu, "");
-  if (text === "") return { value: null };
-  const match =
-    /^(-?)(\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.(\d{1,2}))?$/.exec(text) ??
-    /^(-?)(\d+),(\d{1,2})$/.exec(text);
-  if (!match) return { error: "invalid" };
-  const [, sign = "", whole = "", fraction = ""] = match;
-  return literal(sign, whole.replaceAll(",", ""), fraction, negative);
-}
-
-/** A JSON number is already a value, never read through the grouping rules. */
-function fromNumber(value: number, negative: boolean): Parsed<string | null> {
-  if (!Number.isFinite(value)) return { error: "invalid" };
-  const cents = Math.round(value * 100);
-  if (Math.abs(value * 100 - cents) > 1e-6) return { error: "invalid" };
-  const digits = String(Math.abs(cents)).padStart(3, "0");
-  return literal(cents < 0 ? "-" : "", digits.slice(0, -2), digits.slice(-2), negative);
-}
-
-function literal(
-  sign: string,
-  integer: string,
-  fraction: string,
-  negative: boolean,
-): Parsed<string | null> {
-  const whole = integer.replace(/^0+(?=\d)/, "");
-  if (whole.length > MAX_INTEGER_DIGITS) return { error: "too large" };
-  const value = `${whole}.${fraction.padEnd(2, "0")}`;
-  if (value === "0.00") return { value };
-  if (sign && !negative) return { error: "negative" };
-  return { value: `${sign}${value}` };
-}
 
 function text(input: unknown, max: number): Parsed<string | null> {
   if (input === null || input === undefined) return { value: null };
@@ -90,15 +48,10 @@ function field<T>(parse: (input: unknown) => Parsed<T>, message: (error: string)
     .optional();
 }
 
-const amount = (label: string, options?: { negative: boolean }) =>
+const amount = (key: AmountField) =>
   field(
-    (input) => parseAmount(input, options),
-    (error) =>
-      error === "negative"
-        ? `${label} can't be negative.`
-        : error === "too large"
-          ? `${label} is too large.`
-          : `${label} must be an amount, like 12.50.`,
+    (input) => parseAmountField(key, input),
+    (error) => error,
   );
 
 const limited = (label: string, max: number) =>
@@ -138,24 +91,15 @@ const receiptPatchSchema = z.strictObject({
     },
     () => "Unknown category.",
   ),
-  currency: field(
-    (input) => {
-      const parsed = text(input, 3);
-      if ("error" in parsed || parsed.value === null) return parsed;
-      return /^[A-Za-z]{3}$/.test(parsed.value)
-        ? { value: parsed.value.toUpperCase() }
-        : { error: "invalid" };
-    },
-    () => "Currency must be a 3-letter code, like USD.",
-  ),
+  currency: field(parseCurrencyField, (error) => error),
   invoiceNumber: limited("Bill number", 64),
   merchantTaxId: limited("Tax ID", 32),
-  subtotal: amount("Subtotal"),
-  tax: amount("Tax"),
-  tip: amount("Tip"),
-  discount: amount("Discount", { negative: false }),
-  serviceCharge: amount("Service charge", { negative: false }),
-  total: amount("Total"),
+  subtotal: amount("subtotal"),
+  tax: amount("tax"),
+  tip: amount("tip"),
+  discount: amount("discount"),
+  serviceCharge: amount("serviceCharge"),
+  total: amount("total"),
 });
 
 /**

@@ -1,10 +1,17 @@
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { CONSENT_COOKIE } from "./lib/consent/config";
+import { REJECT_ALL, makeRecord, serializeConsent } from "./lib/consent/state";
 
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3004";
 
 // The app rate-limits sign-up per client IP from a trusted header (TRUSTED_IP_HEADERS). Each
 // worker process loads this config, so each gets its own address and its own bucket.
 const clientIp = `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}.${process.pid % 255}`;
+
+const nowSeconds = Math.floor(Date.now() / 1000);
+// An hour old: the install sheet waits 10 seconds after a choice, which a worker's first test would hit.
+const answeredAt = nowSeconds - 3600;
 
 // Black-box suite against a built app: `next build` first, then this starts `next start`
 // (or reuses a server already on the port).
@@ -13,12 +20,34 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  reporter: [
+    ["list"],
+    ...(process.env.CI ? [["html", { open: "never" }] as const] : []),
+    // Picks the tests of `--shard`, so it must stay in every configuration that shards.
+    ["./e2e/shard-reporter.ts"],
+  ],
   use: {
     baseURL,
     trace: "retain-on-failure",
     colorScheme: "dark",
     extraHTTPHeaders: { "x-forwarded-for": clientIp },
+    // A visitor who has already answered, so the consent card isn't on every page. The consent
+    // specs start without it.
+    storageState: {
+      cookies: [
+        {
+          name: CONSENT_COOKIE,
+          value: encodeURIComponent(serializeConsent(makeRecord(REJECT_ALL, answeredAt))),
+          domain: new URL(baseURL).hostname,
+          path: "/",
+          expires: nowSeconds + 86_400,
+          httpOnly: false,
+          secure: false,
+          sameSite: "Lax",
+        },
+      ],
+      origins: [],
+    },
   },
   projects: [
     {
@@ -37,7 +66,13 @@ export default defineConfig({
         hasTouch: true,
         permissions: ["camera"],
         launchOptions: {
-          args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+          args: [
+            "--use-fake-device-for-media-stream",
+            "--use-fake-ui-for-media-stream",
+            // One still of a synthetic, well-lit receipt. About a third of the frames of Chromium's own
+            // moving pattern count as dark, and then the photo check's warning shows.
+            `--use-file-for-fake-video-capture=${path.join(import.meta.dirname, "e2e/fixtures/lit-receipt.mjpeg")}`,
+          ],
         },
       },
     },

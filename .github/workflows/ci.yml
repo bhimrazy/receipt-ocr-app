@@ -15,13 +15,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides which jobs a PR needs. Pushes to main always run everything. Skipped jobs count as passed,
-  # and `ci-ok` is the single job to require.
+  # Decides which jobs a PR needs. A push to main runs everything, except the slow jobs when the merged
+  # PR's CI already ran them all on the same tree. `ci-ok` is the single job to require.
   changes:
     name: Changed files
     runs-on: ubuntu-26.04
     timeout-minutes: 3
+    permissions:
+      contents: read
+      # Both only read the merged PR's CI run, on a push to main.
+      actions: read
+      pull-requests: read
     outputs:
+      # The git tree under test: on a PR, of its merge with main.
+      tree: ${{ steps.diff.outputs.tree }}
+      # "<PR number> <run URL>" when that run makes the slow jobs unnecessary, else empty.
+      proof: ${{ steps.proof.outputs.proof }}
+      unproved: ${{ steps.proof.outputs.unproved }}
       # Anything but docs and Markdown: typecheck, unit tests, build.
       code: ${{ steps.diff.outputs.code }}
       # Anything the running app, its tests or its build depend on: e2e jobs.
@@ -36,6 +46,7 @@ jobs:
           persist-credentials: false
       - id: diff
         run: |
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
           code=true app=true workflows=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
@@ -54,6 +65,21 @@ jobs:
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
           echo "code=$code app=$app"
+      # No proof, for whatever reason, means the slow jobs run.
+      - name: Look for a PR run of this tree
+        id: proof
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if proof=$(.github/scripts/proved-by-pr.sh "$BEFORE" 2> "$RUNNER_TEMP/why"); then
+            echo "proof=$proof" >> "$GITHUB_OUTPUT"
+            echo "Proved by PR #$proof"
+          else
+            cat "$RUNNER_TEMP/why"
+            echo "unproved=$(tail -n 1 "$RUNNER_TEMP/why")" >> "$GITHUB_OUTPUT"
+          fi
 
   static:
     name: Lint, format, dependencies
@@ -110,7 +136,7 @@ jobs:
   checks:
     name: Typecheck, test, build
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.proof == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -136,10 +162,11 @@ jobs:
             echo "React Email reached the server bundle (see the files above)." >&2
             exit 1
           fi
-      # CI builds with no SENTRY_DSN, so no Sentry code may ship to the browser.
+      # CI builds with no SENTRY_DSN, so no Sentry code may ship to the browser. PostHog's lazy chunk
+      # links to sentry.io, so this looks for names only Sentry's SDK has.
       - name: No Sentry in the browser bundle without a DSN
         run: |
-          if grep -rlE --include='*.js' 'sentry\.io|BrowserClient|__SENTRY' apps/web/.next/static; then
+          if grep -rlE --include='*.js' 'sentry\.javascript|__SENTRY' apps/web/.next/static; then
             echo "Sentry code reached the browser bundle without a DSN (see the files above)." >&2
             exit 1
           fi
@@ -148,7 +175,7 @@ jobs:
   integration:
     name: Integration (Postgres ${{ matrix.postgres.major }})
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.proof == ''
     strategy:
       fail-fast: false
       matrix:
@@ -225,19 +252,17 @@ jobs:
           case "$code" in 200|409) ;; *) echo "bucket create failed: HTTP $code" >&2; exit 1 ;; esac
       - run: bun run db:migrate
       - name: Integration tests (Postgres + RustFS)
-        run: bun run --filter @receipt-ocr/db test:int && bun run --filter @receipt-ocr/core test:int && bun run --filter @receipt-ocr/web test:int
-        env:
-          INTEGRATION: "1"
+        run: bun run test:int
 
   e2e:
     name: E2E (Playwright ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.proof == ''
     # Each shard has its own database, storage and server.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     services:
@@ -312,13 +337,20 @@ jobs:
         with:
           scope: e2e
       - uses: ./.github/actions/playwright
+      # Turns visitor analytics on, with a host that doesn't exist. Not set when the server runs, so
+      # its own events stay off.
       - run: bun run build
-      # The total comes from the matrix, so every test runs whatever the number of shards.
+        env:
+          POSTHOG_KEY: phc_e2eNotARealProjectKey
+          POSTHOG_HOST: https://posthog.invalid
+      # The total comes from the matrix, so every test runs whatever the number of shards;
+      # e2e/shard-reporter.ts picks each shard's tests.
       - name: Playwright shard
         working-directory: apps/web
         run: bunx playwright test --shard="$SHARD"
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          E2E_VISITOR_ANALYTICS: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -331,7 +363,7 @@ jobs:
   e2e-turnstile:
     name: E2E (Turnstile and analytics builds)
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.proof == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     services:
@@ -446,7 +478,7 @@ jobs:
   docker:
     name: Docker image
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.proof == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     services:
@@ -541,24 +573,23 @@ jobs:
         if: failure()
         run: docker logs web || true
 
-  # The one check to require. Every job must succeed; one may be skipped only when `changes` said the
-  # PR doesn't need it. A matrix job reports failure or cancelled when any leg does.
+  # The one check to require. ci-gate.sh names the only reasons a job may be skipped. A matrix job
+  # reports failure or cancelled when any leg does.
   ci-ok:
     name: CI OK
     needs: [changes, static, audit, zizmor, checks, integration, e2e, e2e-turnstile, docker]
     if: always()
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
-      - env:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: gate
+        run: .github/scripts/ci-gate.sh
+        env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<< "$NEEDS"
-          jq -e '
-            .changes.outputs as $run
-            | { zizmor: $run.workflows, checks: $run.code, docker: $run.code,
-                integration: $run.app, e2e: $run.app, "e2e-turnstile": $run.app } as $needed
-            | all(to_entries[];
-                .value.result == "success" or
-                (.value.result == "skipped" and $needed[.key] == "false"))
-          ' <<< "$NEEDS"
+      # proved-by-pr.sh reads this step's name when the PR is merged: the tree every job ran on.
+      - name: Tested tree ${{ needs.changes.outputs.tree }}
+        if: github.event_name == 'pull_request' && steps.gate.outputs.complete == 'true'
+        run: echo "Every job ran on this tree."

@@ -251,7 +251,8 @@ for a check, since a model may write 0 for a total it couldn't read. `repeated_i
 four item lines repeats back to back across 12 lines or more (`repeatedItemRun`, by name and line total), as a model
 stuck in a loop writes them; items are never edited, so edits and the recheck job keep it. The totals check is exact to the cent, except that a whole-number total may be up to 0.99 off
 (bills rounded to the unit). An edit rechecks only the reasons that read a changed field; a changed date or calendar
-drops the date reasons. `low_confidence` was set only by migration `0003_receipt_fields`, on receipts below 0.9
+drops the date reasons, and a change to a field the duplicate match reads looks for an older copy again unless
+"Not a duplicate" was chosen. `low_confidence` was set only by migration `0003_receipt_fields`, on receipts below 0.9
 confidence; edits keep it and the recheck job drops it. The model's `confidence` is a hint only. There is no CHECK on
 the values: readers show a generic line for a code they don't know.
 
@@ -278,7 +279,7 @@ Otherwise the merchant key, total, currency and receipt date must all match; two
 within 7 days. The newer copy is flagged, never the older, and an upload is never refused. `complete` checks the new
 receipt and also flags copies added after it (an older upload read late, after a retry); the recheck job checks
 every receipt again. There is no `duplicate_of` column: the receipt page finds the oldest copy again with the same
-match, so deleting it leaves no dangling link. "Not a duplicate" removes the code and sets
+match, so deleting it leaves no dangling link. When none matches any more, the page says only that. "Not a duplicate" removes the code and sets
 `duplicate_dismissed_at`, which the recheck respects; a new extraction clears it. The identifier match reads
 `receipts_org_invoice_key_idx` (`organization_id`, the bill number's key; partial on both ids present); the others
 read `receipts_org_receipt_date_idx` and `receipts_created_at_idx`. On a 10,000-receipt workspace a probe takes under
@@ -292,6 +293,11 @@ viewer's time zone, as Spending does.
 receipt sets them too, in the same update, so a correction counts as a review. A reviewed receipt leaves "Needs
 review", its checks card shows as one "Reviewed by" line, and its line items lose their hard-to-read marks. Undo
 clears the review; a new extraction (`complete`, after a retry) clears both columns.
+
+**The next receipt to review** (`ReceiptRepo.nextToReview`) is the next one down the list from the current receipt,
+newest first, then from the top. It is limited to the workspace and to receipts the caller may review: a plain member
+gets only their own uploads. `PATCH /api/receipts/[id]` returns it after a review, a correction or "Not a
+duplicate". On a 10,000-receipt workspace it takes 0.1 ms, and 3 ms when none is left (EXPLAIN ANALYZE, 2026-12-29).
 
 Merchants group on a key that ignores case, whitespace and punctuation (`packages/core/src/merchant-key.ts`): the
 Spending page's top merchants, and the receipt search, which matches that key as well as the plain text.

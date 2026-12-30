@@ -95,7 +95,7 @@ Set these in Vercel (Project → Settings → Environment Variables, Production)
 | `TRUSTED_PROXIES`                          | No                | Required if your proxy appends to that header rather than overwriting it (nginx's default). Otherwise every client shares one rate-limit bucket, and the app logs `http.client_ip_unresolved`.                                                                                                                                                                                                                                                                 |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`           | No                | Cloudflare Turnstile site key. Set with `TURNSTILE_SECRET_KEY` to turn bot protection on; see [Bot protection](#bot-protection-turnstile). Baked in at build time.                                                                                                                                                                                                                                                                                             |
 | `TURNSTILE_SECRET_KEY`                     | No                | Turnstile secret key. Server only.                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `NEXT_PUBLIC_GA_MEASUREMENT_ID`            | No                | GA4 id (`G-…`): cookie banner, then GA after consent; see [Analytics and cookie consent](#analytics-and-cookie-consent). Build time; an invalid value leaves GA off.                                                                                                                                                                                                                                                                                           |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID`            | No                | GA4 id (`G-…`): the consent card asks, then GA after consent; see [Analytics and cookie consent](#analytics-and-cookie-consent). Build time; an invalid value leaves GA off.                                                                                                                                                                                                                                                                                   |
 | `AUTH_REQUIRE_EMAIL_VERIFICATION`          | No                | Defaults to `true` in production. Set `false` only for tests.                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `ADMIN_MFA_ENFORCE`                        | No                | Defaults to on in production: admins need two-step sign-in. `false` is the emergency off switch (see [Admin locked out](#admin-locked-out-of-two-step-sign-in)).                                                                                                                                                                                                                                                                                               |
 | `OCR_PROVIDER`                             | No                | `fixture` returns canned results. Tests only.                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -121,22 +121,25 @@ on any host: site `1x00000000000000000000AA` with secret `1x00000000000000000000
 
 ### Analytics and cookie consent
 
-Analytics runs only on public pages (`/`, `/sign-in`, `/sign-up`, `/privacy`, `/terms`, `/cookies`), never in `/app`
+Analytics runs only on public pages (`isAnalyticsPath` in `apps/web/lib/consent/config.ts`), never in `/app`
 or `/admin`, and page addresses are sent without their query string.
 
 - **Vercel Web Analytics** (cookie-free page counts) is on in every Vercel build. Turn it on for the project in the
   Vercel dashboard (**Analytics → Enable**); no env var is needed. Visitors can switch it off in Cookie settings, and
   Do Not Track and Global Privacy Control turn it off, and with GA configured it waits for a choice. Docker images run no analytics.
-- **Google Analytics 4** is optional. Set `NEXT_PUBLIC_GA_MEASUREMENT_ID` and rebuild. The site then shows a cookie
-  banner, and gtag.js loads only after a visitor accepts, with Consent Mode v2 signals denied by default and only
+- **PostHog** counts visits the same way, keeps an analytics cookie and stops on Decline, once `POSTHOG_KEY` is
+  set for the build ([production-environment.md, 9d](production-environment.md#9d-posthog)). The consent card shows on
+  public pages until the visitor answers.
+- **Google Analytics 4** is optional. Bump `CONSENT_VERSION` when turning it on, so earlier answers don't count for
+  it. Set `NEXT_PUBLIC_GA_MEASUREMENT_ID` and rebuild. The consent card then asks about it, and gtag.js loads only after a visitor accepts, with Consent Mode v2 signals denied by default and only
   `analytics_storage` ever granted. The CSP adds Google's origins only when the id is set. In the GA property:
   - Admin → Data streams → Enhanced measurement: turn off **Page changes based on browser history events**. The app
     sends its own page views with stripped URLs; GA's history events would send the full URL.
   - Leave Google signals and ads links off. Nothing in the app asks for advertising consent.
 
-To ask everyone again after changing what an optional tool does, bump `CONSENT_VERSION` in
-`apps/web/lib/consent/config.ts`. New cookies or storage keys need an entry in `apps/web/lib/consent/cookies.ts`
-(a unit test fails otherwise), which also updates `/cookies`.
+When analytics cookies start covering something new, bump `CONSENT_VERSION` in
+`apps/web/lib/consent/config.ts`: the card asks again, and an earlier objection to visit counts still holds. New cookies or storage keys need an entry in `apps/web/lib/consent/cookies.ts`
+(a unit test fails otherwise); check that the summary on `/cookies` still holds.
 
 ### 5. Deploy
 
@@ -195,6 +198,9 @@ After deploying, the job fails if `/api/health` doesn't report the new commit wi
 Production is not ready). A manual run instead checks that CI passed on the commit and that the newest successful
 **Database Migration** run for `production-db` had the same `apps/web/drizzle/`; otherwise it refuses: "main has
 migrations production hasn't run: run Database Migration for production-db first."
+
+CI on `main` may rely on the merged PR's run for its slow jobs, when that run tested exactly the same files; the
+summary of `CI OK` links it ([how it is proved](architecture/tooling.md#when-main-skips-the-slow-jobs)).
 
 ```text
 push to main → CI → production.yml: newer than production, no migration changes → deploy

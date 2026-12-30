@@ -1,24 +1,23 @@
 /**
- * Every cookie and browser storage key the app sets or causes to be set. The /cookies page is
- * rendered from this list, and cookies.test.ts fails when the code sets a name missing here.
+ * Every cookie and browser storage key the app sets or causes to be set. cookies.test.ts fails when
+ * the code sets a name missing here. /cookies only sums them up by purpose: check that its summary
+ * still holds when adding one.
  * Better Auth uses its default "better-auth" prefix; over HTTPS it adds "__Secure-" in front.
  * Not listed because this config never sets them: session_data and account_data (cookie cache
  * off) and dont_remember (sign-in never passes rememberMe: false).
  */
 
-export type StorageCategory = "necessary" | "analytics" | "marketing";
+type StorageCategory = "necessary" | "analytics" | "marketing";
 
-export type StorageEntry = {
-  /** Exact name; a trailing `*` matches any suffix. */
+type StorageEntry = {
+  /** Exact name; `*` stands for a part that varies. */
   name: string;
   kind: "cookie" | "localStorage" | "sessionStorage" | "cache";
-  setBy: "ReceiptOCR" | "Cloudflare" | "Google";
+  setBy: "ReceiptOCR" | "Cloudflare" | "Google" | "PostHog";
   category: StorageCategory;
   purpose: string;
   duration: string;
-  /** Listed only when this optional feature is on in the build. */
-  feature?: "turnstile" | "googleAnalytics";
-  /** Shown under the name, e.g. the HTTPS prefix. */
+  /** E.g. the HTTPS prefix. */
   note?: string;
 };
 
@@ -137,7 +136,6 @@ export const storageEntries: StorageEntry[] = [
     purpose:
       "Cloudflare Turnstile, the bot check on sign-up, sign-in, password reset and the contact form. Set inside Cloudflare's check frame on challenges.cloudflare.com, not on our domain.",
     duration: "Set by Cloudflare",
-    feature: "turnstile",
   },
   {
     name: "receiptocr.install",
@@ -182,6 +180,15 @@ export const storageEntries: StorageEntry[] = [
     category: "necessary",
     purpose:
       "Remembers when you closed the two-step sign-in reminder, so it stays away for 30 days.",
+    duration: "Until you clear site data",
+  },
+  {
+    name: "receiptocr:excel-tip-shown",
+    kind: "localStorage",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Notes that you have seen the tip on opening an exported CSV in Excel, so it is shown only once. It holds only the value 1.",
     duration: "Until you clear site data",
   },
   {
@@ -253,6 +260,31 @@ export const storageEntries: StorageEntry[] = [
     duration: "Removed once picked up",
   },
   {
+    name: "ph_*_posthog, ph_*_posthog_cpm",
+    kind: "cookie",
+    setBy: "PostHog",
+    category: "analytics",
+    purpose:
+      "Analytics cookie: a random ID, with when your current visit began and the page and site you first came from.",
+    duration: "About 6 months, or until you decline",
+  },
+  {
+    name: "ph_*_posthog",
+    kind: "localStorage",
+    setBy: "PostHog",
+    category: "analytics",
+    purpose: "The same random ID and visit details, kept with the analytics cookie.",
+    duration: "Until you decline",
+  },
+  {
+    name: "ph_*_posthog, ph_*_session_registered_properties, ph_*_window_id, ph_*_primary_window_exists",
+    kind: "sessionStorage",
+    setBy: "PostHog",
+    category: "analytics",
+    purpose: "Kept with the analytics cookie, to tell this browser tab from your other ones.",
+    duration: "Until you close the tab",
+  },
+  {
     name: "_ga",
     kind: "cookie",
     setBy: "Google",
@@ -260,7 +292,6 @@ export const storageEntries: StorageEntry[] = [
     purpose:
       "Google Analytics: a random id that tells repeat visits apart. Set only after you accept analytics cookies.",
     duration: "2 years",
-    feature: "googleAnalytics",
   },
   {
     name: "_ga_*",
@@ -269,20 +300,15 @@ export const storageEntries: StorageEntry[] = [
     category: "analytics",
     purpose: "Google Analytics: keeps the state of your current visit.",
     duration: "2 years",
-    feature: "googleAnalytics",
   },
 ];
-
-export function entriesFor(features: { turnstile: boolean; googleAnalytics: boolean }) {
-  return storageEntries.filter((entry) => !entry.feature || features[entry.feature]);
-}
 
 /** Matches a name found in code (where `*` stands for a runtime part) against an entry. */
 export function entryCovers(entry: StorageEntry, name: string): boolean {
   return entry.name.split(", ").some((pattern) => {
-    if (pattern === name) return true;
-    if (!pattern.endsWith("*")) return false;
-    const prefix = pattern.slice(0, -1);
-    return name.startsWith(prefix);
+    const [start, ...rest] = pattern.split("*");
+    const end = rest.at(-1) ?? "";
+    if (rest.length === 0) return pattern === name;
+    return name.length >= pattern.length - 1 && name.startsWith(start!) && name.endsWith(end);
   });
 }

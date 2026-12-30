@@ -93,34 +93,88 @@ function cents(value: Amount): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 }
 
+export type TotalsPart = {
+  field: "subtotal" | "items" | "discount" | "serviceCharge" | "tax" | "tip";
+  /** Signed as it is added: a discount is negative. */
+  amount: number;
+};
+
+export type TotalsGap = {
+  /**
+   * What `sum` adds, in order: the subtotal or the line items, then the rest. Without a subtotal or a priced line it
+   * has neither.
+   */
+  parts: TotalsPart[];
+  sum: number;
+  total: number;
+  /** Which side of every sum the total could match it is on; null when it falls between two of them. */
+  direction: "higher" | "lower" | null;
+  /** Lines without an amount, which `sum` can't include; 0 when the subtotal is used. */
+  unpricedItems: number;
+};
+
 /**
- * What the parts add up to when no reading of them matches the total to the cent; null when one does or there is
- * nothing to compare. The base is the subtotal or the item sum; then `− discount + service charge + tax + tip`.
- * Tax and tip may be left out (prices that include tax, a tip not in the total), and so may the discount, because
- * a discount line in the items already reduces their sum.
+ * The closest sum of the parts to the total, when none matches it to the cent; null when one does or there is nothing
+ * to compare. The base is the subtotal or the item sum; then `− discount + service charge + tax + tip`. Tax and tip
+ * may be left out (prices that include tax, a tip not in the total), and so may the discount, because a discount line
+ * in the items already reduces their sum. This raises `totals_mismatch`, so numbers shown from it always agree with
+ * the flag.
  */
-export function totalsMismatch(fields: CheckedFields): number | null {
+export function totalsGap(fields: CheckedFields): TotalsGap | null {
   const total = cents(fields.total);
   if (total === null) return null;
-  const itemsSum = fields.items.length
-    ? fields.items.reduce((sum, item) => sum + (cents(item.totalPrice) ?? 0), 0)
-    : null;
-  const bases = [cents(fields.subtotal), itemsSum].filter((base) => base !== null);
+  const prices = fields.items.map((item) => cents(item.totalPrice));
+  const priced = prices.filter((price) => price !== null);
+  const unpriced = prices.length - priced.length;
+  const itemsSum = priced.reduce((sum, price) => sum + price, 0);
+  const subtotal = cents(fields.subtotal);
+  const bases: TotalsPart[][] = [];
+  if (subtotal !== null) bases.push([{ field: "subtotal", amount: subtotal }]);
+  if (prices.length > 0)
+    bases.push(priced.length > 0 ? [{ field: "items", amount: itemsSum }] : []);
   if (bases.length === 0) return null;
-  const discount = cents(fields.discount) ?? 0;
-  const service = cents(fields.serviceCharge) ?? 0;
-  const tax = cents(fields.tax) ?? 0;
-  const tip = cents(fields.tip) ?? 0;
-  // A whole-number total may be rounded to the unit (NPR bills round to the rupee): any gap under 1.00 passes.
-  const slack = total % 100 === 0 ? 99 : 0;
-  const matches = bases.some((base) =>
-    [base - discount, base].some((net) =>
-      [net, net + tip, net + tax + tip].some((sum) => Math.abs(sum + service - total) <= slack),
+  const part = (field: TotalsPart["field"], amount: number): TotalsPart[] =>
+    amount === 0 ? [] : [{ field, amount }];
+  const discount = part("discount", -(cents(fields.discount) ?? 0));
+  const service = part("serviceCharge", cents(fields.serviceCharge) ?? 0);
+  const tax = part("tax", cents(fields.tax) ?? 0);
+  const tip = part("tip", cents(fields.tip) ?? 0);
+  // The fullest first, so a tie shows the sum that leaves the least out.
+  const sums = bases.flatMap((base) =>
+    [discount, []].flatMap((off) =>
+      [[...tax, ...tip], tip, []].map((added) => {
+        const parts = [...base, ...off, ...service, ...added];
+        return { parts, sum: parts.reduce((sum, { amount }) => sum + amount, 0) };
+      }),
     ),
   );
-  if (matches) return null;
-  return (bases[0]! - discount + service + tax + tip) / 100;
+  // A whole-number total may be rounded to the unit (NPR bills round to the rupee): any gap under 1.00 passes.
+  const slack = total % 100 === 0 ? 99 : 0;
+  if (sums.some(({ sum }) => Math.abs(sum - total) <= slack)) return null;
+  // Lines without a price make the item sum too low to compare by, when there is a subtotal to use instead.
+  const comparable =
+    subtotal !== null && unpriced > 0
+      ? sums.filter(({ parts }) => parts[0]?.field === "subtotal")
+      : sums;
+  const closest = comparable.reduce((best, next) =>
+    Math.abs(next.sum - total) < Math.abs(best.sum - total) ? next : best,
+  );
+  return {
+    parts: closest.parts.map(({ field, amount }) => ({ field, amount: amount / 100 })),
+    sum: closest.sum / 100,
+    total: total / 100,
+    direction: comparable.every(({ sum }) => sum < total)
+      ? "higher"
+      : comparable.every(({ sum }) => sum > total)
+        ? "lower"
+        : null,
+    unpricedItems: subtotal === null ? unpriced : 0,
+  };
 }
+
+/** The sum in `totalsGap`: the closest the parts come to the total when they don't match it, else null. */
+export const totalsMismatch = (fields: CheckedFields): number | null =>
+  totalsGap(fields)?.sum ?? null;
 
 const minorDigits = new Map<string, number>();
 

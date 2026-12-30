@@ -17,17 +17,17 @@ import {
 } from "@receipt-ocr/ui/components/dialog";
 import { notify } from "@receipt-ocr/ui/components/toast";
 import { cn } from "@receipt-ocr/ui/lib/utils";
-import { Download, FolderPlus, Trash2, X } from "lucide-react";
+import { Download, FolderPlus, Loader2, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { addReceiptsRequest, createGroupRequest } from "@/components/groups/api";
 import { nextGroupColor } from "@/components/groups/group-colors";
 import { GroupPicker } from "@/components/groups/group-picker";
 import type { HistoryFilters } from "@/lib/receipts";
-import { deleteRequest, exportSelection, matchingIdsRequest } from "./api";
-import { exportHref } from "./history-href";
+import { deleteRequest, exportMatching, exportSelected, matchingIdsRequest } from "./api";
+import { notifyExport } from "./export-notice";
 import type { ListView } from "./list-view";
-import { NOTHING, receiptCount, selectedCount, type Selection } from "./selection";
+import { NOTHING, receiptCount, selectedCount, sentence, type Selection } from "./selection";
 import { useSelection } from "./selection-context";
 
 /** What a dialog acts on: the selection, or one row from its menu. */
@@ -44,11 +44,6 @@ function withoutDeleted(current: Selection, target: Selection): Selection {
   for (const id of target.ids) ids.delete(id);
   return { kind: "ids", ids };
 }
-
-const sentence = (parts: (string | null | false)[]) => {
-  const kept = parts.filter(Boolean);
-  return kept.length ? `${kept.join(". ")}.` : undefined;
-};
 
 /**
  * The delete confirmation and the group picker, for the selection or a single row. Deleting
@@ -209,24 +204,19 @@ export function SelectionDialogs({
 function useExport(organizationId: string, filters: HistoryFilters, view: ListView) {
   const [busy, setBusy] = useState(false);
   async function run(selection: Selection) {
-    if (selection.kind === "all") {
-      const link = document.createElement("a");
-      const href = exportHref(filters, view);
-      link.href = `${href}${href.includes("?") ? "&" : "?"}${new URLSearchParams({ org: organizationId })}`;
-      link.click();
-      return;
-    }
     setBusy(true);
-    const error = await exportSelection(organizationId, [...selection.ids], view.sort);
+    notifyExport(
+      selection.kind === "all"
+        ? await exportMatching(filters, view, organizationId)
+        : await exportSelected(organizationId, [...selection.ids], view.sort, filters),
+    );
     setBusy(false);
-    if (error)
-      notify.error("Couldn't export the receipts", { description: error, id: "export-error" });
   }
   return { busy, run };
 }
 
 /**
- * Desktop: a bar that appears once something is selected and stays in reach while scrolling.
+ * From md: a bar that appears once something is selected and stays in reach while scrolling.
  * Phones, in selection mode: a bar over the tab bar, so the actions sit under the thumb.
  */
 export function SelectionBars({
@@ -259,7 +249,7 @@ export function SelectionBars({
         <div
           aria-label="Selected receipts"
           data-slot="selection-bar"
-          className="sticky bottom-4 z-30 mt-4 hidden items-center gap-2 rounded-xl border border-border bg-popover/95 py-2 pr-2 pl-4 shadow-2xl backdrop-blur md:flex"
+          className="sticky bottom-4 z-30 mt-4 hidden flex-wrap items-center justify-end gap-2 rounded-xl border border-border bg-popover/95 py-2 pr-2 pl-4 shadow-2xl backdrop-blur max-lg:[&_button]:h-11 md:flex"
           role="toolbar"
         >
           <span className="mr-auto text-sm font-medium">{receiptCount(n)} selected</span>
@@ -277,7 +267,11 @@ export function SelectionBars({
             size="sm"
             variant="outline"
           >
-            <Download aria-hidden="true" />
+            {exporter.busy ? (
+              <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Download aria-hidden="true" />
+            )}
             Export CSV
           </Button>
           <Button onClick={() => open("delete")} size="sm" variant="destructive">
@@ -312,19 +306,23 @@ export function SelectionBars({
                 },
               ] as const
             ).map((item) => {
-              const Icon = item.icon;
+              const busy = "busy" in item && item.busy;
+              const Icon = busy ? Loader2 : item.icon;
               return (
                 <button
                   className={cn(
                     "flex flex-col items-center justify-center gap-1 text-2xs font-medium outline-none select-none focus-visible:bg-wash focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-wash disabled:text-muted-foreground",
                     "destructive" in item ? "text-destructive" : "text-foreground",
                   )}
-                  disabled={none || ("busy" in item && item.busy)}
+                  disabled={none || busy}
                   key={item.label}
                   onClick={item.onClick}
                   type="button"
                 >
-                  <Icon aria-hidden="true" className="size-5" />
+                  <Icon
+                    aria-hidden="true"
+                    className={cn("size-5", busy && "animate-spin motion-reduce:animate-none")}
+                  />
                   {item.label}
                 </button>
               );

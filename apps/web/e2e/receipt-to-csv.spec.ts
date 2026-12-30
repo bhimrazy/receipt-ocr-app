@@ -24,8 +24,8 @@ function recordRequests(page: Page) {
 
 /**
  * The page may fetch only these, and only with GET: its document, the framework's static files, the
- * reader's runtime and models, the sample, and the icons the document links. Analytics would be
- * allowed only if CI turned it on, which it doesn't.
+ * reader's runtime and models, the sample, and the icons the document links. Analytics is off here:
+ * every spec starts with a saved Decline (playwright.config.ts).
  */
 const ALLOWED = [
   /^\/receipt-to-csv$/,
@@ -71,7 +71,9 @@ async function expectOnlyStaticFiles(page: Page, requests: Request[]) {
 }
 
 async function expectNothingStored(page: Page) {
-  expect(await page.context().cookies()).toEqual([]);
+  // The saved Decline from playwright.config.ts.
+  const cookies = (await page.context().cookies()).filter((c) => c.name !== "consent");
+  expect(cookies).toEqual([]);
   expect(
     await page.evaluate(async () => ({
       local: localStorage.length,

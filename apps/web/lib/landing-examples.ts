@@ -26,7 +26,8 @@ const heroTotal = heroLines.reduce((sum, line) => sum + lineCents(line), 0) + he
 const usd = (cents: number) => formatMoney(cents / 100, "USD")!;
 
 export const heroReceipt = {
-  photo: { src: "/receipt-to-csv/sample-receipt.png", width: 420, height: 345 },
+  // The receipt-to-CSV sample as lossless WebP, a third of the PNG's size.
+  photo: { src: "/landing/hero-receipt.webp", width: 420, height: 345 },
   merchant: "Blue Door Bistro",
   date: "2026-10-21",
   currency: "USD",

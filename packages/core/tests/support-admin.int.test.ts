@@ -70,7 +70,8 @@ async function seed(over: Seed = {}) {
   const status = over.status ?? (over.closedAt ? "closed" : "new");
   // A second `new Date()` here can land a millisecond after the caller's `closedAt` and trip
   // `support_messages_closed_after_created_check`.
-  const createdAt = over.createdAt ?? over.closedAt ?? new Date();
+  // Closing stamps Postgres's clock, which can run behind this machine's (Docker on a Mac).
+  const createdAt = over.createdAt ?? over.closedAt ?? new Date(Date.now() - 1_000);
   const [row] = await db((d) =>
     d
       .insert(supportMessages)
