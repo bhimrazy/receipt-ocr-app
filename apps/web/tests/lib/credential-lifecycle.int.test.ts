@@ -525,7 +525,7 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
           logged.mockRestore();
         }
         expect(await target.stored()).toHaveLength(2);
-        // Setting a password doesn't end sessions.
+        // The panel doesn't use set-user-password; Better Auth keeps the sessions.
         expect(await sessionsOf(target.id)).toHaveLength(action === "set-user-password" ? 2 : 0);
       });
     });
