@@ -1,6 +1,7 @@
-import type { Quad } from "@receipt-ocr/vision";
+import { gateDetections, type Quad } from "@receipt-ocr/vision";
 import { describe, expect, it } from "vitest";
 import { adjustState, adjustTools, foundAnnouncement } from "@/lib/capture/adjust-state";
+import { cropInfo } from "@/lib/capture/crop-outcome";
 import {
   editFromDetection,
   fullImage,
@@ -70,6 +71,22 @@ describe("adjustState and adjustTools", () => {
     const moved = moveCorner(nothing, 0, { x: 0.2, y: 0.2 });
     expect(adjustTools(moved).fullImage).toBe(true);
     expect(adjustTools(moved).autoCrop).toBe(false);
+  });
+
+  it("a receipt that nearly fills the photo and starts whole is called whole everywhere", () => {
+    const [near, far] = [0.01, 0.99];
+    const page: Quad = [
+      { x: near, y: near },
+      { x: far, y: near },
+      { x: far, y: far },
+      { x: near, y: far },
+    ];
+    const found = gateDetections({ quad: page, confidence: 0.6, level: "suggest" }, null);
+    const edit = editFromDetection(found, null, { shown: true });
+    expect(adjustState(edit)).toBe("unsure-full");
+    expect(adjustTools(edit)).toMatchObject({ autoCrop: true, fullImage: false });
+    expect(foundAnnouncement(edit)).toBe("Receipt edges unclear. Starting with the full image.");
+    expect(cropInfo(edit, { seen: true })).toMatchObject({ outcome: "full_image", start: "full" });
   });
 
   it("says what the edit started on", () => {

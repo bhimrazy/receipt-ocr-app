@@ -24,6 +24,8 @@ The weights are MIT (decision 60).
 > - After review: a stalled worker is restarted once, a stalled still photo fails alone (since 2026-12-30 it also drops
 >   the worker, and the photo uses the classical detection), and prefetch also needs the
 >   connection not to be cellular.
+> - **L4 built (2026-12-30):** the outline and the crop sit 2% outside the found edges, whether or not the detectors
+>   agree ([measured](../architecture/vision.md#the-corner-model-gate)).
 > - **Prefetch removed (2026-12-30):** the files load only when the camera opens or a photo needs them.
 > - After the owner's phone test (a motion-blurred hand-held frame drew v2's huge outline over the hand): once the
 >   model is loaded, the outline only ever comes from it. An unsure answer (score under 0.5, a bad quad, or none)

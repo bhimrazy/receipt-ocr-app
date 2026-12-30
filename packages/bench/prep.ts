@@ -31,8 +31,9 @@ import { planOption } from "../../apps/web/lib/upload-prep";
  * Steps:
  * - `crop-hand`: straighten to the hand-placed corners from the fixture's truth (`_meta.corners`),
  *   each side pushed out by `HAND_MARGIN` to absorb placement error.
- * - `crop-detect`: straighten to the app's own `detectQuad` outline when its level is at least
- *   `suggest` (the app itself crops only on `apply`); otherwise the photo goes uncropped.
+ * - `crop-detect`: straighten to the `detectQuad` outline, without the app's crop margin, when its
+ *   level is at least `suggest` (the app itself crops only on `apply`); otherwise the photo goes
+ *   uncropped.
  * - `upright`: turn the photo by quarter turns so the text reads upright, from the hand label
  *   (`_meta.rotation`, the clockwise turn needed). After `crop-hand` it does nothing: the hand
  *   corners start at the text's top left, so the straightened receipt is already upright.

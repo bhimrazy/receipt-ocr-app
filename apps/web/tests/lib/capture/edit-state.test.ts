@@ -1,4 +1,10 @@
-import { createStabiliser, isConvex, type Point, type Quad } from "@receipt-ocr/vision";
+import {
+  createStabiliser,
+  gateDetections,
+  isConvex,
+  type Point,
+  type Quad,
+} from "@receipt-ocr/vision";
 import { describe, expect, it } from "vitest";
 import {
   arrowDelta,
@@ -436,6 +442,30 @@ describe("startingDetection", () => {
       level: "suggest",
       detector: "model",
     });
+  });
+});
+
+describe("the crop margin, from the camera to the crop", () => {
+  const found = { score: 1, quad: detected };
+  const gate = () => gateDetections({ quad: detected, confidence: 1, level: "apply" }, found);
+
+  it("crops to the outline the viewfinder drew, and Auto crop goes back to that same one", async () => {
+    const drawn = gate().quad!;
+    expect(drawn).not.toEqual(detected);
+    const edit = editFromDetection(
+      await startingDetection({ quad: drawn, sure: true }, async () => gate()),
+      null,
+    );
+    expect(edit.quad).toEqual(drawn);
+    expect(resetToDetected(moveCorner(edit, 0, { x: 0.3, y: 0.3 })).quad).toEqual(drawn);
+    expect(resetToDetected(fullImage(edit)).quad).toEqual(drawn);
+  });
+
+  it("leaves a corner the user moved exactly where they put it", () => {
+    const edit = editFromDetection(gate(), null);
+    const to = { x: 0.15, y: 0.25 };
+    const moved = moveCorner(edit, 0, to);
+    expect(moved.quad).toEqual([to, ...edit.quad.slice(1)]);
   });
 });
 

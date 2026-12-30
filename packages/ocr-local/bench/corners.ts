@@ -7,10 +7,13 @@
 //   bun run bench:corners --set roboflow --dir <roboflow-receipt-seg/v1>      (Express photos left out)
 //   bun run bench:corners --set smartdoc --dir <smartdoc-frames>
 //   bun run bench:corners --set labels   --dir <set root>                      (labels/*.json)
-//   ... [--live] [--out results.json] [--sweep] [--limit n]
+//   ... [--live] [--out results.json] [--sweep] [--margins] [--limit n]
 //
 // `--live` scores the camera instead of a still photo: both detectors work from one frame with a
 // long edge of DETECT_EDGE, and the model's square is drawn from that frame.
+//
+// `--margins` reports what a crop margin of 0 to 3% saves and adds (`CROP_MARGIN` in the gate). The
+// model and classical scores are always for the edges as found, the gate's for the crop with the margin.
 //
 // `labels`: one JSON per photo under <root>/labels with `file` (relative to <root>), `corners`
 // ({ tl, tr, br, bl }, normalised, in the EXIF-upright frame) and optional `tags`. Private photos
@@ -24,11 +27,20 @@ import {
   gateDetections,
   type Detection,
   type Point,
+  type Quad,
 } from "@receipt-ocr/vision";
 import * as ort from "onnxruntime-web";
 import sharp from "sharp";
 import { cornerInput, DOC_CORNER_LEAN, readCorners } from "../src/corners/model";
-import { agreementOf, overlap, polygonToQuad, summarise, sweep, type Scored } from "./corner-score";
+import {
+  agreementOf,
+  marginSweep,
+  overlap,
+  polygonToQuad,
+  summarise,
+  sweep,
+  type Scored,
+} from "./corner-score";
 
 const { values } = parseArgs({
   options: {
@@ -36,13 +48,14 @@ const { values } = parseArgs({
     dir: { type: "string" },
     out: { type: "string" },
     sweep: { type: "boolean" },
+    margins: { type: "boolean" },
     live: { type: "boolean" },
     limit: { type: "string" },
   },
 });
 if (!values.set || !values.dir) {
   console.error(
-    "usage: --set express|roboflow|smartdoc|labels --dir <path> [--out file] [--sweep]",
+    "usage: --set express|roboflow|smartdoc|labels --dir <path> [--out file] [--sweep] [--margins]",
   );
   process.exit(2);
 }
@@ -238,6 +251,7 @@ for (const item of items) {
   rows.push({
     id: item.id,
     tags: item.tags,
+    truth: truth as Quad,
     classical: { ...classical, ...overlap(truth, classical.detection.quad) },
     model: { quad: model.quad, score: model.score, ms: model.ms, ...overlap(truth, model.quad) },
     gate: { quad: gated.quad, level: gated.level, ...overlap(truth, gated.quad) },
@@ -281,6 +295,18 @@ if (values.sweep) {
   console.log("\nagreement threshold sweep (pass / precise / harmful):");
   for (const r of sweep(rows, [0.8, 0.85, 0.88, 0.9, 0.92, 0.94, 0.95])) {
     console.log(`  ${r.t.toFixed(2)}  ${pct(r.pass, rows.length)} / ${r.precise} / ${r.harmful}`);
+  }
+}
+if (values.margins) {
+  console.log(
+    "\nmargin: photos that lose any / over 1% / over 3% of the paper, background in the crop",
+  );
+  for (const by of ["model", "classical"] as const) {
+    for (const r of marginSweep(rows, [0, 0.01, 0.015, 0.02, 0.03], by)) {
+      console.log(
+        `  ${by} ${(100 * r.margin).toFixed(1)}%  ${r.losesAny} / ${r.loses1} / ${r.loses3} of ${r.n}, ${(100 * r.background).toFixed(1)}%`,
+      );
+    }
   }
 }
 if (values.out) writeFileSync(values.out, JSON.stringify(rows));

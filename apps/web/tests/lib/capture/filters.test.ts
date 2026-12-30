@@ -47,6 +47,22 @@ describe("enhance", () => {
     expect(b).toBeGreaterThan(200);
   });
 
+  it("takes its levels from the receipt, not from a dark strip of table around it", () => {
+    // Paper at 170 and ink at 90, as above, inside the 2% strip a crop keeps on each side.
+    const strip = (v: number) => v < 4 || v >= 196;
+    const print = (x: number) => (x % 10 === 0 ? 90 : 170);
+    const alone = enhance(image(200, 200, (x) => [print(x), print(x), print(x)]));
+    const cropped = enhance(
+      image(200, 200, (x, y) => {
+        const v = strip(x) || strip(y) ? 20 : print(x);
+        return [v, v, v];
+      }),
+    );
+    expect(at(cropped, 100, 100)).toEqual(at(alone, 100, 100));
+    expect(at(cropped, 105, 105)).toEqual(at(alone, 105, 105));
+    expect(at(cropped, 100, 100)[0]).toBeLessThan(10);
+  });
+
   it("leaves a flat image alone", () => {
     const img = image(10, 10, () => [120, 120, 120]);
     enhance(img);

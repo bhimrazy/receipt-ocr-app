@@ -31,6 +31,24 @@ export function percentile(hist: Uint32Array, total: number, fraction: number): 
 const WHITE_BALANCE = 0.7;
 /** Odd, so the sample doesn't line up with a repeating column pattern. */
 const STATS_STEP = 7;
+/**
+ * Share of each side left out of the levels: a crop keeps a strip of table around the paper
+ * (`CROP_MARGIN`), and a dark one would set the black point in place of the print.
+ */
+const LEVELS_INSET = 0.04;
+
+/** Byte offsets of every STATS_STEP-th pixel (nearly the same percentiles at a fraction of the cost). */
+function levelSamples({ width, height }: Pixels): number[] {
+  const x0 = Math.floor(width * LEVELS_INSET);
+  const y0 = Math.floor(height * LEVELS_INSET);
+  const inner = width - 2 * x0;
+  const count = inner * (height - 2 * y0);
+  const at: number[] = [];
+  for (let p = 0; p < count; p += STATS_STEP) {
+    at.push(((y0 + Math.floor(p / inner)) * width + x0 + (p % inner)) * 4);
+  }
+  return at;
+}
 
 /**
  * Auto levels: the 1st luma percentile becomes black and each channel's paper colour (the
@@ -38,20 +56,16 @@ const STATS_STEP = 7;
  */
 export function enhance(img: Pixels): Pixels {
   const { data } = img;
-  // Statistics from every STATS_STEP-th pixel: the same percentiles at a fraction of the cost.
-  const step = STATS_STEP * 4;
+  const samples = levelSamples(img);
+  const total = samples.length;
   const hist = new Uint32Array(256);
-  let total = 0;
-  for (let i = 0; i < data.length; i += step) {
-    hist[luma(data[i]!, data[i + 1]!, data[i + 2]!)]! += 1;
-    total++;
-  }
+  for (const i of samples) hist[luma(data[i]!, data[i + 1]!, data[i + 2]!)]! += 1;
   const lo = percentile(hist, total, 0.01);
   const hi = percentile(hist, total, 0.99);
   const paperCut = percentile(hist, total, 0.9);
   const paper = [0, 0, 0];
   let n = 0;
-  for (let i = 0; i < data.length; i += step) {
+  for (const i of samples) {
     if (luma(data[i]!, data[i + 1]!, data[i + 2]!) < paperCut) continue;
     paper[0]! += data[i]!;
     paper[1]! += data[i + 1]!;

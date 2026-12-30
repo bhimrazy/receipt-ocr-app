@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyHomography,
   cornerAngles,
+  growQuad,
   homography,
   isConvex,
   minAreaRect,
@@ -12,6 +13,7 @@ import {
   type Pixels,
   type Quad,
 } from "../src/geometry";
+import { quadIoU } from "../src/stabilise/quad-iou";
 
 const square: Quad = [
   { x: 0, y: 0 },
@@ -71,6 +73,20 @@ describe("quad checks", () => {
   it("rejects a bow-tie as not convex", () => {
     expect(isConvex(square)).toBe(true);
     expect(isConvex([square[0], square[2], square[1], square[3]])).toBe(false);
+  });
+
+  it("grows a tilted quad so that it holds the whole original", () => {
+    const tilted: Quad = [
+      { x: 0.25, y: 0.2 },
+      { x: 0.7, y: 0.1 },
+      { x: 0.8, y: 0.75 },
+      { x: 0.3, y: 0.9 },
+    ];
+    const grown = growQuad(tilted, 0.02);
+    expect(isConvex(grown)).toBe(true);
+    // Overlap over union is the area ratio only when nothing of the original is left out.
+    expect(quadIoU(grown, tilted)).toBeCloseTo(quadArea(tilted) / quadArea(grown), 6);
+    expect(quadArea(grown) / quadArea(tilted)).toBeCloseTo(1.04 ** 2, 6);
   });
 
   it("sizes the output by the longer opposite edges, within a pixel budget", () => {
