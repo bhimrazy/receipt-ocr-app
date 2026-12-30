@@ -84,12 +84,14 @@ the app cannot revoke the provider's grant when an account is deleted; users rem
 settings.
 
 **Original photos** (off by default) are the full photo behind a cropped receipt, so they can show more than the receipt:
-a table, a hand, another paper. They are re-encoded in the browser, which drops EXIF and location, stored under
-`originals/<receipt id>-<nonce>.jpg`, never sent to a model provider and never shown in the app. Turn the setting on for
-everyone only once the privacy policy and terms cover it
-([flow](../flows/upload-and-extraction.md#original-photos)).
+a table, a hand, another paper. The browser re-encodes them, and the server removes the metadata of whatever it receives
+before storing it: EXIF with its location, XMP, IPTC, comments and anything after the image
+([`jpeg-metadata.ts`](../../../packages/core/src/jpeg-metadata.ts)). They are stored under
+`originals/<receipt id>-<nonce>.jpg`, never sent to a model provider and never shown in the app. **Off** stores only the
+cropped receipt; **Admin workspaces only** also stores the full photo in workspaces an administrator owns; **Everyone**
+also stores it in every workspace ([flow](../flows/upload-and-extraction.md#original-photos)).
 
-**Uploaded files keep their metadata.** The browser re-encodes most images, which removes EXIF and GPS. PDFs, HEIC
+**Uploaded receipt files keep their metadata.** The browser re-encodes most images, which removes EXIF and GPS. PDFs, HEIC
 outside Safari, shared files and direct API uploads are stored, and sent to the model provider, as received.
 
 ## Keys and secrets
@@ -118,7 +120,7 @@ outside Safari, shared files and direct API uploads are stored, and sent to the 
 | Data                                              | Kept                                                                                          | Enforced by                                                                                                                     |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Account, workspaces, receipts, files              | Until the user deletes them                                                                   | Delete flows ([data model](../data-model.md#what-happens-on-delete)); files by `storage.delete` jobs queued with the row delete |
-| Original photos                                   | 90 days, or until the receipt, workspace or uploader's account is deleted                     | `maintenance.purge`, daily; delete flows, as above                                                                              |
+| Original photos                                   | 90 days, or until the receipt, workspace or uploader's account is deleted                     | `maintenance.purge`, daily; delete flows, as above; a bucket lifecycle rule at 91 days as the backstop                          |
 | Support messages                                  | 12 months after closing, or after the last change if never closed                             | `maintenance.purge`, daily                                                                                                      |
 | Verification rows                                 | 1 day after expiry                                                                            | Better Auth deletes an expired row it reads; `maintenance.purge`, daily, deletes the rest                                       |
 | Better Auth's rate-limit counters                 | About an hour                                                                                 | Better Auth prunes rows older than its longest window                                                                           |

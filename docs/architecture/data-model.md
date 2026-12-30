@@ -192,6 +192,8 @@ erDiagram
     jsonb corners "the crop, 0..1 on this photo"
     smallint rotation "CHECK 0, 90, 180 or 270"
     text filter
+    text crop_source "automatic, adjusted, manual or none"
+    boolean seen "open in review before it was sent"
     timestamptz created_at
   }
   ocr_rounds {
