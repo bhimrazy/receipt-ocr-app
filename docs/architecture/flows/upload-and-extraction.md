@@ -57,7 +57,8 @@ flowchart LR
 - Files are checked for an accepted type (JPEG, PNG, WebP, HEIC/HEIF, PDF). One batch (camera tray plus picked
   files) holds up to the plan's `batchMax` (10 by default, set in Admin → Settings); picking more keeps the first ones
   and says so. The server still applies the per-minute and daily limits to each upload.
-- **Camera.** The back camera at 2560x1920 (4:3, turned with the phone; `cameraConstraints`), about what an upload keeps, full screen, with a torch toggle when the track
+- **Camera.** Asks for the back camera at 2560x1920 (4:3, turned with the phone), about what an upload keeps; a phone
+  may give another size. Full screen, with a torch toggle when the track
   supports one. A small copy of the frame is checked for the receipt outline six times a second in a module worker
   (`createImageBitmap` shrinks it, `detectQuad` runs on an `OffscreenCanvas`; one frame at a time, and the page itself
   runs the check where the browser has no worker or `OffscreenCanvas`). `createStabiliser` smooths those checks into one
@@ -69,7 +70,8 @@ flowchart LR
   blocks the shutter; the stream is attached again when it returns, or reopened once after 3 s (`watchTrack`). A video
   with no frame only misses that outline check, and the worker stays. `takePhoto` is the one place a photo is taken: it
   reads the frame right after the flash is on screen and also makes the small copy the tray shows.
-  A black frame (an iPhone can give one just after the camera opens) is read again up to twice, and then the sheet says
+  A frame that is all black (an iPhone can give one just after the camera opens) or all one colour is read again up to
+  twice, without the viewfinder's outline, which is older by then; after that the sheet says
   "Camera not ready, try again" instead of saving it. Outline checks wait meanwhile. Without getUserMedia
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.

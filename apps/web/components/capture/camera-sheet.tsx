@@ -198,10 +198,15 @@ export default function CameraSheet({
       // Reading the frame holds the page, up to a second on a phone, so the flash goes first.
       await painted();
       window.setTimeout(() => setFlash(false), FLASH_MS);
-      const { blob, thumb } = await takePhoto(video);
+      const { blob, thumb, retried } = await takePhoto(video);
       setShots((current) => [
         ...current,
-        { id: crypto.randomUUID(), blob, live, url: URL.createObjectURL(thumb) },
+        {
+          id: crypto.randomUUID(),
+          blob,
+          live: retried ? null : live,
+          url: URL.createObjectURL(thumb),
+        },
       ]);
     } catch {
       setNotReady(true);
