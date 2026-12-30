@@ -6,7 +6,7 @@ import { consentFeatures, visitorPostHog } from "../consent/env";
 import { allowedTools, parseConsent } from "../consent/state";
 import { authEnv } from "../env";
 import { errorFields, logger } from "../log";
-import { productEventsOn, VISITOR_ID } from "./analytics";
+import { VISITOR_ID } from "./analytics";
 
 export interface Visitor {
   /** The browser. Survives `posthog.reset()`, so it is the same for every account made in it. */
@@ -50,7 +50,7 @@ export function visitorOf(headers: Headers | undefined): Visitor | null {
  */
 export function markVisitsLinked(ctx: Parameters<typeof signedUpHere>[0]): void {
   try {
-    if (!productEventsOn() || !signedUpHere(ctx) || !visitorOf(ctx.headers)) return;
+    if (!signedUpHere(ctx) || !visitorOf(ctx.headers)) return;
     ctx.setCookie(LINKED_VISITS_COOKIE, "1", {
       // Read and deleted by the page.
       httpOnly: false,
