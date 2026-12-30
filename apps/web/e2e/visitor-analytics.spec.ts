@@ -330,6 +330,25 @@ test.describe("when the visitor objects", () => {
     });
   }
 
+  test("a privacy signal turned on later deletes the ID", async ({ page }) => {
+    const { requests, started } = await collect(page);
+    await page.goto("/");
+    await started();
+    await expect.poll(() => visitorCookie(page)).toBeDefined();
+    await page.addInitScript(() =>
+      Object.defineProperty(Navigator.prototype, "globalPrivacyControl", { get: () => true }),
+    );
+    // Away first, so that nothing from the page being left is counted below.
+    await page.goto("about:blank");
+    const before = requests.length;
+    await page.goto("/pricing");
+    await expect.poll(() => kept(page)).toEqual(nothingKept);
+    await settle(page);
+    await settle(page);
+    expect(requests).toHaveLength(before);
+    expect(await kept(page)).toEqual(nothingKept);
+  });
+
   test("saving with analytics off stops the counts at once and after a reload", async ({
     page,
   }) => {
@@ -528,6 +547,7 @@ test.describe("the consent card", () => {
     await settle(page);
     await expect(card(page)).toHaveCount(0);
     expect(requests).toEqual([]);
+    expect(await kept(page)).toEqual(nothingKept);
   });
 
   test("offers equal choices without taking focus or being the largest paint", async ({ page }) => {

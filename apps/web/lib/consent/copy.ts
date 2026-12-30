@@ -35,8 +35,8 @@ export const dialogCopy = {
   analytics: (features: ConsentFeatures) =>
     sentences(
       "Shows us how our site is used, so we can make it better.",
-      features.postHog && "We use PostHog.",
-      features.googleAnalytics && "We use Google Analytics.",
+      (features.postHog || features.googleAnalytics) &&
+        `We use ${[features.postHog && "PostHog", features.googleAnalytics && "Google Analytics"].filter(Boolean).join(" and ")}.`,
     ),
   blocked: (signal: string) => `Your browser sends a ${signal} signal, so analytics is off.`,
   save: "Save",
@@ -56,7 +56,7 @@ export const policyCopy = {
     if (features.googleAnalytics) return sentences("Analytics is off until you accept.", GOOGLE);
     return features.postHog
       ? // "About": the library renews its cookie while a page stays open, by as long as that is.
-        "It saves a cookie for about 6 months to recognise a return visit. If you decline, analytics is turned off and the cookie is deleted."
+        "It saves a cookie, for about 6 months at a time, to recognise a return visit. If you decline, analytics is turned off and the cookie is deleted."
       : `It uses no cookies, and you can turn it off in ${COOKIE_SETTINGS}.`;
   },
   signals:
