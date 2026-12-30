@@ -47,7 +47,7 @@ const messages: Record<string, string> = {
   // OAuth callback errors arrive on /sign-in as `?error=<code>`.
   ACCESS_DENIED: "Sign-in was cancelled. Try again, or use your email and password.",
   ACCOUNT_NOT_LINKED:
-    "This email already has an account. Sign in with your email and password instead.",
+    "This email already has an account. Sign in the way you did before, then connect Google or GitHub in Settings → Security.",
   EMAIL_NOT_FOUND: "Your provider didn't share an email address, so we couldn't sign you in.",
 };
 
