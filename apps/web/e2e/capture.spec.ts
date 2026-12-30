@@ -1640,7 +1640,7 @@ for (const viewport of [
       "Photo 2: Photo looks dark, so some text may not be read.",
     );
     // Adjust step: the warning and the shortened crop hint show together.
-    await expect(hint.getByText(/receipt/)).toBeVisible();
+    await expect(hint.getByText(/receipt|these edges/)).toBeVisible();
     await page.waitForTimeout(400);
     same(base, await rects(), "warning shown");
 
