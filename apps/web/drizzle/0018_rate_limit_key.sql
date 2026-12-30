@@ -4,8 +4,8 @@
 -- Locks: ACCESS EXCLUSIVE on rate_limit from the LOCK TABLE until this commits, so no row lands between the DELETE and
 -- the index build. Better Auth reads and writes the table on every auth request, and those wait for a delete and an
 -- index build on a small table. The strongest lock comes first because upgrading a weaker one can deadlock.
--- lock_timeout makes the migration give up rather than queue (a running backup holds the table too), and the short
--- statement_timeout keeps the hold short: if either fires, nothing is applied, so run it again at a quiet time.
+-- They also wait while this one waits for its lock: lock_timeout gives up after 3 s (a running backup holds the table
+-- too). statement_timeout is per statement. If either fires, nothing is applied, so run it again at a quiet time.
 SET LOCAL lock_timeout = '3s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 LOCK TABLE "rate_limit" IN ACCESS EXCLUSIVE MODE;--> statement-breakpoint

@@ -11,8 +11,9 @@ vi.mock("server-only", () => ({}));
 
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 const { max } = authRateLimitRules["/sign-in/email"];
-// Over the limit, and under the pool's 10 connections so that every insert can wait at once.
-const REQUESTS = max + 3;
+// Over the limit. Every insert waits at once on the pool the app shares (10 connections), with room for the lock
+// and the poll below.
+const REQUESTS = max + 1;
 const octet = () => Math.floor(Math.random() * 254) + 1;
 
 describe.skipIf(!enabled)("one row per rate-limit key", () => {
