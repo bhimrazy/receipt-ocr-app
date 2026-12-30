@@ -16,6 +16,7 @@ import {
   PageHeaderDescription,
   PageHeaderTitle,
 } from "@/components/page-header";
+import { OtherDevicesCard } from "@/components/security/other-devices-card";
 import { PasskeysCard, type PasskeyRow } from "@/components/security/passkeys-card";
 import { SecurityChecklist } from "@/components/security/security-checklist";
 import { SignInMethodsCard, type ProviderRow } from "@/components/security/sign-in-methods-card";
@@ -169,6 +170,18 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           enabled={enabled}
           hasPassword={hasPassword}
           readOnly={impersonating}
+        />
+      </SettingsSection>
+
+      <SettingsSection
+        description="Sign out everywhere except this browser."
+        id="other-devices-heading"
+        title="Other devices"
+      >
+        <OtherDevicesCard
+          hasPassword={hasPassword}
+          readOnly={impersonating}
+          twoFactorEnabled={enabled}
         />
       </SettingsSection>
     </div>

@@ -40,6 +40,7 @@ vi.mock("@receipt-ocr/core", async (importOriginal) => {
     ...core,
     forgetFactorProofs: orFail(core.forgetFactorProofs),
     forgetEmailProofs: orFail(core.forgetEmailProofs),
+    forgetTrustedDevices: orFail(core.forgetTrustedDevices),
   };
 });
 
@@ -234,6 +235,78 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
         ),
       ).toBe(400);
       expect(await loadAdminAccess(other.id)).toBe("ok");
+    });
+  });
+
+  describe("signing out other devices", () => {
+    /** Two browsers signed in, one of them trusted, and a pending link stored under the same id. */
+    async function twoBrowsers(name: string) {
+      const account = await newUser(name);
+      const elsewhere = await signIn(account.email);
+      const expiresAt = new Date(Date.now() + 3_600_000);
+      await db.insert(verification).values(
+        ["trust-device:", ""].map((prefix) => ({
+          id: `${prefix}${tag}-${name}`,
+          identifier: `${prefix}${tag}-${name}`,
+          value: account.id,
+          expiresAt,
+        })),
+      );
+      const stored = async () =>
+        (
+          await db
+            .select({ id: verification.id })
+            .from(verification)
+            .where(eq(verification.value, account.id))
+        ).map((row) => row.id);
+      return { ...account, elsewhere, stored };
+    }
+
+    it("ends every other session and all device trust, and nothing else", async () => {
+      const account = await twoBrowsers("others");
+      const bystander = await twoBrowsers("others-bystander");
+      await auth.api.revokeOtherSessions({ headers: account.headers });
+      expect(await sessionOf(account.elsewhere)).toBeUndefined();
+      expect(await sessionOf(account.headers)).toBeTruthy();
+      expect(await account.stored()).toEqual([`${tag}-others`]);
+      expect(await sessionOf(bystander.elsewhere)).toBeTruthy();
+      expect(await bystander.stored()).toHaveLength(2);
+    });
+
+    it("a sign-out that fails leaves device trust alone", async () => {
+      const account = await twoBrowsers("others-failed");
+      const { internalAdapter } = await auth.$context;
+      const deleting = vi
+        .spyOn(internalAdapter, "deleteSession")
+        .mockRejectedValue(new APIError("INTERNAL_SERVER_ERROR"));
+      try {
+        expect(await status(auth.api.revokeOtherSessions({ headers: account.headers }))).toBe(500);
+        expect(deleting).toHaveBeenCalledOnce();
+      } finally {
+        deleting.mockRestore();
+      }
+      expect(await account.stored()).toHaveLength(2);
+    });
+
+    it("device trust that can't be cleared is logged, and the sign-out stands", async () => {
+      const { logger } = await import("@/lib/log");
+      const account = await twoBrowsers("others-cleanup");
+      const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
+      cleanUps.fail = true;
+      try {
+        expect(await auth.api.revokeOtherSessions({ headers: account.headers })).toEqual({
+          status: true,
+        });
+        expect(logged.mock.calls.map(([event]) => [event.event, event.user_id])).toEqual([
+          ["auth.trusted_devices_forget_failed", account.id],
+        ]);
+      } finally {
+        cleanUps.fail = false;
+        logged.mockRestore();
+      }
+      expect(await sessionOf(account.elsewhere)).toBeUndefined();
+      expect(await sessionOf(account.headers)).toBeTruthy();
+      expect(await account.stored()).toHaveLength(2);
     });
   });
 

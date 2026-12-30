@@ -267,6 +267,30 @@ export async function forgetFactorProofsAfter(ctx: AfterContext) {
   }
 }
 
+/** What the caller was doing has already happened, so a failure is logged. */
+async function forgetDeviceTrust(userId: string) {
+  try {
+    await runtime.runPromise(forgetTrustedDevices(userId));
+  } catch (error) {
+    logger.error({
+      event: "auth.trusted_devices_forget_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
+  }
+}
+
+/**
+ * In `hooks.after`: signing out the other devices also ends their trust, so a lost one needs a
+ * two-step code again. A trust row doesn't say which device it is for, so this browser's goes too.
+ */
+export async function forgetDeviceTrustAfter(ctx: AfterContext) {
+  if (ctx.path !== "/revoke-other-sessions" || isAPIError(ctx.context.returned)) return;
+  const userId = ctx.context.session?.user.id;
+  if (userId) await forgetDeviceTrust(userId);
+}
+
 const AFTER_PATHS = new Set([
   "/two-factor/generate-backup-codes",
   "/passkey/verify-authentication",
@@ -399,14 +423,7 @@ export const twoFactorUserUpdated =
     }
     if (ctx?.path === "/two-factor/disable" && !user.twoFactorEnabled) {
       // Better Auth forgets only this device's trust; drop the others and any pending challenge.
-      await runtime.runPromise(forgetTrustedDevices(user.id)).catch((error: unknown) =>
-        logger.error({
-          event: "auth.trusted_devices_forget_failed",
-          unit: "log",
-          user_id: user.id,
-          error: errorFields(error),
-        }),
-      );
+      await forgetDeviceTrust(user.id);
       logger.info({ event: "auth.two_factor_disabled", unit: "log", user_id: user.id });
       await notify(
         deliver,

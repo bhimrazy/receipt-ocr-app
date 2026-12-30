@@ -65,6 +65,7 @@ import {
   authMethodSessionField,
   FACTOR_REMOVED,
   factorChangedAfter,
+  forgetDeviceTrustAfter,
   forgetFactorProofsAfter,
   guardPasskeyName,
   hideSessionTokens,
@@ -742,6 +743,7 @@ export const auth = betterAuth({
     after: createAuthMiddleware(async (ctx) => {
       await proveSignUpBrowser(db, ctx, { required: requireEmailVerification, hash: hashPassword });
       await forgetFactorProofsAfter(ctx);
+      await forgetDeviceTrustAfter(ctx);
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);

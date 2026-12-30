@@ -20,6 +20,7 @@ their notices in [`lib/auth-accounts.ts`](../../../apps/web/lib/auth-accounts.ts
 - ["Confirm it's you" (step-up)](#confirm-its-you-step-up)
 - [Passkeys](#passkeys)
 - [Sign-in methods](#sign-in-methods)
+- [Signing out other devices](#signing-out-other-devices)
 - [Admins](#admins)
 - [Invitations](#invitations)
 - [Password reset and account deletion](#password-reset-and-account-deletion)
@@ -450,6 +451,23 @@ sequenceDiagram
 - **One-time prompt.** After a user's fifth completed receipt, with no passkey and two-step sign-in off, the app shows
   one dismissible card. Dismissing sets a cookie with the user id (per browser; a per-user column needs a
   migration). The shared-workspace nudge wins when both apply.
+
+## Signing out other devices
+
+The last section of Settings → Security
+([`other-devices-card.tsx`](../../../apps/web/components/security/other-devices-card.tsx)) calls Better Auth's
+`/revoke-other-sessions` after a confirmation: every session of the user ends except the one that asked. It works
+without a password, and no step-up guards it ([why](#confirm-its-you-step-up)).
+
+- **Trusted devices go too.** `forgetDeviceTrustAfter` in `hooks.after` deletes the user's trust rows, so a lost
+  device needs a two-step code again. A trust row doesn't say which browser it belongs to, so this browser's goes with
+  them; the dialog says so to people whose password sign-in asks for a code.
+- **If that fails**, `auth.trusted_devices_forget_failed` is logged and the sign-out stands
+  ([runbook](../../runbook.md#a-clean-up-after-a-credential-change-failed)).
+- Sessions the caller started by impersonating someone end as well. An impersonation session can't call it
+  (`IMPERSONATING`), and the card shows no button.
+- Changing a password with "Sign out other devices" ticked ends the other sessions inside `/change-password`. It
+  doesn't call this endpoint, so trusted devices stay trusted.
 
 ## Admins
 
