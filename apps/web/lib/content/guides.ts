@@ -61,16 +61,8 @@ const receiptOcr: GuidePage = {
           text: "OCR stands for optical character recognition: turning the pixels of an image into text. On a receipt that is only step three of six.",
         },
         {
-          kind: "figure",
-          figure: "pipeline-strip",
-          title: "OCR is one step of six",
-          caption:
-            "Step 3 reads the text. Steps 4 to 6 decide what reaches your spreadsheet, and each is described below.",
-          alt: "Six steps in a row: 1 Photo, 2 Prep, 3 Read, 4 Structure, 5 Check, 6 Export. Step 3, Read, is the OCR. A bracket over steps 4 to 6 says the hard part comes after the text is read.",
-        },
-        {
           kind: "pipeline",
-          label: "The six steps from receipt photo to CSV row",
+          title: "OCR is one step of six",
           steps: [
             {
               name: "Photo",
@@ -98,10 +90,6 @@ const receiptOcr: GuidePage = {
             },
           ],
         },
-        {
-          kind: "p",
-          text: 'Researchers score reading and structuring as separate tasks. The [ICDAR 2019 SROIE competition](https://arxiv.org/abs/2103.10213) used 1,000 scanned receipts and ran three contests: find the text, read the text, extract the key information. The [CORD dataset](https://github.com/clovaai/cord) calls the last one "post-OCR parsing". The split matters when you compare tools, because a tool can read every character correctly and still hand you the wrong total.',
-        },
         { kind: "p", text: "There are two ways to build steps 3 and 4." },
         { kind: "h3", text: "Read the text, then find the fields" },
         {
@@ -110,7 +98,7 @@ const receiptOcr: GuidePage = {
         },
         {
           kind: "p",
-          text: "Assigning is the hard part. In August 2026, [ImageToTable.ai ran five open-source OCR engines](https://imagetotable.ai/references/receipt-ocr-benchmark-results) on 361 receipts and pulled four fields out with simple text patterns. The engine that read characters best was among the worst at fields, and no engine got all four right on any receipt. A vendor ran the test and has not released the code, so treat it as one data point: better reading did not give better fields.",
+          text: "Assigning is the hard part. In August 2026, [ImageToTable.ai ran five open-source OCR engines](https://imagetotable.ai/references/receipt-ocr-benchmark-results) on 361 receipts and pulled four fields out with simple text patterns. The engine that read characters best was the worst at fields, and no engine got all four right on any receipt. A vendor ran the test and has not released the code, so treat it as one data point: better reading did not give better fields.",
         },
         { kind: "h3", text: "Go from image to fields in one step" },
         {
@@ -148,7 +136,7 @@ const receiptOcr: GuidePage = {
       blocks: [
         {
           kind: "p",
-          text: "The receipt below is synthetic. It is `eur-comma`, one of the made-up test receipts in our [public repository](https://github.com/bhimrazy/receipt-ocr-app), and the bakery does not exist.",
+          text: "The receipt below is synthetic. It is one of the made-up test receipts in our [public repository](https://github.com/bhimrazy/receipt-ocr-app), and the bakery does not exist.",
         },
         {
           kind: "image",
@@ -205,7 +193,7 @@ Thank you!`,
         },
         {
           kind: "p",
-          text: "Three decisions here are not on the paper. The tool read `04.11.2026` as November 4, not April 11. It treated the comma as a decimal mark. It took the `€` sign to mean the currency is EUR.",
+          text: "The tool settled three things the paper leaves open. It read `04.11.2026` as November 4, not April 11. It treated the comma as a decimal mark. It took the `€` sign to mean the currency is EUR.",
         },
         { kind: "h3", text: "Step 5: the checks" },
         {
@@ -249,7 +237,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
       blocks: [
         {
           kind: "p",
-          text: "In one public test, the best tools got every line item and the total right on 90% to 97% of receipts.",
+          text: "In one public test, vision models got every line item and the total right on 90% to 97% of receipts.",
         },
         { kind: "h3", text: "Field accuracy and receipt accuracy are different numbers" },
         {
@@ -300,7 +288,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
         },
         {
           kind: "table",
-          collapsed: "See the numbers as a table",
+          collapsed: "See the table, with cost per receipt",
           caption: "receipt-bench results for ten pipelines on 148 receipts, November 2026.",
           checked: "2026-12-19",
           mobile: "stack",
@@ -328,11 +316,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
         },
         {
           kind: "p",
-          text: "The author lists the limits. Each pipeline ran once. The prompt was tuned on one model family. With samples this small, one receipt moves a score by about 1.3 points. Some labels started from the author's own pipeline output. Textract did much worse on the Indonesian receipts: 57.4% correct, against 75.0% on the other 80. The next section explains why.",
-        },
-        {
-          kind: "p",
-          text: "Every pipeline in the test, including the best, produced receipts that were wrong and passed the arithmetic check.",
+          text: "The author lists the limits. Each pipeline ran once. The prompt was tuned on one model family. With samples this small, one receipt moves a score by about 1.3 points. Some labels started from the author's own pipeline output. Textract did much worse on the Indonesian receipts: 57.4% correct, against 75.0% on the other 80. The next section shows one reason.",
         },
         { kind: "h3", text: 'Why "99% accurate" claims cannot be compared' },
         {
@@ -365,7 +349,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
         },
         {
           kind: "p",
-          text: "Fifty receipts will not give you a precise percentage. They will show you which mistakes the tool makes on your paper, and the count from step 5 is the one that costs money. [ReceiptOCR](/)'s free plan is enough for this test. It takes three days and uses the month's free scans.",
+          text: "Fifty receipts will not give you a precise percentage. They will show you which mistakes the tool makes on your paper, and the count from step 5 is the one that costs money. [ReceiptOCR](/)'s free plan is enough for this test. It takes three days and uses all of that month's free scans.",
         },
       ],
     },
@@ -376,7 +360,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
       blocks: [
         {
           kind: "p",
-          text: "Receipts are printed on thermal paper that fades, in many layouts, and countries write dates and amounts differently. Arithmetic catches some of the errors that follow. A swapped day and month, or a misread decimal mark, needs a different kind of check.",
+          text: "Receipt paper fades, every shop lays its receipts out differently, and countries write dates and amounts in different ways. Arithmetic catches some of the errors that follow. A swapped day and month, or a misread decimal mark, needs a different kind of check.",
         },
         {
           kind: "figure",
@@ -409,7 +393,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
           kind: "callout",
           tone: "caution",
           title: "A wrong value that still adds up.",
-          text: "Read the grouping dot as a decimal point and every amount shrinks by the same factor, so the sums still agree. This is the hardest error to catch.",
+          text: "Read the grouping dot as a decimal point and every amount shrinks by the same factor, so the sums still agree. This is one of the hardest errors to catch.",
         },
         { kind: "p", text: "Here is a synthetic Indonesian receipt from our test set:" },
         {
@@ -435,7 +419,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
         },
         {
           kind: "p",
-          text: "Arithmetic cannot find this error. A sense of scale can, since 155 rupiah does not buy a meal, but that check has to come from a person or from a rule that knows the currency. ReceiptOCR tells its model that three digits after a dot in rupiah are thousands. That is an instruction, not a check, so compare the size of the total with the paper.",
+          text: "Arithmetic cannot find this error. A sense of scale can, since 155 rupiah does not buy a meal, but that check has to come from a person or from a rule that knows the currency. ReceiptOCR tells its model that three digits after a dot in rupiah are thousands. That is an instruction, not a check, so check that the total is the right size.",
         },
       ],
     },
@@ -446,7 +430,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
       blocks: [
         {
           kind: "p",
-          text: "The two receipt sets behind the tests above are SROIE, in English, and CORD, in Indonesian. Both use Latin script, so those results say little about receipts printed in Devanagari, Arabic or Thai. Ask a vendor for its list of supported languages. Microsoft publishes one: its prebuilt receipt model [lists Nepali, Hindi and Marathi](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/language-support/prebuilt) among more than 100 languages for thermal receipts.",
+          text: "The public receipt sets behind the tests above are [SROIE](https://arxiv.org/abs/2103.10213), in English, and [CORD](https://github.com/clovaai/cord), in Indonesian. Both use Latin script, so those results say little about receipts printed in Devanagari, Arabic or Thai. Ask a vendor for its list of supported languages. Microsoft publishes one: its prebuilt receipt model [lists Nepali, Hindi and Marathi](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/language-support/prebuilt) among more than 100 languages for thermal receipts.",
         },
         {
           kind: "p",
@@ -495,7 +479,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
         },
         {
           kind: "p",
-          text: "ReceiptOCR is the second kind. It keeps receipt files in private storage and sends them to the AI providers named in the [privacy policy](/privacy). Your browser re-encodes most photos before upload, which removes the camera's location data; a PDF is sent as it is. Receipts stay until you delete them. ReceiptOCR and its database are hosted in the United States, though some providers may process data in other countries. Under their business terms, the AI providers do not use your receipts to train their models.",
+          text: "ReceiptOCR is the second kind. It keeps receipt files in private storage and sends them to the AI providers named in the [privacy policy](/privacy). Your browser re-encodes most photos before upload, which removes the camera's location data; a PDF is sent as it is. Receipts stay until you delete them. ReceiptOCR and its database are hosted in the United States, though some providers may process data in other countries. Under their business terms, the AI providers do not use your receipts to train their models, and they may keep a copy for a limited time.",
         },
       ],
     },
@@ -596,7 +580,7 @@ Bäckerei Sonnenschein,2026-11-04,EUR,25.15`,
         },
         {
           kind: "p",
-          text: "We have not published an accuracy number for ReceiptOCR, because we do not yet have a test set large enough to stand behind one. Our [scoring method](https://github.com/bhimrazy/receipt-ocr-app/tree/main/packages/bench) and synthetic test receipts are public.",
+          text: "We have not published an accuracy number for ReceiptOCR. Our [scoring method](https://github.com/bhimrazy/receipt-ocr-app/tree/main/packages/bench) and synthetic test receipts are public.",
         },
         {
           kind: "p",

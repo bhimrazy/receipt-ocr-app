@@ -63,7 +63,7 @@ describe("readingMinutes", () => {
         caption: "",
         mobile: "grid",
       },
-      { kind: "pipeline", label: "", steps: [{ name: "a", text: words(29) }] },
+      { kind: "pipeline", title: "", steps: [{ name: "a", text: words(29) }] },
       { kind: "code", label: "x", code: words(1000) },
       { kind: "p", text: "[one](https://example.com/a/very/long/url)" },
     ]);

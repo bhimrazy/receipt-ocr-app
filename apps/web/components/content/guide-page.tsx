@@ -312,26 +312,29 @@ export function GuidePageView({ guide }: { guide: GuidePage }) {
   );
 }
 
-/** A guide on a hub too short to be a list: the title link covers the card, the section links sit above it. */
+/**
+ * A guide on a hub too short to be a list: the title link covers the whole card, picture included, and
+ * the section links sit above it.
+ */
 function FeaturedGuide({ guide }: { guide: GuidePage }) {
   const path = contentPath(guide);
   const sections = guide.sections.filter((section) => guide.hubSections.includes(section.id));
   return (
-    <article className="group relative grid overflow-hidden rounded-2xl border border-border bg-card transition-colors focus-within:border-primary/40 hover:border-primary/40 lg:grid-cols-[1fr_26rem]">
+    <article className="group relative isolate grid overflow-hidden rounded-2xl border border-border bg-card transition-colors focus-within:border-primary/40 hover:border-primary/40 lg:grid-cols-[1fr_26rem]">
       <div className="p-5 sm:p-8">
         <p className={cn("flex flex-wrap gap-x-2", metaClass)}>
           <GuideMeta guide={guide} />
         </p>
         <h2 className="mt-3 text-xl leading-7 font-semibold tracking-tight text-balance md:text-2xl md:leading-8">
           <Link
-            className="rounded-sm group-hover:text-primary after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            className="rounded-sm group-hover:text-primary after:absolute after:inset-0 after:z-10 after:rounded-2xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
             href={path}
           >
             {guide.h1}
           </Link>
         </h2>
         <p className="mt-3 max-w-[560px] leading-[26px] text-muted-foreground">{guide.dek}</p>
-        <ul aria-label="Sections in this guide" className="relative mt-5 flex flex-wrap gap-2">
+        <ul aria-label="Sections in this guide" className="relative z-20 mt-5 flex flex-wrap gap-2">
           {sections.map((section) => (
             <li key={section.id}>
               <Link

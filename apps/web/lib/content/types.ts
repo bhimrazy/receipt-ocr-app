@@ -159,7 +159,8 @@ export type GuideBlock =
   | {
       kind: "pipeline";
       steps: Array<{ name: string; text: string }>;
-      label: string;
+      /** Drawn above the steps; also the list's accessible name. */
+      title: string;
     }
   | {
       /** Checks that all passed, each with a tick and the numbers it compared. */
@@ -175,7 +176,6 @@ export type GuideBlock =
 /** Drawn figures (`components/content/guide-figures.tsx`); their numbers live in `guide-figures.ts`. */
 export type GuideFigureId =
   | "receipt-to-row"
-  | "pipeline-strip"
   | "field-vs-receipt"
   | "bench-results"
   | "sample-size"

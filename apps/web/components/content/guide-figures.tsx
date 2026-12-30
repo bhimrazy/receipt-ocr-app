@@ -27,7 +27,7 @@ import {
   sampleSize,
   span,
 } from "@/lib/content/guide-figures";
-import type { GuideFigureBlock } from "@/lib/content/types";
+import type { GuideBlock, GuideFigureBlock } from "@/lib/content/types";
 
 // Each figure is drawn in HTML and inline SVG on theme tokens, and sits inside a role="img"
 // whose label (`block.alt`) carries every number, so the drawing itself is never read out.
@@ -283,54 +283,71 @@ function ReceiptToRow() {
   );
 }
 
-/* 2. The six steps as one strip, OCR in the middle. */
+/* 2. The six steps as a list, OCR in the middle. */
 
 const STEP_ICONS = [Camera, Crop, ScanText, Braces, ListChecks, Sheet];
 
-function PipelineStrip() {
-  const { steps, ocrStep, hardFrom } = pipelineStrip;
-  const after = steps.length - hardFrom + 1;
-  return (
-    <div className="-mx-1.5 grid grid-cols-6 sm:mx-0">
-      <div
-        className="mb-3 flex flex-col items-center gap-1.5 px-2"
-        style={{ gridColumn: `${hardFrom} / span ${after}` }}
-      >
-        <span className="text-center text-xs leading-4 font-medium text-balance text-warning">
-          {HARD_PART}
-        </span>
-        <span className="h-2.5 w-full rounded-t-md border-x border-t border-dashed border-warning/70" />
-      </div>
-      <div className="relative col-span-6 grid grid-cols-6">
-        <span className="absolute top-5 right-[8.33%] left-[8.33%] h-px bg-border" />
-        {steps.map((name, index) => {
-          const n = index + 1;
-          const Icon = STEP_ICONS[index] ?? Camera;
-          return (
-            <div className="relative flex flex-col items-center px-0.5 text-center" key={name}>
-              <span
-                className={cn(
-                  "flex size-10 items-center justify-center rounded-full border bg-card",
-                  n === ocrStep && "border-primary bg-primary text-primary-foreground",
-                  n >= hardFrom && "border-warning/70 text-warning",
-                  n < ocrStep && "border-border text-muted-foreground",
-                )}
-              >
-                <Icon className="size-4" />
-              </span>
-              <span className="mt-2 font-mono text-2xs text-muted-foreground tabular-nums">
-                {String(n).padStart(2, "0")}
-              </span>
-              <span className="text-2xs font-medium sm:text-sm sm:leading-5">{name}</span>
-              {n === ocrStep ? (
-                <span className="mt-1.5 rounded-full bg-primary/15 px-2 py-0.5 font-mono text-2xs text-primary">
-                  OCR
+type PipelineBlock = Extract<GuideBlock, { kind: "pipeline" }>;
+
+/** Real text, unlike the figures: two rows of three from `sm`, one column below it. */
+export function PipelineSteps({ block, id }: { block: PipelineBlock; id: string }) {
+  const { ocrStep, hardFrom } = pipelineStrip;
+  const list = (from: number, to: number) => (
+    <ol
+      aria-labelledby={id}
+      className="grid gap-4 sm:grid-cols-3 sm:gap-6"
+      role="list"
+      start={from}
+    >
+      {block.steps.slice(from - 1, to).map((step, index) => {
+        const n = from + index;
+        const Icon = STEP_ICONS[n - 1] ?? Camera;
+        return (
+          <li className="flex gap-3 sm:flex-col" key={step.name}>
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-full border",
+                n === ocrStep && "border-primary bg-primary text-primary-foreground",
+                n < ocrStep && "border-border text-muted-foreground",
+                n >= hardFrom && "border-warning/70 text-warning",
+              )}
+            >
+              <Icon className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-sm leading-5 font-semibold">
+                <span>
+                  <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground tabular-nums">
+                    {n}
+                  </span>
+                  {step.name}
                 </span>
-              ) : null}
+                {n === ocrStep ? (
+                  <span className="rounded-full bg-primary/15 px-2 font-mono text-2xs text-primary">
+                    OCR
+                  </span>
+                ) : null}
+              </p>
+              <p className="mt-0.5 text-sm leading-5 text-muted-foreground">{step.text}</p>
             </div>
-          );
-        })}
-      </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+  return (
+    <div className="rounded-xl border border-border bg-card p-4 sm:p-6">
+      <p className="mb-5 text-sm leading-5 font-semibold md:text-base md:leading-6" id={id}>
+        {block.title}
+      </p>
+      {list(1, hardFrom - 1)}
+      <p className="my-4 flex items-center gap-3 text-xs leading-4 font-medium text-warning sm:my-5">
+        <span aria-hidden className="h-px flex-1 bg-warning/50" />
+        {HARD_PART}
+        <span aria-hidden className="h-px flex-1 bg-warning/50" />
+      </p>
+      {list(hardFrom, block.steps.length)}
     </div>
   );
 }
@@ -887,7 +904,6 @@ function CostBars() {
 
 const FIGURES: Record<GuideFigureBlock["figure"], () => ReactNode> = {
   "receipt-to-row": ReceiptToRow,
-  "pipeline-strip": PipelineStrip,
   "field-vs-receipt": FieldVsReceipt,
   "bench-results": BenchResults,
   "sample-size": SampleSize,

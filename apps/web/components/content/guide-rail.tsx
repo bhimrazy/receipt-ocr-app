@@ -12,8 +12,9 @@ export function GuideRail({ entries }: { entries: Array<{ id: string; label: str
       const section = document.getElementById(id)?.closest("section");
       return section ? [{ id, section }] : [];
     });
-    // Fires when a section crosses a line 30% down the screen. The current one is then the last to
-    // start above that line, which also holds between two sections and after a jump.
+    // The root is everything above a line 30% down the screen, so a section changes state whenever its
+    // top passes the line, even when a fast scroll jumps right over it. The current section is then
+    // the last to start above the line.
     const observer = new IntersectionObserver(
       () => {
         const line = window.innerHeight * 0.3;
@@ -22,7 +23,7 @@ export function GuideRail({ entries }: { entries: Array<{ id: string; label: str
         );
         setCurrent(started.at(-1)?.id ?? null);
       },
-      { rootMargin: "-30% 0px -70% 0px" },
+      { rootMargin: "1000000px 0px -70% 0px" },
     );
     for (const { section } of sections) observer.observe(section);
     return () => observer.disconnect();

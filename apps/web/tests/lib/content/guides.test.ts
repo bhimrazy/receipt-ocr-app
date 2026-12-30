@@ -129,7 +129,7 @@ describe("the receipt OCR guide's claims about ReceiptOCR", () => {
     const { receiptsPerDay, receiptsPerMonth } = DEFAULT_PLANS.free;
     expect(receiptsPerMonth).toBe(50);
     expect(Math.ceil(50 / receiptsPerDay)).toBe(3);
-    expect(text).toContain("It takes three days and uses the month's free scans.");
+    expect(text).toContain("It takes three days and uses all of that month's free scans.");
   });
 
   it("the worked example's date is flagged when read month first, and not when read day first", () => {

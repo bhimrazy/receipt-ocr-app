@@ -18,7 +18,7 @@ export function ScrollRegion({
   return (
     <div
       className={cn(
-        "overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         className,
       )}
       ref={(node) => {

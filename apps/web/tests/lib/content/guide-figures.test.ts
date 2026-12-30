@@ -38,7 +38,6 @@ describe("the receipt OCR guide's figures", () => {
     );
     const ids: GuideFigureId[] = [
       "receipt-to-row",
-      "pipeline-strip",
       "field-vs-receipt",
       "bench-results",
       "sample-size",
@@ -86,7 +85,7 @@ describe("the receipt OCR guide's figures", () => {
     }
   });
 
-  it("the step strip names the steps of the step list", () => {
+  it("the first figure's stages are named after the steps of the step list", () => {
     const pipeline = section("how-it-works").find((b) => b.kind === "pipeline");
     expect(pipeline?.kind === "pipeline" && pipeline.steps.map((s) => s.name)).toEqual([
       ...pipelineStrip.steps,

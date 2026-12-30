@@ -12,7 +12,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { CodeBlock } from "@/components/content/code-block";
-import { GuideFigure } from "@/components/content/guide-figures";
+import { GuideFigure, PipelineSteps } from "@/components/content/guide-figures";
 import { ScrollRegion } from "@/components/content/scroll-region";
 import { parseInline } from "@/lib/content/guide-text";
 import type { GuideBlock } from "@/lib/content/types";
@@ -159,39 +159,6 @@ function DataTable({ block, id }: { block: TableBlock; id: string }) {
   );
 }
 
-type PipelineBlock = Extract<GuideBlock, { kind: "pipeline" }>;
-
-/** Numbered steps: a 3 by 2 grid from `sm`; below it a vertical track that ends at the last step. */
-function PipelineSteps({ block }: { block: PipelineBlock }) {
-  return (
-    <ol aria-label={block.label} className="grid sm:grid-cols-3 sm:gap-3" role="list">
-      {block.steps.map((step, index) => {
-        const number = index + 1;
-        return (
-          <li
-            className="relative max-sm:pl-11 max-sm:not-last:pb-4 max-sm:not-last:before:absolute max-sm:not-last:before:top-7 max-sm:not-last:before:bottom-0 max-sm:not-last:before:left-[13px] max-sm:not-last:before:w-[1.5px] max-sm:not-last:before:bg-border sm:rounded-lg sm:border sm:border-border sm:bg-card sm:p-4"
-            key={step.name}
-          >
-            <span
-              aria-hidden
-              className="absolute top-0 left-0 flex size-7 items-center justify-center rounded-full border border-border bg-card font-mono text-xs font-semibold tabular-nums sm:hidden"
-            >
-              {number}
-            </span>
-            <p className="flex min-h-7 items-center font-mono text-xs font-semibold sm:min-h-0">
-              <span aria-hidden className="mr-2 max-sm:hidden">
-                {number}
-              </span>
-              {step.name}
-            </p>
-            <p className="text-sm leading-5 sm:mt-1">{step.text}</p>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 type ChecklistBlock = Extract<GuideBlock, { kind: "checklist" }>;
 
 function Checklist({ block, id }: { block: ChecklistBlock; id: string }) {
@@ -309,7 +276,7 @@ export function GuideBlockView({ block, id }: { block: GuideBlock; id: string })
         <CodeBlock code={block.code} label={block.label} />
       );
     case "pipeline":
-      return <PipelineSteps block={block} />;
+      return <PipelineSteps block={block} id={id} />;
     case "figure":
       return <GuideFigure block={block} caption={<Inline text={block.caption} />} />;
     case "image":

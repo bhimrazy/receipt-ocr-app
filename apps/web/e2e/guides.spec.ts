@@ -30,7 +30,7 @@ test("the guide's outbound links are nofollow and its internal links are followe
 test("every figure has a caption and a text alternative", async ({ page }) => {
   await page.goto(GUIDE);
   const figures = page.locator("figure[data-figure]");
-  await expect(figures).toHaveCount(7);
+  await expect(figures).toHaveCount(6);
   for (const figure of await figures.all()) {
     await expect(figure.locator("figcaption")).not.toBeEmpty();
     await expect(figure.getByRole("img").first()).toHaveAccessibleName(/\d/);
@@ -44,7 +44,12 @@ test("the rail marks the section being read, and nothing above the first one", a
   const current = rail.locator('[aria-current="location"]');
   await rail.getByRole("link", { name: "Costs" }).click();
   await expect(current).toHaveText("Costs");
-  await page.evaluate(() => window.scrollTo(0, 0));
+  // A jump passes the short last sections without stopping in them.
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }),
+  );
+  await expect(current).toHaveText("How we wrote this");
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await expect(current).toHaveCount(0);
 });
 
@@ -52,7 +57,7 @@ test("a figure's table opens in place", async ({ page }) => {
   await page.goto(GUIDE);
   const table = page.getByRole("table", { name: /^receipt-bench results/ });
   await expect(table).toBeHidden();
-  await page.getByText("See the numbers as a table: receipt-bench results").click();
+  await page.getByText("See the table, with cost per receipt").click();
   await expect(table).toBeVisible();
 });
 
@@ -66,6 +71,12 @@ test("the hub's card opens the guide, and its section links open their sections"
   await expect(page).toHaveURL(/\/guides\/receipt-ocr#costs$/);
   await page.goto("/guides");
   await card.getByRole("link", { name: "What is receipt OCR?" }).click();
+  await expect(page).toHaveURL(/\/guides\/receipt-ocr$/);
+  await page.goto("/guides");
+  // The title link covers the picture, so the click must go to the point, not to the image.
+  await card.locator("img").scrollIntoViewIfNeeded();
+  const picture = (await card.locator("img").boundingBox())!;
+  await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
   await expect(page).toHaveURL(/\/guides\/receipt-ocr$/);
 });
 

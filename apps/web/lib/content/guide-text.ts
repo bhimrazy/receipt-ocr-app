@@ -47,7 +47,7 @@ function blockText(block: GuideBlock): string[] {
     case "table":
       return block.rows.flat();
     case "pipeline":
-      return block.steps.flatMap((step) => [step.name, step.text]);
+      return [block.title, ...block.steps.flatMap((step) => [step.name, step.text])];
     case "figure":
       return [block.title, block.caption];
     case "checklist":
