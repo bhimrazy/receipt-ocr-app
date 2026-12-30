@@ -1,7 +1,7 @@
 # Status and handoff
 
 Where the project stands, what is in flight, and what needs a decision. Read this first when picking the work up on a
-new machine; keep it current when something merges or a decision is made. Last updated 2026-12-29.
+new machine; keep it current when something merges or a decision is made. Last updated 2026-12-30.
 
 How the system is built (every app and package, the main flows and the data model) is in
 [architecture](architecture/README.md).
@@ -74,34 +74,38 @@ pull` can't read them back), and the repository has no outside collaborators. Th
 
 Older owner to-dos and rollout steps: [handoff of 2026-11-14](archive/plans/2026-11-14-handoff.md).
 
-A full review ran on 2026-12-29 (security, architecture, database, operations, OCR, product, design, UX). Its fixes
-land as the PRs below, one production release at a time.
+A full review ran on 2026-12-29 (security, architecture, database, operations, OCR, product, design, UX). Its first fixes
+are merged and the rest follows in small batches.
 
-Open PRs (2026-12-29):
+Open PRs (2026-12-30), both from Dependabot:
 
-- Sign-up and sign-in: [#392](https://github.com/bhimrazy/receipt-ocr-app/pull/392) the first email confirmation finishes the account, and Google and GitHub connect from
-  Settings.
-- Dates: [#407](https://github.com/bhimrazy/receipt-ocr-app/pull/407) international receipt dates.
-- Reliability: [#408](https://github.com/bhimrazy/receipt-ocr-app/pull/408) scans that were cut short recover sooner.
-- Receipts: [#413](https://github.com/bhimrazy/receipt-ocr-app/pull/413) exports that open correctly in Excel, and search by total, bill number and group. [#414](https://github.com/bhimrazy/receipt-ocr-app/pull/414) the
-  receipt screen helps with reviewing.
-- Speed: [#406](https://github.com/bhimrazy/receipt-ocr-app/pull/406) faster first paint on the public pages.
-- Waiting for the owner: [#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351) and [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354) (camera, phone test), [#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374) (guides, after the product name is
-  settled), [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307) (superseded by [#367](https://github.com/bhimrazy/receipt-ocr-app/pull/367)) and [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356) (Postgres 19; production runs 17) to close.
-- Dependencies: [#402](https://github.com/bhimrazy/receipt-ocr-app/pull/402) RustFS, with the CI pins; [#403](https://github.com/bhimrazy/receipt-ocr-app/pull/403) is split into smaller batches.
+- [#432](https://github.com/bhimrazy/receipt-ocr-app/pull/432): twelve updates. Take the small ones on their own; the `ai` and `@ai-sdk/*` ones wait for an OCR benchmark run,
+  `age-encryption` for the backup set-up, and `@base-ui/react` stays at its current version.
+- [#416](https://github.com/bhimrazy/receipt-ocr-app/pull/416) `@sentry/cli` 4: needs a matching change in `production.yml`.
 
 Merged since 2026-12-19, by area:
 
+- Camera and photo review: finds the receipt's edges on the phone and crops only when two methods agree ([#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351), [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354)),
+  with a small margin ([#442](https://github.com/bhimrazy/receipt-ocr-app/pull/442)); 5 MP photos and no black frames ([#439](https://github.com/bhimrazy/receipt-ocr-app/pull/439)); recovers when the phone interrupts the
+  camera ([#434](https://github.com/bhimrazy/receipt-ocr-app/pull/434)); the review opens on the finished receipts, and an unsure photo stays whole with a one-tap crop ([#441](https://github.com/bhimrazy/receipt-ocr-app/pull/441)).
+- Free plan: scans are counted per owner across their workspaces ([#440](https://github.com/bhimrazy/receipt-ocr-app/pull/440), migration `0017`). Email sign-up and email change
+  refuse throwaway addresses ([#443](https://github.com/bhimrazy/receipt-ocr-app/pull/443)).
+- Analytics: visits to the public pages with a cookie notice ([#423](https://github.com/bhimrazy/receipt-ocr-app/pull/423)), accounts per browser and network at sign-up ([#436](https://github.com/bhimrazy/receipt-ocr-app/pull/436)),
+  visits linked to the account they led to ([#438](https://github.com/bhimrazy/receipt-ocr-app/pull/438)), accurate product events ([#404](https://github.com/bhimrazy/receipt-ocr-app/pull/404)), approximate location ([#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381)).
+  Alerts by email for several accounts on one device, repeat sign-ups from one network and a busy sign-up day.
+- Sign-up and sign-in: the first email confirmation finishes the account, and Google and GitHub connect from Settings ([#392](https://github.com/bhimrazy/receipt-ocr-app/pull/392)).
+- Receipts: exports that open correctly in Excel, and search by total, bill number and group ([#413](https://github.com/bhimrazy/receipt-ocr-app/pull/413)); a receipt screen that
+  helps with reviewing ([#414](https://github.com/bhimrazy/receipt-ocr-app/pull/414)); the list on phones and tablets ([#424](https://github.com/bhimrazy/receipt-ocr-app/pull/424)); international dates ([#407](https://github.com/bhimrazy/receipt-ocr-app/pull/407)).
+- Originals of edited photos, behind an admin switch that is off by default ([#429](https://github.com/bhimrazy/receipt-ocr-app/pull/429)).
+- Site: guides ([#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374)), shorter legal pages ([#427](https://github.com/bhimrazy/receipt-ocr-app/pull/427)), faster first paint ([#406](https://github.com/bhimrazy/receipt-ocr-app/pull/406)), the support launcher ([#382](https://github.com/bhimrazy/receipt-ocr-app/pull/382), [#383](https://github.com/bhimrazy/receipt-ocr-app/pull/383)).
 - Failures reach a person: error-level events open Sentry issues, readiness covers the job queue, and the restore
-  runbook has a rehearsal ([#409](https://github.com/bhimrazy/receipt-ocr-app/pull/409)); admins are warned when the first OCR model keeps failing ([#405](https://github.com/bhimrazy/receipt-ocr-app/pull/405)).
-- CI and releases: missing backups, skipped migrations and an unready production fail loudly, and e2e runs in three
-  shards ([#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410)). The nightly backup run stays red until backups are set up.
-- Analytics: accurate PostHog events, app opens, edits and single exports ([#404](https://github.com/bhimrazy/receipt-ocr-app/pull/404)), approximate location ([#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381)). In flight: visit counts on the
-  public pages and an analytics cookie people can decline ([how](architecture/web.md#consent-and-analytics)).
+  runbook has a rehearsal ([#409](https://github.com/bhimrazy/receipt-ocr-app/pull/409)); admins are warned when the first OCR model keeps failing ([#405](https://github.com/bhimrazy/receipt-ocr-app/pull/405)); scans that were cut
+  short recover sooner ([#408](https://github.com/bhimrazy/receipt-ocr-app/pull/408)).
+- CI and releases: missing backups, skipped migrations and an unready production fail loudly ([#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410)), and `main` doesn't
+  repeat a proven run ([#418](https://github.com/bhimrazy/receipt-ocr-app/pull/418)). The nightly backup run stays red until backups are set up.
 - Security: [#385](https://github.com/bhimrazy/receipt-ocr-app/pull/385), [#386](https://github.com/bhimrazy/receipt-ocr-app/pull/386), [#388](https://github.com/bhimrazy/receipt-ocr-app/pull/388), [#389](https://github.com/bhimrazy/receipt-ocr-app/pull/389), [#390](https://github.com/bhimrazy/receipt-ocr-app/pull/390), [#391](https://github.com/bhimrazy/receipt-ocr-app/pull/391), [#393](https://github.com/bhimrazy/receipt-ocr-app/pull/393), [#395](https://github.com/bhimrazy/receipt-ocr-app/pull/395), [#398](https://github.com/bhimrazy/receipt-ocr-app/pull/398), [#399](https://github.com/bhimrazy/receipt-ocr-app/pull/399), [#411](https://github.com/bhimrazy/receipt-ocr-app/pull/411).
 - Capture and fields: rotated photos are turned upright on the phone ([#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362)); missing fields stay empty, with no
   guessed date or currency ([#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361)).
-- Support launcher on the site and in the app ([#382](https://github.com/bhimrazy/receipt-ocr-app/pull/382), [#383](https://github.com/bhimrazy/receipt-ocr-app/pull/383)).
 - Docs: an index, and finished plans and reviews in the archive ([#412](https://github.com/bhimrazy/receipt-ocr-app/pull/412)).
 
 Database backups (merged, [#349](https://github.com/bhimrazy/receipt-ocr-app/pull/349), 2026-12-06): a daily GitHub Actions run (pg_dump from an exported snapshot, age
@@ -185,7 +189,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
 
    |                               | Free                                 | Pro       |
    | ----------------------------- | ------------------------------------ | --------- |
-   | Scope                         | workspace, shared by members         | workspace |
+   | Scope                         | the owner, across their workspaces   | workspace |
    | Scans a day                   | 20                                   | 200       |
    | Scans a month                 | 50                                   | 500       |
    | Burst a minute (per user)     | 10                                   | 30        |
@@ -194,7 +198,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
    | Storage per workspace         | 100 MB                               | 5 GB      |
    | Pool                          | 300 a day across all Free workspaces | none      |
 
-   Free scans in a deleted workspace still count for its owner. Members already over the new caps stay. The
+   Free scans are counted per owner since 2026-12-30, so another workspace or a deleted one gives no extra. Members already over the new caps stay. The
    storage cap is enforced at upload from `receipts.file_bytes` (`feat/storage-cap`, migration `0013`), and listed on
    the plan cards from the same release.
 
@@ -234,10 +238,8 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
     from 80% of today's limit or when used up, storage only from 80% and always on Billing, upgrade button only at
     100% of the month, a text link at 100% of the day, "Need more? Contact us" for a Pro owner at 100%), and its plan
     rows exactly. Storage rows go live only in the release that enforces the cap.
-16. Open 2026-12-29:
-    - Camera: [#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351) and [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354) wait for your phone test.
-    - Close [#307](https://github.com/bhimrazy/receipt-ocr-app/pull/307) and [#356](https://github.com/bhimrazy/receipt-ocr-app/pull/356)?
-    - The product name: keep ReceiptOCR or choose a distinctive one. The guides ([#374](https://github.com/bhimrazy/receipt-ocr-app/pull/374)) wait for it.
+16. Open 2026-12-30:
+    - The product name: keep ReceiptOCR or choose a distinctive one.
     - Deploys and migrations have a standing go since 2026-12-22. A release with a migration is still run by hand.
 
 ## Roadmap (order)
@@ -358,6 +360,18 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
   R2, which stay as they are) when traffic or billing makes it necessary.
 
 ## Known follow-ups
+
+- **Camera and photo review, before the public launch:**
+  - A switch to turn edge detection off without a deploy: off, admins, everyone.
+  - Crop results by phone type in PostHog.
+  - One crash guard shared by edge detection and the upright check.
+  - A run on a cheap Android phone, and the new review screen on an iPhone in Safari and with a screen reader.
+  - Reading accuracy on long receipts at the smaller upload widths.
+  - The edge model in the visible licence notices, and a CI accuracy check with the real model.
+  - On the smallest phones (375 x 548) with several photos, the picture in Crop is small while the panel below has room.
+- **Flaky tests, seen 2026-12-30:** `receipts-small-screens.spec.ts:153` can measure a 44 px button as 43.9999 px, and
+  `visitor-analytics.spec.ts:132` passed only on retry.
+- **Sign-up numbers in PostHog:** check the account counts and linked visits with the first real sign-up.
 
 - Admin receipt view with the raw extraction (customers no longer see it).
 - **Receipt review and the totals check (#216):**
@@ -502,13 +516,12 @@ Carried over from plans and reviews when they were archived, each checked agains
 - `/receipt-to-csv` launch gate: the owner sets the pass bar for guesses (suggested: a wrong total on at most 1 of 23), and the phone test also covers portrait photos, a second visit and the CSV download on iOS ([second opinion](archive/design/receipt-to-csv-spec-review.md)).
 - `/receipt-to-csv` targets, suggested and not decided: 5% of completed reads lead to a sign-up within 8 weeks of indexing; drop the page under 2% and under 10 sign-ups ([plan](archive/plans/2026-12-04-try-it-and-photo-check.md)).
 - `/receipt-to-csv` v1.1 is specified in the archived [spec](archive/design/receipt-to-csv-spec.md) and its [decisions](archive/design/receipt-to-csv-decisions.md).
-- The app's receipts CSV has no UTF-8 BOM, so Excel can garble names; [#413](https://github.com/bhimrazy/receipt-ocr-app/pull/413) adds it (D9 in the [decisions](archive/design/receipt-to-csv-decisions.md)).
 - Owner to decide: camera auto-capture, off by default, after measuring confident but wrong outlines from the crop outcome events (D5 in the [camera spec](archive/plans/2026-12-06-steady-camera-outline-spec.md)).
 - Push notifications wait for data nobody collects yet: record whether the page was hidden when a batch's last receipt finished ([UX decisions](archive/plans/2026-11-07-ux-decisions.md)).
 - Replace the photo or scan again on an existing receipt; only a failed read can be retried today ([next up](archive/plans/2026-11-08-next-up.md)).
 - Per-receipt "wrong reading" flag with a reason, and an admin view of edit rate per field and model ([review](archive/reviews/2026-11-07-review-state-and-flagging.md)).
 - Bulk "Mark reviewed" and a next-to-check step from a receipt ([design critique](archive/reviews/2026-11-12-design-critique.md)).
-- Receipt search covers merchant and file name, not bill number or tax ID ([data review](archive/reviews/2026-11-14-receipt-data-review.md)).
+- Receipt search doesn't cover the seller's tax ID ([data review](archive/reviews/2026-11-14-receipt-data-review.md)).
 - Members can't leave a workspace from the app; the server route exists ([members plan](archive/plans/2026-11-06-members-admin-plan.md)).
 - Owners can't rename a workspace from the app; the server route exists ([design critique](archive/reviews/2026-11-12-design-critique.md)).
 - Users can't see their signed-in devices or sign one out; only admins can ([passkeys plan](archive/plans/2026-11-06-passkeys-2fa.md)).
