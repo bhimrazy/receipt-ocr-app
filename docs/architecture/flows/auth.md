@@ -234,6 +234,10 @@ decides before Better Auth matches the profile:
   newsletter opt-in belongs to the user, not the workspace, so it doesn't count.
 - Connecting a provider from Settings follows the [linking rules](#sign-in-methods) and never deletes an account.
 
+Signing in to finish an email change (return page `/change-email`) is for an account that exists already. A provider
+account that isn't connected to one creates nothing there, whether or not verification is required, and lands on
+`/sign-in?error=provider_account_unknown` (`existingOnly` in `socialProviderOptions`).
+
 Both notices are in [`sign-in-notices.tsx`](../../../apps/web/components/auth/sign-in-notices.tsx).
 
 ## Every request after sign-in
@@ -601,15 +605,15 @@ plan's `workspaces` limit, read fresh from the database.
 A stolen or unlocked session must not be enough to delete an account, take it over by changing its email, or change
 the password unnoticed.
 
-| Change          | What it needs                                                           | Mechanism                                                                                                                         |
-| --------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Delete account  | A step-up to ask; then the emailed link (1 hour, once)                  | Better Auth `user.deleteUser.sendDeleteAccountVerification`, `deleteTokenExpiresIn`; the shared step-up gate in `hooks.before`    |
-| Change email    | A step-up and a confirmed address, which approves; the new one confirms | Better Auth `user.changeEmail.sendChangeEmailConfirmation`; the shared step-up gate; no [throwaway address](#throwaway-addresses) |
-| Change password | A step-up and the current password                                      | Better Auth `changePassword`; the shared step-up gate; a notice to the account address from our `hooks.after`                     |
-| Admin sets one  | The admin role and an admin step-up (a factor)                          | Admin plugin `setUserPassword`, in-process only (never over HTTP); the same notice from our `hooks.after`                         |
-| Reset password  | The emailed reset link                                                  | A notice from `emailAndPassword.onPasswordReset`                                                                                  |
-| Set a password  | A step-up (Google/GitHub-only accounts)                                 | Server action → `auth.api.setPassword` after `requireStepUp`; a notice                                                            |
-| Disconnect      | A step-up; never the last way to sign in                                | The shared step-up gate, then `guardUnlink` in `hooks.before`; a notice from `account.delete.after`                               |
+| Change          | What it needs                                                               | Mechanism                                                                                                                      |
+| --------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Delete account  | A step-up to ask; then the emailed link (1 hour, once)                      | Better Auth `user.deleteUser.sendDeleteAccountVerification`, `deleteTokenExpiresIn`; the shared step-up gate in `hooks.before` |
+| Change email    | A step-up to ask; then a link and a button press at each address, signed in | [`/change-email`](#changing-the-email-address); the shared step-up gate; no [throwaway address](#throwaway-addresses)          |
+| Change password | A step-up and the current password                                          | Better Auth `changePassword`; the shared step-up gate; a notice to the account address from our `hooks.after`                  |
+| Admin sets one  | The admin role and an admin step-up (a factor)                              | Admin plugin `setUserPassword`, in-process only (never over HTTP); the same notice from our `hooks.after`                      |
+| Reset password  | The emailed reset link                                                      | A notice from `emailAndPassword.onPasswordReset`                                                                               |
+| Set a password  | A step-up (Google/GitHub-only accounts)                                     | Server action → `auth.api.setPassword` after `requireStepUp`; a notice                                                         |
+| Disconnect      | A step-up; never the last way to sign in                                    | The shared step-up gate, then `guardUnlink` in `hooks.before`; a notice from `account.delete.after`                            |
 
 These use the same ["Confirm it's you"](#confirm-its-you-step-up) gate as every other important action: the
 `hooks.before` in [`lib/auth.ts`](../../../apps/web/lib/auth.ts) calls `stepUpGate` first, answering
@@ -653,12 +657,7 @@ sequenceDiagram
 - The link opens our page rather than Better Auth's `GET /delete-user/callback`, which `hooks.before` answers with
   404 (it would delete on one navigation). So nothing is deleted by a mail scanner or a click alone, and a signed-out user is sent to sign in and back. The token must match the signed-in
   user; a mismatch spends it.
-- The email change: Better Auth emails the current address (our "approve the change" notice with a reset-password
-  link), that link sends the usual verification email to the new address, and only the second link changes the
-  address. Since Better Auth 1.7.18 the tokens are bound to the user id and the new-address link no longer signs
-  anyone in. While verification is required, an unverified account can't change its address (`403 CONFIRM_EMAIL_FIRST`),
-  and `refuseUnconfirmedMove` answers a link it already has as invalid; with verification off it skips the first step.
-  When the address changes, `forgetEmailProofs` (from the `user.update` hooks) deletes the user's pending reset and
+- The email change has its own section [below](#changing-the-email-address). When the address changes, `forgetEmailProofs` (from the `user.update` hooks) deletes the user's pending reset and
   deletion links, spends unused step-up codes and clears emailed-code step-ups on every session: the link that
   completes the change is often opened in another browser, so the session that asked for it isn't known, and asking it
   again costs one code sent to the new address. Trusted devices and step-ups with a factor stay, and a write of the
@@ -669,6 +668,52 @@ sequenceDiagram
   not per email sent: otherwise a free address would hit 429 while a taken one kept answering 200.
 - Notices are sent after the change and never fail the request; `auth.notice_sent` records whether one was delivered.
   Requests and completions are logged as `user.delete_requested`, `user.deleted`, `user.email_change_requested`,
-  `user.password_changed` and `auth.step_up_required`, with the user id only.
+  `user.email_change_approved`, `user.email_changed`, `user.password_changed` and `auth.step_up_required`, with the
+  user id only.
+
+### Changing the email address
+
+Two links, one to each address. Opening a link changes nothing: the change is applied by a button on `/change-email`,
+pressed while signed in to the account that asked for it, in any browser.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant BA as Better Auth
+  participant H as Hooks in lib/auth.ts
+  participant P as /change-email
+  participant A as changeEmailAction
+  participant M as Resend
+
+  B->>BA: changeEmail({ newEmail }) after a step-up
+  BA->>M: "approve the change" to the current address
+  B->>BA: GET /verify-email?token= (either link)
+  BA->>H: hooks.before: holdEmailChangeLink
+  H-->>B: token in the __Host-email-change cookie, redirect to /change-email
+  B->>P: GET, inspectEmailChange reads the cookie and the session
+  P-->>B: signed out: /sign-in?redirect=/change-email, then back
+  P-->>B: the step and its button, or why the link can't be used
+  B->>A: press the button
+  A->>A: the same checks again
+  A->>BA: auth.api.verifyEmail inside applyingEmailChange
+  BA->>M: first link only: the confirmation to the new address
+  A-->>B: /app/settings?change=approved or done
+```
+
+- **One way in.** `holdEmailChangeLink` ([`auth-verify-email.ts`](../../../apps/web/lib/auth-verify-email.ts)) answers
+  every request to `/verify-email` that carries an email-change token. Better Auth's own handling runs only inside
+  `applyingEmailChange` ([`email-change-link.ts`](../../../apps/web/lib/email-change-link.ts)), an `AsyncLocalStorage`
+  holding the one token being applied, which no request can set. Sign-up links pass through as before.
+- **Links.** Each works for an hour. The cookie is `HttpOnly`, `Secure` and `SameSite=Lax` and lasts as long, so
+  neither the token nor an address is in a page's URL. It is cleared when the change is applied or the link can't be
+  used. A token without one of the two known request types is a link that can't be used.
+- **States** (`inspectEmailChange` in [`change-email.ts`](../../../apps/web/lib/change-email.ts)): ready, signed in to
+  a different account (the link is kept), new address taken (told only to someone holding the new address's link), done
+  already, expired and broken. An admin viewing as a user can't press the button.
+- **No second step-up** on the button: asking for the change needed one, the link proves the inbox and the session
+  proves the account.
+- While verification is required, an unconfirmed account can't ask for a change (`403 CONFIRM_EMAIL_FIRST`) and its
+  links can't be used. With verification off, an unconfirmed account skips the first link.
 
 Plan and decisions: [passkeys and two-factor](../../archive/plans/2026-11-06-passkeys-2fa.md).
