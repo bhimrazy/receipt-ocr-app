@@ -1,13 +1,13 @@
 import { reportCaughtError } from "./telemetry/client-errors";
 
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 
 export const OFFLINE_MESSAGE = "Couldn't reach the server. Check your connection and try again.";
 export const UNEXPECTED_MESSAGE = "Something went wrong. Try again.";
 
 /**
  * A JSON request from the browser to one of our routes. Never throws: a refusal gives the
- * route's `error` (else `fallback`), and a throw reads as `settle`'s does.
+ * route's `error` (else `fallback`) and its `code` if it has one, and a throw reads as `settle`'s does.
  */
 export async function apiRequest<T>(
   url: string,
@@ -21,8 +21,9 @@ export async function apiRequest<T>(
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-    if (!res.ok) return { ok: false, error: json?.error ?? fallback };
+    const json = (await res.json().catch(() => null)) as
+      (T & { error?: string; code?: string }) | null;
+    if (!res.ok) return { ok: false, error: json?.error ?? fallback, code: json?.code };
     return { ok: true, data: json as T };
   } catch (error) {
     return { ok: false, error: thrownMessage(error).message };

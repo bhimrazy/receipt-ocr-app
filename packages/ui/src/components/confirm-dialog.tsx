@@ -160,7 +160,7 @@ function ConfirmBody({
         </div>
       ) : null}
       {error ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="text-center text-sm text-balance text-destructive sm:text-left" role="alert">
           {error}
         </p>
       ) : null}
