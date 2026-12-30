@@ -17,7 +17,7 @@ export type Usage = {
   /** When `period` resets. */
   resetsAt: Date;
   /** With a monthly limit: today's count and limit too. */
-  day?: { used: number; limit: number };
+  day?: { used: number; limit: number; elsewhere?: boolean };
   /** Some of `used` was in the owner's other or deleted Free workspaces. */
   elsewhere?: boolean;
   /**

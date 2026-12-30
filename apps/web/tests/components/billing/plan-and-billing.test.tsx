@@ -82,7 +82,7 @@ describe("PlanAndBilling storage", () => {
 
 describe("PlanAndBilling on Free", () => {
   it("says the owner's other workspaces count, only when some of the scans were made there", () => {
-    const shared = "Scans from the owner&#x27;s other workspaces and deleted accounts count too.";
+    const shared = "Free scans from the owner&#x27;s other workspaces and accounts count too.";
     const here: Usage = { ...usage(), scope: "workspace" };
     expect(render(null, { usage: { ...here, elsewhere: true } })).toContain(shared);
     expect(render(null, { usage: here })).not.toContain(shared);

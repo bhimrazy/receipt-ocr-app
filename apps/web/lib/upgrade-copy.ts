@@ -60,7 +60,7 @@ export function bannerCopy(usage: Usage, pro: PlanPolicy): { body: string; opens
   if (usage.blocked === "day") {
     const opens = formatTime(usage.opensAt);
     return {
-      body: `${usage.elsewhere ? `Today's ${usage.day?.limit ?? usage.limit} Free scans are used.` : `${whoUsed(usage)} today's ${usage.day?.limit ?? usage.limit} Free scans.`} Uploads open at ${opens}. Pro allows up to ${pro.receiptsPerDay} a day in this workspace.`,
+      body: `${(usage.day ?? usage).elsewhere ? `Today's ${usage.day?.limit ?? usage.limit} Free scans are used.` : `${whoUsed(usage)} today's ${usage.day?.limit ?? usage.limit} Free scans.`} Uploads open at ${opens}. Pro allows up to ${pro.receiptsPerDay} a day in this workspace.`,
       opens,
     };
   }

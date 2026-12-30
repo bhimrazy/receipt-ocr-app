@@ -74,9 +74,12 @@ describe("upgrade copy", () => {
     expect(bannerCopy(usage(50, { ...shared, blocked: "month" }), edited.pro)?.body).toMatch(
       /^This month's 50 Free scans are used\. Uploads open on 1 December\./,
     );
-    const day = { used: 20, limit: 20 };
-    expect(bannerCopy(usage(30, { ...shared, blocked: "day", day }), edited.pro)?.body).toMatch(
-      /^Today's 20 Free scans are used\. /,
+    // The day has its own answer: the month's scans elsewhere may be from earlier days.
+    const today = (elsewhere: boolean) =>
+      usage(30, { ...shared, blocked: "day", day: { used: 20, limit: 20, elsewhere } });
+    expect(bannerCopy(today(true), edited.pro)?.body).toMatch(/^Today's 20 Free scans are used\. /);
+    expect(bannerCopy(today(false), edited.pro)?.body).toMatch(
+      /^This workspace has used today's 20 Free scans\. /,
     );
   });
 

@@ -27,7 +27,7 @@ import { Db } from "./services";
  * - A plan's `scope` says whose rounds its day and month limits count.
  *   `workspace` (the default on both plans): the workspace's rounds of that
  *   plan, whoever uploaded them, plus the uploader's own rounds of that plan in
- *   workspaces since deleted. On Free, also the rounds of every other workspace
+ *   workspaces since deleted, unless they carry an allowance key. On Free, also the rounds of every other workspace
  *   with the same owner, live or deleted (`allowanceKeys`): one owner has one
  *   Free allowance. `user`: the user's rounds of that plan across every
  *   workspace. A member's Pro scans never use up a Free allowance, nor the
@@ -48,11 +48,8 @@ export type UsageCounts = {
   day: number;
   /** Null when the plan has no monthly limit. */
   month: number | null;
-  /**
-   * Whether part of the month (or, without a monthly limit, the day) is from the owner's other or
-   * deleted Free workspaces.
-   */
-  elsewhere: boolean;
+  /** Whether part of the day's and of the month's count is from the owner's other or deleted Free workspaces. */
+  elsewhere: { day: boolean; month: boolean };
   /** Rounds of the plan today across every user; null when the plan has no pool. */
   planDay: number | null;
   globalDay: number | null;
@@ -147,7 +144,8 @@ export async function countUsage(
     window.scope === "workspace" && window.allowanceKeys.length > 0
       ? sql`(r.allowance_key is not null and r.allowance_key in ${window.allowanceKeys})`
       : null;
-  const here = sql`(r.organization_id = ${organizationId} or (r.organization_id is null and r.user_id = ${userId}))`;
+  // A keyed round of a deleted workspace counts for that workspace's owner, not for its uploader too.
+  const here = sql`(r.organization_id = ${organizationId} or (r.organization_id is null and r.user_id = ${userId} and r.allowance_key is null))`;
   const whose =
     window.scope === "workspace"
       ? sql`${keyed ? sql`(${here} or ${keyed})` : here} and r.plan = ${window.plan}`
@@ -155,13 +153,15 @@ export async function countUsage(
   const elsewhere = keyed
     ? sql`(r.organization_id is distinct from ${organizationId} and ${keyed})`
     : undefined;
-  const periodStart = window.monthStart ?? window.dayStart;
+  const ownSince = (start: Date | null) =>
+    keyed && start ? usedOf(sql`m.created_at >= ${ts(start)} and not m.elsewhere`) : NULL_INT;
   const rows = await db
     .execute<{
       user_minute: number;
       day: number;
       month: number | null;
-      own: number | null;
+      own_day: number | null;
+      own_month: number | null;
       plan_day: number | null;
       global_day: number | null;
     }>(
@@ -169,13 +169,13 @@ export async function countUsage(
       sql`select
     (select count(*)::int from ocr_rounds r
       where r.user_id = ${userId} and r.created_at >= ${ts(window.minuteStart)}) as user_minute,
-    u.day, u.month, u.own,
+    u.day, u.month, u.own_day, u.own_month,
     ${window.includePlanPool ? planRoundsSince(window.plan, window.dayStart) : NULL_INT} as plan_day,
     ${window.includeGlobal ? roundsSince(window.dayStart) : NULL_INT} as global_day
   from (select
       ${usedOf(sql`m.created_at >= ${ts(window.dayStart)}`)} as day,
       ${window.monthStart ? usedOf(sql`m.created_at >= ${ts(window.monthStart)}`) : NULL_INT} as month,
-      ${keyed ? usedOf(sql`m.created_at >= ${ts(periodStart)} and not m.elsewhere`) : NULL_INT} as own
+      ${ownSince(window.dayStart)} as own_day, ${ownSince(window.monthStart)} as own_month
     from (${roundOutcomes(whose, earliest, window.pendingSince, elsewhere)}) m) u`,
     )
     .then((r) => r.rows);
@@ -185,7 +185,10 @@ export async function countUsage(
     userMinute: row?.user_minute ?? 0,
     day: row?.day ?? 0,
     month: orZero(row?.month, window.monthStart !== null),
-    elsewhere: typeof row?.own === "number" && row.own < (row.month ?? row.day),
+    elsewhere: {
+      day: typeof row?.own_day === "number" && row.own_day < row.day,
+      month: typeof row?.own_month === "number" && row.own_month < (row.month ?? 0),
+    },
     planDay: orZero(row?.plan_day, window.includePlanPool),
     globalDay: orZero(row?.global_day, window.includeGlobal),
   };

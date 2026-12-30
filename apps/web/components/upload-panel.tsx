@@ -231,7 +231,7 @@ function limitCopy(
       if (usage.scope === "workspace") {
         return {
           title: "Daily limit reached",
-          body: `${usage.elsewhere ? `Today's ${plural(perDay, "free scan")} are used. ${SHARED_FREE_SCANS}` : `This workspace has used its ${plural(perDay, "scan")} for today.`} Uploads open again at ${opens}, ${resetsIn}.${left}`,
+          body: `${(usage.day ?? usage).elsewhere ? `Today's ${plural(perDay, "free scan")} are used. ${SHARED_FREE_SCANS}` : `This workspace has used its ${plural(perDay, "scan")} for today.`} Uploads open again at ${opens}, ${resetsIn}.${left}`,
         };
       }
       return {

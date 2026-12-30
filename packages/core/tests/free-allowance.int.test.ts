@@ -21,11 +21,14 @@ import {
   allowanceKeys,
   AppLayer,
   checkQuota,
+  countUsage,
+  deleteWorkspace,
   ensurePersonalWorkspace,
   prepareUserDeletion,
   quotaGate,
   quotaLimits,
   ReceiptRepo,
+  usageWindow,
   workspacePlan,
   type AppServices,
 } from "../src/index";
@@ -218,6 +221,42 @@ describe.skipIf(!enabled)("one Free allowance per workspace owner", () => {
     await upload(inHost);
     expect((await usage(host)).used).toBe(1);
     expect(await usage(guest)).toEqual({ used: 0, allowed: true, elsewhere: false });
+  });
+
+  it("a member's scans in a workspace since deleted count for its owner only", async () => {
+    const owner = await createUser("gone");
+    const doomed = await createWorkspace("gone-b");
+    await addMember(doomed, owner.userId, "owner");
+    const guest = await createUser("gone-guest");
+    await upload(await addMember(doomed, guest.userId));
+    await run(deleteWorkspace(doomed));
+    expect(await usage(guest)).toEqual({ used: 0, allowed: true, elsewhere: false });
+    expect(await usage(owner)).toEqual({ used: 1, allowed: true, elsewhere: true });
+  });
+
+  it("says whether today's scans were elsewhere apart from the month's", async () => {
+    const a = await createUser("today");
+    const b = await addMember(await createWorkspace("today-b"), a.userId, "owner");
+    await seed(a, 1, new Date(Date.now() - 60_000));
+    await seed(b, 1);
+    const limits = await limitsOf(b.organizationId);
+    const [{ allowanceKeys: keys }, now] = [limits, Date.now()];
+    // The day starts between the two scans.
+    const window = {
+      ...usageWindow(new Date(now), false, limits),
+      dayStart: new Date(now - 30_000),
+      monthStart: new Date(now - 90_000),
+      allowanceKeys: keys!,
+    };
+    expect(await db((d) => countUsage(d, b, window))).toMatchObject({
+      day: 1,
+      month: 2,
+      elsewhere: { day: false, month: true },
+    });
+    expect((await db((d) => countUsage(d, a, window))).elsewhere).toEqual({
+      day: true,
+      month: true,
+    });
   });
 
   it("Pro rounds carry no key and never count toward Free", async () => {

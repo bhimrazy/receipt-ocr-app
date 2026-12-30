@@ -26,7 +26,7 @@ const counts = (fields: Partial<UsageCounts>): UsageCounts => ({
   userMinute: 0,
   day: 0,
   month: null,
-  elsewhere: false,
+  elsewhere: { day: false, month: false },
   planDay: null,
   globalDay: null,
   ...fields,
@@ -153,13 +153,18 @@ describe("decideQuota, Free (per workspace: 20 a day, 50 a month, shared pool)",
   });
 
   it("says the owner's other workspaces count when some of the scans were made there", () => {
-    const month = counts({ day: 5, month: 50, planDay: 0, elsewhere: true });
+    const month = counts({ day: 5, month: 50, planDay: 0, elsewhere: { day: false, month: true } });
     expect(quotaMessage(decideQuota(month, free, undefined, now))).toBe(
-      "This month's 50 free scans are used. Scans from the owner's other workspaces and deleted accounts count too. Free scans reset on 1 December at 00:00 UTC.",
+      "This month's 50 free scans are used. Free scans from the owner's other workspaces and accounts count too. Free scans reset on 1 December at 00:00 UTC.",
     );
-    const day = counts({ day: 20, month: 25, planDay: 0, elsewhere: true });
+    const day = counts({ day: 20, month: 25, planDay: 0, elsewhere: { day: true, month: true } });
     expect(quotaMessage(decideQuota(day, free, undefined, now))).toBe(
-      "Today's 20 free scans are used. Scans from the owner's other workspaces and deleted accounts count too. Uploads open at 00:00 UTC; 25 of 50 scans are left this month.",
+      "Today's 20 free scans are used. Free scans from the owner's other workspaces and accounts count too. Uploads open at 00:00 UTC; 25 of 50 scans are left this month.",
+    );
+    // Today's were all made here; the ones elsewhere were on earlier days.
+    const earlier = { ...day, elsewhere: { day: false, month: true } };
+    expect(quotaMessage(decideQuota(earlier, free, undefined, now))).toBe(
+      "This workspace has used its 20 scans for today. Uploads open at 00:00 UTC; 25 of 50 scans are left this month.",
     );
   });
 
@@ -257,7 +262,9 @@ describe("quotaMessage", () => {
       used: 320,
       limit: 500,
     };
-    expect(quotaMessage({ ...month, window: "day", day: { used: 200, limit: 200 } })).toBe(
+    expect(
+      quotaMessage({ ...month, window: "day", day: { used: 200, limit: 200, elsewhere: false } }),
+    ).toBe(
       "This workspace has used its 200 scans for today. Uploads open at 00:00 UTC; 180 of 500 scans are left this month.",
     );
     expect(

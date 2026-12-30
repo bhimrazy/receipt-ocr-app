@@ -64,7 +64,7 @@ export type QuotaVerdict = {
   /** When `period` resets. */
   resetsAt: Date;
   /** With a monthly limit: today's count and limit as well. */
-  day?: { used: number; limit: number };
+  day?: { used: number; limit: number; elsewhere: boolean };
   /** Some of `used` was in the owner's other or deleted Free workspaces. */
   elsewhere: boolean;
   retryAfterSeconds?: number;
@@ -115,8 +115,8 @@ export function decideQuota(
           used: counts.month ?? 0,
           limit: perMonth,
           resetsAt: nextUtcMonthStart(now),
-          elsewhere: counts.elsewhere,
-          day: { used: counts.day, limit: limits.perDay },
+          elsewhere: counts.elsewhere.month,
+          day: { used: counts.day, limit: limits.perDay, elsewhere: counts.elsewhere.day },
         }
       : {
           allowed: true,
@@ -125,7 +125,7 @@ export function decideQuota(
           used: counts.day,
           limit: limits.perDay,
           resetsAt: midnight,
-          elsewhere: counts.elsewhere,
+          elsewhere: counts.elsewhere.day,
         };
   const blocked = (window: QuotaWindowName, retryAfterSeconds: number): QuotaVerdict => ({
     ...base,
@@ -236,7 +236,7 @@ export function quotaMessage(verdict: QuotaVerdict): string {
       const day = verdict.day?.limit ?? verdict.limit;
       if (workspace) {
         const left = Math.max(0, verdict.limit - verdict.used);
-        if (verdict.elsewhere)
+        if ((verdict.day ?? verdict).elsewhere)
           return `Today's ${used(day)}. ${SHARED_FREE_SCANS} Uploads open at 00:00 UTC; ${left} of ${scans(verdict.limit)} are left this month.`;
         return `This workspace has used its ${scans(day)} for today. Uploads open at 00:00 UTC; ${left} of ${scans(verdict.limit)} are left this month.`;
       }
