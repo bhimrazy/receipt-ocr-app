@@ -292,12 +292,13 @@ sequenceDiagram
 - Turning it off needs the password and a fresh step-up. A `user.update.after` hook then forgets every trusted device
   of the user, not only the current one, and ends any sign-in waiting for its code. Replacing the authenticator is
   turning it off and on again. An admin reset deletes every `verification` row of the user on purpose.
-- Signing out other devices, a new password and new backup codes do the same (`forgetTrustedDevices` in core, one
-  `delete`; what calls it is under [Password reset](#password-reset-and-account-deletion) and
+- Signing out other devices, a new password with other devices signed out, and new backup codes do the same
+  (`forgetTrustedDevices` in core, one `delete`; what calls it is under
+  [Password reset](#password-reset-and-account-deletion) and
   [Signing out other devices](#signing-out-other-devices)). Trust rows are stored as `trust-device:` plus a SHA-256,
   and waiting sign-ins as `two-step:` plus one (`verificationIdentifiers`, the `verification.storeIdentifier`
-  overrides), so the user's pending reset and deletion links stay. The code page then says "This sign-in step has
-  expired. Sign in again." and links back to sign-in.
+  overrides), so the user's pending reset and deletion links stay. The code page then says "This sign-in has
+  ended." and offers only "Sign in again".
 - Removing a passkey, turning two-step sign-in off or making new backup codes keeps the user's other sessions signed
   in, but what they proved with a factor stops counting (`forgetFactorProofs` clears `step_up_at` and
   `step_up_method`, and an `auth_method` of `mfa` or `passkey` becomes `unknown`), so they verify again with a current

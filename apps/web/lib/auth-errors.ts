@@ -46,7 +46,7 @@ const messages: Record<string, string> = {
   INVALID_CODE: "That code isn't right. Check your app and enter the newest code.",
   INVALID_BACKUP_CODE: "That backup code isn't right, or it was already used.",
   TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE: "Too many wrong codes. Sign in again to get a new try.",
-  INVALID_TWO_FACTOR_COOKIE: "This sign-in step has expired. Sign in again.",
+  INVALID_TWO_FACTOR_COOKIE: "This sign-in has ended.",
   ACCOUNT_TEMPORARILY_LOCKED:
     "Too many wrong codes. Sign-in with a code is paused for 15 minutes; try again later.",
   TOTP_ALREADY_ENABLED: "Two-step sign-in is already on.",

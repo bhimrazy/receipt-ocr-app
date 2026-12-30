@@ -1,12 +1,12 @@
 "use client";
 
-import { Button } from "@receipt-ocr/ui/components/button";
+import { Button, buttonVariants } from "@receipt-ocr/ui/components/button";
 import { OtpInput } from "@receipt-ocr/ui/components/otp-input";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
@@ -44,6 +44,12 @@ export function TwoFactorForm({
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState<{ message: string; restart: boolean } | null>(null);
+  const ended = error?.restart ? error.message : null;
+  const restartRef = useRef<HTMLAnchorElement>(null);
+  // The focused field has just gone, and focus would fall to the page.
+  useEffect(() => {
+    if (ended) restartRef.current?.focus();
+  }, [ended]);
   const signInHref =
     redirectTo === DEFAULT_REDIRECT
       ? "/sign-in"
@@ -74,6 +80,38 @@ export function TwoFactorForm({
     }
     router.push(redirectTo);
     router.refresh();
+  }
+
+  const support = supportEmail ? (
+    <p className={authFooterClass}>
+      Lost your phone and your backup codes?{" "}
+      <a
+        className={cn(authLinkClass, "inline-flex min-h-11 items-center")}
+        href={`mailto:${supportEmail}`}
+      >
+        Contact support
+      </a>
+    </p>
+  ) : null;
+
+  if (ended) {
+    return (
+      <div className={authCardClass}>
+        <AuthHeading title="Enter your code" />
+        <div className="mt-5 flex flex-col gap-3.5">
+          <AuthError id="two-factor-ended">{ended}</AuthError>
+          <Link
+            aria-describedby="two-factor-ended"
+            className={cn(buttonVariants(), "h-11 w-full")}
+            href={signInHref}
+            ref={restartRef}
+          >
+            Sign in again
+          </Link>
+        </div>
+        {support}
+      </div>
+    );
   }
 
   return (
@@ -146,16 +184,7 @@ export function TwoFactorForm({
           Verify
         </Button>
         {/* Under the button, so an error moves only what is below it. */}
-        {error ? (
-          <AuthError>
-            {error.message}{" "}
-            {error.restart ? (
-              <Link className={cn(authLinkClass, "text-destructive underline")} href={signInHref}>
-                Sign in again
-              </Link>
-            ) : null}
-          </AuthError>
-        ) : null}
+        {error ? <AuthError>{error.message}</AuthError> : null}
         <Button
           className="h-11 w-full"
           disabled={pending}
@@ -170,17 +199,7 @@ export function TwoFactorForm({
           {backup ? "Use your authenticator app" : "Use a backup code"}
         </Button>
       </form>
-      {supportEmail ? (
-        <p className={authFooterClass}>
-          Lost your phone and your backup codes?{" "}
-          <a
-            className={cn(authLinkClass, "inline-flex min-h-11 items-center")}
-            href={`mailto:${supportEmail}`}
-          >
-            Contact support
-          </a>
-        </p>
-      ) : null}
+      {support}
     </div>
   );
 }

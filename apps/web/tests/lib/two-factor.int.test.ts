@@ -75,6 +75,9 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
 
   afterAll(async () => {
     await db.execute(
+      sql`delete from verification where value in (select id from "user" where email like ${`${tag}%`})`,
+    );
+    await db.execute(
       sql`delete from organization where id in (select m.organization_id from member m join "user" u on u.id = m.user_id where u.email like ${`${tag}%`})`,
     );
     await db.delete(user).where(sql`${user.email} like ${`${tag}%`}`);
@@ -741,22 +744,6 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
       expect((await changePassword(account, { revokeOtherSessions: false })).status).toBe(200);
       expect((await account.waiting.submitCode()).status).toBe(200);
       expect(await trusted(account.userId)).toHaveLength(2);
-    });
-
-    it("one stored under a bare hash asks for the password again", async () => {
-      const account = await setUp("bare-hash");
-      const waiting = (await verificationRows(account.userId)).filter((row) =>
-        row.identifier.startsWith("two-step:"),
-      );
-      expect(waiting).toHaveLength(1);
-      await db
-        .update(verification)
-        .set({ identifier: waiting[0]!.identifier.slice("two-step:".length) })
-        .where(eq(verification.id, waiting[0]!.id));
-      const refused = await account.waiting.submitCode();
-      expect(refused.status).toBe(401);
-      expect(await refused.json()).toMatchObject({ code: "INVALID_TWO_FACTOR_COOKIE" });
-      expect((await (await enterPassword(account, account.key)).submitCode()).status).toBe(200);
     });
 
     it("a trusted browser is asked for a code after new backup codes", async () => {

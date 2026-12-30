@@ -152,11 +152,14 @@ function Scan({
     setPending(false);
     if (verifyError) {
       setCode("");
-      return setError(
-        verifyError.code === "INVALID_CODE"
-          ? "That code isn't right. Check the time on your phone and try the newest code."
-          : authErrorMessage(verifyError),
-      );
+      if (verifyError.code === "INVALID_CODE") {
+        return setError(
+          "That code isn't right. Check the time on your phone and try the newest code.",
+        );
+      }
+      // Without a session the endpoint looks for a sign-in waiting for its code instead.
+      const signedOut = verifyError.code === "INVALID_TWO_FACTOR_COOKIE";
+      return setError(authErrorMessage(signedOut ? { code: "UNAUTHORIZED" } : verifyError));
     }
     onVerified();
   }
@@ -240,7 +243,7 @@ type Purpose = "enable" | "regenerate" | "disable";
 const PASSWORD_COPY = {
   enable: { hint: "Needed to set up an authenticator app.", button: "Continue" },
   regenerate: {
-    hint: "Needed to make new backup codes. Next time you sign in with your password, even here, you'll need your authenticator app or a backup code.",
+    hint: "Your old backup codes will stop working. Next time you sign in with your password, even here, you'll need your authenticator app or a backup code.",
     button: "Make new codes",
   },
   disable: {
