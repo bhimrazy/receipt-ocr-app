@@ -21,6 +21,7 @@ vi.mock("@receipt-ocr/core", async (importOriginal) => ({
 }));
 
 const {
+  INVITES_PER_ADDRESS_PER_HOUR,
   INVITES_PER_HOUR,
   assertBuyerStays,
   assertMemberRoom,
@@ -70,10 +71,21 @@ describe("validateWorkspaceName (P1-1)", () => {
 describe("limitInvitations (P1-1)", () => {
   it("caps invitations per inviter and answers 429", async () => {
     for (let i = 0; i < INVITES_PER_HOUR; i++)
-      expect(await status(limitInvitations("u1"))).toBe("ok");
-    expect(await status(limitInvitations("u1"))).toBe("TOO_MANY_REQUESTS");
+      expect(await status(limitInvitations("u1", `${i}@example.com`))).toBe("ok");
+    expect(await status(limitInvitations("u1", "new@example.com"))).toBe("TOO_MANY_REQUESTS");
     // Another inviter has their own budget.
-    expect(await status(limitInvitations("u2"))).toBe("ok");
+    expect(await status(limitInvitations("u2", "new@example.com"))).toBe("ok");
+  });
+
+  it("caps one inviter's invitations to one mailbox, however it is written", async () => {
+    const invite = (inviterId: string, email: string) => status(limitInvitations(inviterId, email));
+    for (let i = 0; i < INVITES_PER_ADDRESS_PER_HOUR; i++)
+      expect(await invite("u1", "pat@example.com")).toBe("ok");
+    expect(await invite("u1", "Pat@Example.com")).toBe("TOO_MANY_REQUESTS");
+    expect(await invite("u1", "pat+books@example.com")).toBe("TOO_MANY_REQUESTS");
+    expect(await invite("u1", "sam@example.com")).toBe("ok");
+    expect(await invite("u2", "pat@example.com")).toBe("ok");
+    expect([...hits.keys()].join()).not.toContain("@");
   });
 });
 

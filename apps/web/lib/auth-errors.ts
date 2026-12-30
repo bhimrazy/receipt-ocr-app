@@ -16,6 +16,13 @@ export const THROWAWAY_EMAIL = {
   message: "Please use a permanent email address. We can't accept temporary ones.",
 };
 
+/** Accepting an invitation whose sender could no longer send it (`lib/auth-guards.ts`). */
+export const INVITER_CANNOT_INVITE = {
+  code: "INVITER_CANNOT_INVITE",
+  message:
+    "The person who sent this invitation can no longer offer you this role. Ask an owner of the workspace for a new one.",
+};
+
 const FALLBACK = "Something went wrong. Try again.";
 
 export const SUSPENDED_MESSAGE =

@@ -2,17 +2,23 @@ import "server-only";
 import {
   hitRateLimit,
   memberLimitCheck,
+  mailboxKey,
   parseWorkspaceName,
+  usableInvitations,
   WORKSPACE_ROLES,
   workspaceCreationCheck,
   userPaysForWorkspace,
   workspaceHasChargingSubscription,
 } from "@receipt-ocr/core";
 import { APIError } from "better-auth/api";
+import { INVITER_CANNOT_INVITE } from "./auth-errors";
+import { digestOf } from "./email-limits";
 import { runtime } from "./runtime";
 
 /** Invitations one user may send per hour, across all their workspaces. */
 export const INVITES_PER_HOUR = 10;
+/** Of those, how many may go to one mailbox (`mailboxKey`: aliases share the count). */
+export const INVITES_PER_ADDRESS_PER_HOUR = 3;
 
 /**
  * Better Auth organization hook: rejects unsafe workspace names with 400 and
@@ -42,20 +48,49 @@ export function assertWorkspaceRole(role: unknown): void {
 }
 
 /**
- * Per-inviter cap on invitations. Better Auth's own limiter keys on IP only,
- * so without this one account could mail hundreds of addresses from rotating IPs.
+ * Better Auth organization hook: accepting needs an inviter who could still send this invitation
+ * (`usableInvitations`). Checking before Better Auth adds the member is enough: a change in between
+ * ends the same as one just after.
  */
-export async function limitInvitations(inviterId: string): Promise<void> {
-  const { allowed, retryAfterSeconds } = await runtime.runPromise(
-    hitRateLimit(`invite:${inviterId}`, 60 * 60 * 1000, INVITES_PER_HOUR),
+export async function assertInviterCanInvite(invitation: {
+  id: string;
+  organizationId: string;
+  inviterId: string;
+  role: string;
+}): Promise<void> {
+  const usable = await runtime.runPromise(
+    usableInvitations(invitation.organizationId, [invitation]),
   );
-  if (!allowed) {
+  if (!usable.has(invitation.id)) throw new APIError("FORBIDDEN", INVITER_CANNOT_INVITE);
+}
+
+/**
+ * Per-inviter caps on invitations: in all, and to one address. Better Auth's own limiter keys on
+ * IP only, so without this one account could mail hundreds of addresses from rotating IPs. The
+ * address cap is per inviter too, so nobody can use up someone else's.
+ *
+ * Called from `hooks.before`: by the time Better Auth runs an invitation hook it has cancelled the
+ * address's pending invitation, which a refusal should leave alone.
+ */
+export async function limitInvitations(inviterId: string, email: unknown): Promise<void> {
+  const hit = async (key: string, max: number, message: string) => {
+    const { allowed, retryAfterSeconds } = await runtime.runPromise(
+      hitRateLimit(key, 60 * 60 * 1000, max),
+    );
+    if (allowed) return;
     throw new APIError(
       "TOO_MANY_REQUESTS",
-      { message: "Too many invitations. Try again later." },
+      { message },
       { "Retry-After": String(retryAfterSeconds) },
     );
-  }
+  };
+  await hit(`invite:${inviterId}`, INVITES_PER_HOUR, "Too many invitations. Try again later.");
+  if (typeof email !== "string") return;
+  await hit(
+    `invite:${inviterId}:${digestOf(mailboxKey(email))}`,
+    INVITES_PER_ADDRESS_PER_HOUR,
+    "Too many invitations to this address. Try again later.",
+  );
 }
 
 /**

@@ -7,11 +7,10 @@ import {
 import { InviteForm } from "@/components/members/invite-form";
 import { MembersTable } from "@/components/members/members-table";
 import { PendingInvites } from "@/components/members/pending-invites";
-import { toRole } from "@/components/members/roles";
-import { auth } from "@/lib/auth";
 import { errorFields, logger } from "@/lib/log";
 import { getCurrentPlan } from "@/lib/plan-limits";
 import { requireActiveScope } from "@/lib/session";
+import { loadWorkspaceMembers } from "@/lib/workspace-members";
 import { Alert } from "@receipt-ocr/ui/components/alert";
 import { headers } from "next/headers";
 import { ChevronRight } from "lucide-react";
@@ -23,25 +22,7 @@ export const metadata: Metadata = { title: "Members" };
 
 async function loadWorkspace(organizationId: string) {
   try {
-    // Checks membership too: a non-member gets FORBIDDEN.
-    const org = await auth.api.getFullOrganization({
-      headers: await headers(),
-      query: { organizationId },
-    });
-    if (!org) return null;
-    return {
-      name: org.name,
-      members: org.members.map((m) => ({
-        id: m.id,
-        userId: m.userId,
-        role: toRole(m.role),
-        name: m.user.name ?? "",
-        email: m.user.email,
-      })),
-      invitations: org.invitations
-        .filter((i) => i.status === "pending")
-        .map((i) => ({ id: i.id, email: i.email, role: toRole(i.role), expiresAt: i.expiresAt })),
-    };
+    return await loadWorkspaceMembers(organizationId, await headers());
   } catch (error) {
     logger.error({ event: "members.load_failed", unit: "log", error: errorFields(error) });
     return null;

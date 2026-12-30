@@ -6,10 +6,11 @@ import { Check, Link2Off, Loader2, MailWarning, UserRoundX, UsersRound } from "l
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { authErrorMessage } from "@/lib/auth-errors";
+import { authErrorMessage, INVITER_CANNOT_INVITE } from "@/lib/auth-errors";
 import { settle } from "@/lib/api-request";
 import { authClient, signOutAndClearHint } from "@/lib/auth-client";
 import { DEFAULT_REDIRECT } from "@/lib/redirect";
+import { roleLabel, toRole } from "@/components/members/roles";
 import { AuthError, AuthMessage, AuthNotice, authCardClass } from "./auth-field";
 import { FocusHeading } from "./focus-heading";
 
@@ -17,17 +18,19 @@ type InvitationDetails = NonNullable<
   Awaited<ReturnType<typeof authClient.organization.getInvitation>>["data"]
 >;
 
-/** Why the invitation can't be shown, from Better Auth's getInvitation error code. */
-type LoadProblem = "wrong-account" | "unverified" | "unusable";
+/** Why the invitation can't be used, from the error code of Better Auth's getInvitation or accept. */
+type LoadProblem = "wrong-account" | "unverified" | "inviter" | "unusable";
 
 function problemFromCode(code: string | undefined): LoadProblem {
   if (code === "YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION") return "wrong-account";
   if (code?.startsWith("EMAIL_VERIFICATION_REQUIRED")) return "unverified";
+  if (
+    code === "INVITER_IS_NO_LONGER_A_MEMBER_OF_THE_ORGANIZATION" ||
+    code === INVITER_CANNOT_INVITE.code
+  ) {
+    return "inviter";
+  }
   return "unusable";
-}
-
-function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 const appLink = cn(buttonVariants({ variant: "ghost" }), "h-11 w-full");
@@ -74,7 +77,9 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
       authClient.organization.acceptInvitation({ invitationId }),
     );
     if (acceptError || !data) {
-      setError(authErrorMessage(acceptError));
+      // getInvitation only checks that the inviter is still a member, so this one can show up here.
+      if (problemFromCode(acceptError?.code) === "inviter") setProblem("inviter");
+      else setError(authErrorMessage(acceptError));
       setAction(null);
       return;
     }
@@ -205,9 +210,10 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
     );
   }
 
-  if (problem === "unusable" || !invitation) {
+  if (problem || !invitation) {
     return (
-      <FocusHeading>
+      // Keyed so focus moves to this heading when it replaces the invitation after Join.
+      <FocusHeading key="unusable">
         <AuthMessage
           actions={
             <Link
@@ -222,8 +228,9 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
           tone="warning"
         >
           <p>
-            It has expired, was cancelled, or was already answered. Ask the person who invited you
-            to send a new one.
+            {problem === "inviter"
+              ? INVITER_CANNOT_INVITE.message
+              : "It has expired, was cancelled, or was already answered. Ask the person who invited you to send a new one."}
           </p>
         </AuthMessage>
       </FocusHeading>
@@ -232,7 +239,7 @@ export function AcceptInvitation({ invitationId }: { invitationId: string }) {
 
   const details = [
     { label: "Workspace", value: invitation.organizationName },
-    { label: "Role", value: capitalize(invitation.role) },
+    { label: "Role", value: roleLabel(toRole(invitation.role)) },
     { label: "Invited by", value: invitation.inviterEmail, mono: true },
     { label: "Signed in as", value: email, mono: true },
   ];

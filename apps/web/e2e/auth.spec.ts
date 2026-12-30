@@ -112,7 +112,7 @@ test("an invited person signs up, confirms their email and joins the workspace",
     id: string;
   }[];
   const res = await page.request.post("/api/auth/organization/invite-member", {
-    data: { email: invitee, role: "member", organizationId: orgs[0]!.id },
+    data: { email: invitee, role: "admin", organizationId: orgs[0]!.id },
     headers: { origin: baseURL! },
   });
   expect(res.ok(), await res.text()).toBe(true);
@@ -135,12 +135,35 @@ test("an invited person signs up, confirms their email and joins the workspace",
   const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
   try {
     await sql`update "user" set email_verified = true where email = ${invitee}`;
+    // Sign in again so the session reflects the confirmed address.
+    await guest.context().clearCookies();
+    await signIn(guest, invitee);
+
+    const refused = guest.getByRole("heading", { name: "This invitation can't be used" });
+    const nextStep = guest.getByText("Ask an owner of the workspace for a new one.");
+
+    // An inviter who has left: the page says so as it loads.
+    const [left] = await sql`delete from member where organization_id = ${orgs[0]!.id} returning *`;
+    await guest.goto(`/accept-invitation/${id}`);
+    await expect(refused).toBeFocused();
+    await expect(nextStep).toBeVisible();
+    await expect(guest.getByRole("button", { name: /^Join / })).toHaveCount(0);
+    await sql`insert into member ${sql(left!)}`;
+
+    // One whose role is lowered while the page is open: after Join.
+    await guest.goto(`/accept-invitation/${id}`);
+    await expect(guest.getByText(invitee)).toBeVisible();
+    await expect(guest.getByText("Manager", { exact: true })).toBeVisible();
+    const setInviter = (role: string) =>
+      sql`update member set role = ${role} where organization_id = ${orgs[0]!.id}`;
+    await setInviter("member");
+    await guest.getByRole("button", { name: /^Join / }).click();
+    await expect(refused).toBeFocused();
+    await expect(nextStep).toBeVisible();
+    await setInviter("owner");
   } finally {
     await sql.end();
   }
-  // Sign in again so the session reflects the confirmed address.
-  await guest.context().clearCookies();
-  await signIn(guest, invitee);
 
   await guest.goto(`/accept-invitation/${id}`);
   await expect(guest.getByText(invitee)).toBeVisible();

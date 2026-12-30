@@ -473,13 +473,14 @@ sequenceDiagram
 
   I->>BA: organization.inviteMember(email, role)
   BA->>BA: rate limit 20 per hour per IP
-  BA->>BA: beforeCreateInvitation: role must be exactly owner, admin or member
-  BA->>DB: then 10 per hour per inviter (rate_limit row)
-  BA->>DB: cancel older pending invites to this email, insert invitation (7 days)
+  BA->>DB: hooks.before: 10 per hour per inviter, 3 to one mailbox (app_rate_limits)
+  BA->>DB: cancel the older pending invite to this email
+  BA->>BA: beforeCreateInvitation: role must be exactly owner, admin or member, and room on the plan
+  BA->>DB: insert invitation (7 days)
   BA->>M: email with /accept-invitation/{id}
   N->>BA: open link, sign in or sign up (verified email)
   N->>BA: getInvitation, then acceptInvitation
-  BA->>BA: beforeAcceptInvitation: re-check the stored role
+  BA->>BA: beforeAcceptInvitation: re-check the stored role, the inviter and the room
   BA->>DB: insert member, mark invitation accepted
   N->>BA: organization.setActive(workspace)
   N->>N: go to /app
@@ -489,6 +490,21 @@ sequenceDiagram
 to sign-in with a return path, resend verification, accept, decline, or sign out to switch account. Workspace names in
 the email are escaped and restricted to plain text (`validateWorkspaceName` in
 [`auth-guards.ts`](../../../apps/web/lib/auth-guards.ts)).
+
+An invitation needs an inviter who can still send it: a member without an active ban, where an owner may invite anyone
+and a manager (`admin`) anyone but an owner. Core's `usableInvitations` decides, on accept and for Settings → Members.
+When it says no, accepting answers 403 `INVITER_CANNOT_INVITE`, the invitation stays pending, and the invitee is told to
+ask an owner for a new one. Members marks such an invite and hides its link; it holds its seat until it is cancelled or
+the address is invited again. Invitations go with their sender's account when it is deleted.
+
+The hourly caps (`limitInvitations`) count every attempt once, resends included, in `hooks.before`: Better Auth cancels
+the older invite before its invitation hook runs, and logs and drops an error thrown while sending the email, so a
+refusal in either place would come too late. Better Auth's `resend` flag is turned off there as well, so a resend is a
+normal invite: the same checks, a new link, and whoever sends it as the inviter.
+
+When a member is removed or leaves, the groups they made stay but no longer name them as creator
+(`releaseMemberGroups`): in `afterRemoveMember` for a removal, and in `hooks.after` for a leave, which runs no
+organization hook.
 
 Every role that reaches a membership is checked by `assertWorkspaceRole`
 ([`auth-guards.ts`](../../../apps/web/lib/auth-guards.ts)) in four organization hooks: `beforeCreateInvitation`,

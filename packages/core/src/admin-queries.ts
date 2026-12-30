@@ -40,7 +40,7 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
 const ts = (date: Date) => sql`${date.toISOString()}::timestamptz`;
 
 /** A ban past its expiry no longer applies (Better Auth lifts it on the next sign-in). */
-const activeBan = sql<boolean>`(${user.banned} and (${user.banExpires} is null or ${user.banExpires} > now()))`;
+export const activeBan = sql<boolean>`(${user.banned} and (${user.banExpires} is null or ${user.banExpires} > now()))`;
 
 /** Same rule as the quota (from the usage ledger), without receipts still being read. */
 const usedSince = receiptsReadSince;

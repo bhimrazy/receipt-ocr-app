@@ -42,7 +42,7 @@ export async function allowAuthEmail(kind: AuthEmailKind, email: string): Promis
 /**
  * Contact-form auto-replies: per recipient mailbox (`mailboxKey`, so aliases share the one reply)
  * and per sending IP, in one day. Sign-in and auth mail count exact addresses, so an alias can't
- * lock someone out.
+ * lock someone out; invitations count mailboxes too, but per inviter.
  */
 export const CONTACT_REPLY_LIMITS = {
   windowMs: 24 * 60 * 60 * 1000,
@@ -94,7 +94,7 @@ export const PASSWORD_CHANGES_PER_WINDOW = 10;
 /** Passwords one address's confirmation links may submit on /confirm-email per window. */
 export const PASSWORD_CHOICES_PER_WINDOW = 10;
 
-const digestOf = (value: string) =>
+export const digestOf = (value: string) =>
   createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
 const signInKey = (email: string) => `signin-fail:${digestOf(email)}`;
 

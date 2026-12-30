@@ -14,6 +14,8 @@ export type WorkspaceInvitation = {
   email: string;
   role: Role;
   expiresAt: Date;
+  /** The sender could still send it (`usableInvitations`); otherwise accepting it is refused. */
+  usable: boolean;
 };
 
 export const ROLES: { value: Role; label: string; description: string }[] = [
