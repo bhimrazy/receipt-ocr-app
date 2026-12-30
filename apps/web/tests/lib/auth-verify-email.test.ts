@@ -7,11 +7,11 @@ import {
   isEmailChangeToken,
   ownReturnPage,
   proveSignUpBrowser,
-  refuseUnconfirmedMove,
   refuseVerifyEmailSignInWithFactor,
   signInAfterVerification,
   verificationGate,
 } from "@/lib/auth-verify-email";
+import { applyingEmailChange } from "@/lib/email-change-link";
 import { confirmClaim, sealSignUpProof, SIGNUP_PROOF_COOKIE } from "@/lib/signup-proof";
 
 const fakeDb = (row: Record<string, unknown> | undefined) => {
@@ -309,24 +309,9 @@ describe("confirmedLink", () => {
     expect(claim(true)).toBe("sign-up");
     expect(claim(false)).toBeNull();
   });
-});
 
-describe("refuseUnconfirmedMove", () => {
-  const change = token({ email: "a@example.com", updateTo: "b@example.com", userId: "u1" });
-  const move = (emailVerified: boolean, linkToken = change) =>
-    refuseUnconfirmedMove(fakeDb({ emailVerified }), {
-      query: { token: linkToken },
-      redirect: (url: string) => new Redirect(url),
-    } as never);
-
-  it("answers an unconfirmed account's email-change link as one that can't be used", async () => {
-    await expect(move(false)).rejects.toThrow(new Redirect("/sign-in?error=INVALID_TOKEN"));
-  });
-
-  it("leaves a confirmed account's change and every other link alone", async () => {
-    await expect(move(true)).resolves.toBeUndefined();
-    await expect(move(false, token({ email: "a@example.com" }))).resolves.toBeUndefined();
-    await expect(move(false, "damaged")).resolves.toBeUndefined();
+  it("knows an email change finished on /change-email, which has no request either", () => {
+    expect(applyingEmailChange.run("t", () => confirmedLink(undefined))).toBe("email-change");
   });
 });
 

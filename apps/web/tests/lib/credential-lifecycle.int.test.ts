@@ -72,12 +72,14 @@ const status = async (promise: Promise<unknown>) => {
 describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
   const db = createDb(process.env.DATABASE_URL ?? "");
   let auth: typeof import("@/lib/auth").auth;
+  let applyingEmailChange: typeof import("@/lib/email-change-link").applyingEmailChange;
   let loadAdminAccess: typeof import("@/lib/step-up-check").loadAdminAccess;
 
   beforeAll(async () => {
     // Read once when lib/env.ts loads, so it is set before the first import.
     vi.stubEnv("ADMIN_MFA_ENFORCE", "true");
     ({ auth } = await import("@/lib/auth"));
+    ({ applyingEmailChange } = await import("@/lib/email-change-link"));
     ({ loadAdminAccess } = await import("@/lib/step-up-check"));
   }, 60_000);
 
@@ -550,17 +552,18 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
           .update(session)
           .set({ stepUpAt: new Date(), stepUpMethod: "email" })
           .where(eq(session.userId, account.id));
-        await auth.api.changeEmail({
-          headers: account.headers,
-          body: { newEmail, callbackURL: "/app/settings" },
-        });
+        await auth.api.changeEmail({ headers: account.headers, body: { newEmail } });
         for (const address of [account.email, newEmail]) {
           const link = mailsTo(address)
             .at(-1)!
             .text.match(/https?:\/\/\S+\/verify-email\?\S+/)![0];
           // Until the second link is opened the address, and what was sent to it, are unchanged.
           expect(await pending(account.id)).toHaveLength(3);
-          await auth.handler(new Request(link, { headers: account.headers }));
+          const token = new URL(link).searchParams.get("token")!;
+          // As the /change-email action runs it (email-change.int.test.ts covers the page).
+          await applyingEmailChange.run(token, () =>
+            auth.api.verifyEmail({ query: { token }, headers: account.headers }),
+          );
         }
       },
       "by an admin": async (account, newEmail) => {

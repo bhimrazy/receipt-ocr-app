@@ -64,6 +64,7 @@ const noindexPaths = [
   "/forgot-password",
   "/reset-password",
   "/confirm-email",
+  "/change-email",
   "/accept-invitation",
   "/accept-invitation/:path*",
   "/account-deleted",

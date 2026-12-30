@@ -121,6 +121,8 @@ export async function allowContactReply(email: string, ip: string | null): Promi
  */
 export const verificationSend = new AsyncLocalStorage<{
   suppressed: boolean;
+  /** Set once the email went out: approving an email change answers the same when the send fails. */
+  sent?: boolean;
   ip?: string | null;
 }>();
 

@@ -1,6 +1,10 @@
 /** Where to land after auth when no safe redirect was requested. */
 export const DEFAULT_REDIRECT = "/app";
 
+/** Where an email-change link lands; signed out, sign-in comes back to it. */
+export const CHANGE_EMAIL_PAGE = "/change-email";
+export const CHANGE_EMAIL_SIGN_IN = `/sign-in?redirect=${encodeURIComponent(CHANGE_EMAIL_PAGE)}`;
+
 /** Request header the proxy sets to the guarded path (and query) being requested. */
 export const REQUESTED_PATH_HEADER = "x-requested-path";
 

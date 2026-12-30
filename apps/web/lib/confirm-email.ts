@@ -2,7 +2,7 @@ import "server-only";
 import { findAccountForLink } from "@receipt-ocr/core";
 import { verifyJWT } from "better-auth/crypto";
 import { auth } from "./auth";
-import { unverifiedClaims } from "./auth-verify-email";
+import { unverifiedClaims } from "./link-claims";
 import { runtime } from "./runtime";
 
 export type ConfirmationLink =

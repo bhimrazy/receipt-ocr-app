@@ -164,6 +164,7 @@ const ACTION_FILES_EXEMPT: Record<string, string> = {
   "app/newsletter/actions.ts": "a token from the email, no session",
 };
 const ACTIONS: Record<string, string> = {
+  changeEmailAction: "checks impersonation",
   openBillingPortalAction: "checks impersonation",
   startCheckoutAction: "checks impersonation",
   setPasswordAction: "checks impersonation",

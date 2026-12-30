@@ -43,15 +43,16 @@ async function loadWorkspace(organizationId: string) {
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ resume?: string | string[] }>;
+  searchParams: Promise<{ resume?: string | string[]; change?: string | string[] }>;
 }) {
   logPageRender("/app/settings");
-  const [scope, session, { resume }] = await Promise.all([
+  const [scope, session, { resume, change }] = await Promise.all([
     requireActiveScope(),
     requireSession(),
     searchParams,
   ]);
   const resumeStep = resume === "delete-account" ? resume : undefined;
+  const emailChange = change === "approved" || change === "done" ? change : undefined;
   const [{ plan }, usage, workspace, blocking, protectedAccount] = await Promise.all([
     getCurrentPlan(),
     getUsageSummary(),
@@ -209,6 +210,7 @@ export default async function SettingsPage({
         blockingWorkspaces={blocking.soleOwner.map((w) => w.name)}
         subscribedWorkspaces={blocking.subscribed.map((w) => w.name)}
         email={session.user.email}
+        emailChange={emailChange}
         emailVerified={session.user.emailVerified}
         name={session.user.name ?? ""}
         resume={resumeStep}
