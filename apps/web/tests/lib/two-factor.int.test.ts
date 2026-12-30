@@ -36,6 +36,9 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
 const tag = `int-2fa-${Date.now()}`;
 const password = "int-password-123";
 
+const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+const octet = () => 1 + Math.floor(Math.random() * 250);
+
 const cookieFrom = (headers: Headers, name: string) =>
   headers
     .getSetCookie()
@@ -71,6 +74,9 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
   });
 
   afterAll(async () => {
+    await db.execute(
+      sql`delete from verification where value in (select id from "user" where email like ${`${tag}%`})`,
+    );
     await db.execute(
       sql`delete from organization where id in (select m.organization_id from member m join "user" u on u.id = m.user_id where u.email like ${`${tag}%`})`,
     );
@@ -597,6 +603,166 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
         auth.api.getAccessToken({ body: { accountId: "any" }, headers: account.headers }),
       ),
     ).toMatchObject({ status: 403, code: "IMPERSONATING" });
+  });
+
+  describe("a sign-in waiting for its code", { timeout: 30_000 }, () => {
+    const newPassword = `${password}-2`;
+
+    /** As a browser calls it, each from its own address so the per-IP limits don't add up. */
+    const post = (path: string, body: object, cookie = "") =>
+      auth.handler(
+        new Request(`${origin}/api/auth${path}`, {
+          method: "POST",
+          headers: {
+            cookie,
+            origin,
+            "content-type": "application/json",
+            "x-forwarded-for": `10.${octet()}.${octet()}.${octet()}`,
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    const verificationRows = (userId: string) =>
+      db.select().from(verification).where(eq(verification.value, userId));
+    const trusted = async (userId: string) =>
+      (await verificationRows(userId)).filter((row) => row.identifier.startsWith("trust-device:"));
+    const sessionIds = async (userId: string) =>
+      (await db.select({ id: session.id }).from(session).where(eq(session.userId, userId))).map(
+        (row) => row.id,
+      );
+
+    /** Enters the password in a new browser, which then waits for its code. */
+    async function enterPassword(account: { email: string }, key: string, cookie = "") {
+      const res = await post("/sign-in/email", { email: account.email, password }, cookie);
+      expect(await res.json()).toMatchObject({ twoFactorRedirect: true });
+      const challenge = cookieFrom(res.headers, "two_factor");
+      return {
+        submitCode: () =>
+          post("/two-factor/verify-totp", { code: codeAt(key), trustDevice: true }, challenge),
+      };
+    }
+
+    /**
+     * Two-step sign-in on, one trusted browser, another waiting for its code, and an open link.
+     * The signed-in session has just confirmed it's them.
+     */
+    async function setUp(name: string) {
+      const account = await signUp(name);
+      const { key, headers } = await enrol(account.headers);
+      const trust = await (await enterPassword(account, key)).submitCode();
+      expect(trust.status).toBe(200);
+      const waiting = await enterPassword(account, key);
+      await db.insert(verification).values({
+        id: `${tag}-${name}-link`,
+        identifier: `${tag}-${name}-link`,
+        value: account.userId,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+      await db
+        .update(session)
+        .set({ stepUpAt: new Date(), stepUpMethod: "totp" })
+        .where(eq(session.userId, account.userId));
+      expect(await trusted(account.userId)).toHaveLength(1);
+      return {
+        ...account,
+        key,
+        headers,
+        cookie: headers.get("cookie")!,
+        trustCookie: cookieFrom(trust.headers, "trust_device"),
+        waiting,
+      };
+    }
+    type Account = Awaited<ReturnType<typeof setUp>>;
+
+    const changePassword = (account: Account, body: object) =>
+      post("/change-password", { currentPassword: password, newPassword, ...body }, account.cookie);
+
+    const ways: Record<string, (account: Account) => Promise<{ status: number }>> = {
+      "a password reset": async ({ email }) => {
+        await auth.api.requestPasswordReset({ body: { email } });
+        const token = sent
+          .filter((mail) => mail.to === email)
+          .at(-1)!
+          .text.match(/\/reset-password\/([^?\s]+)/)![1];
+        return post("/reset-password", { token, newPassword });
+      },
+      "a change that signs out other devices": (account) =>
+        changePassword(account, { revokeOtherSessions: true }),
+      "signing out other devices": ({ cookie }) => post("/revoke-other-sessions", {}, cookie),
+      "ending all sessions": ({ cookie }) => post("/revoke-sessions", {}, cookie),
+      "turning two-step sign-in off": ({ cookie }) =>
+        post("/two-factor/disable", { password }, cookie),
+      "new backup codes": ({ cookie }) =>
+        post("/two-factor/generate-backup-codes", { password }, cookie),
+    };
+
+    // The panel calls these in process; over HTTP they are refused.
+    const byAdmin: Record<string, (userId: string, headers: Headers) => Promise<unknown>> = {
+      "an admin signing them out": (userId, headers) =>
+        auth.api.revokeUserSessions({ body: { userId }, headers }),
+      "an admin ban": (userId, headers) => auth.api.banUser({ body: { userId }, headers }),
+      "an admin setting the password": (userId, headers) =>
+        auth.api.setUserPassword({ body: { userId, newPassword }, headers }),
+    };
+    for (const [name, act] of Object.entries(byAdmin)) {
+      ways[name] = async ({ userId }) => {
+        const admin = await setUp(`${name.replaceAll(" ", "-")}-by`);
+        await db.update(user).set({ role: "admin" }).where(eq(user.id, admin.userId));
+        await act(userId, admin.headers);
+        const signedIn = await admin.waiting.submitCode();
+        expect(await trusted(admin.userId)).toHaveLength(2);
+        return signedIn;
+      };
+    }
+
+    it.each(Object.keys(ways))("%s ends it, for that user only", async (way) => {
+      const name = way.replaceAll(" ", "-");
+      const account = await setUp(name);
+      const bystander = await setUp(`${name}-bystander`);
+      expect((await ways[way]!(account)).status).toBe(200);
+      const before = await sessionIds(account.userId);
+
+      const refused = await account.waiting.submitCode();
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toMatchObject({ code: "INVALID_TWO_FACTOR_COOKIE" });
+      expect(cookieFrom(refused.headers, "session_token")).toBe("");
+      expect(await sessionIds(account.userId)).toEqual(before);
+      // The open link is all that is left, so no trust either.
+      expect((await verificationRows(account.userId)).map((row) => row.id)).toEqual([
+        `${tag}-${name}-link`,
+      ]);
+
+      const signedIn = await bystander.waiting.submitCode();
+      expect(signedIn.status).toBe(200);
+      expect(cookieFrom(signedIn.headers, "session_token")).not.toBe("");
+      expect(await trusted(bystander.userId)).toHaveLength(2);
+    });
+
+    it("a change that keeps other devices signed in leaves it waiting", async () => {
+      const account = await setUp("keep-waiting");
+      expect((await changePassword(account, { revokeOtherSessions: false })).status).toBe(200);
+      expect((await account.waiting.submitCode()).status).toBe(200);
+      expect(await trusted(account.userId)).toHaveLength(2);
+    });
+
+    it("a trusted browser is asked for a code after new backup codes", async () => {
+      const account = await setUp("trust-backup-codes");
+      expect((await ways["new backup codes"]!(account)).status).toBe(200);
+      const again = await enterPassword(account, account.key, account.trustCookie);
+      expect((await again.submitCode()).status).toBe(200);
+    });
+
+    it("a trusted browser is asked for a code after the authenticator is replaced", async () => {
+      const account = await setUp("trust-replaced");
+      const off = await post("/two-factor/disable", { password }, account.cookie);
+      expect(off.status).toBe(200);
+      const headers = new Headers({ cookie: cookieFrom(off.headers, "session_token") });
+      const { key } = await enrol(headers);
+      expect(key).not.toBe(account.key);
+      const again = await enterPassword(account, key, account.trustCookie);
+      expect((await again.submitCode()).status).toBe(200);
+    });
   });
 
   it("an admin reset clears the authenticator, trust and sessions, with an audit row", async () => {

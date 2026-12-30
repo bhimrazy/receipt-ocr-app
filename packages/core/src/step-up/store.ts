@@ -325,17 +325,20 @@ export const purgeStepUpCodes = (limit: number) =>
   );
 
 /**
- * Stored identifiers of trusted-device rows start with this. Every other
- * verification identifier is a bare SHA-256 (base64url, never a colon), so
- * this prefix tells trust rows apart without unhashing anything. Set by
- * `trustDeviceIdentifier` in the web app's Better Auth config.
+ * Stored identifiers of trusted-device rows, and of password sign-ins waiting
+ * for their two-step code, start with these. Every other verification
+ * identifier is a bare SHA-256 (base64url, never a colon), so the prefix tells
+ * the rows apart without unhashing anything. Set by `verificationIdentifiers`
+ * in the web app's Better Auth config.
  */
 export const TRUST_DEVICE_STORED_PREFIX = "trust-device:";
+export const TWO_STEP_STORED_PREFIX = "two-step:";
 
 /**
  * Forgets every trusted device of the user (Better Auth's own disable forgets
- * only the current one). Only trust rows: the user's pending password-reset
- * or account-deletion links, keyed by user id too, stay valid.
+ * only the current one) and ends their sign-ins waiting for a two-step code.
+ * The user's pending password-reset or account-deletion links, keyed by user
+ * id too, stay valid.
  */
 export const forgetTrustedDevices = (userId: string) =>
   Effect.flatMap(Db, ({ use }) =>
@@ -345,7 +348,10 @@ export const forgetTrustedDevices = (userId: string) =>
         .where(
           and(
             eq(verification.value, userId),
-            sql`${verification.identifier} like ${`${TRUST_DEVICE_STORED_PREFIX}%`}`,
+            or(
+              sql`${verification.identifier} like ${`${TRUST_DEVICE_STORED_PREFIX}%`}`,
+              sql`${verification.identifier} like ${`${TWO_STEP_STORED_PREFIX}%`}`,
+            ),
           ),
         ),
     ),

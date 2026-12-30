@@ -8,6 +8,7 @@ import {
   loadTotpSecret,
   replacePreviousSession,
   TRUST_DEVICE_STORED_PREFIX,
+  TWO_STEP_STORED_PREFIX,
   type StepUpAction,
 } from "@receipt-ocr/core";
 import { createHash } from "node:crypto";
@@ -109,14 +110,22 @@ export const passkeyPlugin = (appUrl: string) => {
   });
 };
 
-/**
- * `verification.storeIdentifier` override for trusted-device rows: still a
- * SHA-256 at rest, under a prefix so forgetTrustedDevices can delete those
- * rows alone (see TRUST_DEVICE_STORED_PREFIX).
- */
-export const trustDeviceIdentifier = {
+const hashedUnder = (prefix: string) => ({
   hash: async (identifier: string) =>
-    `${TRUST_DEVICE_STORED_PREFIX}${createHash("sha256").update(identifier).digest("base64url")}`,
+    `${prefix}${createHash("sha256").update(identifier).digest("base64url")}`,
+});
+
+/**
+ * `verification.storeIdentifier`: a SHA-256 at rest. The two-factor plugin's rows go under a prefix
+ * so forgetTrustedDevices can delete those alone. The keys are how the plugin's own identifiers
+ * start.
+ */
+export const verificationIdentifiers = {
+  default: "hashed" as const,
+  overrides: {
+    "trust-device-": hashedUnder(TRUST_DEVICE_STORED_PREFIX),
+    "2fa-": hashedUnder(TWO_STEP_STORED_PREFIX),
+  },
 };
 
 /** Sign-ins that create a session while the browser may still hold one (passkey: see below). */
@@ -268,7 +277,10 @@ export async function forgetFactorProofsAfter(ctx: AfterContext) {
   }
 }
 
-/** What the caller was doing has already happened, so a failure is logged. */
+/**
+ * Forgets trusted devices and ends sign-ins waiting for a two-step code. What the caller was doing
+ * has already happened, so a failure is logged.
+ */
 export async function forgetDeviceTrust(userId: string) {
   try {
     await runtime.runPromise(forgetTrustedDevices(userId));
@@ -280,17 +292,6 @@ export async function forgetDeviceTrust(userId: string) {
       error: errorFields(error),
     });
   }
-}
-
-/**
- * In `hooks.after` for /change-password. When it signs out other devices, Better Auth has ended
- * their sessions with the change; their trust goes too.
- */
-export async function forgetTrustOnPasswordChange(ctx: AfterContext) {
-  if (ctx.path !== "/change-password" || isAPIError(ctx.context.returned)) return;
-  const { revokeOtherSessions } = (ctx.body ?? {}) as { revokeOtherSessions?: unknown };
-  const current = ctx.context.session;
-  if (revokeOtherSessions === true && current) await forgetDeviceTrust(current.user.id);
 }
 
 /** Whom an admin call is about. Hooks see the raw body; the endpoints coerce the id to a string. */
@@ -306,10 +307,23 @@ const ADMIN_FORGETS_TRUST = new Set([
   "/admin/set-user-password",
 ]);
 
-/** In `hooks.after`: forgets the trusted devices of the user the call is about, not the caller's. */
-export async function forgetTrustOnAdminAction(ctx: AfterContext) {
-  if (!ADMIN_FORGETS_TRUST.has(ctx.path) || isAPIError(ctx.context.returned)) return;
-  const userId = adminTargetId(ctx.body);
+/** Calls that end all of the caller's sessions, or replace their backup codes. */
+const FORGETS_OWN_TRUST = new Set(["/revoke-sessions", "/two-factor/generate-backup-codes"]);
+
+/** Whose device trust ends with this call: an admin call's target, never the admin. */
+function trustEndsFor(ctx: AfterContext) {
+  if (ADMIN_FORGETS_TRUST.has(ctx.path)) return adminTargetId(ctx.body);
+  const { revokeOtherSessions } = (ctx.body ?? {}) as { revokeOtherSessions?: unknown };
+  const forgets =
+    FORGETS_OWN_TRUST.has(ctx.path) ||
+    (ctx.path === "/change-password" && revokeOtherSessions === true);
+  return forgets ? ctx.context.session?.user.id : null;
+}
+
+/** In `hooks.after`. Turning two-step sign-in off, a reset and /revoke-other-sessions do their own. */
+export async function forgetTrustAfter(ctx: AfterContext) {
+  if (isAPIError(ctx.context.returned)) return;
+  const userId = trustEndsFor(ctx);
   if (userId) await forgetDeviceTrust(userId);
 }
 
@@ -318,8 +332,8 @@ export async function forgetTrustOnAdminAction(ctx: AfterContext) {
  * this ends all of them. An APIError thrown here replaces the endpoint's answer: nobody is told
  * their devices are signed out when that failed, and trying again is safe.
  *
- * Device trust goes too, so a lost device needs a two-step code again. A trust row doesn't say
- * which device it is for, so this browser's goes with the rest.
+ * Device trust and sign-ins waiting for a code go too, so a lost device needs a two-step code
+ * again. A trust row doesn't say which device it is for, so this browser's goes with the rest.
  */
 export async function signOutOthersAfter(ctx: AfterContext) {
   if (ctx.path !== "/revoke-other-sessions" || isAPIError(ctx.context.returned)) return;
@@ -471,7 +485,8 @@ export const twoFactorUserUpdated =
       );
     }
     if (ctx?.path === "/two-factor/disable" && !user.twoFactorEnabled) {
-      // Better Auth forgets only this device's trust; drop the others and any pending challenge.
+      // Better Auth forgets only this device's trust; this forgets the others and ends sign-ins
+      // waiting for a code.
       await forgetDeviceTrust(user.id);
       logger.info({ event: "auth.two_factor_disabled", unit: "log", user_id: user.id });
       await notify(

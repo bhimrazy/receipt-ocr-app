@@ -397,15 +397,6 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
       const signsInWith = (account: Account, attempt: string) =>
         status(auth.api.signInEmail({ body: { email: account.email, password: attempt } }));
 
-      it.each(Object.keys(ways))("a %s forgets that user's trusted devices only", async (way) => {
-        const account = await twoBrowsers(`password-${way}`);
-        const bystander = await twoBrowsers(`password-${way}-bystander`);
-        expect(await ways[way]!(account)).toBe(200);
-        expect(await account.stored()).toEqual([`${tag}-password-${way}`]);
-        expect(await sessionOf(account.elsewhere)).toBeUndefined();
-        expect(await bystander.stored()).toHaveLength(2);
-      });
-
       it.each([{ revokeOtherSessions: false }, {}])(
         "a change that keeps other devices signed in keeps their trust: %j",
         async (body) => {
@@ -464,15 +455,6 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
           target: await twoBrowsers(`${name}-target`),
         };
       }
-
-      it.each(names)("%s forgets the target's trusted devices only", async (action) => {
-        const { admin, target } = await setUp(action);
-        const bystander = await twoBrowsers(`${action}-bystander`);
-        await actions[action]!(target.id, admin.headers);
-        expect(await target.stored()).toEqual([`${tag}-${action}-target`]);
-        expect(await admin.stored()).toHaveLength(2);
-        expect(await bystander.stored()).toHaveLength(2);
-      });
 
       it.each(names)("%s refused leaves everyone's trust alone", async (action) => {
         const { admin, target } = await setUp(`${action}-refused`);

@@ -52,6 +52,9 @@ describe("two-step sign-in errors", () => {
   it("maps the plugin's codes, and the lockout before the generic 429", () => {
     expect(authErrorMessage({ code: "INVALID_CODE", status: 401 })).toMatch(/newest code/);
     expect(authErrorMessage({ code: "INVALID_BACKUP_CODE" })).toMatch(/already used/);
+    expect(authErrorMessage({ code: "INVALID_TWO_FACTOR_COOKIE", status: 401 })).toBe(
+      "This sign-in has ended.",
+    );
     expect(authErrorMessage({ code: "ACCOUNT_TEMPORARILY_LOCKED", status: 429 })).toMatch(
       /15 minutes/,
     );

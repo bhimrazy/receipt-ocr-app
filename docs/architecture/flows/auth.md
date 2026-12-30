@@ -289,10 +289,16 @@ sequenceDiagram
 
 - Google and GitHub sign-ins aren't asked for the code (the plugin only hooks password sign-in). For those users
   the authenticator still guards step-up and admin access, and the Security page says so.
-- Turning it off needs the password and a fresh step-up. A `user.update.after` hook then deletes every trusted-device
-  row of the user, not only the current device's. Trust rows are stored as `trust-device:` plus a SHA-256 (a
-  `verification.storeIdentifier` override), so this leaves the user's pending reset and deletion links alone. An
-  admin reset deletes every `verification` row of the user on purpose.
+- Turning it off needs the password and a fresh step-up. A `user.update.after` hook then forgets every trusted device
+  of the user, not only the current one, and ends any sign-in waiting for its code. Replacing the authenticator is
+  turning it off and on again. An admin reset deletes every `verification` row of the user on purpose.
+- Signing out other devices, a new password with other devices signed out, and new backup codes do the same
+  (`forgetTrustedDevices` in core, one `delete`; what calls it is under
+  [Password reset](#password-reset-and-account-deletion) and
+  [Signing out other devices](#signing-out-other-devices)). Trust rows are stored as `trust-device:` plus a SHA-256,
+  and waiting sign-ins as `two-step:` plus one (`verificationIdentifiers`, the `verification.storeIdentifier`
+  overrides), so the user's pending reset and deletion links stay. The code page then says "This sign-in has
+  ended." and offers only "Sign in again".
 - Removing a passkey, turning two-step sign-in off or making new backup codes keeps the user's other sessions signed
   in, but what they proved with a factor stops counting (`forgetFactorProofs` clears `step_up_at` and
   `step_up_method`, and an `auth_method` of `mfa` or `passkey` becomes `unknown`), so they verify again with a current
@@ -463,10 +469,10 @@ without a password, and no step-up guards it ([why](#confirm-its-you-step-up)).
   (`endOtherSessions` in core). If that fails, `auth.other_sessions_end_failed` is logged and the hook throws, which
   replaces the endpoint's answer with a 500: the dialog stays open, says some devices may still be signed in, and
   trying again is safe.
-- **Trusted devices go too**, once the sessions have ended, so a lost device needs a two-step code again. A trust row
-  doesn't say which browser it belongs to, so this browser's goes with them; the dialog says so to people whose
-  password sign-in asks for a code. If only this fails, `auth.trusted_devices_forget_failed` is logged and the sign-out
-  stands ([runbook](../../runbook.md#a-clean-up-after-a-credential-change-failed)).
+- **Trusted devices go too**, once the sessions have ended, so a lost device needs a two-step code again, and a
+  sign-in that is waiting for its code ends. A trust row doesn't say which browser it belongs to, so this browser's
+  goes with them; the dialog says so to people whose password sign-in asks for a code. If only this fails,
+  `auth.trusted_devices_forget_failed` is logged and the sign-out stands ([runbook](../../runbook.md#a-clean-up-after-a-credential-change-failed)).
 - Sessions the caller started by impersonating someone end as well. An impersonation session can't call it
   (`IMPERSONATING`), and the card shows no button.
 
@@ -565,12 +571,14 @@ plan's `workspaces` limit, read fresh from the database.
   the new password, revokes every session and clears the address's failed sign-ins (`clearSignInAttempts`), so the new
   password works at once. Only the emailed link gets that far, and the limit counts again from zero.
 - **Trusted devices:** a password reset, or a change that signs out other devices, also asks trusted devices for a
-  two-step code. `forgetDeviceTrust` runs from `onPasswordReset` for a reset and from `hooks.after` for a change; a
-  change without "Sign out other devices" keeps them. If it fails, `auth.trusted_devices_forget_failed` is logged and
-  the new password stands ([runbook](../../runbook.md#a-clean-up-after-a-credential-change-failed)). The password form
-  says so when two-step sign-in is on; the reset page says "if", the same to everyone, because it doesn't look up the
-  account. An admin signing a user out everywhere, banning them or setting their password also makes that user's
-  trusted devices ask for a code (`forgetTrustOnAdminAction`); ending one session doesn't.
+  two-step code and ends a sign-in that is waiting for one. `forgetDeviceTrust` runs from `onPasswordReset` for a
+  reset and from `hooks.after` (`forgetTrustAfter`) for a change; a change without "Sign out other devices" keeps
+  both. If it fails, `auth.trusted_devices_forget_failed` is logged and the new password stands
+  ([runbook](../../runbook.md#a-clean-up-after-a-credential-change-failed)). The password form says so when two-step
+  sign-in is on; the reset page says "if", the same to everyone, because it doesn't look up the account.
+- **What else does the same** (`forgetTrustAfter`): new backup codes and `/revoke-sessions` (not in the UI) for the
+  caller; an admin signing a user out everywhere, banning them or setting their password for that user. Ending one
+  session doesn't.
 - **Who can ask:** reset and confirmation emails can be requested by typing an address, so each client IP has its own
   3 per hour for an address, under 10 per hour for the address from everyone (`allowRequestedEmail` in
   [`email-limits.ts`](../../../apps/web/lib/email-limits.ts)). The other kinds stay at 3 per hour per address
