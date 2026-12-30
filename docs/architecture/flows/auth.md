@@ -87,6 +87,20 @@ sequenceDiagram
   new address or not, and after a correct password for an unconfirmed account, so the response looks the same either
   way. A cookie for another address, an expired one or a tampered one counts as none. Confirming its own address
   clears it; an expired or damaged link doesn't, so the next link opened there still needs no password.
+- **Account counts** ([`account-counts.ts`](../../../apps/web/lib/account-counts.ts)) go out with the `signed_up` event
+  and only measure: they refuse nothing, and a failed or slow count (300 ms for the network) is logged as
+  `auth.account_count_failed` and left out. Nothing is counted and no cookie is set while product events are off.
+  - `device_accounts`: the accounts used in this browser, the new one included, up to 10. They are kept for 400 days in
+    `__Host-device-accounts`, encrypted with the auth secret, as short hashes of the user ids under a salt of that
+    cookie's own. `hooks.after` adds the account of every sign-up and confirmation link, of most sign-ins (email,
+    Google, GitHub, passkey; with a second factor, once the code is checked), and of a session renewal when the
+    response can set a cookie. Signing out and deleting an account take nothing away, and an admin's impersonation
+    session adds nothing. A cookie that can't be read never fails the request. Every email sign-up sets it, at the same
+    size, so the answer stays the same for an address that already has an account. One person can count as 2 or 3: a
+    mistyped address, or an unconfirmed sign-up followed by Google with the same address, adds an account.
+  - `network_sign_ups_today`: accounts created from the same IP address (the same /64 for IPv6) since midnight UTC, the
+    new one included. It is a counter in `app_rate_limits`, under a keyed hash of the day and the address, deleted
+    after 2 days. Signing out or deleting an account doesn't lower it. Left out when the client IP is unknown.
 - **An expired, damaged or used link in the browser that signed up** goes back to `/sign-in`. With a valid sign-up
   cookie, `?error=TOKEN_EXPIRED` or `INVALID_TOKEN` shows the check-email screen for the address in the cookie
   ([`sign-up-browser.ts`](../../../apps/web/lib/sign-up-browser.ts)), which sends a new link without asking for the

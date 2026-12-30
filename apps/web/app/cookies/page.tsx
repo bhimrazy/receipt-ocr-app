@@ -19,9 +19,9 @@ const productAnalytics = Boolean(parsePostHog(process.env));
 const summary = [
   {
     name: "Sign-in and security",
-    purpose: "Keep you signed in and protect your account.",
+    purpose: "Keep you signed in, protect your account and help prevent misuse.",
     setBy: "ReceiptOCR",
-    lasts: "Up to 30 days",
+    lasts: "Up to 400 days",
   },
   {
     name: "Preferences",
@@ -86,7 +86,7 @@ export default function CookiesPage() {
                 ]
               : []),
             visitCounts || googleAnalytics
-              ? `None of this runs inside the app or the admin area${productAnalytics ? ". There, our servers record a few product events, such as a receipt being scanned, without any cookie" : ""}.`
+              ? `None of this runs inside the app or the admin area${productAnalytics ? ". There, our servers record a few product events, such as a receipt being scanned" : ""}.`
               : "We don't measure visits.",
           ],
         },
