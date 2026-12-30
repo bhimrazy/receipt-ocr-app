@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { resolveReceiptDate } from "@receipt-ocr/calendar";
+import { DEFAULT_PLANS } from "@receipt-ocr/core/plans";
 import { describe, expect, it } from "vitest";
 import sitemap from "@/app/sitemap";
 import {
@@ -24,6 +26,7 @@ const links = (guide: (typeof guidePages)[number]) => [
   ...guideTexts(guide).flatMap((text) =>
     parseInline(text).flatMap((node) => (node.kind === "link" ? [node.href] : [])),
   ),
+  ...guide.sections.flatMap((s) => s.blocks.flatMap((b) => (b.kind === "action" ? [b.href] : []))),
   ...guide.sources.map((source) => source.url),
 ];
 
@@ -68,6 +71,7 @@ describe("guides", () => {
     const ids = [...guide.sections.map((s) => s.id), "sources", "how-we-wrote-this", "related"];
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    for (const id of guide.hubSections) expect(ids).toContain(id);
   });
 
   it.each(cases)(
@@ -95,10 +99,6 @@ describe("guides", () => {
         expect(new Set(block.rows.map((r) => r[0])).size, block.caption).toBe(block.rows.length);
         if (block.mobile === "grid") expect(block.columns.length).toBeLessThanOrEqual(4);
       }
-      if (block.kind === "pipeline") {
-        expect(block.highlight).toBeGreaterThanOrEqual(1);
-        expect(block.highlight).toBeLessThanOrEqual(block.steps.length);
-      }
       if (block.kind === "image") {
         // The PNG's own size, so next/image reserves the right box.
         const png = readFileSync(new URL(`../../../public${block.src}`, import.meta.url));
@@ -119,6 +119,30 @@ describe("guides", () => {
       path,
     ).toBe(false);
     expect(text, path).not.toMatch(/gemini|claude|\bopus\b|\bsonnet\b|\bgpt-\d/i);
+  });
+});
+
+describe("the receipt OCR guide's claims about ReceiptOCR", () => {
+  const text = allText(guidePages.find((guide) => guide.slug === "receipt-ocr")!);
+
+  it("the 50-receipt test fits the free plan as the guide says", () => {
+    const { receiptsPerDay, receiptsPerMonth } = DEFAULT_PLANS.free;
+    expect(receiptsPerMonth).toBe(50);
+    expect(Math.ceil(50 / receiptsPerDay)).toBe(3);
+    expect(text).toContain("It takes three days and uses all of that month's free scans.");
+  });
+
+  it("the worked example's date is flagged when read month first, and not when read day first", () => {
+    const reasons = (modelReading: string) =>
+      resolveReceiptDate({
+        dates: [{ text: "04.11.2026", label: null, role: "sale", calendar: null }],
+        modelReading,
+        currency: "EUR",
+        uploadDay: "2026-12-30",
+      }).reasons;
+    expect(reasons("2026-04-11")).toEqual(["date_ambiguous"]);
+    expect(reasons("2026-11-04")).toEqual([]);
+    expect(text).toContain("it flags a date that reads two ways unless");
   });
 });
 

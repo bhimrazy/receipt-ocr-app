@@ -397,10 +397,11 @@ body {
   }
 }
 
-/* The guide's photo-to-row figure: a read line passing down the OCR text (nine 1rem lines). */
+/* The guide's photo-to-row figure: a read line passing once down the OCR text (nine 1rem lines). It must not
+   repeat: motion beside text that lasts over 5 seconds needs a pause control (WCAG 2.2.2). */
 @media (prefers-reduced-motion: no-preference) {
   .guide-scan {
-    animation: guide-scan 4.5s ease-in-out infinite;
+    animation: guide-scan 4.5s ease-in-out both;
   }
 }
 @media (prefers-reduced-motion: reduce) {

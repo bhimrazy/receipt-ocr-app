@@ -146,24 +146,36 @@ export type GuideBlock =
       caption: string;
       /** YYYY-MM-DD the figures were read at their source; appended to the caption. */
       checked?: string;
-      /** `stack`: each row becomes a block on phones. `grid`: stays a table; must fit 350 px. */
-      mobile: "stack" | "grid";
+      /**
+       * On phones, `stack`: each row becomes a block of labelled cells. `lines`: the first two cells
+       * share a line and the rest go below, unlabelled. `grid`: stays a table; must fit 350 px.
+       */
+      mobile: "stack" | "lines" | "grid";
+      /** Set for a table that repeats the figure above it: the block is closed behind this line. */
+      collapsed?: string;
     }
-  | { kind: "code"; label: string; code: string }
+  /** `collapsed` as on a table. */
+  | { kind: "code"; label: string; code: string; collapsed?: string }
   | {
       kind: "pipeline";
       steps: Array<{ name: string; text: string }>;
-      /** 1-based number of the step drawn with the primary border. */
-      highlight: number;
-      label: string;
+      /** Drawn above the steps; also the list's accessible name. */
+      title: string;
     }
+  | {
+      /** Checks that all passed, each with a tick and the numbers it compared. */
+      kind: "checklist";
+      items: Array<{ check: string; numbers: string }>;
+      caption: string;
+    }
+  /** The page's one button inside the text. */
+  | { kind: "action"; label: string; href: string }
   | { kind: "image"; src: string; width: number; height: number; alt: string }
   | GuideFigureBlock;
 
 /** Drawn figures (`components/content/guide-figures.tsx`); their numbers live in `guide-figures.ts`. */
 export type GuideFigureId =
   | "receipt-to-row"
-  | "pipeline-strip"
   | "field-vs-receipt"
   | "bench-results"
   | "sample-size"
@@ -206,6 +218,8 @@ export type GuidePage = {
   dek: string;
   /** Paragraphs before the first section. */
   lead: InlineText[];
+  /** "In short", beside the lead: a figure from the guide and what it means. */
+  summary: Array<{ value: string; text: string }>;
   /** Drawn after the lead at the full page width. */
   leadFigure?: GuideFigureBlock;
   /** YYYY-MM-DD; never changes. */
@@ -218,6 +232,8 @@ export type GuidePage = {
   sources: Array<{ publisher: string; title: string; url: string }>;
   /** Paragraphs under "How we wrote this", after the byline. */
   howWeWrote: InlineText[];
+  /** Section ids the hub's featured card links to. */
+  hubSections: string[];
   /** Paths of other content pages. */
   related: string[];
   cta: { heading: string; body: string };

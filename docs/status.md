@@ -345,6 +345,13 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
   limit can only be raised for a whole plan (Admin → Settings), so a single customer's "more members, workspaces or
   scans" has no mechanism. The `workspace_overrides` row sketched in the [BYOK plan](plans/2026-11-07-byok.md) is
   the likely shape, but it may change before it is built; it needs a migration.
+- **Approve new accounts before they can scan (owner, 2026-12-30).** An admin switch with three settings: open, approval
+  needed, sign-ups paused. With approval needed, anyone can still sign up, then sees a "Request access" card in place
+  of uploads; an admin approves or declines, and the person gets an email. Existing accounts aren't affected. Not
+  needed at today's numbers; build it if a wave of sign-ups or misuse makes it necessary. Start with the "Pause new
+  sign-ups" and "Pause uploads" switches in the
+  [incident readiness plan](plans/2026-11-07-security-incident-readiness.md), which are smaller and also cover an
+  emergency.
 - **Self-hosting.** Vercel's free (Hobby) plan is for non-commercial use and has hard monthly limits; a busy month or
   paying users outgrow it. The exit is already built: the Docker image (`docker/Dockerfile.prod`, Bun runtime), the
   compose stack and the 1 vCPU / 1 GB load test. Decide between Vercel Pro and a small VPS (plus managed Postgres and
