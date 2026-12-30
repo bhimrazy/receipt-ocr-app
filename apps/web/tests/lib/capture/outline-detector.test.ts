@@ -276,16 +276,79 @@ describe("createOutlineDetector, live checks", () => {
     expect(worker.terminated).toBe(true);
   });
 
-  it("drops a worker that has been loading the model for far too long", async () => {
+  it("gives up on a model that hangs while loading, for this page, and keeps the classical outline", async () => {
     vi.useFakeTimers();
-    const worker = new FakeWorker();
-    const detector = createOutlineDetector({ createWorker: () => worker });
+    // Its own copy of the module: what the page remembers must not reach the other tests.
+    vi.resetModules();
+    const { createOutlineDetector: create, modelOffReason: offReason } =
+      await import("@/lib/capture/outline-detector");
+    const works = { unsupported: null, connection: undefined };
+    const pool = workers();
+    const beginLoad = vi.fn(() => leave());
+    const detector = create({ createWorker: pool.create, beginLoad });
+    const first = pool.made[0]!;
+    await answered(detector, first);
+    const miss = async () => {
+      const { pending } = await check(detector, first);
+      await vi.advanceTimersByTimeAsync(2500);
+      await expect(pending).resolves.toBeNull();
+    };
+    for (let i = 0; i < 7; i++) await miss();
+    expect(first.terminated).toBe(false);
+    expect(offReason(works)).toBeNull();
+    await miss();
+    expect(first.terminated).toBe(true);
+
+    // The new worker is not asked for the model again, so it can't hang the same way.
+    const pending = detector.detect(video);
+    await vi.waitFor(() => expect(pool.made[1]?.posted).toHaveLength(1));
+    const second = pool.made[1]!;
+    expect(second.last().model).toBe(false);
+    second.reply({ id: second.last().id, classical: classical(paper), modelState: "off" });
+    await expect(pending).resolves.toMatchObject({ quad: paper, fallback: "failed" });
+    expect(beginLoad).toHaveBeenCalledTimes(1);
+    // Nor is the detector of the next camera opening.
+    expect(offReason(works)).toBe("failed");
+  });
+
+  it("does not take a slow download, a frozen page or an ordinary stall for a hung model", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createOutlineDetector: create, modelOffReason: offReason } =
+      await import("@/lib/capture/outline-detector");
+    const pool = workers();
+    const detector = create({ createWorker: pool.create, beginLoad: () => leave() });
+    const worker = pool.made[0]!;
+    const miss = async (w: FakeWorker) => {
+      const { pending } = await check(detector, w);
+      await vi.advanceTimersByTimeAsync(2500);
+      await pending;
+    };
+    // The model downloads for a minute; the worker answers all along, now and then late.
     await answered(detector, worker);
-    await check(detector, worker);
-    await vi.advanceTimersByTimeAsync(15_000);
-    void detector.detect(video);
+    for (let i = 0; i < 12; i++) {
+      await miss(worker);
+      await answered(detector, worker);
+    }
+    // Then the phone freezes the page for a minute with a check under way.
+    const { pending } = await check(detector, worker);
+    vi.setSystemTime(Date.now() + 60_000);
     await vi.advanceTimersByTimeAsync(2500);
+    await pending;
+    expect(worker.terminated).toBe(false);
+
+    // Loaded: a stall now drops the worker, and the next one is still asked for the model.
+    worker.settle();
+    await miss(worker);
     expect(worker.terminated).toBe(true);
+    void detector.detect(video);
+    await vi.waitFor(() => expect(pool.made[1]?.posted).toHaveLength(1));
+    const second = pool.made[1]!;
+    second.reply({ id: second.last().id });
+    await vi.advanceTimersByTimeAsync(0);
+    await check(detector, second);
+    expect(second.last().model).toBe(true);
+    expect(offReason({ unsupported: null, connection: undefined })).toBeNull();
   });
 
   it("misses one check, and keeps the worker and its model, when the video cannot give a frame", async () => {

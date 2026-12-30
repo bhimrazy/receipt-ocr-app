@@ -38,7 +38,6 @@ describe("the receipt OCR guide's figures", () => {
     );
     const ids: GuideFigureId[] = [
       "receipt-to-row",
-      "pipeline-strip",
       "field-vs-receipt",
       "bench-results",
       "sample-size",
@@ -74,13 +73,19 @@ describe("the receipt OCR guide's figures", () => {
         Number(receiptToRow.row.values[i]) || receiptToRow.row.values[i],
       );
     });
-    const step5 = table("Step 5").rows.flat().join(" ").toLowerCase();
+    const checklist = blocks.find((b) => b.kind === "checklist");
+    if (checklist?.kind !== "checklist") throw new Error("no step 5 checklist");
+    expect(checklist.items).toHaveLength(receiptToRow.checks.length);
+    const step5 = checklist.items
+      .map((item) => `${item.check} ${item.numbers}`)
+      .join(" ")
+      .toLowerCase();
     for (const check of receiptToRow.checks) {
       expect(step5, check).toContain(check.replace(/^lines /, ""));
     }
   });
 
-  it("the step strip names the steps of the step list", () => {
+  it("the first figure's stages are named after the steps of the step list", () => {
     const pipeline = section("how-it-works").find((b) => b.kind === "pipeline");
     expect(pipeline?.kind === "pipeline" && pipeline.steps.map((s) => s.name)).toEqual([
       ...pipelineStrip.steps,
@@ -101,9 +106,13 @@ describe("the receipt OCR guide's figures", () => {
     const title = [guide.leadFigure, ...blocks].find(
       (b) => b?.kind === "figure" && b.figure === "field-vs-receipt",
     );
-    expect(title?.kind === "figure" && title.title).toContain(
-      percent(receiptAccuracy(fieldVsReceipt.highlight, fieldVsReceipt.maxFields)),
+    // The title and "In short" round the 66.8% the chart prints.
+    const right = receiptAccuracy(fieldVsReceipt.highlight, fieldVsReceipt.maxFields);
+    expect(Math.round(100 / (100 - right))).toBe(3);
+    expect(title?.kind === "figure" && title.title).toBe(
+      `At ${percent(fieldVsReceipt.highlight * 100, 0)} per field, one ${fieldVsReceipt.maxFields}-field receipt in three has a mistake`,
     );
+    expect(guide.summary.map((point) => point.value)).toContain(`About ${percent(right, 0)}`);
   });
 
   it("the receipt-bench bars are the receipt-bench table", () => {
@@ -113,6 +122,9 @@ describe("the receipt OCR guide's figures", () => {
       expect(span(bar.correct, (v) => percent(v))).toBe(rows[i]?.[1]);
       expect(`${span(bar.passedWrong, String)} receipts`).toBe(rows[i]?.[2]);
     });
+    const best = span(benchResults[0]!.correct, (v) => percent(v, 0));
+    expect(guide.summary.map((point) => point.value)).toContain(best);
+    expect(text(section("how-accurate")[0]!)).toContain(best);
   });
 
   it("the sample-size ranges are Mindee's numbers", () => {
@@ -131,7 +143,7 @@ describe("the receipt OCR guide's figures", () => {
   });
 
   it("the failure map follows the section's paragraphs, in order", () => {
-    const leads = section("where-it-fails").flatMap((b) => {
+    const leads = section("why-receipts-are-hard").flatMap((b) => {
       const first = parseInline(text(b))[0];
       return first?.kind === "bold" ? [first.text.replace(/\.$/, "")] : [];
     });
@@ -145,6 +157,10 @@ describe("the receipt OCR guide's figures", () => {
       expect(rows[i]?.[0].startsWith(bar.row), bar.label).toBe(true);
       expect(rows[i]?.[1].startsWith(span(bar.price, dollars)), bar.label).toBe(true);
     });
-    expect(Math.max(...costBars.flatMap((bar) => bar.price))).toBeLessThanOrEqual(100);
+    const prices = costBars.flatMap((bar) => bar.price);
+    expect(Math.max(...prices)).toBeLessThanOrEqual(100);
+    expect(guide.summary.map((point) => point.value)).toContain(
+      span([Math.min(...prices), Math.max(...prices)], dollars),
+    );
   });
 });

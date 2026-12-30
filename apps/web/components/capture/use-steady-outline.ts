@@ -8,7 +8,7 @@ import {
   type Quad,
 } from "@receipt-ocr/vision";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { liveFromSteady, type LiveOutline } from "@/lib/capture/edit-state";
+import { createLiveOutline } from "@/lib/capture/live-outline";
 import {
   containBox,
   createAnnouncer,
@@ -56,14 +56,7 @@ export function useSteadyOutline(
   pausedRef: RefObject<boolean>,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
-  /** The last answered check, for the shutter. */
-  const checkRef = useRef<{ steady: Parameters<typeof liveFromSteady>[0]; at: number } | null>(
-    null,
-  );
-  const readLive = (): LiveOutline | null => {
-    const check = checkRef.current;
-    return check && liveFromSteady(check.steady, performance.now() - check.at);
-  };
+  const [live] = useState(createLiveOutline);
   const quietRef = useRef(() => {});
   const [mounted, setMounted] = useState<Shown | null>(null);
   const [fade, setFade] = useState<Fade>({ visible: false, fadeMs: FADE_MS });
@@ -159,6 +152,7 @@ export function useSteadyOutline(
     const tick = async () => {
       const el = videoRef.current;
       if (stopped || !el || pausedRef.current || document.visibilityState !== "visible") return;
+      const answer = live.startCheck();
       const detection = await detector.detect(el);
       if (stopped || detection === undefined) return;
       const now = performance.now();
@@ -173,7 +167,7 @@ export function useSteadyOutline(
         setVideo(size);
       }
       const steady = stabiliser.push(detection, now);
-      checkRef.current = { steady, at: now };
+      answer(steady, detection?.quad);
 
       // Outline: appear, follow, fade on loss, fade across a big move.
       if (steady.quad) {
@@ -265,18 +259,18 @@ export function useSteadyOutline(
       window.clearTimeout(lossTimer);
       if (frame) cancelAnimationFrame(frame);
       release();
-      checkRef.current = null;
+      live.clear();
       quietRef.current = () => {};
       setMounted(null);
       setHint(null);
       setAnnouncement(null);
     };
-  }, [active, videoRef, pausedRef]);
+  }, [active, videoRef, pausedRef, live]);
 
   const box = stage && video ? containBox(stage.w, stage.h, video.w, video.h) : null;
   const view: OutlineView | null =
     mounted && box ? { box, ...mounted, visible: fade.visible, fadeMs: fade.fadeMs } : null;
   /** Takes the hint away and starts its wait again: at the shutter it would read as a verdict. */
   const quietHint = () => quietRef.current();
-  return { svgRef, readLive, box, view, hint, quietHint, announcement };
+  return { svgRef, readLive: live.read, box, view, hint, quietHint, announcement };
 }

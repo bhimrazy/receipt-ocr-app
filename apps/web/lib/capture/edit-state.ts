@@ -74,12 +74,12 @@ export type StartingDetection = Pick<Detection, "quad" | "level"> & DetectedBy;
 /** The steady outline the viewfinder showed when the shutter was pressed. */
 export type LiveOutline = { quad: Quad; sure: boolean };
 
-/** About three missed checks: after that the receipt may no longer be where the outline is. */
+/** About three checks: after that the receipt may no longer be where the outline is. */
 const LIVE_OUTLINE_MAX_AGE_MS = 500;
 
 /**
  * What the shutter takes from the steady outline: sure only if it has also held still, and nothing
- * if the last answered check is older than LIVE_OUTLINE_MAX_AGE_MS (the detector is stuck or busy).
+ * if the frame it was last found in is older than LIVE_OUTLINE_MAX_AGE_MS (`createLiveOutline`).
  */
 export function liveFromSteady(
   steady: { quad: Quad | null; sure: boolean; steadyMs: number },

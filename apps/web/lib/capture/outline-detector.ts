@@ -22,7 +22,11 @@ export const OUTLINE_INTERVAL_MS = 1000 / OUTLINE_CHECKS_PER_SECOND;
 const WORKER_TIMEOUT_MS = 2000;
 /** A still also waits for a model that is still loading. */
 const STILL_TIMEOUT_MS = WORKER_TIMEOUT_MS + MODEL_WAIT_MS;
-/** Starting the model can keep the worker from answering for seconds on a slow phone; it gets this long. */
+/**
+ * Starting the model can keep the worker from answering for seconds on a slow phone; it gets this
+ * long, added up from the waits of the checks it missed in a row. Not by the clock: a slow download
+ * or a page the phone froze takes long too, and the worker is not at fault.
+ */
 const LOAD_TIMEOUT_MS = 15_000;
 /** A dropped worker is started again this many times, so one stall does not end the model. */
 const WORKER_RESTARTS = 1;
@@ -76,9 +80,12 @@ const defaultWorker = (): WorkerLike | null => {
   }
 };
 
+/** A worker hung starting the model on this page; the next one would too, so it isn't tried again. */
+let modelHung = false;
+
 type Connection = { saveData?: boolean };
 
-/** Why the model doesn't run here (switched off, no runtime support, or Save-Data), or null. */
+/** Why the model doesn't run here (switched off, hung, no runtime support, or Save-Data), or null. */
 export function modelOffReason(
   env: { switchedOff?: boolean; unsupported: string | null; connection?: Connection } = {
     switchedOff: cornerModelSwitchedOff(),
@@ -87,6 +94,7 @@ export function modelOffReason(
   },
 ): ModelFallback | null {
   if (env.switchedOff) return "off";
+  if (modelHung) return "failed";
   if (env.unsupported !== null) return "unsupported";
   return env.connection?.saveData === true ? "save_data" : null;
 }
@@ -133,6 +141,8 @@ type Session = {
   loadingSince: number | null;
   modelAsked: boolean;
   answers: number;
+  /** How long the checks missed since the last answer waited, in all. */
+  silentMs: number;
 };
 
 /**
@@ -142,8 +152,8 @@ type Session = {
  * model loads in the worker on first use, in the background, and not before `beginLoad` gives
  * leave; a refusal keeps it off for this detector.
  *
- * Only a worker that is at fault is dropped: it errored, or it answered nothing in time while not
- * loading the model. The next check starts another, up to WORKER_RESTARTS times in a row, and
+ * Only a worker that is at fault is dropped: it errored, it answered nothing in time while not
+ * loading the model, or it hung loading it. The next check starts another, up to WORKER_RESTARTS times in a row, and
  * after that the classical detector runs alone on the page. A still photo the worker never
  * answered uses the classical detection.
  */
@@ -186,6 +196,7 @@ export function createOutlineDetector({
       loadingSince: null,
       modelAsked: false,
       answers: 0,
+      silentMs: 0,
     };
     worker.addEventListener("message", (event) => {
       if (session !== s) return;
@@ -195,6 +206,7 @@ export function createOutlineDetector({
         s.load?.end();
         return;
       }
+      s.silentMs = 0;
       modelState = message.modelState;
       if (++s.answers === FORGIVEN_AFTER) restarts = 0;
       s.waiting.get(message.id)?.(message);
@@ -235,18 +247,19 @@ export function createOutlineDetector({
     return s.leave;
   };
 
-  /** How long the worker has been loading the model; Infinity while it isn't. */
-  const loadingFor = (s: Session) =>
-    s.loadingSince === null ? Infinity : Date.now() - s.loadingSince;
-
   const ask = (s: Session, request: Omit<OutlineRequest, "id">, timeoutMs: number) =>
     new Promise<OutlineReply | null>((resolve) => {
       const id = nextId++;
       const timedOut = () => {
         if (!s.waiting.has(id)) return;
-        // Busy starting the model, not stuck: this check is missed and the worker stays.
-        if (loadingFor(s) < LOAD_TIMEOUT_MS) finish(null);
-        else drop(s);
+        s.silentMs += timeoutMs;
+        if (s.loadingSince !== null) {
+          // Busy starting the model, not stuck: this check is missed and the worker stays.
+          if (s.silentMs < LOAD_TIMEOUT_MS) return finish(null);
+          modelHung = true;
+          off ??= "failed";
+        }
+        drop(s);
       };
       // One turn later, so an answer that arrived while the page itself was frozen still counts.
       const timer = setTimeout(() => setTimeout(timedOut, 0), timeoutMs);
@@ -334,8 +347,8 @@ export function createOutlineDetector({
         ]);
       }
       // A load that already outlasted one photo's wait: don't make the next ones wait as well.
-      const age = loadingFor(s);
-      const stillLoading = age >= STILL_TIMEOUT_MS && age < LOAD_TIMEOUT_MS;
+      const stillLoading =
+        s.loadingSince !== null && Date.now() - s.loadingSince >= STILL_TIMEOUT_MS;
       if (session !== s || !s.mayLoad || stillLoading) {
         small.close();
         return gated(classical, null);
