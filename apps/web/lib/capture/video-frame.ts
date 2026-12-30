@@ -1,5 +1,6 @@
 /** A video that has not given a frame after this long has none to give right now. */
 export const FRAME_TIMEOUT_MS = 2000;
+const NEXT_FRAME_TIMEOUT_MS = 1000;
 const HAVE_CURRENT_DATA = 2;
 
 /** False while the camera is interrupted or starting: a frame read then is black, or an error. */
@@ -37,4 +38,15 @@ export async function frameBitmap(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Resolves with the video's next frame, or after a second when it gives none. */
+export function nextFrame(video: HTMLVideoElement): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, NEXT_FRAME_TIMEOUT_MS);
+    video.requestVideoFrameCallback?.(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }

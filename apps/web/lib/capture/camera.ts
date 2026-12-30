@@ -2,7 +2,7 @@
  * Camera access for the in-app capture sheet. Frames stay in memory on the device until the
  * user uploads them.
  */
-import { hasFrame } from "./video-frame";
+import { hasFrame, nextFrame } from "./video-frame";
 
 export type CameraSupport = "ok" | "insecure" | "unsupported";
 
@@ -86,17 +86,40 @@ export function cameraProblemMessage(problem: CameraProblem, standalone: boolean
   }
 }
 
-/** The back camera at the highest resolution it offers; ideal values never fail. */
-const CAMERA_CONSTRAINTS: MediaTrackConstraints = {
-  facingMode: { ideal: "environment" },
-  width: { ideal: 4096 },
-  height: { ideal: 4096 },
-};
+/**
+ * The back camera at about 5 MP, 4:3: a receipt that fills the frame then fills an upload
+ * (`MODEL_LONG_EDGE`), and the phone doesn't hold the page for a second to read a 12 MP frame.
+ * Landscape numbers in either orientation: browsers match them to the sensor and turn the frame.
+ */
+const CAMERA_SIZE = { width: { ideal: 2560 }, height: { ideal: 1920 } };
+
+type Supported = MediaTrackSupportedConstraints & { resizeMode?: boolean };
+
+/**
+ * Ideal values never fail. Chrome counts a wide 16:9 mode cropped to 4:3 as a match, though, which
+ * loses part of the view, so browsers with `resizeMode` are first asked for an uncropped 4:3 mode
+ * at least as large. A camera without one ignores the `advanced` set.
+ */
+export function cameraConstraints(
+  supported: Supported = navigator.mediaDevices.getSupportedConstraints?.() ?? {},
+): MediaTrackConstraints {
+  const uncropped = {
+    facingMode: "environment",
+    resizeMode: "none",
+    aspectRatio: { min: 1.32, max: 1.35 },
+    width: { min: CAMERA_SIZE.width.ideal },
+  };
+  return {
+    facingMode: { ideal: "environment" },
+    ...CAMERA_SIZE,
+    ...(supported.resizeMode && { advanced: [uncropped] }),
+  };
+}
 
 /** Opens the camera; retries with any camera when the constraints can't be met. */
 export async function openCamera(): Promise<MediaStream> {
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: false, video: CAMERA_CONSTRAINTS });
+    return await navigator.mediaDevices.getUserMedia({ audio: false, video: cameraConstraints() });
   } catch (error) {
     if (error instanceof Error && error.name === "OverconstrainedError") {
       return navigator.mediaDevices.getUserMedia({ audio: false, video: true });
@@ -197,31 +220,54 @@ function jpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
 }
 
 /**
+ * No channel of any pixel above this (of 255) means there is no picture. A phone's empty frame is
+ * exactly black, while even a very dark photo has sensor noise and a brightest spot.
+ */
+export const BLANK_LEVEL = 8;
+/** A blank frame is read again this many times, after a wait: the camera may still be starting. */
+export const BLANK_RETRIES = 2;
+export const BLANK_WAIT_MS = 300;
+
+function isBlank({ data }: ImageData): boolean {
+  for (let i = 0; i < data.length; i += 4) {
+    if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) > BLANK_LEVEL) return false;
+  }
+  return true;
+}
+
+/**
  * Takes the photo: the current video frame at full resolution as a JPEG with no metadata, and a
  * small copy for the tray, so showing it doesn't decode the full photo. Reading the frame can hold
- * the page for a second on a phone, so anything to show first must already be `painted`.
+ * the page on a phone, so anything to show first must already be `painted`. Just after opening, an
+ * iPhone can give a black frame with nothing else to show for it, so a blank one is never saved.
  */
 export async function takePhoto(video: HTMLVideoElement): Promise<Photo> {
   const canvas = document.createElement("canvas");
   const small = document.createElement("canvas");
   try {
-    if (!hasFrame(video)) throw new Error("camera not ready");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    small.width = THUMB.width;
-    small.height = THUMB.height;
     const ctx = canvas.getContext("2d");
-    const smallCtx = small.getContext("2d");
+    const smallCtx = small.getContext("2d", { willReadFrequently: true });
     if (!ctx || !smallCtx) throw new Error("camera not ready");
-    ctx.drawImage(video, 0, 0);
-    // Fills the thumbnail and crops the overflow evenly, like `object-cover`.
-    const scale = Math.max(small.width / canvas.width, small.height / canvas.height);
-    const [w, h] = [canvas.width * scale, canvas.height * scale];
-    smallCtx.drawImage(canvas, (small.width - w) / 2, (small.height - h) / 2, w, h);
+    for (let retries = BLANK_RETRIES; ; retries--) {
+      if (!hasFrame(video)) throw new Error("camera not ready");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      small.width = THUMB.width;
+      small.height = THUMB.height;
+      ctx.drawImage(video, 0, 0);
+      // Fills the thumbnail and crops the overflow evenly, like `object-cover`.
+      const scale = Math.max(small.width / canvas.width, small.height / canvas.height);
+      const [w, h] = [canvas.width * scale, canvas.height * scale];
+      smallCtx.drawImage(canvas, (small.width - w) / 2, (small.height - h) / 2, w, h);
+      if (!isBlank(smallCtx.getImageData(0, 0, small.width, small.height))) break;
+      if (retries === 0) throw new Error("camera not ready");
+      await new Promise((resolve) => setTimeout(resolve, BLANK_WAIT_MS));
+      await nextFrame(video);
+    }
     const [blob, thumb] = await Promise.all([jpeg(canvas, CAPTURE_JPEG_QUALITY), jpeg(small, 0.8)]);
     return { blob, thumb };
   } finally {
-    // A 12 MP frame holds ~48 MB until garbage collection otherwise.
+    // The frame holds four bytes a pixel until garbage collection otherwise.
     canvas.width = canvas.height = 0;
     small.width = small.height = 0;
   }
