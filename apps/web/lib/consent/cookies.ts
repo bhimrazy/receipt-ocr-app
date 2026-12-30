@@ -84,6 +84,15 @@ export const storageEntries: StorageEntry[] = [
     note: secureNote,
   },
   {
+    name: "__Host-signup-proof",
+    kind: "cookie",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Set when you sign up with an email: lets the confirmation link sign you in on the browser you signed up with. Not readable by page scripts.",
+    duration: "24 hours, or until you confirm",
+  },
+  {
     name: "signed_in_hint",
     kind: "cookie",
     setBy: "ReceiptOCR",
