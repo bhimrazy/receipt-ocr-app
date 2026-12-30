@@ -141,6 +141,7 @@ describe("crop telemetry", () => {
       "off",
       "not_loaded",
       "failed",
+      "worker_lost",
       "crashed",
       "unsupported",
       "save_data",

@@ -176,7 +176,7 @@ outline worker, not in the OCR worker. How its answer is combined with the class
 flowchart TD
   upload[/app/upload on a touch device/] -->|idle, 4g, not cellular, no Save-Data| pre[low-priority prefetch of model.onnx and the WASM]
   cam[camera opens] --> v2[classical outline from the first frame]
-  cam --> w[outline worker] -->|first frame with a 224 px square| load[import the runtime chunk, fetch model at low priority, ORT fetches the WASM]
+  cam --> w[outline worker] -->|second check, once it may load| load[import the runtime chunk, fetch model at low priority, ORT fetches the WASM]
   load --> ready[model ready: gated outline]
   load -. fails or Save-Data or unsupported .-> v2only[classical outline only, as before]
   pre --> sw[(service worker cache receiptocr-models-v1)]
@@ -185,7 +185,7 @@ flowchart TD
 ```
 
 - Nothing loads until it is needed or cheap. The camera shows the classical outline from the first frame; the worker
-  imports the ONNX Runtime chunk (74 KB, 21 KB with brotli) only when the first frame asks for the model, and the
+  imports the ONNX Runtime chunk (74 KB, 21 KB with brotli) only when a check asks for the model, and the
   model takes over from the check after it is ready. On a fast desktop, from the video playing: classical outline
   after about 190 ms, model outline after about 570 ms on a first visit and 350 to 380 ms from cache.
 - One runtime binary. The corner runtime sets `wasmPaths` to `ortWasmUrl()`, the URL the OCR runtime fetches, so a
@@ -210,18 +210,22 @@ flowchart TD
   model's first run, can end the whole page, and nothing on the page survives to report it. So a localStorage marker (`receiptocr.corner-model`) is
   written before the model loads and removed when the worker says it is ready or failed, or when the worker is
   dropped. The load includes one run on a blank frame, so "ready" means the model has run. A later page that finds the marker uses the classical detector and neither loads nor prefetches the model
-  (`crop.fallback: crashed`). It tries again when the model or runtime file changes, or after 30 days: a device that
-  always crashes then does so at most monthly, and new browser versions get a chance. The marker is lifted while the
+  (`crop.fallback: crashed`). It tries again when the model or runtime file changes, or after a
+  day; after a second crash in a row, after 30 days. The first may be the phone ending a page that was only short of
+  memory; a device that always crashes then does so at most monthly, and new browser versions get a chance. The marker is lifted while the
   page is hidden or being left, since phones end background pages. A Web Lock is held for the whole load, so a second
   tab waits, with the classical outline, instead of taking a running load for a crash. Where storage or Web Locks are
   unavailable a crash could not be remembered, so the model stays off (`unsupported`). It covers the camera and still
   photos, which share the detector; the upright check and `/receipt-to-csv` start the same runtime without it.
 - A stall does not end the model for the session. A camera check that gets no answer in 2 s, or a still photo that gets
   none in 4 s (2 s for a loading model plus 2 s), drops the worker, and the next one starts a new worker, once; after
-  that the classical detector runs on the page. A photo whose worker never answered uses the classical detection.
+  that the classical detector runs on the page. After 20 answers the one restart is available again, and a shared
+  detector that lost its worker is replaced after 30 s, once nobody holds it. A worker is not dropped while it loads
+  the model (up to 15 s), for an answer that arrived while the page was frozen, or because the video had no frame:
+  those only miss a check. A photo whose worker never answered uses the classical detection.
   When the loaded model does answer but finds nothing it trusts, there is no outline: the classical detector's outline
   is not shown or applied then. The crop telemetry says why the model had no part
-  (`crop.fallback`: `off`, `not_loaded`, `failed`, `crashed`, `unsupported`, `save_data` or `desktop`).
+  (`crop.fallback`: `off`, `not_loaded`, `failed`, `worker_lost`, `crashed`, `unsupported`, `save_data` or `desktop`).
 - Bytes, first visit with nothing cached: the WASM (3.45 MB with brotli on Vercel, measured on 2026-12-04) and the
   model (1.82 MB raw; Vercel compresses octet-stream, about 1.6 MB with brotli), plus the 21 KB runtime chunk: about
   5.1 MB once. A device that used the receipt-to-CSV page already has the WASM. Locally, `next start` sent the WASM

@@ -81,7 +81,7 @@ describe("prefetchCornerModel", () => {
   it("fetches nothing on a device where loading the model ended the page", async () => {
     const { modelVersion } = await import("@/lib/capture/model-load-guard");
     const { prefetchCornerModel, idle } = await setup(
-      JSON.stringify({ version: modelVersion(), at: Date.now() }),
+      JSON.stringify({ version: modelVersion(), at: Date.now(), deaths: 1 }),
     );
     prefetchCornerModel();
     expect(idle).toHaveLength(0);

@@ -61,8 +61,8 @@ flowchart LR
   supports one. A small copy of the frame is checked for the receipt outline six times a second in a module worker
   (`createImageBitmap` shrinks it, `detectQuad` runs on an `OffscreenCanvas`; one frame at a time, and the page itself
   runs the check where the browser has no worker or `OffscreenCanvas`). Once the worker has loaded the DocCornerNet
-  corner model ([ocr-local](../ocr-local.md#corner-model), in the background after the first frame), each check also
-  sends a 224 px copy to it, and `gateDetections` makes the model's quad the outline, solid only where `detectQuad`
+  corner model ([ocr-local](../ocr-local.md#corner-model), in the background after the first frame), it also
+  looks at the same small frame, and `gateDetections` makes the model's quad the outline, solid only where `detectQuad`
   agrees ([gate](../vision.md#the-corner-model-gate)). `createStabiliser` smooths those checks into one
   steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
   it every animation frame, with a one-line hint. The shutter hands the review sheet that outline, which the photo starts
@@ -147,7 +147,7 @@ flowchart LR
   found nothing, or `none`), `crop_level` (the detector's `apply`, `suggest` or `none`), `crop_seen` (the photo was open
   in the review sheet, so the outcome is a choice and not a default), `crop_source` (`camera`, `camera_app` for the
   phone's camera app, or `library`), `crop_detector` (`model` when the corner model's gate set the level,
-  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `off`, `not_loaded`, `failed`, `crashed`,
+  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `off`, `not_loaded`, `failed`, `worker_lost`, `crashed`,
   `unsupported`, `save_data` or `desktop`). The server keeps the crop only if outcome, level and seen are all valid, and writes
   them as `crop.outcome`, `crop.level`, `crop.seen`, `crop.source`, `crop.detector` and `crop.fallback`; a source, detector or fallback outside its list is dropped alone.
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,

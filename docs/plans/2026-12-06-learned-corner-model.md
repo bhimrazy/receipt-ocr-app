@@ -136,6 +136,10 @@ its architecture page says it holds the on-device models, OCR and corners.
 - Each check: the page makes two small bitmaps from the video, `createImageBitmap` at v2's size (256 px long side)
   and at 224 x 224 for the model (stretched, no letterbox, as the model was trained), and transfers both.
   The worker runs v2, then the model when it is ready, and replies with both results. The page applies the gate.
+- Changed on 2026-12-30: each check reads the video once, at v2's size, and the worker stretches that frame to 224 x 224.
+  Reading a full-sensor stream twice, six times a second, was the likeliest load behind a phone losing its picture. On
+  the four corner sets (440 photos, `bun run bench:corners --live`) the model's clearly wrong outlines (IoU under 0.7)
+  went from 30 to 19 and no harmful crop was applied, before or after.
 - Cost on the Mac: v2 about 4 ms, model 6.8 ms plus under 2 ms to draw and normalise. A phone is likely 3 to 5 times
   slower: about 35 to 60 ms of a 167 ms tick, off the main thread. The PR reports measured worker timings from a
   desktop browser; phone timings come from the owner's test.
@@ -170,7 +174,8 @@ auto-capture (D5 of the steady-outline spec). No per-frame or load-time events.
 
 Added after review: `crop.fallback`, present when v2 alone decided, says why: `not_loaded` (loading or timed out),
 `failed`, `unsupported`, `save_data` or `desktop`. A fixed list, checked on the server like the other crop fields; no
-PII. Later also `off` (the build-time switch) and `crashed` (loading it ended the page on an earlier visit).
+PII. Later also `off` (the build-time switch), `crashed` (loading it ended the page on an earlier visit) and
+`worker_lost` (the worker stopped answering, so the model is out though it never failed itself).
 
 ## Tests
 

@@ -13,16 +13,22 @@ import {
   type WorkerModelState,
 } from "./outline-protocol";
 import { detectOnBitmap } from "./render";
+import { frameBitmap, hasFrame } from "./video-frame";
 
 /** Viewfinder outline checks a second; each runs off the main thread where the browser allows. */
 export const OUTLINE_CHECKS_PER_SECOND = 6;
 export const OUTLINE_INTERVAL_MS = 1000 / OUTLINE_CHECKS_PER_SECOND;
-/** A worker that has not answered a camera check after this long is dropped; a still also gets MODEL_WAIT_MS. */
+/** A worker that has not answered a camera check after this long is dropped. */
 const WORKER_TIMEOUT_MS = 2000;
-/** A dropped worker is started again this many times, so one stall does not end the model for the session. */
+/** A still also waits for a model that is still loading. */
+const STILL_TIMEOUT_MS = WORKER_TIMEOUT_MS + MODEL_WAIT_MS;
+/** Starting the model can keep the worker from answering for seconds on a slow phone; it gets this long. */
+const LOAD_TIMEOUT_MS = 15_000;
+/** A dropped worker is started again this many times, so one stall does not end the model. */
 const WORKER_RESTARTS = 1;
-/** How long a camera check, and a still photo, wait for leave to load the model (another tab may be loading it). */
-const LIVE_LEAVE_MS = 50;
+/** Answers in a row after which an earlier stall is forgiven, and WORKER_RESTARTS counts from zero. */
+const FORGIVEN_AFTER = 20;
+/** How long a still photo waits for leave to load the model (another tab may be loading it). */
 const STILL_LEAVE_MS = 500;
 /** How long the shared detector outlives its last user, so the review sheet finds the model warm. */
 export const SHARED_IDLE_MS = 30_000;
@@ -34,11 +40,14 @@ export type WorkerLike = Pick<Worker, "postMessage" | "terminate" | "addEventLis
 export type OutlineDetector = {
   /**
    * Looks for the receipt in the current video frame. `undefined` means the check was skipped
-   * because the previous one is still running; `null` means the check itself failed.
+   * because the previous one is still running; `null` means the check itself failed, or the video
+   * had no frame.
    */
   detect(video: HTMLVideoElement): Promise<OutlineDetection | null | undefined>;
   /** The gated detection of a still photo; the classical one alone when the model can't answer. */
   detectStill(bitmap: ImageBitmap): Promise<OutlineDetection>;
+  /** When the last worker was lost (Date.now()), with no restart left; null while one can be had. */
+  lostAt(): number | null;
   close(): void;
 };
 
@@ -112,15 +121,31 @@ async function square(source: ImageBitmapSource): Promise<ImageBitmap | null> {
   return null;
 }
 
+/** One worker and everything known about it, so nothing carries over to the next one. */
+type Session = {
+  worker: WorkerLike;
+  waiting: Map<number, (reply: OutlineReply | null) => void>;
+  /** Leave to load the model: asked for once, and whether it was given. */
+  load: ModelLoad | null;
+  leave: Promise<void>;
+  mayLoad: boolean;
+  /** Since when the worker has been loading the model; null before the load and once it settled. */
+  loadingSince: number | null;
+  modelAsked: boolean;
+  answers: number;
+};
+
 /**
  * Live checks run one at a time, never queued: while one runs, `detect` answers `undefined`.
- * Each check sends the worker a frame shrunk for the classical detector and, with the model on,
- * a 224 px square for it; the page then gates the two (`gateDetections`). The model loads in the
- * worker on first use, in the background. A camera check or still photo that stalls, or a worker
- * that errors, drops the worker; the next one starts a new worker, up to WORKER_RESTARTS times,
- * and after that the classical detector runs alone on the page, as before the model. A still
- * photo the worker never answered uses the classical detection. No square is sent, and so no model
- * loads, before `beginLoad` gives leave; a refusal keeps the model off for this detector.
+ * Each check reads the video once, shrunk for the classical detector; the worker draws the corner
+ * model's square from the same frame, and the page then gates the two (`gateDetections`). The
+ * model loads in the worker on first use, in the background, and not before `beginLoad` gives
+ * leave; a refusal keeps it off for this detector.
+ *
+ * Only a worker that is at fault is dropped: it errored, or it answered nothing in time while not
+ * loading the model. The next check starts another, up to WORKER_RESTARTS times in a row, and
+ * after that the classical detector runs alone on the page. A still photo the worker never
+ * answered uses the classical detection.
  */
 export function createOutlineDetector({
   createWorker = defaultWorker,
@@ -128,95 +153,117 @@ export function createOutlineDetector({
   beginLoad = beginModelLoad,
   classicalStill = detectOnBitmap,
 }: Options = {}): OutlineDetector {
-  let worker: WorkerLike | null = null;
+  let session: Session | null = null;
   let started = false;
   let restarts = 0;
+  let lostAt: number | null = null;
   let liveBusy = false;
   let closed = false;
   let canvas: HTMLCanvasElement | null = null;
   let nextId = 1;
-  /** The model as the worker last reported it; "failed" too once no worker is left. */
+  /** The model as a worker last reported it; "failed" outlives that worker. */
   let modelState: WorkerModelState = "off";
   /** Why the model is off here: set from the start, or once `beginLoad` refuses. */
   let off = modelOff;
-  /** The current worker's leave to load the model, and whether it was given. */
-  let load: ModelLoad | null = null;
-  let mayLoad = false;
-  const waiting = new Map<number, (reply: OutlineReply | null) => void>();
 
-  const dropWorker = () => {
-    worker?.terminate();
-    worker = null;
-    modelState = "off";
-    load?.end();
-    load = null;
-    mayLoad = false;
-    for (const answer of [...waiting.values()]) answer(null);
+  const drop = (s: Session) => {
+    if (session !== s) return;
+    session = null;
+    s.worker.terminate();
+    s.load?.end();
+    if (modelState !== "failed") modelState = "off";
+    if (restarts >= WORKER_RESTARTS) lostAt = Date.now();
+    for (const answer of [...s.waiting.values()]) answer(null);
   };
 
-  const attach = (w: WorkerLike) => {
-    w.addEventListener("message", (event) => {
+  const attach = (worker: WorkerLike): Session => {
+    const s: Session = {
+      worker,
+      waiting: new Map(),
+      load: null,
+      leave: Promise.resolve(),
+      mayLoad: false,
+      loadingSince: null,
+      modelAsked: false,
+      answers: 0,
+    };
+    worker.addEventListener("message", (event) => {
+      if (session !== s) return;
       const message = (event as MessageEvent<WorkerMessage>).data;
       if ("settled" in message) {
-        if (worker === w) load?.end();
+        s.loadingSince = null;
+        s.load?.end();
         return;
       }
-      waiting.get(message.id)?.(message);
+      modelState = message.modelState;
+      if (++s.answers === FORGIVEN_AFTER) restarts = 0;
+      s.waiting.get(message.id)?.(message);
     });
-    w.addEventListener("error", () => {
-      if (worker === w) dropWorker();
-    });
+    worker.addEventListener("error", () => drop(s));
+    return s;
+  };
+
+  /** This browser can't run the checks in a worker, so not the model either. */
+  const unsupported = () => {
+    off ??= "unsupported";
+    lostAt = Date.now();
+    if (session) drop(session);
   };
 
   /** The worker, started on first use and again after a drop while restarts are left. */
-  const ensureWorker = () => {
-    if (worker || closed) return worker;
-    if (started && restarts >= WORKER_RESTARTS) return null;
+  const ensureSession = () => {
+    if (session || closed || lostAt !== null) return session;
     if (started) restarts++;
     started = true;
-    worker = createWorker();
-    if (worker) attach(worker);
-    return worker;
+    const worker = createWorker();
+    if (worker) session = attach(worker);
+    else unsupported();
+    return session;
   };
-  ensureWorker();
+  ensureSession();
 
-  /** No worker can be had any more: its model is as good as failed. */
-  const workerGone = () => started && !worker && restarts >= WORKER_RESTARTS;
+  /** Asks for leave to load the model, once per worker; `mayLoad` or `off` is set when it comes. */
+  const askLeave = (s: Session) => {
+    if (s.load || off) return s.leave;
+    const load = (s.load = beginLoad());
+    s.leave = load.granted.then((refusal) => {
+      // Dropped or closed meanwhile: the leave was that worker's.
+      if (session !== s) return;
+      if (refusal === null) s.mayLoad = true;
+      else off = refusal;
+    });
+    return s.leave;
+  };
 
-  async function leaveToLoad(w: WorkerLike, waitMs: number): Promise<boolean> {
-    // Asked for a worker that is gone, nothing would ever end the load, and its marker would stay.
-    if (worker !== w) return false;
-    if (mayLoad || off) return mayLoad;
-    const asked = (load ??= beginLoad());
-    const answer = await Promise.race([
-      asked.granted,
-      new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), waitMs)),
-    ]);
-    // Dropped or closed meanwhile: this leave was the old worker's.
-    if (load !== asked || answer === "waiting") return false;
-    if (answer === null) mayLoad = true;
-    else off = answer;
-    return mayLoad;
-  }
+  /** How long the worker has been loading the model; Infinity while it isn't. */
+  const loadingFor = (s: Session) =>
+    s.loadingSince === null ? Infinity : Date.now() - s.loadingSince;
 
-  const ask = (request: Omit<OutlineRequest, "id">, timeoutMs: number) =>
+  const ask = (s: Session, request: Omit<OutlineRequest, "id">, timeoutMs: number) =>
     new Promise<OutlineReply | null>((resolve) => {
       const id = nextId++;
+      const timedOut = () => {
+        if (!s.waiting.has(id)) return;
+        // Busy starting the model, not stuck: this check is missed and the worker stays.
+        if (loadingFor(s) < LOAD_TIMEOUT_MS) finish(null);
+        else drop(s);
+      };
+      // One turn later, so an answer that arrived while the page itself was frozen still counts.
+      const timer = setTimeout(() => setTimeout(timedOut, 0), timeoutMs);
       const finish = (reply: OutlineReply | null) => {
         clearTimeout(timer);
-        waiting.delete(id);
+        s.waiting.delete(id);
         resolve(reply);
       };
-      const timer = setTimeout(dropWorker, timeoutMs);
-      waiting.set(id, (reply) => {
-        if (reply) modelState = reply.modelState;
-        finish(reply);
-      });
-      const transfer = [request.frame, request.square].filter((b): b is ImageBitmap => !!b);
+      s.waiting.set(id, finish);
       try {
-        worker!.postMessage({ ...request, id } satisfies OutlineRequest, transfer);
+        s.worker.postMessage({ ...request, id } satisfies OutlineRequest, [request.image]);
+        if (request.model && !s.modelAsked) {
+          s.modelAsked = true;
+          s.loadingSince = Date.now();
+        }
       } catch {
-        for (const b of transfer) b.close();
+        request.image.close();
         finish(null);
       }
     });
@@ -229,48 +276,46 @@ export function createOutlineDetector({
     if (reply?.model) return gateDetections(classical, reply.model);
     if (off) return { ...gateDetections(classical, null), fallback: off };
     if (reply?.modelState === "ready") return gateDetections(classical, null, { loaded: true });
-    const fallback = modelState === "failed" || workerGone() ? "failed" : "not_loaded";
+    const fallback =
+      modelState === "failed" ? "failed" : lostAt !== null ? "worker_lost" : "not_loaded";
     return { ...gateDetections(classical, null), fallback };
   };
 
-  async function viaWorker(video: HTMLVideoElement, w: WorkerLike) {
+  async function viaWorker(video: HTMLVideoElement, s: Session) {
     const size = detectSize(video);
-    const [frame, square224] = await Promise.all([
-      createImageBitmap(video, {
-        resizeWidth: size.width,
-        resizeHeight: size.height,
-        resizeQuality: "low",
-      }),
-      off ? null : square(video).catch(() => null),
-    ]);
-    const small = square224 && (await leaveToLoad(w, LIVE_LEAVE_MS)) ? square224 : null;
-    if (!small) square224?.close();
-    // Closed while the frame was being made, or an engine that ignores the resize options.
-    if (closed || worker !== w || Math.max(frame.width, frame.height) > DETECT_EDGE * 1.5) {
+    const frame = await frameBitmap(video, {
+      resizeWidth: size.width,
+      resizeHeight: size.height,
+      resizeQuality: "low",
+    });
+    if (!frame) return null;
+    if (session !== s) {
       frame.close();
-      small?.close();
-      throw new Error("frame not usable");
+      return null;
     }
-    return ask({ frame, square: small, wait: false }, WORKER_TIMEOUT_MS);
+    // An engine that ignores the resize options: the page draws the frame itself from now on.
+    if (Math.max(frame.width, frame.height) > DETECT_EDGE * 1.5) {
+      frame.close();
+      unsupported();
+      return null;
+    }
+    void askLeave(s);
+    const reply = await ask(
+      s,
+      { image: frame, classical: true, model: s.mayLoad, wait: false },
+      WORKER_TIMEOUT_MS,
+    );
+    return reply && gated(reply.classical, reply);
   }
 
   return {
     async detect(video) {
       if (liveBusy || closed || !video.videoWidth) return undefined;
+      if (!hasFrame(video)) return null;
       liveBusy = true;
       try {
-        const w = ensureWorker();
-        if (w) {
-          try {
-            const reply = await viaWorker(video, w);
-            // Null: the worker was dropped during this check; the next one starts another.
-            return reply ? gated(reply.classical, reply) : null;
-          } catch {
-            if (worker === w) dropWorker();
-            return null;
-          }
-        }
-        if (closed) return undefined;
+        const s = ensureSession();
+        if (s) return await viaWorker(video, s);
         canvas ??= document.createElement("canvas");
         return gated(mainThreadDetect(video, canvas), null);
       } finally {
@@ -279,23 +324,33 @@ export function createOutlineDetector({
     },
     async detectStill(bitmap) {
       const classical = classicalStill(bitmap);
-      const w = off || closed ? null : ensureWorker();
-      if (!w) return gated(classical, null);
-      const small = await square(bitmap).catch(() => null);
-      if (!small) return gated(classical, null);
-      if (!(await leaveToLoad(w, STILL_LEAVE_MS)) || worker !== w) {
+      const s = off ? null : ensureSession();
+      const small = s && (await square(bitmap).catch(() => null));
+      if (!s || !small) return gated(classical, null);
+      if (session === s) {
+        await Promise.race([
+          askLeave(s),
+          new Promise((resolve) => setTimeout(resolve, STILL_LEAVE_MS)),
+        ]);
+      }
+      // A load that already outlasted one photo's wait: don't make the next ones wait as well.
+      const age = loadingFor(s);
+      const stillLoading = age >= STILL_TIMEOUT_MS && age < LOAD_TIMEOUT_MS;
+      if (session !== s || !s.mayLoad || stillLoading) {
         small.close();
         return gated(classical, null);
       }
       const reply = await ask(
-        { frame: null, square: small, wait: true },
-        WORKER_TIMEOUT_MS + MODEL_WAIT_MS,
+        s,
+        { image: small, classical: false, model: true, wait: true },
+        STILL_TIMEOUT_MS,
       );
       return gated(classical, reply);
     },
+    lostAt: () => lostAt,
     close() {
       closed = true;
-      dropWorker();
+      if (session) drop(session);
       if (canvas) canvas.width = canvas.height = 0;
     },
   };
@@ -307,11 +362,19 @@ let shared: Shared | null = null;
 /**
  * One detector, and so one worker and one loaded model, for the camera and the review sheet.
  * It is closed (the worker ends and the model's memory is freed) once nobody has held it for
- * SHARED_IDLE_MS, which covers the step from the camera to the review sheet.
+ * SHARED_IDLE_MS, which covers the step from the camera to the review sheet. One that lost its
+ * worker is replaced after as long, so a long review gets the model back, and a phone where every
+ * worker stalls waits for a new one at most that often.
  */
 export function acquireOutlineDetector(
   create: () => OutlineDetector = () => createOutlineDetector({ modelOff: modelOffReason() }),
 ): { detector: OutlineDetector; release: () => void } {
+  const lostAt = shared?.detector.lostAt() ?? null;
+  if (shared?.users === 0 && lostAt !== null && Date.now() - lostAt >= SHARED_IDLE_MS) {
+    clearTimeout(shared.idle);
+    shared.detector.close();
+    shared = null;
+  }
   if (!shared) {
     cornerModelRequested();
     shared = { detector: create(), users: 0 };

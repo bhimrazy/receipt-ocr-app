@@ -389,7 +389,7 @@ To turn the worker back on, restore `public/sw.js` from git, bump `VERSION` in i
 
 Use this when the on-device model that finds the receipt in the camera misbehaves: outlines in the wrong place, or
 phones that heat up, stall or crash with the camera open. Uploads are not affected. A device whose browser crashes while
-the model loads turns it off for itself for 30 days (`crop.fallback: crashed`); use the switch when that is not enough.
+the model loads turns it off for itself for a day, or for 30 days after a second crash (`crop.fallback: crashed`); use the switch when that is not enough.
 
 1. In Vercel, set `NEXT_PUBLIC_CORNER_MODEL=off` for Production.
 2. Redeploy. The value is baked in at build time, so it does nothing until then.

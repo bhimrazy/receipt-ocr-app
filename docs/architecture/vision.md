@@ -77,7 +77,7 @@ the gate. The crop is then warped with `warpQuad` before the filters run.
 ```mermaid
 flowchart LR
   frame[frame or photo] --> v2[detectQuad at 256 px]
-  frame --> sq[224 x 224 stretched copy] --> m[DocCornerNet LEAN, worker]
+  frame --> sq["224 x 224 stretched copy (in the camera, of the same 256 px frame)"] --> m[DocCornerNet LEAN, worker]
   m --> ok{model loaded, score 0.5 or more, convex, 5% of frame or more?}
   ok -- no model --> c[detectQuad's outline and level, as before]
   ok -- "unusable, or no answer once loaded" --> none[no outline: the steady outline holds for its miss grace, then fades]

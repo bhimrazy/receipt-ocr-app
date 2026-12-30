@@ -1,14 +1,16 @@
 import type { Detection, GatedDetection, ModelCorners } from "@receipt-ocr/vision";
 
 /**
- * One check: `frame` (already shrunk to `detectQuad`'s size) for the classical detector, and
- * `square` (the whole frame stretched to the corner model's 224 x 224) for the model. Either may
- * be null. `wait` lets a still photo wait for a model that is still loading.
+ * One check of one image: a camera frame shrunk to `detectQuad`'s size, or a still photo squashed
+ * to the corner model's square. `classical` and `model` say which detectors look at it; the worker
+ * stretches it to MODEL_SIZE for the model. `wait` lets a still photo wait for a model that is
+ * still loading.
  */
 export type OutlineRequest = {
   id: number;
-  frame: ImageBitmap | null;
-  square: ImageBitmap | null;
+  image: ImageBitmap;
+  classical: boolean;
+  model: boolean;
   wait: boolean;
 };
 
@@ -17,9 +19,9 @@ export type WorkerModelState = "off" | "loading" | "ready" | "failed";
 
 export type OutlineReply = {
   id: number;
-  /** Null when no frame was sent or the classical check failed. */
+  /** Null when it was not asked for or failed. */
   classical: Detection | null;
-  /** Null when no square was sent, or the model is loading, failed or could not read the square. */
+  /** Null when it was not asked for, is loading, failed or could not read the image. */
   model: ModelCorners | null;
   modelState: WorkerModelState;
 };
@@ -30,7 +32,8 @@ export type WorkerMessage = OutlineReply | ModelSettled;
 
 /**
  * Why the classical detector decided alone: the model was switched off for everyone (`off`),
- * was still loading or timed out (`not_loaded`), failed in this session (`failed`), ended the
+ * was still loading or timed out (`not_loaded`), failed in this session (`failed`), was lost with
+ * a worker that stopped answering (`worker_lost`), ended the
  * page on an earlier visit (`crashed`), cannot run in this browser (`unsupported`), was skipped
  * for Save-Data (`save_data`), or for a library photo on a device without touch where the model
  * was not already cached (`desktop`). Sent with the crop telemetry.
@@ -39,6 +42,7 @@ export const MODEL_FALLBACKS = [
   "off",
   "not_loaded",
   "failed",
+  "worker_lost",
   "crashed",
   "unsupported",
   "save_data",
