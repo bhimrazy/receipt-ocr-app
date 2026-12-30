@@ -70,6 +70,10 @@ Two edits come from the same detection (no second detection, no extra wait):
   glide say it, and a label on the photo covers print at 390 px.
 - **Unopened photos keep today's rule** (decision A1). The batch strip is unchanged.
 
+> **Changed after review (2026-12-30).** A camera photo no longer starts on the viewfinder's outline unless that outline
+> was sure and the saved photo confirms it. A dashed outline, or a sure one the photo disagrees with, gives way to the
+> photo's own detection, held to `suggest` (or nothing found). Upload is unavailable until the shown photo has its edit.
+
 ### A.3 Controls
 
 The row stays three tools: **Rotate, Auto crop, Full image** (`grid-cols-3`, one column at `md`). "Reset" goes

@@ -72,48 +72,42 @@ export function initialEdit(
 export type StartingDetection = Pick<Detection, "quad" | "level"> & DetectedBy;
 
 /** The steady outline the viewfinder showed when the shutter was pressed. */
-export type LiveOutline = { quad: Quad; sure: boolean } & DetectedBy;
+export type LiveOutline = { quad: Quad; sure: boolean };
 
 /** What the shutter takes from the steady outline: sure only if it has also held still. */
-export function liveFromSteady(
-  steady: { quad: Quad | null; sure: boolean; steadyMs: number },
-  by: DetectedBy = {},
-): LiveOutline | null {
+export function liveFromSteady(steady: {
+  quad: Quad | null;
+  sure: boolean;
+  steadyMs: number;
+}): LiveOutline | null {
   if (!steady.quad) return null;
-  return {
-    quad: steady.quad,
-    sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS,
-    ...detectedBy(by),
-  };
+  return { quad: steady.quad, sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS };
 }
 
 /**
- * The detection a camera photo starts from. The photo is the same video frame the user saw, so
- * the steady outline maps onto it as it is. Dashed gives `suggest` (the photo starts whole, with
- * the outline offered). Sure gives `apply` only if one more detection on the photo itself finds
- * the same paper (IoU above MATCH_IOU) and, when the corner model took part, passes its gate
- * too (`apply`): a receipt moved or removed since the last check, or a tap that shook the phone,
- * leaves the photo whole. With no outline showing (null) the photo's own detection is used, held
- * to `suggest`. `live` is undefined for photos not from the camera, which keep the plain
- * detection. A level is never raised. The detector reported is the one that settled the level:
- * the photo's own detection when one ran, else the live outline's.
+ * The detection a photo starts from: always one made on the photo itself, because the viewfinder's
+ * outline can be up to half a second old. `live` is undefined for photos not from the camera,
+ * which keep the plain detection. A camera photo gets `apply` only when the viewfinder's outline
+ * was sure and the photo shows the same paper (IoU above MATCH_IOU) and, when the corner model
+ * took part, passes its gate too; it then starts on the outline the user saw. Otherwise (a dashed
+ * outline, none, or a receipt that moved before the shutter) the photo's own detection is held to
+ * `suggest`, and the viewfinder's outline is not used.
  */
 export async function startingDetection(
   live: LiveOutline | null | undefined,
   detect: () => Promise<StartingDetection>,
 ): Promise<StartingDetection> {
-  if (live === undefined) return detect();
-  if (live === null) {
-    const found = await detect();
-    return { ...found, level: found.level === "apply" ? "suggest" : found.level };
-  }
-  if (!live.sure) return { quad: live.quad, level: "suggest", ...detectedBy(live) };
   const found = await detect();
-  const agrees =
+  if (live === undefined) return found;
+  if (
+    live?.sure &&
     found.quad !== null &&
     quadIoU(found.quad, live.quad) > MATCH_IOU &&
-    (found.detector !== "model" || found.level === "apply");
-  return { quad: live.quad, level: agrees ? "apply" : "suggest", ...detectedBy(found) };
+    (found.detector !== "model" || found.level === "apply")
+  ) {
+    return { ...found, quad: live.quad, level: "apply" };
+  }
+  return { ...found, level: found.level === "apply" ? "suggest" : found.level };
 }
 
 /**

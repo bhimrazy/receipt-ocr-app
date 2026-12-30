@@ -29,7 +29,10 @@ describe("shouldPrefetch", () => {
 });
 
 describe("prefetchCornerModel", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 
   /** A fresh module (the once-a-page flag resets) on a fast touch device with idle callbacks. */
   async function setup() {
@@ -65,6 +68,13 @@ describe("prefetchCornerModel", () => {
     // A later mount of the upload panel fetches nothing more.
     prefetchCornerModel();
     expect(idle).toHaveLength(1);
+  });
+
+  it("fetches nothing when the model is switched off", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CORNER_MODEL", "off");
+    const { prefetchCornerModel, idle } = await setup();
+    prefetchCornerModel();
+    expect(idle).toHaveLength(0);
   });
 
   it("cancels a prefetch that has not started", async () => {

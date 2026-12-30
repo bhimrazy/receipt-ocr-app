@@ -343,6 +343,8 @@ export default function ReviewSheet({
   const edit = current ? edits[current.id] : undefined;
   const bitmap = loaded && current && loaded.id === current.id ? loaded.bitmap : null;
   const finding = !(bitmap && edit);
+  // Upload waits for the shown photo's edit, so that photo is sent as it was seen.
+  const awaitingEdit = current !== undefined && !edit && !failed[current.id];
   const findingId = finding ? current?.id : undefined;
   const [findingFor, setFindingFor] = useState<string | null>(null);
   // The "Finding the receipt…" pill waits 400 ms, so a quick detection never flashes it.
@@ -1237,8 +1239,10 @@ export default function ReviewSheet({
             ) : null}
 
             <Button
+              className="data-disabled:pointer-events-none data-disabled:opacity-50"
               data-testid="primary"
-              disabled={working !== null || (!adjusting && preparing)}
+              disabled={working !== null || (!adjusting && (preparing || awaitingEdit))}
+              focusableWhenDisabled
               onClick={primary}
               ref={primaryRef}
               size="lg"

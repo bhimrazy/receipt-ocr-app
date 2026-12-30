@@ -347,6 +347,18 @@ release only, then remove it.
 
 To turn the worker back on, restore `public/sw.js` from git, bump `VERSION` in it and deploy.
 
+### Turn off the camera outline model
+
+Use this when the on-device model that finds the receipt in the camera misbehaves: outlines in the wrong place, or
+phones that heat up, stall or crash with the camera open. Uploads are not affected.
+
+1. In Vercel, set `NEXT_PUBLIC_CORNER_MODEL=off` for Production.
+2. Redeploy. The value is baked in at build time, so it does nothing until then.
+
+The camera then uses the older edge finder alone and downloads nothing for the model. New uploads show it as
+`crop.fallback: off`. Tabs and installed apps that are already open keep the model until they reload. To turn it back on,
+remove the variable and redeploy.
+
 ## Backups
 
 A daily encrypted copy of the database goes to its own bucket and is restored into a scratch Postgres every time (the

@@ -55,6 +55,7 @@ export const PRODUCTION_DISALLOW = [
   "/admin/",
   "/admin$",
   "/reset-password",
+  "/confirm-email",
   "/accept-invitation",
   "/account-deleted",
   "/pay",

@@ -65,8 +65,9 @@ flowchart LR
   sends a 224 px copy to it, and `gateDetections` makes the model's quad the outline, solid only where `detectQuad`
   agrees ([gate](../vision.md#the-corner-model-gate)). `createStabiliser` smooths those checks into one
   steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
-  it every animation frame, with a one-line hint. The shutter hands the review sheet that outline, which the photo starts
-  from as it is (solid gives a crop if the saved photo passes the same gate; dashed counts as unsure, see Review); see the
+  it every animation frame, with a one-line hint. The shutter hands the review sheet that outline. The saved photo is
+  always detected again: a solid outline becomes its crop if the photo shows the same paper and passes the same gate;
+  otherwise the photo's own detection is used, as unsure (see Review), so an outline left behind by a moved phone is never applied; see the
   [design spec](../../archive/plans/2026-12-06-steady-camera-outline-spec.md) and the
   [corner model plan](../../plans/2026-12-06-learned-corner-model.md). The stream stops on close, when the page is hidden and when the panel unmounts. Without getUserMedia
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
@@ -96,7 +97,8 @@ flowchart LR
     sides so every angle is kept (`slideEdge` in `lib/capture/edges.ts`); a drag stops at the image border or where corners
     would get too close, rather than freezing. Rotate turns in quarter turns; Auto crop puts the crop back on
     the receipt we found and Full image on the whole photo; the frame glides there in 200 ms. While the outline is
-    being worked out the photo shows without a frame, with "Finding the receipt…" after 400 ms. "Next" opens step 2.
+    being worked out the photo shows without a frame, with "Finding the receipt…" after 400 ms. "Next" opens step 2, where Upload
+    waits for the photo's crop.
   - _Step 2, Preview_: the crop warped straight (`packages/vision` solves the homography and warps the pixels) at up to
     1.5 MP, with the four filters (Original, Enhance, Greyscale, B&W; Enhance is the default when a receipt was found,
     and the last choice is remembered for the session) applied after the warp. The filter thumbnails are of the same
@@ -145,7 +147,7 @@ flowchart LR
   found nothing, or `none`), `crop_level` (the detector's `apply`, `suggest` or `none`), `crop_seen` (the photo was open
   in the review sheet, so the outcome is a choice and not a default), `crop_source` (`camera`, `camera_app` for the
   phone's camera app, or `library`), `crop_start` (`outline` or `full`: the quad the photo started on), `crop_detector` (`model` when the corner model's gate set the level,
-  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `not_loaded`, `failed`,
+  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `off`, `not_loaded`, `failed`,
   `unsupported`, `save_data` or `desktop`). The server keeps the crop only if outcome, level and seen are all valid, and writes
   them as `crop.outcome`, `crop.level`, `crop.seen`, `crop.source`, `crop.start`, `crop.detector` and `crop.fallback`; a source, start, detector or fallback outside its list is dropped alone.
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,

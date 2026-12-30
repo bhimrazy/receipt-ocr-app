@@ -160,6 +160,10 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       timeout: 15_000,
     });
     await expect(camera).toHaveCount(0);
+    // The camera took focus away with it; it must land in the review, not on the page behind.
+    await expect
+      .poll(() => review.evaluate((dialog) => dialog.contains(document.activeElement)))
+      .toBe(true);
     const seen = await page.evaluate(() => {
       const w = window as unknown as { uncovered: number; frames: number; stop: boolean };
       w.stop = true;
@@ -169,6 +173,13 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     expect(seen.uncovered).toBe(0);
   });
 }
+test("the corner model loads in the camera and draws the outline", async ({ page }) => {
+  await signUp(page, uniqueEmail("corner-model"));
+  await page.goto("/app/upload?capture=1");
+  const camera = page.getByRole("dialog", { name: "Camera" });
+  // The classical outline may show first; the model takes over once its files are in.
+  await expect(camera.locator('svg[data-detector="model"]')).toBeAttached({ timeout: 30_000 });
+});
 
 test("a picked photo is reviewed, then read and opened", async ({ page }) => {
   await signUp(page, uniqueEmail("pick-review"));

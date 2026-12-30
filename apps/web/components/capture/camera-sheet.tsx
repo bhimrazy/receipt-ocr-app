@@ -141,7 +141,7 @@ export default function CameraSheet({
       if (document.visibilityState === "hidden") {
         stop();
         setStatus("starting");
-      } else void start();
+      } else if (!finished.current) void start();
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", stop);
