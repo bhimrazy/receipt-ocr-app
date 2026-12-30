@@ -1,5 +1,6 @@
 import { detectQuad, DETECT_EDGE, type Detection } from "@receipt-ocr/vision";
 import type { OutlineReply, OutlineRequest } from "./outline.worker";
+import { frameBitmap, hasFrame } from "./video-frame";
 
 /** Viewfinder outline checks a second; each runs off the main thread where the browser allows. */
 export const OUTLINE_CHECKS_PER_SECOND = 6;
@@ -12,7 +13,8 @@ export type WorkerLike = Pick<Worker, "postMessage" | "terminate" | "addEventLis
 export type OutlineDetector = {
   /**
    * Looks for the receipt in the current video frame. `undefined` means the check was skipped
-   * because the previous one is still running; `null` means nothing was found.
+   * because the previous one is still running; `null` means nothing was found or the video had no
+   * frame.
    */
   detect(video: HTMLVideoElement): Promise<Detection | null | undefined>;
   close(): void;
@@ -53,8 +55,9 @@ function detectSize(video: HTMLVideoElement) {
 
 /**
  * One check at a time, never queued: while one runs, `detect` answers `undefined`. The frame
- * is shrunk by `createImageBitmap` and handed to a worker; if the browser cannot do that, or
- * the worker fails or stalls, every later check runs on the page as before.
+ * is shrunk by `createImageBitmap` and handed to a worker; if the browser ignores the resize, or
+ * the worker fails or stalls, every later check runs on the page. A video with no frame to give
+ * (the camera was interrupted) only misses that check: the worker is not at fault and stays.
  */
 export function createOutlineDetector({
   createWorker = defaultWorker,
@@ -91,11 +94,12 @@ export function createOutlineDetector({
 
   async function viaWorker(video: HTMLVideoElement) {
     const size = detectSize(video);
-    const bitmap = await createImageBitmap(video, {
+    const bitmap = await frameBitmap(video, {
       resizeWidth: size.width,
       resizeHeight: size.height,
       resizeQuality: "low",
     });
+    if (!bitmap) return null;
     // Closed while the frame was being made, or an engine that ignores the resize options.
     if (closed || !worker || Math.max(bitmap.width, bitmap.height) > DETECT_EDGE * 1.5) {
       bitmap.close();
@@ -107,6 +111,7 @@ export function createOutlineDetector({
   return {
     async detect(video) {
       if (busy || closed || !video.videoWidth) return undefined;
+      if (!hasFrame(video)) return null;
       busy = true;
       try {
         if (worker) {

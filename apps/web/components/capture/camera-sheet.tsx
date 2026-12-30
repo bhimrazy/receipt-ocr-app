@@ -9,15 +9,18 @@ import { batchFullMessage } from "@/lib/capture/batch-limit";
 import {
   cameraProblem,
   cameraProblemMessage,
-  grabFrame,
   isStandalone,
   openCamera,
+  painted,
   setTorch,
   stopStream,
-  torchSupported,
+  takePhoto,
+  torchState,
+  watchTrack,
   type CameraProblem,
 } from "@/lib/capture/camera";
 import type { LiveOutline } from "@/lib/capture/edit-state";
+import { hasFrame } from "@/lib/capture/video-frame";
 import { FullScreen } from "./full-screen";
 import { OutlineHint, OutlineOverlay } from "./outline-overlay";
 import { useSteadyOutline } from "./use-steady-outline";
@@ -26,19 +29,21 @@ import { useSteadyOutline } from "./use-steady-outline";
 export type CapturedShot = { blob: Blob; live: LiveOutline | null };
 type Shot = CapturedShot & { id: string; url: string };
 
+const FLASH_MS = 120;
+const NOT_READY = "Camera not ready, try again";
+const NOT_READY_MS = 3000;
+
 /**
  * Full-screen camera: tap the shutter for each receipt, then Done. The stream stops when the
  * sheet closes, when the page is hidden and when the panel unmounts (leaving the page).
  */
 export default function CameraSheet({
-  open,
   room,
   batchMax,
   onDone,
   onClose,
   onFallback,
 }: {
-  open: boolean;
   /** Shots still allowed in this batch. */
   room: number;
   batchMax: number;
@@ -51,64 +56,102 @@ export default function CameraSheet({
   const shutterRef = useRef<HTMLButtonElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const runRef = useRef(0);
+  const unwatchRef = useRef<(() => void) | null>(null);
+  /** The camera was reopened for being interrupted and has given no picture since. */
+  const reopenedRef = useRef(false);
   const [status, setStatus] = useState<"starting" | "live" | "problem">("starting");
   const [problem, setProblem] = useState<CameraProblem | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
   const [torch, setTorchState] = useState({ supported: false, on: false });
   const stageRef = useRef<HTMLDivElement>(null);
+  // Set at the tap: a second tap is ignored and the outline checks stop competing for the frame.
+  const capturingRef = useRef(false);
   const full = shots.length >= room;
   const { svgRef, liveRef, view, hint, announcement } = useSteadyOutline(
     videoRef,
     stageRef,
     status === "live" && !full,
+    capturingRef,
   );
   const [capturing, setCapturing] = useState(false);
   const [flash, setFlash] = useState(false);
+  const [notReady, setNotReady] = useState(false);
+  const notReadyTimer = useRef(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   /** Stops the camera; touches no React state, so effects and handlers can both call it. */
   const stop = useCallback(() => {
     runRef.current++;
+    unwatchRef.current?.();
+    unwatchRef.current = null;
     stopStream(streamRef.current);
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
 
-  const start = useCallback(() => {
-    stop();
-    const run = runRef.current;
-    const stale = () => run !== runRef.current;
-    return openCamera()
-      .then(async (stream) => {
-        // Closed or hidden while the permission prompt was up.
-        if (stale()) return stopStream(stream);
-        streamRef.current = stream;
-        const video = videoRef.current;
-        if (video) {
-          video.srcObject = stream;
-          // iOS needs muted + playsInline to play inline; play() can reject if interrupted.
-          await video.play().catch(() => {});
-        }
-        // Closed, hidden or restarted while play() was pending; `stop` has the stream.
-        if (stale()) return;
-        // The camera can end on its own: unplugged, taken by another app, or revoked.
-        const track = stream.getVideoTracks()[0];
-        track?.addEventListener("ended", () => {
+  const start = useCallback(
+    function open(): Promise<void> {
+      stop();
+      const run = runRef.current;
+      const stale = () => run !== runRef.current;
+      return openCamera()
+        .then(async (stream) => {
+          // Closed or hidden while the permission prompt was up.
+          if (stale()) return stopStream(stream);
+          streamRef.current = stream;
+          const video = videoRef.current;
+          const track = stream.getVideoTracks()[0];
+          const ready = () => {
+            reopenedRef.current = false;
+            setTorchState(torchState(track));
+            setProblem(null);
+            setStatus("live");
+          };
+          // Unplugged, taken by another app, or revoked.
+          const ended = () => {
+            stop();
+            setProblem("ended");
+            setStatus("problem");
+          };
+          // Watched before play(), which may never answer while the camera is interrupted.
+          if (track) {
+            unwatchRef.current = watchTrack(track, {
+              ended,
+              lost: () => setStatus("starting"),
+              back: () => {
+                if (video) {
+                  // Attached again: iOS can keep the picture black or the wrong size otherwise.
+                  video.srcObject = null;
+                  video.srcObject = stream;
+                  video.play().catch(() => {});
+                }
+                ready();
+              },
+              stuck: () => {
+                // Reopened once already: something else has the camera, so the user decides.
+                if (reopenedRef.current) return ended();
+                reopenedRef.current = true;
+                void open();
+              },
+            });
+          }
+          if (video) {
+            video.srcObject = stream;
+            // iOS needs muted + playsInline to play inline; play() can reject if interrupted.
+            await video.play().catch(() => {});
+          }
+          // Closed, hidden or restarted while play() was pending; `stop` has the stream.
+          if (stale() || track?.muted) return;
+          ready();
+        })
+        .catch((error: unknown) => {
           if (stale()) return;
-          stop();
-          setProblem("ended");
+          setProblem(cameraProblem(error));
           setStatus("problem");
         });
-        setTorchState({ supported: torchSupported(track), on: false });
-        setProblem(null);
-        setStatus("live");
-      })
-      .catch((error: unknown) => {
-        if (stale()) return;
-        setProblem(cameraProblem(error));
-        setStatus("problem");
-      });
-  }, [stop]);
+    },
+    [stop],
+  );
 
   function restart() {
     setStatus("starting");
@@ -116,7 +159,6 @@ export default function CameraSheet({
   }
 
   useEffect(() => {
-    if (!open) return;
     void start();
     // iOS (standalone apps especially) leaves a black stream after a switch away: reopen it.
     const onVisibility = () => {
@@ -132,7 +174,7 @@ export default function CameraSheet({
       window.removeEventListener("pagehide", stop);
       stop();
     };
-  }, [open, start, stop]);
+  }, [start, stop]);
 
   // Object URLs for the tray live until the sheet unmounts.
   const shotsRef = useRef(shots);
@@ -143,21 +185,29 @@ export default function CameraSheet({
 
   async function capture() {
     const video = videoRef.current;
-    if (!video || full || capturing || status !== "live") return;
+    if (!video || full || capturingRef.current || status !== "live") return;
+    window.clearTimeout(notReadyTimer.current);
+    setNotReady(false);
+    capturingRef.current = true;
     setCapturing(true);
+    // Shown at the tap, not after the encode, which takes most of a second on a phone.
+    setFlash(hasFrame(video));
     // The steady outline at the tap, not whatever the next check finds.
     const live = liveRef.current;
     try {
-      const blob = await grabFrame(video);
+      // Reading the frame holds the page, up to a second on a phone, so the flash goes first.
+      await painted();
+      window.setTimeout(() => setFlash(false), FLASH_MS);
+      const { blob, thumb } = await takePhoto(video);
       setShots((current) => [
         ...current,
-        { id: crypto.randomUUID(), blob, live, url: URL.createObjectURL(blob) },
+        { id: crypto.randomUUID(), blob, live, url: URL.createObjectURL(thumb) },
       ]);
-      setFlash(true);
-      window.setTimeout(() => setFlash(false), 120);
     } catch {
-      // The frame wasn't ready; the next tap works.
+      setNotReady(true);
+      notReadyTimer.current = window.setTimeout(() => setNotReady(false), NOT_READY_MS);
     } finally {
+      capturingRef.current = false;
       setCapturing(false);
     }
   }
@@ -198,7 +248,7 @@ export default function CameraSheet({
       className="dark bg-background text-foreground"
       initialFocus={shutterRef}
       onClose={requestClose}
-      open={open}
+      open
       title="Camera"
     >
       <div className="flex items-center justify-between gap-2 px-3 py-2">
@@ -240,26 +290,33 @@ export default function CameraSheet({
           ref={videoRef}
         />
         {view ? <OutlineOverlay svgRef={svgRef} view={view} /> : null}
-        <OutlineHint hint={hint} />
+        <OutlineHint hint={notReady ? { text: NOT_READY, visible: true } : hint} />
         <span aria-live="polite" className="sr-only" role="status">
-          {announcement}
+          {notReady ? NOT_READY : announcement}
         </span>
         <div
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute inset-0 bg-foreground opacity-0 transition-opacity duration-100 motion-reduce:transition-none",
-            flash && "opacity-60",
+            // At once, not faded in: the page may be held right after its first paint.
+            flash && "opacity-60 transition-none",
           )}
+          data-testid="shutter-flash"
         />
-        {status === "starting" ? (
-          <p className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-foreground/80">
-            <Loader2
-              aria-hidden="true"
-              className="size-4 animate-spin motion-reduce:animate-none"
-            />
-            Starting the camera…
-          </p>
-        ) : null}
+        <p
+          className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-foreground/80"
+          role="status"
+        >
+          {status === "starting" ? (
+            <>
+              <Loader2
+                aria-hidden="true"
+                className="size-4 animate-spin motion-reduce:animate-none"
+              />
+              Starting the camera…
+            </>
+          ) : null}
+        </p>
         {status === "problem" && problem ? (
           <div
             className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center"
@@ -326,9 +383,10 @@ export default function CameraSheet({
       <div className="grid grid-cols-3 items-center px-4 pt-3 pb-4">
         <span />
         <button
+          // Not `disabled`, which would drop keyboard focus at every shot.
+          aria-disabled={full || status !== "live" || capturing}
           aria-label="Take photo"
-          className="mx-auto flex size-18 items-center justify-center rounded-full border-4 border-foreground/90 outline-none focus-visible:ring-4 focus-visible:ring-ring disabled:opacity-40"
-          disabled={full || status !== "live" || capturing}
+          className="mx-auto flex size-18 items-center justify-center rounded-full border-4 border-foreground/90 outline-none focus-visible:ring-4 focus-visible:ring-ring aria-disabled:opacity-40"
           onClick={() => void capture()}
           ref={shutterRef}
           type="button"
