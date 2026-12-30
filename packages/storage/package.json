@@ -11,11 +11,11 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1190.0",
-    "@aws-sdk/s3-request-presigner": "3.1190.0"
+    "@aws-sdk/client-s3": "3.1196.0",
+    "@aws-sdk/s3-request-presigner": "3.1196.0"
   },
   "devDependencies": {
-    "@types/node": "25.9.1",
+    "@types/node": "25.9.13",
     "typescript": "6.0.3"
   }
 }
