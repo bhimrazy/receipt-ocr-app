@@ -44,11 +44,12 @@ import {
   warnedIssues,
   type Checked,
 } from "@/lib/capture/photo-check";
+import { openPhoto } from "@/lib/capture/open-photo";
+import { detectStillPhoto } from "@/lib/capture/outline-detector";
 import { noteOriginal } from "@/lib/capture/note-original";
 import { EditFailedError, encodeOptions, preparePhoto } from "@/lib/capture/prepare-photo";
 import {
   checkOnBitmap,
-  detectOnBitmap,
   dropRenderCache,
   FULL_RENDER,
   loadForCheck,
@@ -135,8 +136,9 @@ function rememberSize(size: SizeId) {
 
 const rememberedFilter = () => remembered(FILTER_KEY, FILTERS);
 
-function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): EditState {
-  const detection = startingDetection(live, () => detectOnBitmap(bitmap));
+/** Gated by the corner model when it can answer (see `detectStillPhoto`), else the classical detector. */
+async function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): Promise<EditState> {
+  const detection = await startingDetection(live, () => detectStillPhoto(bitmap));
   return editFromDetection(detection, rememberedFilter());
 }
 
@@ -302,8 +304,7 @@ export default function ReviewSheet({
   }
 
   /** The edit a photo opens on: the starting edit, turned upright when the check is sure. */
-  function openingEdit(image: ReviewImage, decoded: ImageBitmap, answer?: UprightAnswer) {
-    const start = startingEdit(decoded, image.live);
+  function openingEdit(image: ReviewImage, start: EditState, answer?: UprightAnswer) {
     const turn = turnOf(answer);
     startEdits.current.set(image.blob, start);
     uprightRecords.current.set(image.blob, { answer, applied: turn !== 0 });
@@ -345,18 +346,29 @@ export default function ReviewSheet({
     if (!current) return;
     let cancelled = false;
     let bmp: ImageBitmap | null = null;
-    loadImage(current.blob)
-      .then(async (decoded) => {
-        if (cancelled) return decoded.close();
-        bmp = decoded;
-        const opened = editsRef.current[current.id];
-        const pending = opened ? undefined : uprightFor(current);
-        const answer = pending && (await within(pending, UPRIGHT_WAIT_MS));
-        if (cancelled) return;
-        const edit = opened ?? openingEdit(current, decoded, answer);
-        setLoaded({ id: current.id, bitmap: decoded });
-        setEdits((all) => (all[current.id] ? all : { ...all, [current.id]: edit }));
-        if (pending && !answer) void pending.then((late) => applyLate(current, late));
+    openPhoto(
+      () => loadImage(current.blob),
+      async (decoded) => {
+        const kept = editsRef.current[current.id];
+        if (kept) return { edit: kept };
+        const pending = uprightFor(current);
+        const [start, answer] = await Promise.all([
+          startingEdit(decoded, current.live),
+          pending && within(pending, UPRIGHT_WAIT_MS),
+        ]);
+        if (cancelled) return null;
+        const edit = openingEdit(current, start, answer);
+        return { edit, late: answer ? undefined : pending };
+      },
+      () => cancelled,
+    )
+      .then((opened) => {
+        const opening = opened?.edit;
+        if (!opened || !opening) return;
+        bmp = opened.bitmap;
+        setLoaded({ id: current.id, bitmap: opened.bitmap });
+        setEdits((all) => (all[current.id] ? all : { ...all, [current.id]: opening.edit }));
+        if (opening.late) void opening.late.then((late) => applyLate(current, late));
       })
       .catch(() => {
         if (!cancelled) setFailed((all) => ({ ...all, [current.id]: true }));
@@ -534,15 +546,15 @@ export default function ReviewSheet({
       hasCheck: (id) => id in checksRef.current,
       whenIdle,
       load: (image) => loadForCheck(image.blob),
-      check: (image, small) => {
-        const started = performance.now();
+      check: async (image, small) => {
         // The crop the user already made, if any: the key then matches the real one.
         const smallEdit =
           editsRef.current[image.id] ??
           turnEdit(
-            startingEdit(small, image.live),
+            await startingEdit(small, image.live),
             turnOf(uprightRef.current?.checks.peek(image.blob)),
           );
+        const started = performance.now();
         const check = checkOnBitmap(small, smallEdit);
         const info = photoCheckInfo(check, performance.now() - started, image.retaken);
         const key = shapeKeyOf(image.id, smallEdit);
@@ -645,10 +657,11 @@ export default function ReviewSheet({
               saved,
               async (bitmap) => {
                 const pending = uprightFor(image);
-                const answer = pending && (await waitForUpright(pending));
-                return pending
-                  ? openingEdit(image, bitmap, answer)
-                  : startingEdit(bitmap, image.live);
+                const [start, answer] = await Promise.all([
+                  startingEdit(bitmap, image.live),
+                  pending && waitForUpright(pending),
+                ]);
+                return pending ? openingEdit(image, start, answer) : start;
               },
               size,
             ),

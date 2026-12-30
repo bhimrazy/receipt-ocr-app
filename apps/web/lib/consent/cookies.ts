@@ -165,6 +165,15 @@ export const storageEntries: StorageEntry[] = [
     duration: "Until you clear site data",
   },
   {
+    name: "receiptocr.corner-model",
+    kind: "localStorage",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Notes that the camera's receipt outline is starting, so a device where it fails uses a simpler one instead.",
+    duration: "Until the outline has started; after a failure, until it is tried again",
+  },
+  {
     name: "has_account",
     kind: "cookie",
     setBy: "ReceiptOCR",
@@ -267,6 +276,15 @@ export const storageEntries: StorageEntry[] = [
     category: "necessary",
     purpose: "The installed app's offline page and icons. Never your receipts or account data.",
     duration: "Replaced with each new version of the app",
+  },
+  {
+    name: "receiptocr-models-v*",
+    kind: "cache",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "The on-device models that find the receipt in the camera and read text in the browser, so they download once. Never your receipts or account data.",
+    duration: "Until the app moves to a newer model",
   },
   {
     name: "receiptocr-shared",

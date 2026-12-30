@@ -4,11 +4,21 @@ import {
   quadIoU,
   SHUTTER_STEADY_MS,
   type Detection,
+  type Detector,
   type Point,
   type Quad,
 } from "@receipt-ocr/vision";
 import { edgeNormal, slideEdge } from "./edges";
 import { defaultFilter, type Filter } from "./filters";
+import type { ModelFallback } from "./outline-protocol";
+
+/** Which detector set a level, and why the model had no part in it (the crop telemetry reports both). */
+export type DetectedBy = { detector?: Detector; fallback?: ModelFallback };
+
+const detectedBy = ({ detector, fallback }: DetectedBy): DetectedBy => ({
+  ...(detector ? { detector } : {}),
+  ...(fallback ? { fallback } : {}),
+});
 
 /**
  * What the reviewer changed on one image. Corners are normalised (0..1) in the frame of the
@@ -23,7 +33,7 @@ export type EditState = {
   /** How sure detection was when the photo opened; fixed for the life of the edit. */
   level: Detection["level"];
   filter: Filter;
-};
+} & DetectedBy;
 
 export const FULL_QUAD: Quad = [
   { x: 0, y: 0 },
@@ -47,41 +57,52 @@ export function initialEdit(
   return { rotation: 0, quad: detected ?? FULL_QUAD, detected, level, filter };
 }
 
+/** A detection as a photo starts from it: the outline, its level, and which detector decided. */
+export type StartingDetection = Pick<Detection, "quad" | "level"> & DetectedBy;
+
 /** The steady outline the viewfinder showed when the shutter was pressed. */
-export type LiveOutline = { quad: Quad; sure: boolean };
+export type LiveOutline = { quad: Quad; sure: boolean } & DetectedBy;
 
 /** What the shutter takes from the steady outline: sure only if it has also held still. */
-export function liveFromSteady(steady: {
-  quad: Quad | null;
-  sure: boolean;
-  steadyMs: number;
-}): LiveOutline | null {
+export function liveFromSteady(
+  steady: { quad: Quad | null; sure: boolean; steadyMs: number },
+  by: DetectedBy = {},
+): LiveOutline | null {
   if (!steady.quad) return null;
-  return { quad: steady.quad, sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS };
+  return {
+    quad: steady.quad,
+    sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS,
+    ...detectedBy(by),
+  };
 }
 
 /**
  * The detection a camera photo starts from. The photo is the same video frame the user saw, so
  * the steady outline maps onto it as it is. Dashed gives `suggest` (the photo starts whole, with
  * the outline offered). Sure gives `apply` only if one more detection on the photo itself finds
- * the same paper (IoU above MATCH_IOU): a receipt moved or removed since the last check, or a
- * tap that shook the phone, leaves the photo whole. With no outline showing (null) the photo's
- * own detection is used, held to `suggest`. `live` is undefined for photos not from the camera,
- * which keep the plain detection. A level is never raised.
+ * the same paper (IoU above MATCH_IOU) and, when the corner model took part, passes its gate
+ * too (`apply`): a receipt moved or removed since the last check, or a tap that shook the phone,
+ * leaves the photo whole. With no outline showing (null) the photo's own detection is used, held
+ * to `suggest`. `live` is undefined for photos not from the camera, which keep the plain
+ * detection. A level is never raised. The detector reported is the one that settled the level:
+ * the photo's own detection when one ran, else the live outline's.
  */
-export function startingDetection(
+export async function startingDetection(
   live: LiveOutline | null | undefined,
-  detect: () => Pick<Detection, "quad" | "level">,
-): Pick<Detection, "quad" | "level"> {
+  detect: () => Promise<StartingDetection>,
+): Promise<StartingDetection> {
   if (live === undefined) return detect();
   if (live === null) {
-    const found = detect();
-    return { quad: found.quad, level: found.level === "apply" ? "suggest" : found.level };
+    const found = await detect();
+    return { ...found, level: found.level === "apply" ? "suggest" : found.level };
   }
-  if (!live.sure) return { quad: live.quad, level: "suggest" };
-  const found = detect().quad;
-  const agrees = found !== null && quadIoU(found, live.quad) > MATCH_IOU;
-  return { quad: live.quad, level: agrees ? "apply" : "suggest" };
+  if (!live.sure) return { quad: live.quad, level: "suggest", ...detectedBy(live) };
+  const found = await detect();
+  const agrees =
+    found.quad !== null &&
+    quadIoU(found.quad, live.quad) > MATCH_IOU &&
+    (found.detector !== "model" || found.level === "apply");
+  return { quad: live.quad, level: agrees ? "apply" : "suggest", ...detectedBy(found) };
 }
 
 /**
@@ -90,11 +111,14 @@ export function startingDetection(
  * full image, with the outline offered through "Reset to detected".
  */
 export function editFromDetection(
-  detection: Pick<Detection, "quad" | "level">,
+  detection: StartingDetection,
   rememberedFilter: Filter | null,
 ): EditState {
   const apply = detection.level === "apply";
-  const edit = initialEdit(detection.quad, defaultFilter(rememberedFilter, apply), detection.level);
+  const edit: EditState = {
+    ...initialEdit(detection.quad, defaultFilter(rememberedFilter, apply), detection.level),
+    ...detectedBy(detection),
+  };
   return apply ? edit : fullImage(edit);
 }
 
