@@ -48,7 +48,10 @@ export type UsageCounts = {
   day: number;
   /** Null when the plan has no monthly limit. */
   month: number | null;
-  /** Whether part of the month (or, without a monthly limit, the day) is from the owner's other or deleted Free workspaces. */
+  /**
+   * Whether part of the month (or, without a monthly limit, the day) is from the owner's other or
+   * deleted Free workspaces.
+   */
   elsewhere: boolean;
   /** Rounds of the plan today across every user; null when the plan has no pool. */
   planDay: number | null;
@@ -190,12 +193,12 @@ export async function countUsage(
 
 /**
  * Serializes one subject's quota check and reservation; released at commit.
- * Always the user, then the workspace too on a workspace-scoped plan, so two
- * members can't both take a workspace's last scan, then on Free the owner's
- * allowance, so two of their workspaces can't both take its last one. Always in
- * that order, so two uploads can't deadlock. The platform-wide pool and the global cap take no lock: concurrent uploads by different users can pass
- * them together, so either can overshoot by at most the number of uploads in
- * flight at that moment.
+ * Always the user, then the workspace on a workspace-scoped plan (two members
+ * can't both take its last scan), then on Free the owner's allowance (nor can
+ * two of their workspaces). Always in that order, so two uploads can't deadlock.
+ * The platform-wide pool and the global cap take no lock: concurrent uploads by
+ * different users can pass them together, so either can overshoot by at most the
+ * number of uploads in flight at that moment.
  */
 export async function lockQuota(
   db: Queryable,

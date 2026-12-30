@@ -458,8 +458,6 @@ Steps specific to one release, newest first.
   small table.
 - **Run Database Migration** on `staging-db`, then `production-db`, **then** deploy: the new code reads and writes the
   column on every upload. The old code ignores it, so rolling the deployment back needs no database change.
-- Rounds from before the deploy have no key and count by workspace, so per-owner counting is complete from the next UTC
-  month.
 
 ### Original photos (migration 0016)
 
