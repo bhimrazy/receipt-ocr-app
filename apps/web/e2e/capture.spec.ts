@@ -114,12 +114,35 @@ async function hold(page: Page, what: "decode" | "encode") {
   return () => page.evaluate(() => (window as unknown as { letGo: () => Promise<number> }).letGo());
 }
 
-/** Opens the corners of the photo on screen from Preview. */
+/**
+ * Opens the corners of the photo on screen from Preview, and waits for the frame to finish gliding
+ * to them. A corner's label has its final place from the start, so a test that measured the corner
+ * mid-glide would press where it no longer is.
+ */
 async function openCrop(review: Locator) {
   await review.getByRole("button", { name: /^Crop photo/ }).click();
-  await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
-    timeout: 15_000,
-  });
+  const corners = review.getByRole("button", { name: / corner, / });
+  await expect(corners.first()).toBeVisible({ timeout: 15_000 });
+  /** How far, in percent of the photo, the furthest corner is drawn from where its label says. */
+  const furthest = () =>
+    corners.evaluateAll((all) =>
+      Math.max(
+        ...all.map((corner) => {
+          const [x, y] = corner
+            .getAttribute("aria-label")!
+            .match(/\d+(?=%)/g)!
+            .map(Number);
+          const { width, height } = corner.parentElement!.getBoundingClientRect();
+          const { left, top } = (corner as HTMLElement).style;
+          return Math.max(
+            Math.abs((Number.parseFloat(left) / width) * 100 - x!),
+            Math.abs((Number.parseFloat(top) / height) * 100 - y!),
+          );
+        }),
+      ),
+    );
+  // The label rounds to a whole percent.
+  await expect.poll(furthest).toBeLessThan(0.6);
 }
 
 test("take two photos, edit one, and upload both", async ({ page }) => {
