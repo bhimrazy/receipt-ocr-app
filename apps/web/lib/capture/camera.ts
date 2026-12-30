@@ -167,6 +167,29 @@ export const THUMB = { width: 144, height: 192 };
 
 export type Photo = { blob: Blob; thumb: Blob };
 
+/** Long side of the poster: rough at the size of the review's picture, and about 40 KB. */
+const POSTER_EDGE = 480;
+
+/**
+ * The frame on screen now as a small JPEG data URL, whole: what the review shows until it has
+ * decoded the photo. Undefined when there is no frame or no canvas memory.
+ */
+export function framePoster(video: HTMLVideoElement): string | undefined {
+  if (!hasFrame(video)) return undefined;
+  const scale = Math.min(1, POSTER_EDGE / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  try {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.7);
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 function jpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) =>
     canvas.toBlob(

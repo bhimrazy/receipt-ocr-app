@@ -3,6 +3,7 @@
 import { Alert } from "@receipt-ocr/ui/components/alert";
 import { Button } from "@receipt-ocr/ui/components/button";
 import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@receipt-ocr/ui/components/tooltip";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import {
   ArrowLeft,
@@ -17,10 +18,11 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   editFromDetection,
   editKey,
+  initialEdit,
   resetToDetected,
   rotateClockwise,
   fullImage,
@@ -52,6 +54,7 @@ import {
   FULL_RENDER,
   loadForCheck,
   loadImage,
+  POSTER_RENDER,
   releaseCanvas,
   renderedSize,
   renderEdit,
@@ -89,14 +92,15 @@ import {
   AUTO_CROP_ANNOUNCEMENT,
   foundAnnouncement,
   FULL_IMAGE_ANNOUNCEMENT,
+  isUncropped,
 } from "@/lib/capture/adjust-state";
 import { CropEditor } from "./crop-editor";
 import { FullScreen } from "./full-screen";
 import { FullSizeView } from "./full-size-view";
-import { ResultPreview } from "./result-preview";
+import { LoadingPhoto, ResultPreview } from "./result-preview";
 import { Bytes, formatSize, SIZE_LABELS, SizePicker, Slot } from "./size-picker";
 
-type Step = "adjust" | "preview";
+type Step = "preview" | "crop";
 
 export type ReviewImage = {
   id: string;
@@ -105,6 +109,8 @@ export type ReviewImage = {
   source?: CropSource;
   /** The outline the camera showed when the photo was taken; null if it showed none. */
   live?: LiveOutline | null;
+  /** A small copy of the whole photo (data URL), shown while the photo itself decodes. */
+  poster?: string;
   /** Replaces a photo the user retook after a warning. */
   retaken?: boolean;
 };
@@ -151,8 +157,8 @@ async function startingEdit(
   return editFromDetection(detection, rememberedFilter(), options);
 }
 
-/** How long detection runs before the "Finding the receipt…" pill appears. */
-const FINDING_PILL_MS = 400;
+/** How long a photo's first crop may take before the sheet says it is working. */
+const SLOW_MS = 400;
 /**
  * How long a photo that just opened waits for the upright check before its crop frame shows, with
  * the photo as taken. A later answer still turns it, if nobody has touched it yet.
@@ -200,15 +206,34 @@ function useObjectUrl(blob: Blob | null) {
 
 type Loaded = { id: string; bitmap: ImageBitmap };
 
+/** The small pictures of one photo's crop, by filter; tagged with the crop they show. */
+type Thumbs = { key: string; urls: Partial<Record<Filter, string>> };
+
+/** The whole photo, small; undefined when there is no canvas memory for it. */
+function wholePicture(bitmap: ImageBitmap) {
+  try {
+    return renderPreview(bitmap, initialEdit(), POSTER_RENDER, 0.7);
+  } catch {
+    return undefined;
+  }
+}
+
+function without<T>(all: Record<string, T>, gone: (id: string) => boolean) {
+  return Object.fromEntries(Object.entries(all).filter(([id]) => !gone(id)));
+}
+
 const autoCropName = <span className="font-medium text-foreground">Auto crop</span>;
 
-/** The hint under the tools for each state of Adjust corners. */
+/** The hint under the tools for each state of the Crop step. */
 function adjustHint(state: Exclude<ReturnType<typeof adjustState>, "finding">) {
   const choose = (
     <>
       <span className="pointer-fine:hidden">Tap</span>
       <span className="hidden pointer-fine:inline">Choose</span>
     </>
+  );
+  const keys = (
+    <span className="hidden pointer-fine:inline">, or select one and use the arrow keys</span>
   );
   switch (state) {
     case "on-outline":
@@ -228,20 +253,32 @@ function adjustHint(state: Exclude<ReturnType<typeof adjustState>, "finding">) {
         </>
       );
     case "adjusted":
-      return "Drag a corner or side to the edge of the receipt, or select one and use the arrow keys.";
+      return <>Drag a corner or side to the edge of the receipt{keys}.</>;
     case "none-found":
-      return "We couldn't find the receipt's edges. Drag a corner or side to them, or select one and use the arrow keys.";
+      return (
+        <>We couldn&apos;t find the receipt&apos;s edges. Drag a corner or side to them{keys}.</>
+      );
   }
+}
+
+/** Over the top of the stage, in the same spot whatever it says. */
+function StageChip({ children }: { children: ReactNode }) {
+  return (
+    <p className="pointer-events-none absolute top-3 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full bg-background/90 px-3 py-1.5 text-sm text-foreground backdrop-blur-sm motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-0">
+      {children}
+    </p>
+  );
 }
 
 type HeldBack = "edit" | "too-large";
 
 /**
- * Every photo is checked here before upload, in two steps like a document scanner: adjust the
- * corners (and turn), then preview the flattened page with a filter. The preview step encodes the
- * real upload, so the picture, the size and the full-size view all show the file that will be
- * sent. The layout never changes size between actions: the stage is a fixed box, and every row
- * around it reserves its space.
+ * Every photo is checked here before upload. The sheet opens on Preview: the flattened page as it
+ * will upload, with a filter. It encodes the real upload, so the picture, the size and the
+ * full-size view all show the file that will be sent. Crop, a button on the picture, opens the
+ * corners and turning, and Done comes back. The layout never changes size between actions: the
+ * stage is a fixed box, every row around it reserves its space, and the photos and Upload are
+ * pinned below the part that may scroll.
  */
 export default function ReviewSheet({
   images: initial,
@@ -269,7 +306,7 @@ export default function ReviewSheet({
 }) {
   const [images, setImages] = useState(initial);
   const [index, setIndex] = useState(0);
-  const [step, setStep] = useState<Step>("adjust");
+  const [step, setStep] = useState<Step>("preview");
   const [edits, setEdits] = useState<Record<string, EditState>>({});
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState<Record<string, boolean>>({});
@@ -278,22 +315,23 @@ export default function ReviewSheet({
   // Photos that couldn't be sent; held back until the edit changes or Upload succeeds.
   const [heldBack, setHeldBack] = useState<Record<string, HeldBack>>({});
   const [uploadError, setUploadError] = useState<string | null>(null);
-  // Tagged with the photo and crop they show, so another photo's strip is never reused.
-  const [thumbs, setThumbs] = useState<{
-    key: string;
-    urls: Partial<Record<Filter, string>>;
-  } | null>(null);
+  // Kept after another photo is shown: they are the photo's picture in the strip.
+  const [thumbs, setThumbs] = useState<Record<string, Thumbs>>({});
+  // Whole-photo pictures of photos that came without a camera poster.
+  const [posters, setPosters] = useState<Record<string, string>>({});
   const [working, setWorking] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, Checked>>({});
   const [announcement, setAnnouncement] = useState("");
   // What detection found and what the tools did; apart from the photo warning above.
   const [status, setStatus] = useState("");
-  // Photos where the user has pressed Auto crop or Full image.
+  // Photos whose crop the user has settled: Auto crop, Full image, or Done in Crop.
   const [chose, setChose] = useState<Record<string, true>>({});
   const announced = useRef<Record<string, string>>({});
   const shownId = useRef<string | undefined>(undefined);
   const checksRef = useRef(checks);
   const editsRef = useRef<Record<string, EditState>>({});
+  const postersRef = useRef(posters);
+  const choseRef = useRef(chose);
   const faded = useRef(new Set<string>());
   // Keyed by blob, so a retaken photo (same id, new blob) starts over.
   const uprightRef = useRef<{ checks: UprightChecks; dispose: () => void } | null>(null);
@@ -304,6 +342,8 @@ export default function ReviewSheet({
   useEffect(() => {
     checksRef.current = checks;
     editsRef.current = edits;
+    postersRef.current = posters;
+    choseRef.current = chose;
   });
 
   // A photo the parent replaced under the same id (Retake): forget everything about the old one.
@@ -313,8 +353,7 @@ export default function ReviewSheet({
     );
     if (changed.length === 0) return;
     const ids = new Set(changed.map((c) => c.id));
-    const drop = <T,>(all: Record<string, T>) =>
-      Object.fromEntries(Object.entries(all).filter(([id]) => !ids.has(id)));
+    const drop = <T,>(all: Record<string, T>) => without(all, (id) => ids.has(id));
     /* eslint-disable react-hooks/set-state-in-effect */
     setImages((all) => all.map((o) => changed.find((c) => c.id === o.id) ?? o));
     setEdits(drop);
@@ -323,6 +362,8 @@ export default function ReviewSheet({
     for (const id of ids) delete announced.current[id];
     setAnnouncement("");
     setEncodes(drop);
+    setThumbs(drop);
+    setPosters(drop);
     setFailed(drop);
     setHeldBack(drop);
     setLoaded((l) => (l && ids.has(l.id) ? null : l));
@@ -336,28 +377,35 @@ export default function ReviewSheet({
   const [fullSize, setFullSize] = useState(false);
   const inspectRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
-  const primaryRef = useRef<HTMLButtonElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLUListElement>(null);
+  const cropRef = useRef<HTMLButtonElement>(null);
+  const [cropTip, setCropTip] = useState(false);
+  // The photo whose crop editor stays up after Done until its preview has a frame to show.
+  const [settling, setSettling] = useState<string | null>(null);
+  const settled = useCallback(() => setSettling(null), []);
+  // Shown as chosen until the photo's own edit arrives.
+  const [lastFilter, setLastFilter] = useState(rememberedFilter);
   const pickerRef = useRef<HTMLDivElement>(null);
   const job = useRef<{ token: string; cancel: () => void } | null>(null);
 
   const current = images[Math.min(index, images.length - 1)];
   const edit = current ? edits[current.id] : undefined;
   const bitmap = loaded && current && loaded.id === current.id ? loaded.bitmap : null;
-  const finding = !(bitmap && edit);
   // Upload waits for the shown photo's edit, so that photo is sent as it was seen.
   const awaitingEdit = current !== undefined && !edit && !failed[current.id];
-  const findingId = finding ? current?.id : undefined;
-  const [findingFor, setFindingFor] = useState<string | null>(null);
-  // The "Finding the receipt…" pill waits 400 ms, so a quick detection never flashes it.
-  const pill = findingId !== undefined && findingFor === findingId;
+  const awaitingId = awaitingEdit ? current.id : undefined;
+  const [slowFor, setSlowFor] = useState<string | null>(null);
+  const slow = awaitingId !== undefined && slowFor === awaitingId;
   useEffect(() => {
-    if (!findingId) return;
-    const timer = window.setTimeout(() => setFindingFor(findingId), FINDING_PILL_MS);
+    if (!awaitingId) return;
+    const timer = window.setTimeout(() => setSlowFor(awaitingId), SLOW_MS);
     return () => {
       window.clearTimeout(timer);
-      setFindingFor(null);
+      setSlowFor(null);
     };
-  }, [findingId]);
+  }, [awaitingId]);
 
   /** The photo's upright check, started on first ask; undefined where it doesn't run. */
   function uprightFor(image: ReviewImage): Promise<UprightAnswer> | undefined {
@@ -397,10 +445,14 @@ export default function ReviewSheet({
   const uprightOf = (image: ReviewImage) => (edit: EditState) =>
     uprightInfo(uprightRecords.current.get(image.blob), edit);
   // The upload sizes, from the shape of the crop alone: known at once, before any encode.
-  const plan = useMemo(
+  const measured = useMemo(
     () => (bitmap && edit ? uploadPlan(renderedSize(bitmap, edit, FULL_RENDER)) : null),
     [bitmap, edit],
   );
+  const entry = current ? encodes[current.id] : undefined;
+  const fresh = entry && edit && entry.key === editKey(edit) ? entry : undefined;
+  // A photo already prepared shows its file and sizes at once, before it is decoded again.
+  const plan = measured ?? fresh?.plan ?? null;
   const chosen = plan ? chosenOption(plan, size) : null;
 
   // After the viewer closes, once the preview is no longer inert: focus can't land before that.
@@ -409,6 +461,28 @@ export default function ReviewSheet({
     returnFocus.current = false;
     inspectRef.current?.focus();
   }, [fullSize]);
+
+  // Entering Crop, the stage: the next Tab is the first corner. Leaving it, the Crop button and
+  // never the primary button, where a second Enter would upload. Not on the first render, where
+  // the dialog places focus.
+  const focusedStep = useRef(step);
+  useEffect(() => {
+    if (focusedStep.current === step) return;
+    focusedStep.current = step;
+    const target = step === "crop" ? stageRef.current : (cropRef.current ?? stageRef.current);
+    target?.focus({ preventScroll: true });
+  }, [step]);
+
+  // Another step or photo starts from the top of the panel, with its tools in view.
+  const currentId = current?.id;
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [step, currentId]);
+  useEffect(() => {
+    stripRef.current
+      ?.querySelector("[aria-current]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [currentId]);
 
   // Cleared after a second, so the same message can be said again.
   useEffect(() => {
@@ -440,6 +514,7 @@ export default function ReviewSheet({
       // The photo shows as soon as it is decoded, while detection may still wait for the model.
       (decoded) => {
         bmp = decoded;
+        addPoster(current, decoded);
         setLoaded({ id: current.id, bitmap: decoded });
       },
     )
@@ -480,6 +555,12 @@ export default function ReviewSheet({
     },
     [],
   );
+
+  function addPoster(image: ReviewImage, small: ImageBitmap) {
+    if (image.poster || postersRef.current[image.id]) return;
+    const url = wholePicture(small);
+    if (url) setPosters((all) => ({ ...all, [image.id]: url }));
+  }
 
   // Encodes the real uploads for this edit (preview step only): the chosen size first, then the
   // other options from the same render, so the picker shows real bytes. A new edit, photo or
@@ -559,21 +640,25 @@ export default function ReviewSheet({
   // Stops a run when the sheet closes.
   useEffect(() => () => job.current?.cancel(), []);
 
-  // Small previews of each filter on the flattened crop (preview step only).
+  // Small previews of each filter on the flattened crop. In the Crop step they wait for the
+  // corners to rest; they are then the photo's picture in the strip.
   const shapeKey = edit && current ? shapeKeyOf(current.id, edit) : "";
   useEffect(() => {
-    if (step !== "preview" || !bitmap || !edit) return;
-    const timer = window.setTimeout(() => {
-      const next: Partial<Record<Filter, string>> = {};
-      try {
-        for (const filter of FILTERS) {
-          next[filter] = renderPreview(bitmap, { ...edit, filter }, THUMB_RENDER);
+    if (!bitmap || !edit || !currentId) return;
+    const timer = window.setTimeout(
+      () => {
+        const next: Partial<Record<Filter, string>> = {};
+        try {
+          for (const filter of FILTERS) {
+            next[filter] = renderPreview(bitmap, { ...edit, filter }, THUMB_RENDER);
+          }
+        } catch {
+          // Out of canvas memory: the buttons still work without their previews.
         }
-      } catch {
-        // Out of canvas memory: the buttons still work without their previews.
-      }
-      setThumbs({ key: shapeKey, urls: next });
-    }, 50);
+        setThumbs((all) => ({ ...all, [currentId]: { key: shapeKey, urls: next } }));
+      },
+      step === "crop" ? CHECK_DELAY_MS : 50,
+    );
     return () => window.clearTimeout(timer);
     // Filters only depend on the shape of the crop, not the chosen filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -634,19 +719,32 @@ export default function ReviewSheet({
             await startingEdit(small, image.live),
             turnOf(uprightRef.current?.checks.peek(image.blob)),
           );
+        const key = shapeKeyOf(image.id, smallEdit);
+        // Before the check, which throws for a photo it can't read.
+        addPoster(image, small);
+        try {
+          const url = renderPreview(small, smallEdit, THUMB_RENDER);
+          setThumbs((all) =>
+            all[image.id]?.key === key
+              ? all
+              : { ...all, [image.id]: { key, urls: { [smallEdit.filter]: url } } },
+          );
+        } finally {
+          dropRenderCache(small);
+        }
         const started = performance.now();
         const check = checkOnBitmap(small, smallEdit);
         const info = photoCheckInfo(check, performance.now() - started, image.retaken);
-        const key = shapeKeyOf(image.id, smallEdit);
-        setChecks((all) => addCheck(all, image.id, { key, check, info, background: true }));
+        const uncropped = isUncropped(smallEdit, choseRef.current[image.id] === true);
+        setChecks((all) =>
+          addCheck(all, image.id, { key, check, info, background: true, uncropped }),
+        );
       },
     });
     // Reruns when the photos change (a retake) or work starts or ends, not on every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mayCheckOthers, images]);
 
-  const entry = current ? encodes[current.id] : undefined;
-  const fresh = entry && edit && entry.key === editKey(edit) ? entry : undefined;
   const chosenFile = fresh && chosen ? (fresh.files[chosen.id] ?? null) : null;
   const chosenFailure = fresh && chosen ? fresh.failed[chosen.id] : undefined;
   const uploadUrl = useObjectUrl(chosenFile);
@@ -676,6 +774,7 @@ export default function ReviewSheet({
   function chooseFilter(filter: Filter) {
     if (!edit) return;
     rememberFilter(filter);
+    setLastFilter(filter);
     update({ ...edit, filter });
   }
 
@@ -692,10 +791,24 @@ export default function ReviewSheet({
     returnFocus.current = true;
   }
 
+  function openCrop() {
+    setCropTip(false);
+    setSettling(null);
+    setStep("crop");
+  }
+
+  /** Back to Preview, keeping the crop. The editor stays up until the new preview can show. */
+  function closeCrop() {
+    if (current && bitmap) setSettling(current.id);
+    setStep("preview");
+  }
+
   /** Back one step, then close: the header arrow and Escape do the same. */
   function back() {
-    if (fullSize) closeFullSize();
-    else if (step === "preview") setStep("adjust");
+    // Escape closes an open tooltip first, wherever focus is.
+    if (cropTip) setCropTip(false);
+    else if (fullSize) closeFullSize();
+    else if (step === "crop") closeCrop();
     else setConfirmClose(true);
   }
 
@@ -773,22 +886,39 @@ export default function ReviewSheet({
   }
 
   function primary() {
-    if (step === "adjust") setStep("preview");
-    else send();
-  }
-
-  function adjust() {
-    setFullSize(false);
-    setStep("adjust");
+    if (step === "crop") {
+      if (current) setChose((all) => ({ ...all, [current.id]: true }));
+      closeCrop();
+    } else send();
   }
 
   const count = images.length;
   const total = count + alsoReading.length;
   const position = Math.min(index, count - 1) + 1;
-  const adjusting = step === "adjust";
+  const cropping = step === "crop";
   const held = current ? heldBack[current.id] : undefined;
-  // Same photo, new crop: the old strip stays until the new one is drawn.
-  const stripThumbs = current && thumbs?.key.startsWith(`${current.id}:`) ? thumbs.urls : {};
+  const shownFilter = edit?.filter ?? lastFilter;
+  // Same photo, new crop: the old tiles stay until the new ones are drawn.
+  const filterThumbs = (current && thumbs[current.id]?.urls) ?? {};
+  /** The photo as cropped and filtered now, small. */
+  const pictureOf = (id: string) => {
+    const urls = thumbs[id]?.urls;
+    if (!urls) return undefined;
+    const filter = edits[id]?.filter;
+    return (filter && urls[filter]) ?? Object.values(urls)[0];
+  };
+  const posterOf = (image: ReviewImage) => image.poster ?? posters[image.id];
+  // What the stage shows until the photo itself can: the crop in Preview; the whole photo in Crop,
+  // unless the photo is turned, which the poster is not.
+  const crop = current && pictureOf(current.id);
+  const poster = current && posterOf(current);
+  const standIn = (cropping && !edit?.rotation ? (poster ?? crop) : (crop ?? poster)) ?? null;
+  const settlingHere = !cropping && bitmap !== null && settling === current?.id;
+  const uncroppedOf = (id: string) => {
+    const own = edits[id];
+    return own ? isUncropped(own, chose[id] === true) : checks[id]?.uncropped === true;
+  };
+  const uncropped = edit !== undefined && current !== undefined && uncroppedOf(current.id);
   const choosable = plan !== null && plan.options.length > 1;
   // The last check of a photo stays on screen while its crop is dragged, so the text doesn't flicker
   // and swap with the hint; upload still sends only a check made for the crop it sends.
@@ -799,10 +929,9 @@ export default function ReviewSheet({
     return made && !(shown && made.background) ? warnedIssues(made.check.issues) : [];
   };
   const canRetake = onRetake !== undefined && current?.source === "camera";
-  const warning = current ? photoHint(warnedOf(current.id, true), canRetake, adjusting) : null;
+  const warning = current ? photoHint(warnedOf(current.id, true), canRetake, cropping) : null;
   // The live region changes when the photo changes or its warning text does, never on a re-check
   // of the same text, so nudging a corner doesn't repeat it. It is cleared for a clean photo.
-  const currentId = current?.id;
   const label = images.length > 1 ? `Photo ${Math.min(index, images.length - 1) + 1}: ` : "";
   useEffect(() => {
     if (!currentId) return;
@@ -821,7 +950,6 @@ export default function ReviewSheet({
     <div
       className={cn(
         "flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/5 py-1.5 pr-1.5 pl-3 text-left text-foreground",
-        // eslint-disable-next-line react-hooks/refs
         !faded.current.has(currentId ?? "") &&
           "motion-safe:animate-in motion-safe:duration-200 motion-safe:fade-in-0",
       )}
@@ -885,17 +1013,23 @@ export default function ReviewSheet({
     </span>
   ) : null;
 
+  const stepName = cropping ? "Crop" : "Preview";
+  const backName = cropping ? "Back to preview" : "Back without uploading";
+  const photoLine = count > 1 ? `Photo ${position} of ${count}` : null;
+  const unshowable = current !== undefined && failed[current.id] === true;
+
   return (
     <FullScreen
       className="bg-background"
-      initialFocus={primaryRef}
+      // Not the primary button: Enter on the camera's Done, held a moment too long, would upload.
+      initialFocus={stageRef}
       onClose={back}
       onShown={onShown}
       open={!hidden}
       title="Review photos"
     >
       <p aria-live="polite" className="sr-only">
-        {adjusting ? "Crop" : "Preview"}
+        {stepName}
       </p>
       <p aria-live="polite" className="sr-only" data-testid="status">
         {status}
@@ -909,19 +1043,12 @@ export default function ReviewSheet({
           fullSize && "hidden",
         )}
       >
-        <Button
-          aria-label={adjusting ? "Back without uploading" : "Back to adjust corners"}
-          onClick={back}
-          size="icon"
-          variant="ghost"
-        >
+        <Button aria-label={backName} onClick={back} size="icon" variant="ghost">
           <ArrowLeft aria-hidden="true" />
         </Button>
         <div className="min-w-0 text-center">
-          <h2 className="text-sm font-medium">{adjusting ? "Adjust corners" : "Preview"}</h2>
-          <p className="h-4 text-xs text-muted-foreground tabular-nums">
-            {count > 1 ? `Photo ${position} of ${count}` : null}
-          </p>
+          <h2 className="text-sm font-medium">{stepName}</h2>
+          <p className="h-4 text-xs text-muted-foreground tabular-nums">{photoLine}</p>
         </div>
         <Button
           aria-label="Delete this photo"
@@ -935,73 +1062,124 @@ export default function ReviewSheet({
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <div
+          aria-busy={!(bitmap && edit) && !unshowable}
+          aria-label={
+            cropping
+              ? count > 1
+                ? `Crop photo ${position} of ${count}`
+                : "Crop photo"
+              : (photoLine ?? "Photo")
+          }
           className={cn(
-            "relative shrink-0 bg-muted/40 md:h-auto md:min-w-0 md:flex-1",
-            // On a phone the full-size view takes the whole screen; on desktop the stage.
-            fullSize ? "max-md:flex-1" : "h-[clamp(12rem,40svh,34rem)]",
+            "relative shrink-0 bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset md:h-auto md:min-w-0 md:flex-1",
+            // On a phone the full-size view takes the whole screen; on desktop the stage. Otherwise
+            // the stage takes what the rows around it (25.5rem) leave, so nothing needs scrolling.
+            fullSize
+              ? "max-md:flex-1"
+              : "h-[clamp(12rem,calc(100svh_-_25.5rem_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)),34rem)]",
           )}
-          aria-busy={finding && !(current && failed[current.id])}
           data-testid="stage"
+          ref={stageRef}
+          role="group"
+          tabIndex={-1}
         >
-          <div className="absolute inset-0 flex flex-col">
-            {current && failed[current.id] ? (
-              <p className="m-auto max-w-xs px-6 text-center text-sm text-muted-foreground">
-                This photo can&apos;t be shown in this browser. It uploads as it is.
+          <div className="absolute inset-0">
+            {unshowable ? (
+              <p className="flex size-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                <span className="max-w-xs">
+                  This photo can&apos;t be shown in this browser. It uploads as it is.
+                </span>
               </p>
-            ) : bitmap && (edit || adjusting) ? (
-              adjusting ? (
-                <CropEditor bitmap={bitmap} edit={edit ?? null} onChange={update} />
-              ) : edit ? (
-                <>
+            ) : (
+              <>
+                {current && !cropping ? (
                   <div className="size-full" inert={fullSize}>
                     <ResultPreview
                       bitmap={bitmap}
-                      edit={edit}
+                      edit={edit ?? null}
                       inspectRef={inspectRef}
+                      key={current.id}
                       onInspect={() => setFullSize(true)}
+                      onSettled={settled}
+                      slow={slow}
+                      standIn={settlingHere ? null : standIn}
                       upload={uploadUrl}
                     />
                   </div>
-                  {fullSize ? (
-                    <FullSizeView
-                      failed={chosenFailure !== undefined}
-                      file={chosenFile}
-                      onDone={closeFullSize}
-                      url={uploadUrl}
+                ) : null}
+                {bitmap && (cropping || settlingHere) ? (
+                  <div className="absolute inset-0" inert={!cropping} key="editor">
+                    <CropEditor bitmap={bitmap} edit={edit ?? null} onChange={update} />
+                  </div>
+                ) : cropping && standIn ? (
+                  // Placed as the editor places the photo, so nothing moves when it takes over.
+                  // eslint-disable-next-line @next/next/no-img-element -- a local data: URL
+                  <img
+                    alt=""
+                    className="absolute inset-0 size-full object-contain p-[22px]"
+                    data-testid="stand-in"
+                    decoding="sync"
+                    src={standIn}
+                  />
+                ) : cropping && slow ? (
+                  <LoadingPhoto />
+                ) : null}
+                {fullSize ? (
+                  <FullSizeView
+                    failed={chosenFailure !== undefined}
+                    file={chosenFile}
+                    onDone={closeFullSize}
+                    url={uploadUrl}
+                  />
+                ) : slow && (bitmap || standIn) ? (
+                  <StageChip>
+                    <Loader2
+                      aria-hidden="true"
+                      className="size-4 animate-spin motion-reduce:animate-none"
                     />
-                  ) : null}
-                </>
-              ) : null
-            ) : adjusting ? null : (
-              <p className="m-auto flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2
-                  aria-hidden="true"
-                  className="size-4 animate-spin motion-reduce:animate-none"
-                />
-                Preparing the preview…
-              </p>
+                    Finding the receipt…
+                  </StageChip>
+                ) : uncropped && !cropping ? (
+                  <StageChip>
+                    <Crop aria-hidden="true" className="size-4 text-warning" />
+                    Not cropped
+                  </StageChip>
+                ) : null}
+                {!cropping && !fullSize ? (
+                  <Tooltip onOpenChange={setCropTip} open={cropTip}>
+                    <TooltipTrigger
+                      delay={400}
+                      render={
+                        <Button
+                          aria-label={count > 1 ? `Crop photo ${position}` : "Crop photo"}
+                          className="absolute right-3 bottom-3 z-10 bg-background/90 backdrop-blur-sm md:right-5 md:bottom-5 pointer-coarse:h-11"
+                          disabled={working !== null}
+                          onClick={openCrop}
+                          ref={cropRef}
+                          variant="outline"
+                        />
+                      }
+                    >
+                      <Crop aria-hidden="true" />
+                      Crop
+                    </TooltipTrigger>
+                    <TooltipContent>Adjust the corners or rotate</TooltipContent>
+                  </Tooltip>
+                ) : null}
+              </>
             )}
           </div>
-          {adjusting && pill && !(current && failed[current.id]) ? (
-            <p className="pointer-events-none absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-background/80 px-3 py-1.5 text-sm text-foreground backdrop-blur-sm dark motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-0">
-              <Loader2
-                aria-hidden="true"
-                className="size-4 animate-spin motion-reduce:animate-none"
-              />
-              Finding the receipt…
-            </p>
-          ) : null}
         </div>
 
         <div
           className={cn(
-            "mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col overflow-y-auto gap-3 px-3 pt-3 pb-3 md:max-w-none md:flex-none md:basis-88 md:border-l md:border-border md:p-5",
+            "mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col md:max-w-none md:flex-none md:basis-88 md:border-l md:border-border",
             fullSize && "max-md:hidden",
           )}
         >
-          <div className="hidden items-start gap-2 md:flex">
+          <div className="hidden items-start gap-2 px-5 pt-5 md:flex">
             <Button
-              aria-label={adjusting ? "Back without uploading" : "Back to adjust corners"}
+              aria-label={backName}
               className="-ml-2"
               onClick={back}
               size="icon"
@@ -1010,10 +1188,8 @@ export default function ReviewSheet({
               <ArrowLeft aria-hidden="true" />
             </Button>
             <div className="min-w-0 flex-1">
-              <h2 className="text-base font-medium">{adjusting ? "Adjust corners" : "Preview"}</h2>
-              <p className="h-4 text-xs text-muted-foreground tabular-nums">
-                {count > 1 ? `Photo ${position} of ${count}` : null}
-              </p>
+              <h2 className="text-base font-medium">{stepName}</h2>
+              <p className="h-4 text-xs text-muted-foreground tabular-nums">{photoLine}</p>
             </div>
             <Button
               aria-label="Delete this photo"
@@ -1025,213 +1201,166 @@ export default function ReviewSheet({
             </Button>
           </div>
 
-          {/* The same height in both steps, so nothing below it moves when the step changes. */}
-          <div className="h-[5.5rem] shrink-0 md:h-64" data-testid="controls">
-            {adjusting ? (
-              <div className="grid grid-cols-3 gap-1 md:grid-cols-1">
-                <Button
-                  className={tool}
-                  disabled={!edit}
-                  onClick={() => edit && update(rotateClockwise(edit))}
-                  variant="ghost"
-                >
-                  <RotateCw aria-hidden="true" />
-                  Rotate
-                </Button>
-                <Button
-                  aria-describedby={state === "none-found" ? noOutlineId : undefined}
-                  aria-disabled={!tools.autoCrop}
-                  className={cn(tool, unavailable)}
-                  onClick={autoCrop}
-                  variant="ghost"
-                >
-                  <Crop aria-hidden="true" />
-                  Auto crop
-                </Button>
-                <Button
-                  aria-disabled={!tools.fullImage}
-                  aria-label="Use full image"
-                  className={cn(tool, unavailable)}
-                  onClick={chooseFullImage}
-                  variant="ghost"
-                >
-                  <Maximize aria-hidden="true" />
-                  Full image
-                </Button>
-              </div>
-            ) : (
-              <div
-                aria-label="Filter"
-                className="grid grid-cols-4 gap-2 md:grid-cols-2"
-                role="group"
-              >
-                {FILTERS.map((filter) => (
-                  <button
-                    aria-pressed={edit?.filter === filter}
-                    className={cn(
-                      "flex flex-col items-center gap-1 rounded-lg p-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      edit?.filter === filter ? "text-foreground" : "text-muted-foreground",
-                    )}
-                    disabled={!edit}
-                    key={filter}
-                    onClick={() => chooseFilter(filter)}
-                    type="button"
-                  >
-                    <span
-                      className={cn(
-                        "block h-14 w-full overflow-hidden rounded-md border-2 bg-muted md:h-24",
-                        edit?.filter === filter ? "border-primary" : "border-transparent",
-                      )}
-                    >
-                      {stripThumbs[filter] ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- a local blob: URL
-                        <img alt="" className="size-full object-cover" src={stripThumbs[filter]} />
-                      ) : null}
-                    </span>
-                    {FILTER_LABELS[filter]}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* The size line and hint: a fixed block in both steps; only the open picker adds to it. */}
           <div
-            className="min-h-[5.75rem] shrink-0 text-center text-xs text-muted-foreground md:min-h-[5.75rem] md:text-left"
-            data-testid="hint"
+            className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-3 md:px-5"
+            data-testid="panel-body"
+            ref={bodyRef}
           >
-            {adjusting ? (
-              <div className="flex flex-col gap-2 pt-1">
-                {state === "finding" ? null : <p>{adjustHint(state)}</p>}
-                <p className="sr-only" id={noOutlineId}>
-                  No outline was found.
-                </p>
-                {warningRow}
-              </div>
-            ) : (
-              <>
-                <div
-                  aria-busy={busy}
-                  className={cn(
-                    "flex h-11 items-center justify-center whitespace-nowrap transition-opacity motion-reduce:transition-none md:h-8 md:justify-start",
-                    busy && shownFile && "opacity-60",
-                  )}
-                >
-                  {choosable ? (
-                    <button
-                      aria-controls="upload-size"
-                      aria-expanded={sizeOpen}
-                      className="-mx-2 inline-flex h-full items-center gap-1 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                      data-testid="size-change"
-                      onClick={() => setSizeOpen((open) => !open)}
-                      type="button"
-                    >
-                      {sizeText}
-                      <span className="text-foreground">· Change</span>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={cn(
-                          "size-3.5 text-foreground transition-transform motion-reduce:transition-none",
-                          sizeOpen && "rotate-180",
-                        )}
-                      />
-                    </button>
-                  ) : (
-                    <p>{sizeText}</p>
-                  )}
+            {/* The same height in both steps, so nothing below it moves when the step changes. */}
+            <div className="h-[5.5rem] shrink-0 md:h-64" data-testid="controls">
+              {cropping ? (
+                <div className="grid grid-cols-3 gap-1 md:grid-cols-1">
+                  <Button
+                    className={tool}
+                    disabled={!edit}
+                    onClick={() => edit && update(rotateClockwise(edit))}
+                    variant="ghost"
+                  >
+                    <RotateCw aria-hidden="true" />
+                    Rotate
+                  </Button>
+                  <Button
+                    aria-describedby={state === "none-found" ? noOutlineId : undefined}
+                    aria-disabled={!tools.autoCrop}
+                    className={cn(tool, unavailable)}
+                    onClick={autoCrop}
+                    variant={state === "unsure-full" ? "outline" : "ghost"}
+                  >
+                    <Crop aria-hidden="true" />
+                    Auto crop
+                  </Button>
+                  <Button
+                    aria-disabled={!tools.fullImage}
+                    aria-label="Use full image"
+                    className={cn(tool, unavailable)}
+                    onClick={chooseFullImage}
+                    variant="ghost"
+                  >
+                    <Maximize aria-hidden="true" />
+                    Full image
+                  </Button>
                 </div>
-                {sizeOpen && choosable ? (
-                  <div className="mt-1 mb-2 text-left" ref={pickerRef}>
-                    <SizePicker
-                      id="upload-size"
-                      onChange={chooseSize}
-                      options={pickerOptions}
-                      photos={count}
-                      value={chosen!.id}
-                    />
-                  </div>
-                ) : null}
-                {warning ? (
-                  <div className="min-h-12">{warningRow}</div>
-                ) : (
-                  <p className="h-12">
-                    {plan?.long ? "Long receipt: sent at the highest size the model reads. " : null}
-                    {fullSize ? null : "Tap the preview to see it at full size."}
-                    {edit?.filter === "bw"
-                      ? chosen?.id === "compact" || chosen?.id === "smaller"
-                        ? ` At ${SIZE_LABELS[chosen.id]}, B&W can lose light print.`
-                        : " B&W suits faded receipts but can lose light print."
-                      : null}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-
-          {held === "edit" ? (
-            <Alert className="px-3 py-2 text-sm" variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <p>
-                This photo&apos;s crop, turn or filter couldn&apos;t be saved on this device, so it
-                wasn&apos;t sent. Try Upload again, change the edit, or delete the photo.
-              </p>
-            </Alert>
-          ) : held === "too-large" ? (
-            <Alert className="px-3 py-2 text-sm" variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <p>
-                This photo is still over {CAP_LABEL} after compressing, so it wasn&apos;t sent. Crop
-                closer to the receipt, or delete the photo.
-              </p>
-            </Alert>
-          ) : null}
-          {uploadError ? (
-            <Alert className="px-3 py-2 text-sm" variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <p>{uploadError}</p>
-            </Alert>
-          ) : null}
-
-          <div className="mt-auto flex flex-col gap-2">
-            {count > 1 ? (
-              <ul
-                aria-label="Photos to upload"
-                className="-mx-1 -mt-1.5 -mb-1 flex justify-center gap-2 overflow-x-auto px-1 pt-1.5 pb-1 md:flex-wrap md:justify-start"
-              >
-                {images.map((image, i) => (
-                  <li key={image.id}>
+              ) : (
+                <div
+                  aria-label="Filter"
+                  className="grid grid-cols-4 gap-2 md:grid-cols-2"
+                  role="group"
+                >
+                  {FILTERS.map((filter) => (
                     <button
-                      aria-current={i === index ? "true" : undefined}
-                      aria-label={
-                        heldBack[image.id]
-                          ? `Photo ${i + 1}, not sent`
-                          : warnedOf(image.id).length > 0
-                            ? `Photo ${i + 1}, may be hard to read`
-                            : `Photo ${i + 1}`
-                      }
+                      aria-pressed={shownFilter === filter}
                       className={cn(
-                        "relative flex size-11 items-center justify-center rounded-md border-2 font-mono text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        i === index
-                          ? "border-primary text-foreground"
-                          : heldBack[image.id]
-                            ? "border-destructive text-destructive"
-                            : "border-border text-muted-foreground",
+                        "flex flex-col items-center gap-1 rounded-lg p-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        shownFilter === filter ? "text-foreground" : "text-muted-foreground",
                       )}
-                      onClick={() => setIndex(i)}
+                      disabled={!edit}
+                      key={filter}
+                      onClick={() => chooseFilter(filter)}
                       type="button"
                     >
-                      {i + 1}
-                      {warnedOf(image.id).length > 0 ? (
-                        <span
-                          aria-hidden="true"
-                          className="absolute -top-1 -right-1 size-2.5 rounded-full bg-warning ring-2 ring-background"
-                        />
-                      ) : null}
+                      <span
+                        className={cn(
+                          "block h-14 w-full overflow-hidden rounded-md border-2 bg-muted md:h-24",
+                          shownFilter === filter ? "border-primary" : "border-transparent",
+                        )}
+                      >
+                        {filterThumbs[filter] ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- a local blob: URL
+                          <img
+                            alt=""
+                            className="size-full object-cover"
+                            src={filterThumbs[filter]}
+                          />
+                        ) : null}
+                      </span>
+                      {FILTER_LABELS[filter]}
                     </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* The size line and hint: a fixed block in both steps; only the open picker adds to it. */}
+            <div
+              className="min-h-[5.75rem] shrink-0 text-center text-xs text-muted-foreground md:min-h-[5.75rem] md:text-left"
+              data-testid="hint"
+            >
+              {cropping ? (
+                <div className="flex flex-col gap-2 pt-1">
+                  {state === "finding" ? null : <p>{adjustHint(state)}</p>}
+                  <p className="sr-only" id={noOutlineId}>
+                    No outline was found.
+                  </p>
+                  {warningRow}
+                </div>
+              ) : (
+                <>
+                  <div
+                    aria-busy={busy}
+                    className={cn(
+                      "flex h-11 items-center justify-center whitespace-nowrap transition-opacity motion-reduce:transition-none md:h-8 md:justify-start",
+                      busy && shownFile && "opacity-60",
+                    )}
+                  >
+                    {choosable ? (
+                      <button
+                        aria-controls="upload-size"
+                        aria-expanded={sizeOpen}
+                        className="-mx-2 inline-flex h-full items-center gap-1 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                        data-testid="size-change"
+                        onClick={() => setSizeOpen((open) => !open)}
+                        type="button"
+                      >
+                        {sizeText}
+                        <span className="text-foreground">· Change</span>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={cn(
+                            "size-3.5 text-foreground transition-transform motion-reduce:transition-none",
+                            sizeOpen && "rotate-180",
+                          )}
+                        />
+                      </button>
+                    ) : (
+                      <p>{sizeText}</p>
+                    )}
+                  </div>
+                  {sizeOpen && choosable ? (
+                    <div className="mt-1 mb-2 text-left" ref={pickerRef}>
+                      <SizePicker
+                        id="upload-size"
+                        onChange={chooseSize}
+                        options={pickerOptions}
+                        photos={count}
+                        value={chosen!.id}
+                      />
+                    </div>
+                  ) : null}
+                  {warning ? (
+                    <div className="min-h-12">{warningRow}</div>
+                  ) : uncropped ? (
+                    <p className="min-h-12">
+                      {edit.detected
+                        ? "We weren't sure of the receipt's edges, so the whole photo uploads."
+                        : "We couldn't find the receipt's edges, so the whole photo uploads."}{" "}
+                      Crop it, or upload it as it is.
+                    </p>
+                  ) : (
+                    <p className="h-12">
+                      {plan?.long
+                        ? "Long receipt: sent at the highest size the model reads. "
+                        : null}
+                      {fullSize ? null : "Tap the preview to see it at full size."}
+                      {edit?.filter === "bw"
+                        ? chosen?.id === "compact" || chosen?.id === "smaller"
+                          ? ` At ${SIZE_LABELS[chosen.id]}, B&W can lose light print.`
+                          : " B&W suits faded receipts but can lose light print."
+                        : null}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
 
             {alsoReading.length > 0 ? (
               <p className="text-center text-xs text-muted-foreground md:text-left">
@@ -1239,38 +1368,122 @@ export default function ReviewSheet({
                 <span className="font-mono">{alsoReading.join(", ")}</span>
               </p>
             ) : null}
+          </div>
+
+          {/* Outside the scrolling part, so the photos, Upload and why it failed never leave the screen. */}
+          <div className="flex shrink-0 flex-col gap-2 px-3 pt-2 pb-3 md:p-5">
+            {held === "edit" ? (
+              <Alert className="px-3 py-2 text-sm" variant="destructive">
+                <CircleAlert aria-hidden="true" />
+                <p>
+                  This photo&apos;s crop, turn or filter couldn&apos;t be saved on this device, so
+                  it wasn&apos;t sent. Try Upload again, change the edit, or delete the photo.
+                </p>
+              </Alert>
+            ) : held === "too-large" ? (
+              <Alert className="px-3 py-2 text-sm" variant="destructive">
+                <CircleAlert aria-hidden="true" />
+                <p>
+                  This photo is still over {CAP_LABEL} after compressing, so it wasn&apos;t sent.
+                  Crop closer to the receipt, or delete the photo.
+                </p>
+              </Alert>
+            ) : null}
+            {uploadError ? (
+              <Alert className="px-3 py-2 text-sm" variant="destructive">
+                <CircleAlert aria-hidden="true" />
+                <p>{uploadError}</p>
+              </Alert>
+            ) : null}
+            {count > 1 ? (
+              <ul
+                aria-label="Photos to upload"
+                className="-mx-1 -mt-1.5 -mb-1 flex justify-center-safe gap-2 overflow-x-auto px-1 pt-1.5 pb-1 max-md:[scrollbar-width:none] md:max-h-50 md:flex-wrap md:justify-start md:overflow-y-auto"
+                ref={stripRef}
+              >
+                {images.map((image, i) => {
+                  const picture = pictureOf(image.id) ?? posterOf(image);
+                  const notSent = heldBack[image.id] !== undefined;
+                  const whole = !failed[image.id] && uncroppedOf(image.id);
+                  const hard = warnedOf(image.id).length > 0;
+                  return (
+                    <li key={image.id}>
+                      <button
+                        aria-current={i === index ? "true" : undefined}
+                        aria-label={[
+                          `Photo ${i + 1}`,
+                          ...(notSent
+                            ? ["not sent"]
+                            : [whole && "not cropped", hard && "may be hard to read"]),
+                        ]
+                          .filter(Boolean)
+                          .join(", ")}
+                        className={cn(
+                          "relative block h-14 w-11 scroll-mx-6 rounded-md border-2 bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          i === index
+                            ? "border-primary"
+                            : notSent
+                              ? "border-destructive"
+                              : "border-border",
+                        )}
+                        onClick={() => setIndex(i)}
+                        type="button"
+                      >
+                        {picture ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- a local data: URL
+                          <img alt="" className="size-full rounded-sm object-cover" src={picture} />
+                        ) : null}
+                        <span className="absolute bottom-0 left-0 rounded-tr-sm rounded-bl-sm bg-background/80 px-1 font-mono text-2xs text-foreground tabular-nums">
+                          {i + 1}
+                        </span>
+                        {whole ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute right-0 bottom-0 flex size-4 items-center justify-center rounded-full bg-background"
+                            data-testid="uncropped-mark"
+                          >
+                            <Crop className="size-3 text-warning" />
+                          </span>
+                        ) : null}
+                        {hard ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -top-1 -right-1 size-2.5 rounded-full bg-warning ring-2 ring-background"
+                            data-testid="check-mark"
+                          />
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
 
             <Button
-              className="data-disabled:pointer-events-none data-disabled:opacity-50"
+              className={cn(
+                "data-disabled:pointer-events-none",
+                // A photo's first crop is usually quick: dimming at once would flash.
+                (slow || working !== null || preparing) && "data-disabled:opacity-50",
+              )}
               data-testid="primary"
-              disabled={working !== null || (!adjusting && (preparing || awaitingEdit))}
+              disabled={working !== null || (!cropping && (preparing || awaitingEdit))}
               focusableWhenDisabled
               onClick={primary}
-              ref={primaryRef}
               size="lg"
             >
               {working ? (
                 <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-              ) : adjusting ? null : (
+              ) : cropping ? null : (
                 <ScanText aria-hidden="true" />
               )}
               {working ??
-                (adjusting
-                  ? "Next"
+                (cropping
+                  ? "Done"
                   : total === 1
                     ? "Upload"
                     : preparing
                       ? "Preparing…"
                       : `Upload ${total} receipts`)}
-            </Button>
-            <Button
-              className={cn("min-h-11", adjusting && "invisible")}
-              disabled={adjusting}
-              onClick={adjust}
-              tabIndex={adjusting ? -1 : undefined}
-              variant="ghost"
-            >
-              Adjust corners
             </Button>
           </div>
         </div>

@@ -67,14 +67,14 @@ export const warnedIssues = (issues: readonly PhotoIssue[]) =>
 export function photoHint(
   issues: readonly PhotoIssue[],
   canRetake: boolean,
-  /** In the Adjust step the corners can be dragged; in Preview only "Back" reaches them. */
+  /** In the Crop step the corners can be dragged; in Preview the Crop button reaches them. */
   adjusting = true,
 ): string | null {
   const [first, ...rest] = issues;
   if (!first) return null;
   const line =
     first === "no_outline" && !canRetake && !adjusting
-      ? "The receipt's edges weren't found. Go back to adjust the corners."
+      ? "The receipt's edges weren't found. Crop it, or upload it as it is."
       : (canRetake ? RETAKE : NOTE)[first];
   return rest.length === 0 ? line : `${line} Also: ${rest.map((i) => SHORT[i]).join(", ")}.`;
 }
@@ -90,6 +90,8 @@ export type Checked = {
   info: PhotoCheckInfo;
   /** Made from a small copy while the photo was off screen: marks the strip, never reaches telemetry. */
   background?: boolean;
+  /** The photo would upload whole. Only on a background check: an opened photo has its own edit. */
+  uncropped?: boolean;
 };
 
 /**

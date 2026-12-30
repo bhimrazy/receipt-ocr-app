@@ -9,6 +9,7 @@ import { batchFullMessage } from "@/lib/capture/batch-limit";
 import {
   cameraProblem,
   cameraProblemMessage,
+  framePoster,
   isStandalone,
   openCamera,
   setTorch,
@@ -25,7 +26,7 @@ import { OutlineHint, OutlineOverlay } from "./outline-overlay";
 import { useSteadyOutline } from "./use-steady-outline";
 
 /** A photo from the shutter, with the outline the viewfinder showed at that moment (null: none). */
-export type CapturedShot = { blob: Blob; live: LiveOutline | null };
+export type CapturedShot = { blob: Blob; live: LiveOutline | null; poster?: string };
 type Shot = CapturedShot & { id: string; url: string };
 
 const FLASH_MS = 120;
@@ -212,12 +213,13 @@ export default function CameraSheet({
     const live = readLive();
     try {
       const taking = takePhoto(video);
+      const poster = framePoster(video);
       // Timed from here: reading the frame can hold the page longer than the flash lasts.
       window.setTimeout(() => setFlash(false), FLASH_MS);
       const { blob, thumb } = await taking;
       setShots((current) => [
         ...current,
-        { id: crypto.randomUUID(), blob, live, url: URL.createObjectURL(thumb) },
+        { id: crypto.randomUUID(), blob, live, poster, url: URL.createObjectURL(thumb) },
       ]);
     } catch {
       setNotReady(true);
@@ -240,7 +242,7 @@ export default function CameraSheet({
     if (finished.current) return;
     finished.current = true;
     stop();
-    onDone(shots.map(({ blob, live }) => ({ blob, live })));
+    onDone(shots.map(({ blob, live, poster }) => ({ blob, live, poster })));
   }
 
   function requestClose() {

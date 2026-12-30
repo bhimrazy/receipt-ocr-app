@@ -1,7 +1,7 @@
 import { isDetected, isFullFrame, type EditState } from "./edit-state";
 
 /**
- * What the Adjust corners step shows and offers, from the edit alone.
+ * What the Crop step shows and offers, from the edit alone.
  * - `finding`: no edit yet (decoding or detecting).
  * - `on-outline`: the crop is on the receipt we found.
  * - `full-kept`: the user chose the full image where a receipt was found.
@@ -12,7 +12,7 @@ import { isDetected, isFullFrame, type EditState } from "./edit-state";
 export type AdjustState =
   "finding" | "on-outline" | "full-kept" | "unsure-full" | "adjusted" | "none-found";
 
-/** `chose`: the user has already pressed Auto crop or Full image on this photo. */
+/** `chose`: the user has already pressed Auto crop, Full image or Done on this photo. */
 export function adjustState(edit: EditState | null, chose = false): AdjustState {
   if (!edit) return "finding";
   if (!edit.detected) return "none-found";
@@ -20,6 +20,13 @@ export function adjustState(edit: EditState | null, chose = false): AdjustState 
   if (!isFullFrame(edit.quad)) return "adjusted";
   return edit.start === "full" && !chose ? "unsure-full" : "full-kept";
 }
+
+/**
+ * The photo uploads whole though the user never said so: it started that way, because the receipt's
+ * edges were unsure or not found, and nobody has settled its crop.
+ */
+export const isUncropped = (edit: EditState, chose: boolean) =>
+  isFullFrame(edit.quad) && edit.start === "full" && !chose;
 
 /** Which tools act now. An unavailable one is `aria-disabled`, not `disabled`, so focus stays. */
 export function adjustTools(edit: EditState | null) {
