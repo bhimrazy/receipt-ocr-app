@@ -61,6 +61,8 @@ test("sign-up refuses a throwaway address next to the field and keeps what was t
   await expect(email).toBeFocused();
   await expect(page.getByLabel("Password", { exact: true })).toHaveValue(PASSWORD);
   await email.fill(uniqueEmail("permanent"));
+  await expect(email).not.toHaveAttribute("aria-invalid");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/app(\/|\?|$)/);
 });

@@ -10,7 +10,7 @@ export interface AuthErrorLike {
   status?: number;
 }
 
-/** The refusal at sign-up and email change (`lib/throwaway-email.ts`); shown as it is. */
+/** The refusal at sign-up and email change (`lib/throwaway-email.ts`). The forms add `MistakeHelp`. */
 export const THROWAWAY_EMAIL = {
   code: "THROWAWAY_EMAIL",
   message: "Please use a permanent email address. We can't accept temporary ones.",

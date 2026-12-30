@@ -23,6 +23,7 @@ import {
   AuthHeading,
   AuthNotice,
   EmailField,
+  MistakeHelp,
   authCardClass,
   authFooterClass,
   authLinkClass,
@@ -75,6 +76,7 @@ export function CredentialsForm({
   freeAllowance,
   entry,
   productUpdates = false,
+  supportEmail,
 }: {
   mode: "sign-in" | "sign-up";
   /** The free plan's saved daily limit, shown on sign-up. */
@@ -91,6 +93,8 @@ export function CredentialsForm({
   entry?: SignUpEntry;
   /** Sign-up only: offer the unticked product-updates box (the newsletter is configured). */
   productUpdates?: boolean;
+  /** Sign-up only: who to write to when an address is refused by mistake. */
+  supportEmail?: string;
 }) {
   const router = useRouter();
   const turnstile = useTurnstile();
@@ -287,7 +291,12 @@ export function CredentialsForm({
   }
 
   const busy = pending !== null;
-  const emailError = error?.field === "email" ? error.message : undefined;
+  const emailError =
+    error?.field === "email" ? (
+      <>
+        {error.message} <MistakeHelp supportEmail={supportEmail} />
+      </>
+    ) : undefined;
   // One slot under the submit button for every other error, so showing or clearing one never moves
   // the buttons above it. A submit clears the callback error before it can set its own.
   const shownError: FormError | null = emailError
@@ -381,7 +390,10 @@ export function CredentialsForm({
           error={emailError}
           id="auth-email"
           label="Email"
-          onChange={(event) => setEmail(event.target.value)}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            if (error?.field === "email") setError(null);
+          }}
           ref={emailRef}
           placeholder="name@example.com"
           required

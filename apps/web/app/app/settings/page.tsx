@@ -11,7 +11,7 @@ import { InstallAppSettings } from "@/components/install-offer";
 import { SettingsList } from "@/components/settings-list";
 import { SettingsSection } from "@/components/settings-section";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { authEnv } from "@/lib/env";
+import { authEnv, supportEmail } from "@/lib/env";
 import { getCurrentPlan } from "@/lib/plan-limits";
 import { settingsRows } from "@/lib/settings-rows";
 import { runtime } from "@/lib/runtime";
@@ -212,6 +212,7 @@ export default async function SettingsPage({
         emailVerified={session.user.emailVerified}
         name={session.user.name ?? ""}
         resume={resumeStep}
+        supportEmail={supportEmail}
       />
 
       <SettingsSection

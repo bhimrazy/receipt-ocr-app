@@ -12,15 +12,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { settle } from "@/lib/api-request";
+import { MistakeHelp } from "@/components/auth/auth-field";
 import { SettingsSection } from "@/components/settings-section";
 import { PasswordInput } from "@/components/password-input";
 import { withStepUp } from "@/components/step-up/step-up";
 import { cancelSubscriptionFirst, soleOwnerMessage } from "@/lib/account-deletion";
-import { authErrorMessage } from "@/lib/auth-errors";
+import { authErrorMessage, THROWAWAY_EMAIL } from "@/lib/auth-errors";
 import { authClient } from "@/lib/auth-client";
 import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 
-function Status({ ok, error, id }: { ok: string | null; error: string | null; id?: string }) {
+function Status({ ok, error, id }: { ok: string | null; error: React.ReactNode; id?: string }) {
   if (error) {
     return (
       <Alert id={id} variant="destructive">
@@ -102,11 +103,19 @@ function ProfileCard({ initialName }: { initialName: string }) {
   );
 }
 
-function EmailCard({ email, emailVerified }: { email: string; emailVerified: boolean }) {
+function EmailCard({
+  email,
+  emailVerified,
+  supportEmail,
+}: {
+  email: string;
+  emailVerified: boolean;
+  supportEmail?: string;
+}) {
   const [next, setNext] = useState("");
   const [pending, setPending] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<React.ReactNode>(null);
 
   async function request(newEmail: string) {
     setPending(true);
@@ -118,7 +127,15 @@ function EmailCard({ email, emailVerified }: { email: string; emailVerified: boo
     );
     setPending(false);
     if (changeError) {
-      setError(authErrorMessage(changeError));
+      setError(
+        changeError.code === THROWAWAY_EMAIL.code ? (
+          <span>
+            {THROWAWAY_EMAIL.message} <MistakeHelp supportEmail={supportEmail} />
+          </span>
+        ) : (
+          authErrorMessage(changeError)
+        ),
+      );
       return;
     }
     setNext("");
@@ -362,6 +379,7 @@ export function AccountSettings({
   name,
   resume,
   subscribedWorkspaces,
+  supportEmail,
 }: {
   blockingWorkspaces: string[];
   subscribedWorkspaces: string[];
@@ -370,6 +388,8 @@ export function AccountSettings({
   name: string;
   /** `?resume=delete-account` from the deletion confirm page reopens the delete dialog. */
   resume?: "delete-account";
+  /** Who to write to when a new email address is refused by mistake. */
+  supportEmail?: string;
 }) {
   // Drop ?resume= so a reload doesn't reopen the dialog.
   useEffect(() => {
@@ -390,7 +410,7 @@ export function AccountSettings({
         id="email-heading"
         title="Email"
       >
-        <EmailCard email={email} emailVerified={emailVerified} />
+        <EmailCard email={email} emailVerified={emailVerified} supportEmail={supportEmail} />
       </SettingsSection>
       <SettingsSection
         description="For email sign-in. If you sign in with Google or GitHub, change your password there."

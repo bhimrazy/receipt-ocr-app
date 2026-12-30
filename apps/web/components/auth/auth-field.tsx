@@ -35,7 +35,7 @@ export type AuthFieldProps = React.ComponentProps<"input"> & {
   hint?: React.ReactNode;
   aside?: React.ReactNode;
   /** What is wrong with this field, shown under it. */
-  error?: string;
+  error?: React.ReactNode;
 };
 
 export function FieldShell({
@@ -118,6 +118,23 @@ export function AuthError({
       <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
       <div>{children}</div>
     </div>
+  );
+}
+
+/** Ends a refusal that can be wrong. Empty without a support address to write to. */
+export function MistakeHelp({ supportEmail }: { supportEmail?: string }) {
+  if (!supportEmail) return null;
+  return (
+    <>
+      Is this a mistake?{" "}
+      <a
+        className={cn(authLinkClass, "text-destructive underline")}
+        href={`mailto:${supportEmail}`}
+      >
+        Contact support
+      </a>
+      .
+    </>
   );
 }
 
