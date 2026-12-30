@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  BLANK_LEVEL,
+  BLANK_RETRIES,
+  BLANK_WAIT_MS,
   CAMERA_MEDIA_QUERY,
+  cameraConstraints,
   MUTED_RESTART_MS,
   painted,
   PAINT_TIMEOUT_MS,
@@ -106,18 +110,61 @@ describe("watchTrack", () => {
   });
 });
 
-describe("takePhoto", () => {
-  afterEach(() => vi.unstubAllGlobals());
+describe("cameraConstraints", () => {
+  it("asks for the back camera at 5 MP, 4:3", () => {
+    expect(cameraConstraints({})).toEqual({
+      facingMode: { ideal: "environment" },
+      width: { ideal: 2560 },
+      height: { ideal: 1920 },
+    });
+  });
 
-  function stubCanvases() {
+  it("first asks a browser that may crop for an uncropped 4:3 mode of the back camera", () => {
+    const { advanced, ...rest } = cameraConstraints({ resizeMode: true });
+    expect(rest).toEqual(cameraConstraints({}));
+    expect(advanced).toEqual([
+      {
+        facingMode: "environment",
+        resizeMode: "none",
+        aspectRatio: { min: 1.32, max: 1.35 },
+        width: { min: 2560 },
+      },
+    ]);
+    // 4:3 passes, a 16:9 mode doesn't.
+    const { min, max } = advanced![0]!.aspectRatio as { min: number; max: number };
+    expect(4 / 3 > min && 4 / 3 < max).toBe(true);
+    expect(16 / 9 > max).toBe(true);
+  });
+});
+
+describe("takePhoto", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /**
+   * Canvases that remember their draws. `reads` gives the brightest pixel of each frame read in
+   * turn (the last one repeats); the rest of the frame is black.
+   */
+  function stubCanvases(reads: [number, number, number][] = [[200, 200, 200]]) {
     const made: { width: number; height: number; draws: unknown[][] }[] = [];
+    let read = 0;
+    const getImageData = (_x: number, _y: number, width: number, height: number) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      data.set(reads[Math.min(read++, reads.length - 1)]!, data.length - 4);
+      return { data };
+    };
     vi.stubGlobal("document", {
       createElement: () => {
         const canvas = {
           width: 0,
           height: 0,
           draws: [] as unknown[][],
-          getContext: () => ({ drawImage: (...args: unknown[]) => canvas.draws.push(args) }),
+          getContext: () => ({
+            drawImage: (...args: unknown[]) => canvas.draws.push(args),
+            getImageData,
+          }),
           toBlob: (done: (b: Blob) => void) => done(new Blob([`${canvas.width}x${canvas.height}`])),
         };
         made.push(canvas);
@@ -126,26 +173,78 @@ describe("takePhoto", () => {
     });
     return made;
   }
+  const camera = (over = {}) =>
+    ({
+      videoWidth: 1920,
+      videoHeight: 2560,
+      readyState: 4,
+      requestVideoFrameCallback: (next: () => void) => setTimeout(next, 33),
+      ...over,
+    }) as unknown as HTMLVideoElement;
+  const readsOf = (made: { draws: unknown[][] }[], video: HTMLVideoElement) =>
+    made.flatMap((c) => c.draws).filter(([source]) => source === video).length;
 
   it("gives the full frame to upload and a small copy of it for the tray", async () => {
     const made = stubCanvases();
-    const video = { videoWidth: 3024, videoHeight: 4032, readyState: 4 } as HTMLVideoElement;
+    const video = camera();
     const taking = takePhoto(video);
-    // Read at the tap, before anything is awaited, and from the video only once.
-    expect(made.flatMap((c) => c.draws).filter(([source]) => source === video)).toHaveLength(1);
+    // Read when called, before anything is awaited, and from the video only once.
+    expect(readsOf(made, video)).toBe(1);
     const { blob, thumb } = await taking;
-    await expect(blob.text()).resolves.toBe("3024x4032");
+    await expect(blob.text()).resolves.toBe("1920x2560");
     await expect(thumb.text()).resolves.toBe(`${THUMB.width}x${THUMB.height}`);
     expect(made.every((c) => c.width === 0 && c.height === 0)).toBe(true);
   });
 
   it("refuses a video with no picture instead of saving a black photo", async () => {
     stubCanvases();
-    for (const video of [
-      { videoWidth: 0, videoHeight: 0, readyState: 4 },
-      { videoWidth: 3024, videoHeight: 4032, readyState: 1 },
-    ]) {
-      await expect(takePhoto(video as HTMLVideoElement)).rejects.toThrow("camera not ready");
+    for (const video of [camera({ videoWidth: 0, videoHeight: 0 }), camera({ readyState: 1 })]) {
+      await expect(takePhoto(video)).rejects.toThrow("camera not ready");
+    }
+  });
+
+  it("reads a blank frame again, and saves the first one with a picture", async () => {
+    vi.useFakeTimers();
+    const made = stubCanvases([
+      [0, 0, 0],
+      [BLANK_LEVEL, BLANK_LEVEL, BLANK_LEVEL],
+      [90, 80, 70],
+    ]);
+    const video = camera();
+    const taking = takePhoto(video);
+    await vi.advanceTimersByTimeAsync(BLANK_WAIT_MS);
+    // The wait is over, but the video has not given a new frame yet.
+    expect(readsOf(made, video)).toBe(1);
+    await vi.advanceTimersByTimeAsync(33);
+    expect(readsOf(made, video)).toBe(2);
+    await vi.advanceTimersByTimeAsync(BLANK_WAIT_MS + 33);
+    await expect(taking).resolves.toHaveProperty("blob");
+    expect(readsOf(made, video)).toBe(3);
+  });
+
+  it("gives up on a camera that stays blank, even one that sends no new frame", async () => {
+    vi.useFakeTimers();
+    for (const over of [{}, { requestVideoFrameCallback: () => 0 }]) {
+      const made = stubCanvases([[0, 0, 0]]);
+      const video = camera(over);
+      const taking = expect(takePhoto(video)).rejects.toThrow("camera not ready");
+      await vi.advanceTimersByTimeAsync(5000);
+      await taking;
+      expect(readsOf(made, video)).toBe(1 + BLANK_RETRIES);
+      expect(made.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+    }
+  });
+
+  it("keeps a photo of a dark room: one spot just above black, in any one colour, is enough", async () => {
+    for (const spot of [
+      [BLANK_LEVEL + 1, 0, 0],
+      [0, BLANK_LEVEL + 1, 0],
+      [0, 0, BLANK_LEVEL + 1],
+    ] as [number, number, number][]) {
+      const made = stubCanvases([spot]);
+      const video = camera();
+      await expect(takePhoto(video)).resolves.toHaveProperty("blob");
+      expect(readsOf(made, video)).toBe(1);
     }
   });
 });
