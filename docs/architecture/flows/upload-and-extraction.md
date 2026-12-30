@@ -61,11 +61,17 @@ flowchart LR
   may give another size. Full screen, with a torch toggle when the track
   supports one. A small copy of the frame is checked for the receipt outline six times a second in a module worker
   (`createImageBitmap` shrinks it, `detectQuad` runs on an `OffscreenCanvas`; one frame at a time, and the page itself
-  runs the check where the browser has no worker or `OffscreenCanvas`). `createStabiliser` smooths those checks into one
+  runs the check where the browser has no worker or `OffscreenCanvas`). Once the worker has loaded the DocCornerNet
+  corner model ([ocr-local](../ocr-local.md#corner-model), in the background after the first frame), it also
+  looks at the same small frame, and `gateDetections` makes the model's quad the outline, solid only where `detectQuad`
+  agrees ([gate](../vision.md#the-corner-model-gate)). `createStabiliser` smooths those checks into one
   steady outline with hysteresis on "sure", and the viewfinder eases a dashed (not sure) or solid (sure) outline toward
-  it every animation frame, with a one-line hint. The shutter hands the review sheet that outline, which the photo starts
-  from as it is (solid gives a crop, dashed starts whole); the full photo is detected again only when no outline showed; see the
-  [design spec](../../archive/plans/2026-12-06-steady-camera-outline-spec.md). The stream stops on close, when the page is hidden and when the panel unmounts. When the phone
+  it every animation frame, with a one-line hint. The shutter hands the review sheet that outline,
+  unless the frame it was last found in is more than half a second old. The saved photo is
+  always detected again: a solid outline becomes its crop if the photo shows the same paper and passes the same gate;
+  otherwise the photo's own detection is used, as unsure (see Review), so an outline left behind by a moved phone is never applied; see the
+  [design spec](../../archive/plans/2026-12-06-steady-camera-outline-spec.md) and the
+  [corner model plan](../../plans/2026-12-06-learned-corner-model.md). The stream stops on close, when the page is hidden and when the panel unmounts. When the phone
   interrupts the camera (the track is muted and the picture goes black), the sheet shows "Starting the camera…" and
   blocks the shutter; the stream is attached again when it returns, or reopened once after 3 s (`watchTrack`). A video
   with no frame only misses that outline check, and the worker stays. `takePhoto` is the one place a photo is taken: it
@@ -78,12 +84,17 @@ flowchart LR
 - **Review.** Every photo opens here before upload, in two steps like a document scanner, shared by the whole batch
   (the photo dots move between photos in either step). `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px copy
   (Otsu thresholds on luma and on a paper channel that sinks coloured tables, largest component of each mask, convex
-  hull, four corners, best-ranked candidate) and places the corners there; when it isn't
-  confident, the crop is the whole image.
+  hull, four corners, best-ranked candidate), the corner model's answer for a 224 px copy comes from the shared
+  outline worker (waiting at most 2 s from the start of a load, then going without; on a device without touch only
+  if the model is already cached), and `gateDetections` decides:
+  a photo is cropped to the outline when the two agree (`apply`). The photo on screen also starts on the model's outline
+  when they don't (`suggest`), with a hint that we're less sure of these edges, because the user sees it and can fix
+  it; one that only `detectQuad` found, or that nobody opens, starts as the whole image, with the outline kept for
+  Auto crop.
   - _Upright_: on a touch device (`(pointer: coarse)`, not Save-Data, a browser that can run on-device OCR), the
     sheet sends a 1,024 px copy of each photo to the on-device OCR worker, one at a time, the shown photo first
-    ([upright check](../ocr-local.md#upright-check)). A photo waits up to 1.5 s for its answer before it shows; a
-    sure answer opens it turned upright, crop outline included. A later answer still turns it if nobody has touched
+    ([upright check](../ocr-local.md#upright-check)). The photo shows as taken at once, and its crop frame waits
+    up to 1.5 s for the answer; a sure answer turns the photo upright as the frame appears. A later answer still turns it if nobody has touched
     it and Upload hasn't started. A photo nobody opened waits up to 4 s at Upload. Unsure, failed or too late: the
     photo stays as taken, and Rotate turns it by hand. A desktop downloads nothing for it.
   - _Photo check_: once a photo is shown, and again about 300 ms after a crop or turn settles, `checkPhoto`
@@ -94,8 +105,10 @@ flowchart LR
     loupe at 2.8x, drawn from the canvas already on screen, shows the exact point above the finger) or move with arrow
     keys. The handle in the middle of each side moves that whole side, its corners sliding along the neighbouring
     sides so every angle is kept (`slideEdge` in `lib/capture/edges.ts`); a drag stops at the image border or where corners
-    would get too close, rather than freezing. Rotate turns in quarter turns; Reset to detected and Full image restore
-    a crop. "Next" opens step 2.
+    would get too close, rather than freezing. Rotate turns in quarter turns; Auto crop puts the crop back on
+    the receipt we found and Full image on the whole photo; the frame glides there in 200 ms. While the outline is
+    being worked out the photo shows without a frame, with "Finding the receipt…" after 400 ms. "Next" opens step 2, where Upload
+    waits for the photo's crop.
   - _Step 2, Preview_: the crop warped straight (`packages/vision` solves the homography and warps the pixels) at up to
     1.5 MP, with the four filters (Original, Enhance, Greyscale, B&W; Enhance is the default when a receipt was found,
     and the last choice is remembered for the session) applied after the warp. The filter thumbnails are of the same
@@ -142,9 +155,11 @@ flowchart LR
   file's pixel size from its header, so the `receipt.upload` wide event has bytes per pixel from real phones. A reviewed
   photo also carries `crop_outcome` (`kept`, `adjusted`, `full_image`, `manual` for a hand-drawn crop where detection
   found nothing, or `none`), `crop_level` (the detector's `apply`, `suggest` or `none`), `crop_seen` (the photo was open
-  in the review sheet, so the outcome is a choice and not a default) and `crop_source` (`camera`, `camera_app` for the
-  phone's camera app, or `library`). The server keeps the crop only if outcome, level and seen are all valid, and writes
-  them as `crop.outcome`, `crop.level`, `crop.seen` and `crop.source`; a source outside the list is dropped alone.
+  in the review sheet, so the outcome is a choice and not a default), `crop_source` (`camera`, `camera_app` for the
+  phone's camera app, or `library`), `crop_start` (`outline` or `full`: the quad the photo started on), `crop_detector` (`model` when the corner model's gate set the level,
+  `classical` when `detectQuad` alone did) and `crop_fallback` (why the model had no part: `off`, `not_loaded`, `failed`, `worker_lost`, `crashed`,
+  `unsupported`, `save_data` or `desktop`). The server keeps the crop only if outcome, level and seen are all valid, and writes
+  them as `crop.outcome`, `crop.level`, `crop.seen`, `crop.source`, `crop.start`, `crop.detector` and `crop.fallback`; a source, start, detector or fallback outside its list is dropped alone.
   Enumerations only, never corners. A photo whose check ran also carries `pc_version`, `pc_issues`, `pc_sharpness`, `pc_laplacian`,
   `pc_p95`, `pc_p5`, `pc_glare`, `pc_retaken` and `pc_ms`; the server keeps them as `photo_check` only when the
   version is the current `PHOTO_CHECK_VERSION` and sharpness, p95 and p5 are all valid, keeps issue tokens from the fixed list, and drops any number outside

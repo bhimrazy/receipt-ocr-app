@@ -18,10 +18,11 @@ export function OutlineOverlay({
   svgRef: RefObject<SVGSVGElement | null>;
   view: OutlineView;
 }) {
-  const { box, sure, visible, fadeMs } = view;
+  const { box, sure, detector, visible, fadeMs } = view;
   return (
     <svg
       aria-hidden="true"
+      data-detector={detector}
       className="pointer-events-none absolute transition-opacity ease-out motion-reduce:transition-none"
       height={box.height}
       ref={svgRef}

@@ -4,17 +4,29 @@ import {
   quadIoU,
   SHUTTER_STEADY_MS,
   type Detection,
+  type Detector,
   type Point,
   type Quad,
 } from "@receipt-ocr/vision";
 import { edgeNormal, slideEdge } from "./edges";
 import { defaultFilter, type Filter } from "./filters";
+import type { ModelFallback } from "./outline-protocol";
+
+/** Which detector set a level, and why the model had no part in it (the crop telemetry reports both). */
+export type DetectedBy = { detector?: Detector; fallback?: ModelFallback };
+
+const detectedBy = ({ detector, fallback }: DetectedBy): DetectedBy => ({
+  ...(detector ? { detector } : {}),
+  ...(fallback ? { fallback } : {}),
+});
 
 /**
  * What the reviewer changed on one image. Corners are normalised (0..1) in the frame of the
  * image as shown, that is after `rotation`, so dragging never has to undo the rotation.
  */
 export type Rotation = 0 | 90 | 180 | 270;
+/** The quad a photo started on: the receipt's outline, or the whole photo. */
+export type CropStart = "outline" | "full";
 export type EditState = {
   rotation: Rotation;
   quad: Quad;
@@ -22,8 +34,10 @@ export type EditState = {
   detected: Quad | null;
   /** How sure detection was when the photo opened; fixed for the life of the edit. */
   level: Detection["level"];
+  /** Where the crop started; fixed for the life of the edit. */
+  start: CropStart;
   filter: Filter;
-};
+} & DetectedBy;
 
 export const FULL_QUAD: Quad = [
   { x: 0, y: 0 },
@@ -44,58 +58,83 @@ export function initialEdit(
   filter: Filter = "original",
   level: Detection["level"] = "none",
 ): EditState {
-  return { rotation: 0, quad: detected ?? FULL_QUAD, detected, level, filter };
+  return {
+    rotation: 0,
+    quad: detected ?? FULL_QUAD,
+    detected,
+    level,
+    start: detected ? "outline" : "full",
+    filter,
+  };
 }
+
+/** A detection as a photo starts from it: the outline, its level, and which detector decided. */
+export type StartingDetection = Pick<Detection, "quad" | "level"> & DetectedBy;
 
 /** The steady outline the viewfinder showed when the shutter was pressed. */
 export type LiveOutline = { quad: Quad; sure: boolean };
 
-/** What the shutter takes from the steady outline: sure only if it has also held still. */
-export function liveFromSteady(steady: {
-  quad: Quad | null;
-  sure: boolean;
-  steadyMs: number;
-}): LiveOutline | null {
-  if (!steady.quad) return null;
+/** About three checks: after that the receipt may no longer be where the outline is. */
+const LIVE_OUTLINE_MAX_AGE_MS = 500;
+
+/**
+ * What the shutter takes from the steady outline: sure only if it has also held still, and nothing
+ * if the frame it was last found in is older than LIVE_OUTLINE_MAX_AGE_MS (`createLiveOutline`).
+ */
+export function liveFromSteady(
+  steady: { quad: Quad | null; sure: boolean; steadyMs: number },
+  ageMs: number,
+): LiveOutline | null {
+  if (!steady.quad || ageMs > LIVE_OUTLINE_MAX_AGE_MS) return null;
   return { quad: steady.quad, sure: steady.sure && steady.steadyMs >= SHUTTER_STEADY_MS };
 }
 
 /**
- * The detection a camera photo starts from. The photo is the same video frame the user saw, so
- * the steady outline maps onto it as it is. Dashed gives `suggest` (the photo starts whole, with
- * the outline offered). Sure gives `apply` only if one more detection on the photo itself finds
- * the same paper (IoU above MATCH_IOU): a receipt moved or removed since the last check, or a
- * tap that shook the phone, leaves the photo whole. With no outline showing (null) the photo's
- * own detection is used, held to `suggest`. `live` is undefined for photos not from the camera,
- * which keep the plain detection. A level is never raised.
+ * The detection a photo starts from: always one made on the photo itself, because the viewfinder's
+ * outline can be up to half a second old. `live` is undefined for photos not from the camera,
+ * which keep the plain detection. A camera photo gets `apply` only when the viewfinder's outline
+ * was sure and the photo shows the same paper (IoU above MATCH_IOU) and, when the corner model
+ * took part, passes its gate too; it then starts on the outline the user saw. Otherwise (a dashed
+ * outline, none, or a receipt that moved before the shutter) the photo's own detection is held to
+ * `suggest`, and the viewfinder's outline is not used.
  */
-export function startingDetection(
+export async function startingDetection(
   live: LiveOutline | null | undefined,
-  detect: () => Pick<Detection, "quad" | "level">,
-): Pick<Detection, "quad" | "level"> {
-  if (live === undefined) return detect();
-  if (live === null) {
-    const found = detect();
-    return { quad: found.quad, level: found.level === "apply" ? "suggest" : found.level };
+  detect: () => Promise<StartingDetection>,
+): Promise<StartingDetection> {
+  const found = await detect();
+  if (live === undefined) return found;
+  if (
+    live?.sure &&
+    found.quad !== null &&
+    quadIoU(found.quad, live.quad) > MATCH_IOU &&
+    (found.detector !== "model" || found.level === "apply")
+  ) {
+    return { ...found, quad: live.quad, level: "apply" };
   }
-  if (!live.sure) return { quad: live.quad, level: "suggest" };
-  const found = detect().quad;
-  const agrees = found !== null && quadIoU(found, live.quad) > MATCH_IOU;
-  return { quad: live.quad, level: agrees ? "apply" : "suggest" };
+  return { ...found, level: found.level === "apply" ? "suggest" : found.level };
 }
 
 /**
- * The edit a photo starts on, which is also what a photo nobody opens is uploaded with. It is
- * cropped only when detection is sure enough to apply the outline unseen; otherwise it is the
- * full image, with the outline offered through "Reset to detected".
+ * The edit a photo starts on. The unseen edit, which a photo nobody opens is uploaded with, is
+ * cropped only when detection is sure enough to apply the outline unseen. The shown edit, for the
+ * photo on screen, also starts on the outline when the corner model found it but the gate was not
+ * sure: the user sees it and can fix it. Otherwise the photo starts whole, and "Auto crop" applies
+ * the outline.
  */
 export function editFromDetection(
-  detection: Pick<Detection, "quad" | "level">,
+  detection: StartingDetection,
   rememberedFilter: Filter | null,
+  { shown = false }: { shown?: boolean } = {},
 ): EditState {
-  const apply = detection.level === "apply";
-  const edit = initialEdit(detection.quad, defaultFilter(rememberedFilter, apply), detection.level);
-  return apply ? edit : fullImage(edit);
+  const onOutline =
+    detection.level === "apply" ||
+    (shown && detection.level === "suggest" && detection.detector === "model");
+  const edit: EditState = {
+    ...initialEdit(detection.quad, defaultFilter(rememberedFilter, onOutline), detection.level),
+    ...detectedBy(detection),
+  };
+  return onOutline ? edit : { ...fullImage(edit), start: "full" };
 }
 
 /** (x, y) in the old frame lands at (1 - y, x) after a quarter turn clockwise. */

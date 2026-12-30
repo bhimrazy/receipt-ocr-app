@@ -1,8 +1,14 @@
 "use client";
 
-import { createStabiliser, interpolate, snapQuad, type Quad } from "@receipt-ocr/vision";
+import {
+  createStabiliser,
+  interpolate,
+  snapQuad,
+  type Detector,
+  type Quad,
+} from "@receipt-ocr/vision";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { liveFromSteady, type LiveOutline } from "@/lib/capture/edit-state";
+import { createLiveOutline } from "@/lib/capture/live-outline";
 import {
   containBox,
   createAnnouncer,
@@ -12,7 +18,7 @@ import {
   type OutlineState,
   type ShownHint,
 } from "@/lib/capture/outline-hint";
-import { createOutlineDetector, OUTLINE_INTERVAL_MS } from "@/lib/capture/outline-detector";
+import { acquireOutlineDetector, OUTLINE_INTERVAL_MS } from "@/lib/capture/outline-detector";
 
 /** Closer than this (share of the frame) the drawn outline counts as arrived. */
 const ARRIVED = 0.0005;
@@ -24,16 +30,20 @@ export type OutlineView = {
   /** The video's `object-contain` rectangle in the stage's CSS pixels. */
   box: { left: number; top: number; width: number; height: number };
   sure: boolean;
+  /** Which detector drew the outline; exposed on the overlay for tests and measurement. */
+  detector: Detector;
   visible: boolean;
   /** Transition time of `visible`; 0 under reduced motion. */
   fadeMs: number;
 };
 
 type Fade = { visible: boolean; fadeMs: number };
+type Shown = { sure: boolean; detector: Detector };
 
 /**
- * The viewfinder's receipt outline. Checks run a few times a second off the main thread, the
- * stabiliser turns them into one steady quad, and the polygons are moved every animation frame
+ * The viewfinder's receipt outline. Checks run a few times a second off the main thread (the
+ * classical detector at once, gated by the corner model once it has loaded), the stabiliser
+ * turns them into one steady quad, and the polygons are moved every animation frame
  * toward it (straight to it under reduced motion), so React only re-renders when the outline
  * appears, fades, or changes between sure and unsure. While `pausedRef` is true no frame is read,
  * and the outline stays as it is.
@@ -45,9 +55,8 @@ export function useSteadyOutline(
   pausedRef: RefObject<boolean>,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
-  /** The latest steady outline, for the shutter. */
-  const liveRef = useRef<LiveOutline | null>(null);
-  const [mounted, setMounted] = useState<{ sure: boolean } | null>(null);
+  const [live] = useState(createLiveOutline);
+  const [mounted, setMounted] = useState<Shown | null>(null);
   const [fade, setFade] = useState<Fade>({ visible: false, fadeMs: FADE_MS });
   const [stage, setStage] = useState<{ w: number; h: number } | null>(null);
   const [video, setVideo] = useState<{ w: number; h: number } | null>(null);
@@ -66,7 +75,8 @@ export function useSteadyOutline(
 
   useEffect(() => {
     if (!active) return;
-    const detector = createOutlineDetector();
+    // Shared with the review sheet, so its photos find the corner model already loaded.
+    const { detector, release } = acquireOutlineDetector();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const announcer = createAnnouncer();
     let stabiliser: ReturnType<typeof createStabiliser> | null = null;
@@ -135,6 +145,7 @@ export function useSteadyOutline(
     const tick = async () => {
       const el = videoRef.current;
       if (stopped || !el || pausedRef.current || document.visibilityState !== "visible") return;
+      const answer = live.startCheck();
       const detection = await detector.detect(el);
       if (stopped || detection === undefined) return;
       const now = performance.now();
@@ -149,7 +160,7 @@ export function useSteadyOutline(
         setVideo(size);
       }
       const steady = stabiliser.push(detection, now);
-      liveRef.current = liveFromSteady(steady);
+      answer(steady, detection?.quad);
 
       // Outline: appear, follow, fade on loss, fade across a big move.
       if (steady.quad) {
@@ -160,11 +171,16 @@ export function useSteadyOutline(
           drawn = null;
           last = 0;
           jumps = steady.jumps;
-          setMounted({ sure: steady.sure });
+          setMounted({ sure: steady.sure, detector: detection?.detector ?? "classical" });
           fadeTo(false, 0);
           later(() => fadeTo(true, FADE_MS), 32);
         } else {
-          setMounted((prev) => (prev?.sure === steady.sure ? prev : { sure: steady.sure }));
+          const by = detection?.detector ?? "classical";
+          setMounted((prev) =>
+            prev?.sure === steady.sure && prev.detector === by
+              ? prev
+              : { sure: steady.sure, detector: by },
+          );
           fadeTo(true, FADE_MS);
         }
         if (steady.jumps !== jumps) {
@@ -233,16 +249,16 @@ export function useSteadyOutline(
       timers.forEach((id) => window.clearTimeout(id));
       window.clearTimeout(lossTimer);
       if (frame) cancelAnimationFrame(frame);
-      detector.close();
-      liveRef.current = null;
+      release();
+      live.clear();
       setMounted(null);
       setHint(null);
       setAnnouncement(null);
     };
-  }, [active, videoRef, pausedRef]);
+  }, [active, videoRef, pausedRef, live]);
 
   const box = stage && video ? containBox(stage.w, stage.h, video.w, video.h) : null;
   const view: OutlineView | null =
-    mounted && box ? { box, sure: mounted.sure, visible: fade.visible, fadeMs: fade.fadeMs } : null;
-  return { svgRef, liveRef, view, hint, announcement };
+    mounted && box ? { box, ...mounted, visible: fade.visible, fadeMs: fade.fadeMs } : null;
+  return { svgRef, readLive: live.read, view, hint, announcement };
 }

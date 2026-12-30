@@ -34,6 +34,16 @@ export {
 } from "./layout/segment";
 export { DETECT_EDGE } from "./detect/channels";
 export { detectQuad, type Detection } from "./detect/detect-quad";
+export {
+  AGREE_IOU,
+  gateDetections,
+  MODEL_MIN_COVER,
+  MODEL_MIN_SCORE,
+  quadFromCorners,
+  type Detector,
+  type GatedDetection,
+  type ModelCorners,
+} from "./detect/gate";
 export { convexHull } from "./detect/outline";
 export {
   checkPhoto,
