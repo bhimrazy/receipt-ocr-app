@@ -394,7 +394,36 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     expect(await signInStatus(email, ownerPassword)).toBe(200);
   });
 
+  it("counts unconfirmed sign-ups in one browser, and a repeat for the same address once", async () => {
+    const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+    const counts: unknown[] = [];
+    setProductEventSender((event) => counts.push(event.props?.device_accounts));
+    onTestFinished(() => setProductEventSender(undefined));
+    const jar: Jar = {};
+    const signUpHere = async (name: string) => {
+      const email = `${tag}-counts-${name}@example.com`;
+      const body = { email, password: ownerPassword, name, callbackURL: "/sign-in" };
+      const res = await post("/sign-up/email", body, { jar });
+      expect(res.status).toBe(200);
+      jarFrom(res, jar);
+      expect(hasSession(jar)).toBe(false);
+      return email;
+    };
+    await signUpHere("a");
+    await signUpHere("a");
+    const second = await signUpHere("b");
+    jarFrom(await open(linkFor(second), jar), jar);
+    expect(hasSession(jar)).toBe(true);
+    delete jar[Object.keys(jar).find((name) => name.includes("session_token"))!];
+    await signUpHere("c");
+    expect(counts).toEqual([1, 2, 3]);
+  });
+
   it("answers a repeat sign-up like a new one: same status, headers and body values", async () => {
+    // The account counts cookie is set only while product events are on.
+    const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+    setProductEventSender(() => {});
+    onTestFinished(() => setProductEventSender(undefined));
     const confirmed = `${tag}-same-confirmed@example.com`;
     const owner = await signUp(confirmed, ownerPassword);
     await open(linkFor(confirmed), owner.jar);
@@ -425,8 +454,10 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
         // An empty name falls back to the start of the address.
         name: name === email.split("@")[0] ? "from the address" : name,
       };
+      const device = jarFrom(res)["__Host-device-accounts"];
       return {
         status: res.status,
+        deviceCookieLength: device?.length,
         body: JSON.stringify({ ...body, user: { ...body.user, ...same } }),
         headers: [...res.headers.keys()].sort(),
         cookies: res.headers.getSetCookie().map((c) => c.replace(/=[^;]*/, "")),
@@ -446,6 +477,7 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       const label = JSON.stringify(input).slice(0, 60);
       const fresh = await answer(`${tag}-same-new-${i}@example.com`, input);
       expect(fresh.status, label).toBe(200);
+      expect(fresh.deviceCookieLength, label).toBeGreaterThan(0);
       for (const email of [waiting, confirmed]) {
         expect(await answer(email, input), label).toEqual(fresh);
       }

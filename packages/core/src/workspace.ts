@@ -139,6 +139,7 @@ export const hitRateLimit = (key: string, windowMs: number, max: number) =>
       const count = row?.count ?? 1;
       const windowStart = row?.windowStart ?? now;
       return {
+        count,
         allowed: count <= max,
         retryAfterSeconds: Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000)),
       };

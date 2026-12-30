@@ -1,6 +1,7 @@
 import "server-only";
 import { standaloneFromCookies } from "./display-mode";
 import { signUpEntryFor } from "./sign-up-entry";
+import { countSignUp, rememberDeviceAccount } from "./account-counts";
 import { authRateLimitRules } from "./auth-rate-limit";
 import { SITE_NAME } from "./site";
 import {
@@ -692,6 +693,7 @@ export const auth = betterAuth({
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);
+      await rememberDeviceAccount(ctx);
       if (ctx.path === "/sign-in/email") {
         // Only a successful sign-in (the real password) resets the count.
         const email = signInEmail(ctx.body);
@@ -803,6 +805,7 @@ export const auth = betterAuth({
           const headers = ctx?.headers ?? ctx?.request?.headers;
           // First, so PostHog has the country when `signed_up` arrives.
           if (headers) noteCaller({ userId: user.id }, headers);
+          const counts = await countSignUp(user.id, ctx);
           track({
             name: "signed_up",
             userId: user.id,
@@ -815,6 +818,7 @@ export const auth = betterAuth({
                 // Throws outside a request (a user created straight through the adapter).
                 await getOAuthState().catch(() => null),
               ),
+              ...counts,
             },
           });
         },
