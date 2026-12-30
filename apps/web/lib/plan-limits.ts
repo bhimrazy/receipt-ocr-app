@@ -64,7 +64,6 @@ export const getAccountPlan = cache(async () => {
 /** Pages that print a plan limit and are cached between requests. */
 const PLAN_COPY_PAGES = [
   "/",
-  "/terms",
   "/pricing",
   "/sign-in",
   "/sign-up",

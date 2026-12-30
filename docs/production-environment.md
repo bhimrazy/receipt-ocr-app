@@ -538,8 +538,7 @@ PostHog once there are users to learn from.
 ### 9c. Sentry
 
 1. [sentry.io](https://sentry.io) → **Create project → Next.js**, name `receipt-ocr`. Copy the **DSN**.
-2. **Security & Privacy** and **Allowed Domains:** see [9e](#9e-provider-privacy-and-alert-settings) (the privacy page says IPs
-   aren't stored).
+2. **Security & Privacy** and **Allowed Domains:** see [9e](#9e-provider-privacy-and-alert-settings).
 3. Vercel (Production): `SENTRY_DSN` (Config). It is read at build too: the build inlines it into the browser code
    and adds Sentry's ingest host to the CSP, so redeploy after setting it. No `NEXT_PUBLIC_` copy is needed. A value
    that isn't a DSN (say, an auth token pasted by mistake) leaves Sentry off.

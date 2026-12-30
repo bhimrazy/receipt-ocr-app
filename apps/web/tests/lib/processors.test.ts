@@ -1,14 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { logStorageName, postHogRegion } from "@/lib/processors";
-
-describe("postHogRegion", () => {
-  it("says where PostHog's two clouds are, and nothing for any other host", () => {
-    expect(postHogRegion("https://us.i.posthog.com")).toBe("the United States");
-    expect(postHogRegion("https://eu.i.posthog.com")).toBe("the European Union");
-    expect(postHogRegion("https://posthog.example")).toBeNull();
-    expect(postHogRegion(undefined)).toBeNull();
-  });
-});
+import { logStorageName } from "@/lib/processors";
 
 describe("logStorageName", () => {
   it("names Axiom only for its endpoints, and nothing when export is off", () => {
