@@ -42,8 +42,19 @@ export function needsStepUp(result: unknown): boolean {
   return value.code === STEP_UP_REQUIRED || value.error?.code === STEP_UP_REQUIRED;
 }
 
-type Requester = (action: string) => Promise<boolean>;
+type Requester = (action: string, asker: HTMLElement | null) => Promise<boolean>;
 let requester: Requester | null = null;
+
+/**
+ * Where focus returns when the check closes: the open dialog it was asked from, else the control.
+ * Read before the call, because the button is disabled by the time the check opens and Base UI
+ * would then return focus behind that dialog.
+ */
+function focusedNow(): HTMLElement | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === document.body) return null;
+  return active.closest<HTMLElement>('[role="alertdialog"], [role="dialog"]') ?? active;
+}
 
 /**
  * Runs `call`; if the server asks for a fresh check, shows the dialog and runs
@@ -52,12 +63,13 @@ let requester: Requester | null = null;
  * their own.
  */
 export async function withStepUp<T>(call: () => Promise<T>, action?: string): Promise<T> {
+  const asker = focusedNow();
   const first = await call();
   if (!needsStepUp(first) || !requester) return first;
   const named = (first as { action?: unknown }).action;
   const label = typeof named === "string" ? named : action;
   if (!label) return first;
-  return (await requester(label)) ? call() : first;
+  return (await requester(label, asker)) ? call() : first;
 }
 
 export function StepUpForm({
@@ -352,9 +364,13 @@ export function StepUpProvider() {
     action: string;
     resolve: (passed: boolean) => void;
   } | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    requester = (action) => new Promise<boolean>((resolve) => setRequest({ action, resolve }));
+    requester = (action, asker) => {
+      returnFocus.current = asker;
+      return new Promise<boolean>((resolve) => setRequest({ action, resolve }));
+    };
     return () => {
       requester = null;
     };
@@ -367,7 +383,7 @@ export function StepUpProvider() {
 
   return (
     <Dialog onOpenChange={(open) => !open && close(false)} open={request !== null}>
-      <DialogContent>
+      <DialogContent finalFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ShieldCheck aria-hidden="true" className="size-5 text-primary" />

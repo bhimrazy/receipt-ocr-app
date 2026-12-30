@@ -23,6 +23,7 @@ import { useEffect, useState } from "react";
 import { addReceiptsRequest, createGroupRequest } from "@/components/groups/api";
 import { nextGroupColor } from "@/components/groups/group-colors";
 import { GroupPicker } from "@/components/groups/group-picker";
+import { withStepUp } from "@/components/step-up/step-up";
 import type { HistoryFilters } from "@/lib/receipts";
 import { deleteRequest, exportMatching, exportSelected, matchingIdsRequest } from "./api";
 import { notifyExport } from "./export-notice";
@@ -79,7 +80,11 @@ export function SelectionDialogs({
   const n = selectedCount(target);
 
   async function remove(): Promise<string | void> {
-    const result = await deleteRequest(organizationId, target, filters);
+    // The server asks for a fresh check when there are many.
+    const result = await withStepUp(
+      () => deleteRequest(organizationId, target, filters),
+      "receipts.delete_all",
+    );
     if (!result.ok) return result.error;
     const { deleted, skipped, notFound } = result.data;
     notify[skipped > 0 || deleted === 0 ? "warning" : "success"](

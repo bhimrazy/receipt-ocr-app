@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { seedReceipts, signUp, uniqueEmail } from "./helpers";
+import { enrolAuthenticator, seedReceipts, signUp, totpCode, uniqueEmail } from "./helpers";
 
 // Sign-up is limited per client IP; give every test (and retry) its own address.
 test.beforeEach(async ({ context }) => {
@@ -53,9 +53,12 @@ test("sort, page size, select across pages and delete in bulk on desktop", async
   await expect(page.getByText("No receipts match")).toBeVisible();
 });
 
-test("the row menu, then delete all that match a filter across pages", async ({ page }) => {
+test("the row menu, then delete all that match a filter across pages after confirming", async ({
+  page,
+}) => {
   const email = uniqueEmail("bulk-all");
   await signUp(page, email);
+  const { key } = await enrolAuthenticator(page, email);
   await seedReceipts(email, [...Array.from({ length: 30 }, (_, i) => `Cafe ${i + 1}`), "Hardware"]);
   await page.goto("/app/receipts");
 
@@ -78,10 +81,27 @@ test("the row menu, then delete all that match a filter across pages", async ({ 
   const bar = page.getByRole("toolbar", { name: "Selected receipts" });
   await expect(bar).toContainText("29 receipts selected");
   await bar.getByRole("button", { name: "Delete" }).click();
-  await page
-    .getByRole("alertdialog", { name: "Delete 29 receipts?" })
-    .getByRole("button", { name: "Delete 29 receipts" })
-    .click();
+  const confirm = page.getByRole("alertdialog", { name: "Delete 29 receipts?" });
+  const confirmButton = confirm.getByRole("button", { name: "Delete 29 receipts" });
+  await confirmButton.click();
+
+  // More than a page asks to confirm it's you. Cancelling goes back with nothing deleted.
+  const stepUp = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(stepUp.getByLabel(/^Code from your app/)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(stepUp).toBeHidden();
+  await expect(confirm.getByRole("alert")).toHaveText("Confirm it's you to continue.");
+  const back = confirm.getByRole("button", { name: "Cancel" });
+  await expect(back).toBeFocused();
+  await back.click();
+  await expect(confirm).toBeHidden();
+  await expect(bar).toContainText("29 receipts selected");
+  await expect(page).toHaveURL(/q=Cafe/);
+
+  // Confirming deletes them without asking about the receipts again.
+  await bar.getByRole("button", { name: "Delete" }).click();
+  await confirmButton.click();
+  await stepUp.getByLabel(/^Code from your app/).pressSequentially(totpCode(key));
   await expect(page.getByText("Deleted 29 receipts")).toBeVisible();
   await expect(page.getByText("No receipts match")).toBeVisible();
 
