@@ -1,7 +1,7 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { clearRateLimit, hitRateLimit } from "@receipt-ocr/core";
+import { clearRateLimit, hitRateLimit, mailboxKey } from "@receipt-ocr/core";
 import { errorFields, logger } from "./log";
 import { runtime } from "./runtime";
 
@@ -40,22 +40,10 @@ export async function allowAuthEmail(kind: AuthEmailKind, email: string): Promis
 }
 
 /**
- * One mailbox, one key: lowercase, no `+tag`, and for Gmail no dots, so aliases of an address
- * share the single reply a day. Only the reply cap uses it; sign-in and auth mail keep exact
- * addresses so an alias can't lock someone out.
+ * Contact-form auto-replies: per recipient mailbox (`mailboxKey`, so aliases share the one reply)
+ * and per sending IP, in one day. Sign-in and auth mail count exact addresses, so an alias can't
+ * lock someone out.
  */
-export function replyAddressKey(email: string): string {
-  const [rawLocal = "", rawDomain = ""] = email
-    .trim()
-    .toLowerCase()
-    .split(/@(?=[^@]*$)/);
-  const gmail = rawDomain === "gmail.com" || rawDomain === "googlemail.com";
-  let local = rawLocal.split("+")[0] ?? "";
-  if (gmail) local = local.replaceAll(".", "");
-  return `${local}@${gmail ? "gmail.com" : rawDomain}`;
-}
-
-/** Contact-form auto-replies: per recipient address and per sending IP, in one day. */
 export const CONTACT_REPLY_LIMITS = {
   windowMs: 24 * 60 * 60 * 1000,
   perAddress: 1,
@@ -79,7 +67,7 @@ export async function allowContactReply(email: string, ip: string | null): Promi
       if (!byIp.allowed) return false;
     }
     const byAddress = await runtime.runPromise(
-      hitRateLimit(`contact-reply:to:${digestOf(replyAddressKey(email))}`, windowMs, perAddress),
+      hitRateLimit(`contact-reply:to:${digestOf(mailboxKey(email))}`, windowMs, perAddress),
     );
     return byAddress.allowed;
   } catch (error) {

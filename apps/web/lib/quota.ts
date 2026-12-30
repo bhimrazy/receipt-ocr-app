@@ -4,15 +4,13 @@ import {
   checkQuota,
   enforceQuota,
   nextUtcMidnight,
-  quotaLimits,
   ReceiptRepo,
-  workspacePlan,
   type UsageSubject,
 } from "@receipt-ocr/core";
 import { Effect } from "effect";
 import { cache } from "react";
 import type { Usage } from "@/components/usage-meter";
-import { getCurrentPlan } from "./plan-limits";
+import { getCurrentPlan, uploadPlan } from "./plan-limits";
 import { runtime } from "./runtime";
 import { requireActiveScope } from "./session";
 
@@ -23,14 +21,13 @@ import { requireActiveScope } from "./session";
  * limits that ingest and retry enforce again under the quota lock.
  */
 export const enforceUploadQuota = (subject: UsageSubject) =>
-  Effect.flatMap(workspacePlan(subject.organizationId), ({ plan, policy }) => {
-    const limits = quotaLimits(plan, policy);
+  Effect.flatMap(uploadPlan(subject.organizationId), ({ plan, limits }) =>
     // Before the check, so a refusal's event names the plan whose limit was hit.
-    return annotateEvent({ plan }).pipe(
+    annotateEvent({ plan }).pipe(
       Effect.zipRight(enforceQuota(subject, limits)),
       Effect.as({ plan, limits }),
-    );
-  });
+    ),
+  );
 
 export type UsageSummary = Usage;
 
@@ -40,11 +37,11 @@ export type UsageSummary = Usage;
  */
 export const getUsageSummary = cache(async (): Promise<UsageSummary> => {
   const scope = await requireActiveScope();
-  const { plan, policy } = await getCurrentPlan();
+  const { policy, limits } = await getCurrentPlan();
   const [verdict, usedBytes] = await runtime.runPromise(
     Effect.all(
       [
-        checkQuota(scope, quotaLimits(plan, policy)),
+        checkQuota(scope, limits),
         Effect.flatMap(ReceiptRepo, (repo) => repo.storageUsed(scope.organizationId)),
       ],
       { concurrency: 2 },
@@ -59,6 +56,7 @@ export const getUsageSummary = cache(async (): Promise<UsageSummary> => {
     limit: verdict.limit,
     resetsAt: verdict.resetsAt,
     ...(verdict.day ? { day: verdict.day } : {}),
+    elsewhere: verdict.elsewhere,
     blocked: window,
     opensAt: window === null ? verdict.resetsAt : opensAt,
     storage: { usedBytes, limitBytes: policy.storageBytes },

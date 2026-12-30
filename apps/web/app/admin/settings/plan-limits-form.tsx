@@ -34,7 +34,7 @@ const FIELDS: {
   {
     key: "receiptsPerMonth",
     label: "Receipts a month",
-    hint: "From the 1st at 00:00 UTC, per workspace and shared by its members, like the daily limit. Scans in a workspace since deleted still count for whoever made them. Empty means no monthly limit.",
+    hint: "From the 1st at 00:00 UTC, per workspace and shared by its members, like the daily limit. On Free, workspaces with the same owner share it. Scans in a workspace since deleted still count. Empty means no monthly limit.",
     optional: true,
   },
   {

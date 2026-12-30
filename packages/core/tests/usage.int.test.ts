@@ -130,6 +130,7 @@ const window = (over: Partial<UsageWindow> = {}): UsageWindow => ({
   pendingSince,
   plan: "pro",
   scope: "workspace",
+  allowanceKeys: [],
   includePlanPool: false,
   includeGlobal: false,
   ...over,

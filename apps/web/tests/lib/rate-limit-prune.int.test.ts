@@ -4,6 +4,7 @@
  * table lost a 24-hour cap after an hour. Skipped unless INTEGRATION=1.
  */
 import { createHash } from "node:crypto";
+import { mailboxKey } from "@receipt-ocr/core";
 import { appRateLimits, createDb, eq, rateLimit, sql } from "@receipt-ocr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -66,7 +67,7 @@ describe.skipIf(!enabled)("app rate limits next to Better Auth's pruning", () =>
     const address = `${tag}-reply@example.com`;
     expect(await limits.allowContactReply(address, null)).toBe(true);
     expect(await limits.allowContactReply(address, null)).toBe(false);
-    const key = `contact-reply:to:${createHash("sha256").update(limits.replyAddressKey(address)).digest("hex")}`;
+    const key = `contact-reply:to:${createHash("sha256").update(mailboxKey(address)).digest("hex")}`;
     // Two hours into the 24-hour window.
     const moved = await db
       .update(appRateLimits)

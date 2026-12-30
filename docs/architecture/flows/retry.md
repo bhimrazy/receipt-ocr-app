@@ -31,7 +31,7 @@ sequenceDiagram
   R->>R: Origin check, session, scope
   R->>DB: enforceUploadQuota (read-only), ocr.ready
   R->>DB: claimRetry, one transaction
-  Note over DB: lock user, count usage, decide quota
+  Note over DB: quota locks, count usage, decide quota
   Note over DB: set status processing, attempts + 1
   Note over DB: only if in scope and theirs to retry, failed or stale, attempts under 3
   Note over DB: INSERT ocr_rounds (round = new attempts)
