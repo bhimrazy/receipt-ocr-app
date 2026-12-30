@@ -675,6 +675,9 @@ Set once per provider; recheck after creating a new project. Why each one, and t
 - [ ] **PostHog → Dashboards → "Founder weekly"**, last 30 days: activation funnel `signed_up` → `receipt_uploaded`
       → `receipt_scanned` → `csv_exported` (7-day window, breakdown by `method`), weekly active uploaders, 8-week
       `receipt_uploaded` retention, `plan_limit_hit` by `plan`. **⋯ → Subscribe**, weekly, Monday morning.
+- [ ] **PostHog alert, one browser:** a `signed_up` event with `device_accounts` of 3 or more.
+- [ ] **PostHog alert, one network:** a `signed_up` event with `network_sign_ups_today` of 3 or more and `device_accounts` of
+      2 or more. Both, because offices and mobile networks share an address. "Today" is the UTC day.
 - [ ] **Uptime:** a free external check (UptimeRobot, Better Stack or similar) on `GET /api/health/ready` every
       5 minutes, alert on any status other than 200, email after 2 failures. It covers the database, storage and the
       queue drain (`"queue":"down"` once due jobs have waited 17 minutes with no drain). Healthy answers aren't logged, so the pinger costs no log volume.

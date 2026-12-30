@@ -18,8 +18,9 @@ import { productEventsOn } from "./telemetry/analytics";
  * `signed_up`. Only a measurement: nothing here refuses or fails a request.
  *
  * The browser's accounts are in a sealed httpOnly cookie, as short hashes of the user ids keyed
- * with a salt of the cookie's own, so they survive a rotation of the auth secret. Signing out and
- * deleting an account leave it as it is.
+ * with a salt of the cookie's own. After a rotation of the auth secret the cookie opens only while
+ * the old secret is still listed; without it the count starts again. Signing out and deleting an
+ * account leave it as it is.
  */
 export const DEVICE_ACCOUNTS_COOKIE = "__Host-device-accounts";
 const PURPOSE = "device-accounts";
