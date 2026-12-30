@@ -157,8 +157,7 @@ the network. The list (server only) is read on the first check, about 1 ms, and 
   refused after the step-up and before the per-address cap, so it doesn't count as an attempt.
 - **Existing accounts are untouched**: sign-in, password reset, confirmation links and accepting an invitation don't
   check. Someone new who signs up from an invitation is checked like anyone else.
-- **Google and GitHub sign-ups aren't checked.** The provider has confirmed the address, and there is no form to correct
-  it in.
+- **It is for addresses typed into our forms.** Google and GitHub report an address they have confirmed themselves.
 - **Privacy relays are always accepted** (`RELAY_DOMAINS`: Hide My Email, Firefox Relay, DuckDuckGo, SimpleLogin, Proton
   Pass, addy.io, IronVest), even if the list has one. They forward to a real inbox. A domain listed by mistake can be
   added there too.
