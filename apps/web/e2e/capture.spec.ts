@@ -219,11 +219,11 @@ test("Done with half a batch never says the batch is full", async ({ page }) => 
 /** What the test below counts in the page, frame by frame. */
 type Handover = { uncovered: number; cameraBlank: number; frames: number; stop: boolean };
 
-for (const reducedMotion of ["no-preference", "reduce"] as const) {
-  test(`the upload page never shows between Done and the review (${reducedMotion} motion)`, async ({
+for (const motion of ["no-preference", "reduce", "stalled"] as const) {
+  test(`the upload page never shows between Done and the review (${motion} motion)`, async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion });
+    await page.emulateMedia({ reducedMotion: motion === "reduce" ? "reduce" : "no-preference" });
     await signUp(page, uniqueEmail("handover"));
     await page.goto("/app/upload?capture=1");
     const camera = page.getByRole("dialog", { name: "Camera" });
@@ -231,6 +231,19 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await expect(shutter).toBeEnabled({ timeout: 15_000 });
     await shutter.click();
     await expect(camera.getByRole("img", { name: "Photo 1" })).toBeVisible();
+
+    if (motion === "stalled") {
+      // A slow phone can still be fading, or not have started, when the camera has to go. Here the
+      // review's fade never moves at all.
+      await page.evaluate(() => {
+        new MutationObserver((_, observer) => {
+          const review = document.querySelectorAll('[role="dialog"]')[1];
+          if (!review) return;
+          observer.disconnect();
+          for (const fade of review.getAnimations()) fade.pause();
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+    }
 
     // Every frame, some full-screen sheet must be fully opaque: otherwise the page shows through.
     await page.evaluate(() => {
