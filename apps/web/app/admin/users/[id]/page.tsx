@@ -260,7 +260,12 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
             </CardContent>
           </Card>
 
-          <SessionsList currentSessionId={viewer.session.id} sessions={sessions} userId={user.id} />
+          <SessionsList
+            currentSessionId={viewer.session.id}
+            sessions={sessions}
+            twoFactorEnabled={user.twoFactorEnabled}
+            userId={user.id}
+          />
 
           <section aria-labelledby="user-activity">
             <h2 className="mb-3 text-base font-semibold" id="user-activity">

@@ -199,10 +199,11 @@ function EmailCard({
   );
 }
 
-function PasswordCard() {
+function PasswordCard({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [revokeOthers, setRevokeOthers] = useState(true);
+  const codeNeeded = twoFactorEnabled && revokeOthers;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -264,15 +265,24 @@ function PasswordCard() {
             />
             <FieldDescription id="new-password-hint">At least 8 characters.</FieldDescription>
           </Field>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground max-md:min-h-11">
-            <input
-              checked={revokeOthers}
-              className="size-4 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
-              onChange={(event) => setRevokeOthers(event.target.checked)}
-              type="checkbox"
-            />
-            Sign out other devices
-          </label>
+          <div>
+            <label className="flex items-center gap-2 text-sm text-muted-foreground max-md:min-h-11">
+              <input
+                aria-describedby={codeNeeded ? "revoke-others-hint" : undefined}
+                checked={revokeOthers}
+                className="size-4 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
+                onChange={(event) => setRevokeOthers(event.target.checked)}
+                type="checkbox"
+              />
+              Sign out other devices
+            </label>
+            {codeNeeded ? (
+              <FieldDescription className="pl-6 md:mt-1" id="revoke-others-hint">
+                Next time you sign in with your password, even here, you&apos;ll need your
+                authenticator app or a backup code.
+              </FieldDescription>
+            ) : null}
+          </div>
           <Status error={error} id="password-error" ok={null} />
           <div>
             <Button disabled={pending} type="submit">
@@ -380,6 +390,7 @@ export function AccountSettings({
   resume,
   subscribedWorkspaces,
   supportEmail,
+  twoFactorEnabled,
 }: {
   blockingWorkspaces: string[];
   subscribedWorkspaces: string[];
@@ -390,6 +401,7 @@ export function AccountSettings({
   resume?: "delete-account";
   /** Who to write to when a new email address is refused by mistake. */
   supportEmail?: string;
+  twoFactorEnabled: boolean;
 }) {
   // Drop ?resume= so a reload doesn't reopen the dialog.
   useEffect(() => {
@@ -417,7 +429,7 @@ export function AccountSettings({
         id="password-heading"
         title="Password"
       >
-        <PasswordCard />
+        <PasswordCard twoFactorEnabled={twoFactorEnabled} />
       </SettingsSection>
       <SettingsSection
         description="Close your account permanently."

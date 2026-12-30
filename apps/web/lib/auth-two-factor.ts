@@ -269,7 +269,7 @@ export async function forgetFactorProofsAfter(ctx: AfterContext) {
 }
 
 /** What the caller was doing has already happened, so a failure is logged. */
-async function forgetDeviceTrust(userId: string) {
+export async function forgetDeviceTrust(userId: string) {
   try {
     await runtime.runPromise(forgetTrustedDevices(userId));
   } catch (error) {
@@ -280,6 +280,37 @@ async function forgetDeviceTrust(userId: string) {
       error: errorFields(error),
     });
   }
+}
+
+/**
+ * In `hooks.after` for /change-password. When it signs out other devices, Better Auth has ended
+ * their sessions with the change; their trust goes too.
+ */
+export async function forgetTrustOnPasswordChange(ctx: AfterContext) {
+  if (ctx.path !== "/change-password" || isAPIError(ctx.context.returned)) return;
+  const { revokeOtherSessions } = (ctx.body ?? {}) as { revokeOtherSessions?: unknown };
+  const current = ctx.context.session;
+  if (revokeOtherSessions === true && current) await forgetDeviceTrust(current.user.id);
+}
+
+/** Whom an admin call is about. Hooks see the raw body; the endpoints coerce the id to a string. */
+export function adminTargetId(body: unknown): string | null {
+  const raw = (body as { userId?: unknown } | undefined)?.userId;
+  return raw === undefined || raw === null ? null : String(raw);
+}
+
+/** Admin calls that end all of a user's sessions, or replace their password. */
+const ADMIN_FORGETS_TRUST = new Set([
+  "/admin/ban-user",
+  "/admin/revoke-user-sessions",
+  "/admin/set-user-password",
+]);
+
+/** In `hooks.after`: forgets the trusted devices of the user the call is about, not the caller's. */
+export async function forgetTrustOnAdminAction(ctx: AfterContext) {
+  if (!ADMIN_FORGETS_TRUST.has(ctx.path) || isAPIError(ctx.context.returned)) return;
+  const userId = adminTargetId(ctx.body);
+  if (userId) await forgetDeviceTrust(userId);
 }
 
 /**

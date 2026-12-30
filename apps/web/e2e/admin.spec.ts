@@ -7,6 +7,7 @@ import {
   signUp,
   uniqueEmail,
   waitForAuthForm,
+  waitForHydrated,
   verifiedAdmin,
 } from "./helpers";
 
@@ -93,6 +94,42 @@ test("admin finds a user, bans them with a reason, and the audit log shows it", 
 
   await target.context.close();
   await admin.context.close();
+});
+
+test("signing a user out everywhere mentions trusted devices only when it applies", async ({
+  browser,
+}) => {
+  const target = await customer(browser, "everywhere");
+  await signIn(target.page, target.email);
+  const { page, context } = await adminPage(browser);
+  const [row] = await sql(
+    (db) => db<{ id: string }[]>`select id from "user" where email = ${target.email}`,
+  );
+  await page.goto(`/admin/users/${row!.id}`);
+  const everywhere = page.getByRole("button", { name: "Sign out everywhere" });
+  const all = page.getByRole("alertdialog", { name: "Sign this user out everywhere?" });
+  const trust = page.getByText("Trusted devices will be asked for a two-step code again.");
+  await waitForHydrated(everywhere);
+  await everywhere.click();
+  await expect(all).toBeVisible();
+  await expect(trust).toHaveCount(0);
+
+  await sql((db) => db`update "user" set two_factor_enabled = true where email = ${target.email}`);
+  await page.reload();
+  const one = page.getByRole("button", { name: /^Sign out .+, started / });
+  await waitForHydrated(one);
+  await one.click();
+  await expect(page.getByRole("alertdialog", { name: "Sign out this device?" })).toBeVisible();
+  await expect(trust).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await everywhere.click();
+  await expect(all).toContainText("Trusted devices will be asked for a two-step code again.");
+  await all.getByRole("button", { name: "Sign out everywhere" }).click();
+  await expect(page.getByText("Signed out every device").first()).toBeVisible();
+  await expect(page.getByText("Not signed in on any device.")).toBeVisible();
+
+  await target.context.close();
+  await context.close();
 });
 
 test("plan limits saved by an admin show on the customer's billing page", async ({ browser }) => {

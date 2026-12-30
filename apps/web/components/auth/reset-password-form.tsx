@@ -93,7 +93,8 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
   return (
     <div className={authCardClass}>
       <AuthHeading title="Choose a new password">
-        After you save it, you are signed out on every other device.
+        After you save it, you are signed out on every other device. If two-step sign-in is on,
+        you&apos;ll need your authenticator app or a backup code to sign in with your new password.
       </AuthHeading>
       <form className="mt-5 flex flex-col gap-3.5" onSubmit={handleSubmit}>
         <PasswordField

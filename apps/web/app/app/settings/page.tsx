@@ -213,6 +213,7 @@ export default async function SettingsPage({
         name={session.user.name ?? ""}
         resume={resumeStep}
         supportEmail={supportEmail}
+        twoFactorEnabled={Boolean(session.user.twoFactorEnabled)}
       />
 
       <SettingsSection

@@ -150,7 +150,8 @@ test("on a tablet, merchant names are whole and rows can still be selected", asy
   await filter.click();
   const sheet = page.getByRole("dialog", { name: "Filter and sort" });
   for (const control of await sheet.locator("a, button:visible, input:visible").all()) {
-    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // A 44 px control on a fractional offset can measure 43.9999.
+    expect((await control.boundingBox())!.height).toBeGreaterThan(43.99);
   }
   await page.keyboard.press("Escape");
   await expect(filter).toBeFocused();

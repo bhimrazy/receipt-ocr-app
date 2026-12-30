@@ -322,11 +322,11 @@ A manual **Vercel Production Deployment** run is red at `gate`, with "Production
 ### A clean-up after a credential change failed
 
 Symptoms: `auth.factor_proofs_forget_failed`, `auth.emailed_links_forget_failed` or
-`auth.trusted_devices_forget_failed`, with the `user_id`. The user's own change went through; only the clean-up after it
+`auth.trusted_devices_forget_failed`, with the `user_id`. The change itself went through; only the clean-up after it
 didn't, usually because the database was briefly unavailable. It isn't retried.
 
-1. For the first two, **Admin, Users**, the user, **Sign out everywhere**. Their sessions go, with what those had
-   proved and any unused emailed code.
+1. **Admin, Users**, the user, **Sign out everywhere**. Their sessions go, with what those had proved and any unused
+   emailed code, and their trusted devices are asked for a two-step code at the next password sign-in.
 2. For `auth.emailed_links_forget_failed`, also delete the links sent to the old address, or leave them to expire
    within the hour. Stored links don't say which address they went to, so this removes all of the user's pending links,
    ones sent to the new address included, and any two-step sign-in in progress. They can ask for a new link or sign in
@@ -336,8 +336,8 @@ didn't, usually because the database was briefly unavailable. It isn't retried.
    delete from verification where value = '<user_id>' and identifier not like 'trust-device:%';
    ```
 
-3. For `auth.trusted_devices_forget_failed`, delete the user's trusted devices, so each asks for a two-step code at the
-   next password sign-in:
+3. For `auth.trusted_devices_forget_failed`, if the button isn't there because they aren't signed in anywhere, delete
+   their trusted devices instead:
 
    ```sql
    delete from verification where value = '<user_id>' and identifier like 'trust-device:%';
