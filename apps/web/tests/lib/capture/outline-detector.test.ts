@@ -1,14 +1,14 @@
 import type { Detection, Quad } from "@receipt-ocr/vision";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createOutlineDetector,
+  createOutlineDetector as createDetector,
   MODEL_CACHE,
   modelOffReason,
   SHARED_IDLE_MS,
   type OutlineDetector,
   type WorkerLike,
 } from "@/lib/capture/outline-detector";
-import type { OutlineReply, OutlineRequest } from "@/lib/capture/outline-protocol";
+import type { ModelFallback, OutlineReply, OutlineRequest } from "@/lib/capture/outline-protocol";
 
 const renderStill = vi.hoisted(() => ({ detection: null as Detection | null }));
 vi.mock("@/lib/capture/render", () => ({ detectOnBitmap: () => renderStill.detection }));
@@ -60,6 +60,14 @@ function stubBitmaps() {
   vi.stubGlobal("createImageBitmap", make);
   return make;
 }
+
+/** Leave to load the model, given at once unless a test says otherwise. */
+const leave = (granted: Promise<ModelFallback | null> = Promise.resolve(null)) => ({
+  granted,
+  end: vi.fn<() => void>(),
+});
+const createOutlineDetector = (options: Parameters<typeof createDetector>[0]) =>
+  createDetector({ beginLoad: () => leave(), ...options });
 
 /** Workers handed out in order, so a test can see a restart. */
 function workers() {
@@ -335,6 +343,101 @@ describe("createOutlineDetector, still photos", () => {
       classicalStill: () => found,
     });
     await expect(detector.detectStill(photo)).resolves.toMatchObject({ detector: "classical" });
+  });
+});
+
+describe("createOutlineDetector, leave to load the model", () => {
+  const found = classical(paper, "apply");
+
+  it("sends no square after an earlier crash, in the camera and for a still, and says so", async () => {
+    const worker = new FakeWorker();
+    const beginLoad = vi.fn(() => leave(Promise.resolve("crashed")));
+    const detector = createOutlineDetector({
+      createWorker: () => worker,
+      classicalStill: () => found,
+      beginLoad,
+    });
+    await expect(detector.detectStill(photo)).resolves.toEqual({
+      ...found,
+      detector: "classical",
+      fallback: "crashed",
+    });
+    expect(worker.posted).toHaveLength(0);
+    const live = detector.detect(video);
+    await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
+    expect(worker.last().square).toBeNull();
+    worker.reply({ id: worker.last().id, classical: found, modelState: "off" });
+    await expect(live).resolves.toMatchObject({ level: "apply", fallback: "crashed" });
+    expect(beginLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the classical check alone while another tab loads the model, then sends squares", async () => {
+    let give!: (refusal: null) => void;
+    const worker = new FakeWorker();
+    const detector = createOutlineDetector({
+      createWorker: () => worker,
+      classicalStill: () => found,
+      beginLoad: () => leave(new Promise((resolve) => (give = resolve))),
+    });
+    const first = detector.detect(video);
+    await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
+    expect(worker.last().square).toBeNull();
+    worker.reply({ id: worker.last().id, classical: found, modelState: "off" });
+    await expect(first).resolves.toMatchObject({ fallback: "not_loaded" });
+    await expect(detector.detectStill(photo)).resolves.toMatchObject({ fallback: "not_loaded" });
+    expect(worker.posted).toHaveLength(1);
+    give(null);
+    void detector.detect(video);
+    await vi.waitFor(() => expect(worker.posted).toHaveLength(2));
+    expect(worker.last().square).not.toBeNull();
+  });
+
+  it("ends the load when the worker says it settled, and keeps sending squares", async () => {
+    const worker = new FakeWorker();
+    const load = leave();
+    const detector = createOutlineDetector({ createWorker: () => worker, beginLoad: () => load });
+    const first = detector.detect(video);
+    await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
+    worker.reply({ id: worker.last().id });
+    await first;
+    expect(load.end).not.toHaveBeenCalled();
+    worker.dispatchEvent(new MessageEvent("message", { data: { settled: true } }));
+    expect(load.end).toHaveBeenCalledTimes(1);
+    void detector.detect(video);
+    await vi.waitFor(() => expect(worker.posted).toHaveLength(2));
+    expect(worker.last().square).not.toBeNull();
+  });
+
+  it("ends the load with its worker, and asks again for the next one", async () => {
+    const pool = workers();
+    const loads = [leave(), leave()];
+    const beginLoad = vi.fn(() => loads[beginLoad.mock.calls.length - 1]!);
+    const detector = createOutlineDetector({ createWorker: pool.create, beginLoad });
+    const pending = detector.detect(video);
+    await vi.waitFor(() => expect(pool.made[0]!.posted).toHaveLength(1));
+    pool.made[0]!.dispatchEvent(new Event("error"));
+    await pending;
+    expect(loads[0]!.end).toHaveBeenCalled();
+    void detector.detect(video);
+    await vi.waitFor(() => expect(pool.made[1]?.posted).toHaveLength(1));
+    expect(beginLoad).toHaveBeenCalledTimes(2);
+    detector.close();
+    expect(loads[1]!.end).toHaveBeenCalled();
+  });
+
+  it("asks for nothing when closed while a photo or frame is being prepared", async () => {
+    const beginLoad = vi.fn(() => leave());
+    for (const check of ["detect", "detectStill"] as const) {
+      const detector = createOutlineDetector({
+        createWorker: () => new FakeWorker(),
+        classicalStill: () => found,
+        beginLoad,
+      });
+      const pending = check === "detect" ? detector.detect(video) : detector.detectStill(photo);
+      detector.close();
+      await pending;
+    }
+    expect(beginLoad).not.toHaveBeenCalled();
   });
 });
 

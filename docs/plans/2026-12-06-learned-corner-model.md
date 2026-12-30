@@ -170,7 +170,7 @@ auto-capture (D5 of the steady-outline spec). No per-frame or load-time events.
 
 Added after review: `crop.fallback`, present when v2 alone decided, says why: `not_loaded` (loading or timed out),
 `failed`, `unsupported`, `save_data` or `desktop`. A fixed list, checked on the server like the other crop fields; no
-PII.
+PII. Later also `off` (the build-time switch) and `crashed` (loading it ended the page on an earlier visit).
 
 ## Tests
 

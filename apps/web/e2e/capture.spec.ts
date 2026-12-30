@@ -179,6 +179,8 @@ test("the corner model loads in the camera and draws the outline", async ({ page
   const camera = page.getByRole("dialog", { name: "Camera" });
   // The classical outline may show first; the model takes over once its files are in.
   await expect(camera.locator('svg[data-detector="model"]')).toBeAttached({ timeout: 30_000 });
+  // The load ended well, so the next visit loads the model again.
+  expect(await page.evaluate(() => localStorage.getItem("receiptocr.corner-model"))).toBeNull();
 });
 
 test("a picked photo is reviewed, then read and opened", async ({ page }) => {

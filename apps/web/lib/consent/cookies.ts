@@ -156,6 +156,15 @@ export const storageEntries: StorageEntry[] = [
     duration: "Until you clear site data",
   },
   {
+    name: "receiptocr.corner-model",
+    kind: "localStorage",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Notes that the camera's receipt outline is starting, so a device where it fails uses a simpler one instead.",
+    duration: "Until the outline has started; after a failure, until it is tried again",
+  },
+  {
     name: "has_account",
     kind: "cookie",
     setBy: "ReceiptOCR",

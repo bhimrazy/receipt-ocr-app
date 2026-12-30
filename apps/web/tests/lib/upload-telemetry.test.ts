@@ -154,7 +154,15 @@ describe("crop telemetry", () => {
       },
     });
     expect(readUploadInfo(form).crop).toMatchObject({ detector: "classical", fallback: "desktop" });
-    for (const fallback of ["off", "not_loaded", "failed", "unsupported", "save_data", "desktop"]) {
+    for (const fallback of [
+      "off",
+      "not_loaded",
+      "failed",
+      "crashed",
+      "unsupported",
+      "save_data",
+      "desktop",
+    ]) {
       expect(readUploadInfo(formWith({ ...full, crop_fallback: fallback })).crop?.fallback).toBe(
         fallback,
       );

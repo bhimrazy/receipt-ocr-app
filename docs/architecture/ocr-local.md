@@ -203,15 +203,25 @@ flowchart TD
   of `4g`, and Save-Data off. Safari has no `navigator.connection`, so it loads on camera open. Desktops never
   prefetch. An open camera cancels a pending prefetch.
 - Skipped altogether, with the classical outline as before, when the build sets `NEXT_PUBLIC_CORNER_MODEL=off` ([off
-  switch](../runbook.md#turn-off-the-camera-outline-model)), where `unsupportedReason()` is not null or Save-Data is
+  switch](../runbook.md#turn-off-the-camera-outline-model)), on a device where loading it crashed the page (next point), where `unsupportedReason()` is not null or Save-Data is
   on, and for library photos on a device without touch (`(any-pointer: coarse)` false) unless the service worker
   already holds the model, so a desktop upload downloads nothing extra.
+- Crash guard ([`model-load-guard.ts`](../../apps/web/lib/capture/model-load-guard.ts)). Starting the runtime can end the
+  whole page, and nothing on the page survives to report it. So a localStorage marker (`receiptocr.corner-model`) is
+  written before the model loads and removed when the worker says it is ready or failed, or when the worker is
+  dropped. A later page that finds the marker uses the classical detector and neither loads nor prefetches the model
+  (`crop.fallback: crashed`). It tries again when the model or runtime file changes, or after 30 days: a device that
+  always crashes then does so at most monthly, and new browser versions get a chance. The marker is lifted while the
+  page is hidden or being left, since phones end background pages. A Web Lock is held for the whole load, so a second
+  tab waits, with the classical outline, instead of taking a running load for a crash. Where storage or Web Locks are
+  unavailable a crash could not be remembered, so the model stays off (`unsupported`). It covers the camera and still
+  photos, which share the detector; the upright check and `/receipt-to-csv` start the same runtime without it.
 - A stall does not end the model for the session. A camera check that gets no answer in 2 s, or a still photo that gets
   none in 4 s (2 s for a loading model plus 2 s), drops the worker, and the next one starts a new worker, once; after
   that the classical detector runs on the page. A photo whose worker never answered uses the classical detection.
   When the loaded model does answer but finds nothing it trusts, there is no outline: the classical detector's outline
   is not shown or applied then. The crop telemetry says why the model had no part
-  (`crop.fallback`: `off`, `not_loaded`, `failed`, `unsupported`, `save_data` or `desktop`).
+  (`crop.fallback`: `off`, `not_loaded`, `failed`, `crashed`, `unsupported`, `save_data` or `desktop`).
 - Bytes, first visit with nothing cached: the WASM (3.45 MB with brotli on Vercel, measured on 2026-12-04) and the
   model (1.82 MB raw; Vercel compresses octet-stream, about 1.6 MB with brotli), plus the 21 KB runtime chunk: about
   5.1 MB once. A device that used the receipt-to-CSV page already has the WASM. Locally, `next start` sent the WASM

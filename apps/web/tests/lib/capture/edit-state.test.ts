@@ -364,6 +364,10 @@ describe("startingDetection", () => {
       expect(edit.quad).toEqual(start);
       expect(edit.detected).toEqual(quad);
       expect(edit.start).toBe(quad ? "outline" : "full");
+      // Uploaded without opening it: the whole photo, nothing cropped.
+      const unseen = editFromDetection(detection, null);
+      expect(unseen.quad).toEqual(FULL_QUAD);
+      expect(unseen.start).toBe("full");
     },
   );
 

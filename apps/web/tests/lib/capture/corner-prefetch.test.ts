@@ -35,7 +35,7 @@ describe("prefetchCornerModel", () => {
   });
 
   /** A fresh module (the once-a-page flag resets) on a fast touch device with idle callbacks. */
-  async function setup() {
+  async function setup(marker: string | null = null) {
     vi.resetModules();
     vi.doMock("@receipt-ocr/ocr-local", async (original) => ({
       ...(await original<typeof import("@receipt-ocr/ocr-local")>()),
@@ -50,7 +50,8 @@ describe("prefetchCornerModel", () => {
       setTimeout,
       clearTimeout,
     });
-    vi.stubGlobal("navigator", { connection: { effectiveType: "4g", type: "wifi" } });
+    vi.stubGlobal("navigator", { connection: { effectiveType: "4g", type: "wifi" }, locks: {} });
+    vi.stubGlobal("localStorage", { getItem: () => marker });
     vi.stubGlobal("location", { href: "https://app.test/app/upload" });
     const fetch = vi.fn(async () => new Response("bytes"));
     vi.stubGlobal("fetch", fetch);
@@ -73,6 +74,15 @@ describe("prefetchCornerModel", () => {
   it("fetches nothing when the model is switched off", async () => {
     vi.stubEnv("NEXT_PUBLIC_CORNER_MODEL", "off");
     const { prefetchCornerModel, idle } = await setup();
+    prefetchCornerModel();
+    expect(idle).toHaveLength(0);
+  });
+
+  it("fetches nothing on a device where loading the model ended the page", async () => {
+    const { modelVersion } = await import("@/lib/capture/model-load-guard");
+    const { prefetchCornerModel, idle } = await setup(
+      JSON.stringify({ version: modelVersion(), at: Date.now() }),
+    );
     prefetchCornerModel();
     expect(idle).toHaveLength(0);
   });
