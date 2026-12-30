@@ -44,7 +44,14 @@ const MIN_EDGE_HANDLE = 96;
 const NO_EDIT = initialEdit();
 
 type Handle = { kind: "corner" | "edge"; index: number };
-type Drag = Handle & { pointerId: number; start: Point; quad: Quad; target: HTMLElement };
+type Drag = Handle & {
+  pointerId: number;
+  start: Point;
+  /** The crop as it was, for Escape. */
+  quad: Quad;
+  settled?: boolean;
+  target: HTMLElement;
+};
 type Active = Handle & { finger: Point; placement: LoupePlacement };
 
 /** A resize cursor for an edge at `angle` degrees: its normal, to the nearest 45 degrees. */
@@ -105,6 +112,9 @@ export function CropEditor({
     own.current = next.quad;
     onChange(next);
   }
+
+  /** A frame moved by hand is the user's own choice, even back on the outline or the whole photo. */
+  const move = (next: EditState) => change({ ...next, settled: true });
 
   useLayoutEffect(() => {
     const before = seen.current;
@@ -274,7 +284,8 @@ export function CropEditor({
     target.setPointerCapture(event.pointerId);
     target.focus();
     const start = pointFrom(event);
-    drag.current = { ...handle, pointerId: event.pointerId, start, quad: edit.quad, target };
+    const { quad, settled } = edit;
+    drag.current = { ...handle, pointerId: event.pointerId, start, quad, settled, target };
     setActive({
       ...handle,
       finger: start,
@@ -294,7 +305,7 @@ export function CropEditor({
         : moveEdge(edit, d.index, d.quad, delta, aspect);
     const placement = placeLoupe(focusOf(d, next.quad, finger), active?.placement ?? null);
     setActive({ kind: d.kind, index: d.index, finger, placement });
-    if (next !== edit) change(next);
+    if (next !== edit) move(next);
   }
 
   function endDrag(event: React.PointerEvent) {
@@ -312,17 +323,17 @@ export function CropEditor({
       drag.current = null;
       if (d.target.hasPointerCapture(d.pointerId)) d.target.releasePointerCapture(d.pointerId);
       setActive(null);
-      change({ ...edit, quad: d.quad });
+      if (edit.quad !== d.quad) change({ ...edit, quad: d.quad, settled: d.settled });
       return;
     }
     const step = arrowDelta(event.key, event.shiftKey);
     if (!step) return;
     event.preventDefault();
-    change(
+    const next =
       handle.kind === "corner"
         ? nudgeCorner(edit, handle.index, step.dx, step.dy)
-        : nudgeEdge(edit, handle.index, step.dx, step.dy, aspect),
-    );
+        : nudgeEdge(edit, handle.index, step.dx, step.dy, aspect);
+    if (next !== edit) move(next);
   }
 
   const pointerHandlers = {

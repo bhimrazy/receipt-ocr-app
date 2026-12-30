@@ -63,6 +63,7 @@ export function SizePicker({
   value,
   onChange,
   photos,
+  disabled = false,
 }: {
   id: string;
   options: SizedOption[];
@@ -70,15 +71,17 @@ export function SizePicker({
   onChange: (value: SizeId) => void;
   /** Photos in the batch; the choice applies to all of them. */
   photos: number;
+  disabled?: boolean;
 }) {
   const grid = options.length > 3;
   return (
     <div className="flex flex-col gap-2" id={id}>
       <fieldset
         className={cn(
-          "grid gap-1 rounded-lg border border-border bg-card p-1 md:flex md:flex-col",
+          "grid gap-1 rounded-lg border border-border bg-card p-1 disabled:opacity-50 md:flex md:flex-col",
           grid ? "grid-cols-2 sm:grid-cols-4" : "auto-cols-fr grid-flow-col",
         )}
+        disabled={disabled}
       >
         <legend className="sr-only">Upload size</legend>
         {options.map((option) => (

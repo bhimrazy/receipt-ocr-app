@@ -93,6 +93,7 @@ import {
   FULL_IMAGE_ANNOUNCEMENT,
   guessOf,
   isUncropped,
+  keptCrop,
   TOOK_GUESS_ANNOUNCEMENT,
   tookGuess,
 } from "@/lib/capture/adjust-state";
@@ -150,9 +151,13 @@ function rememberSize(size: SizeId) {
 const rememberedFilter = () => remembered(FILTER_KEY, FILTERS);
 
 /** Gated by the corner model when it can answer (see `detectStillPhoto`), else the classical detector. */
-async function startingEdit(bitmap: ImageBitmap, live?: LiveOutline | null): Promise<EditState> {
+async function startingEdit(
+  bitmap: ImageBitmap,
+  live: LiveOutline | null | undefined,
+  filter: Filter | null,
+): Promise<EditState> {
   const detection = await startingDetection(live, () => detectStillPhoto(bitmap));
-  return editFromDetection(detection, rememberedFilter());
+  return editFromDetection(detection, filter);
 }
 
 /** How long a photo's first crop may take before the sheet says it is working. */
@@ -324,7 +329,7 @@ export default function ReviewSheet({
   const [edits, setEdits] = useState<Record<string, EditState>>({});
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState<Record<string, boolean>>({});
-  // Kept after an edit until the new encode lands, so the size line shows the last values dimmed.
+  // A photo's last encode stays until the next one lands; its key says which edit it is of.
   const [encodes, setEncodes] = useState<Record<string, Encodes>>({});
   // Photos that couldn't be sent; held back until the edit changes or Upload succeeds.
   const [heldBack, setHeldBack] = useState<Record<string, HeldBack>>({});
@@ -338,14 +343,11 @@ export default function ReviewSheet({
   const [announcement, setAnnouncement] = useState("");
   // What detection found and what the tools did; apart from the photo warning above.
   const [status, setStatus] = useState("");
-  // Photos whose crop the user has settled: Auto crop, Whole photo, Use this crop, or Done in Crop.
-  const [chose, setChose] = useState<Record<string, true>>({});
   const announced = useRef<Record<string, string>>({});
   const shownId = useRef<string | undefined>(undefined);
   const checksRef = useRef(checks);
   const editsRef = useRef<Record<string, EditState>>({});
   const postersRef = useRef(posters);
-  const choseRef = useRef(chose);
   const faded = useRef(new Set<string>());
   // Keyed by blob, so a retaken photo (same id, new blob) starts over.
   const uprightRef = useRef<{ checks: UprightChecks; dispose: () => void } | null>(null);
@@ -357,7 +359,6 @@ export default function ReviewSheet({
     checksRef.current = checks;
     editsRef.current = edits;
     postersRef.current = posters;
-    choseRef.current = chose;
   });
 
   // A photo the parent replaced under the same id (Retake): forget everything about the old one.
@@ -371,7 +372,6 @@ export default function ReviewSheet({
     /* eslint-disable react-hooks/set-state-in-effect */
     setImages((all) => all.map((o) => changed.find((c) => c.id === o.id) ?? o));
     setEdits(drop);
-    setChose(drop);
     setChecks(drop);
     for (const id of ids) delete announced.current[id];
     setAnnouncement("");
@@ -402,11 +402,14 @@ export default function ReviewSheet({
   // The photo whose crop editor stays up after Done until its preview has a frame to show.
   const [settling, setSettling] = useState<string | null>(null);
   const settled = useCallback(() => setSettling(null), []);
-  // Shown as chosen until the photo's own edit arrives.
-  const [lastFilter, setLastFilter] = useState(rememberedFilter);
+  // The filter every photo of this batch starts with, read once: a pick changes only its own photo,
+  // so the pictures in the strip stay true, and the next batch starts with it.
+  const [startFilter] = useState(rememberedFilter);
   const pickerRef = useRef<HTMLDivElement>(null);
   const job = useRef<{ token: string; cancel: () => void } | null>(null);
 
+  // Nothing in the batch may change while Upload works from it.
+  const locked = working !== null;
   const current = images[Math.min(index, images.length - 1)];
   const edit = current ? edits[current.id] : undefined;
   const bitmap = loaded && current && loaded.id === current.id ? loaded.bitmap : null;
@@ -520,7 +523,7 @@ export default function ReviewSheet({
         if (editsRef.current[current.id]) return null;
         const pending = uprightFor(current);
         const [start, answer] = await Promise.all([
-          startingEdit(decoded, current.live),
+          startingEdit(decoded, current.live, startFilter),
           pending && within(pending, UPRIGHT_WAIT_MS),
         ]);
         if (cancelled) return null;
@@ -550,9 +553,11 @@ export default function ReviewSheet({
       if (bmp) {
         dropRenderCache(bmp);
         bmp.close();
+        // Else coming straight back would show and encode the closed photo.
+        setLoaded((l) => (l?.bitmap === bmp ? null : l));
       }
     };
-  }, [current]);
+  }, [current, startFilter]);
 
   // Asks for every photo's upright check, after the shown one's: one at a time, so a photo nobody
   // opens is ready by Upload. Each is asked once; the worker stops when the sheet closes.
@@ -654,8 +659,16 @@ export default function ReviewSheet({
     };
   }, [step, bitmap, edit, current, chosen, plan, encodes, working]);
 
-  // Stops a run when the sheet closes.
-  useEffect(() => () => job.current?.cancel(), []);
+  // Stops the encodes when the sheet closes, and an upload still being prepared: leaving the page
+  // with the browser's Back must not send photos afterwards.
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      job.current?.cancel();
+    };
+  }, []);
 
   // Small previews of each filter on the flattened crop. In the Crop step they wait for the
   // corners to rest; they are then the photo's picture in the strip.
@@ -733,7 +746,7 @@ export default function ReviewSheet({
         const smallEdit =
           editsRef.current[image.id] ??
           turnEdit(
-            await startingEdit(small, image.live),
+            await startingEdit(small, image.live, startFilter),
             turnOf(uprightRef.current?.checks.peek(image.blob)),
           );
         const key = shapeKeyOf(image.id, smallEdit);
@@ -752,7 +765,7 @@ export default function ReviewSheet({
         const started = performance.now();
         const check = checkOnBitmap(small, smallEdit);
         const info = photoCheckInfo(check, performance.now() - started, image.retaken);
-        const uncropped = isUncropped(smallEdit, choseRef.current[image.id] === true);
+        const uncropped = isUncropped(smallEdit);
         setChecks((all) =>
           addCheck(all, image.id, { key, check, info, background: true, uncropped }),
         );
@@ -779,6 +792,7 @@ export default function ReviewSheet({
   function update(next: EditState) {
     if (!current) return;
     setEdits((all) => ({ ...all, [current.id]: next }));
+    if (edit && editKey(edit) === editKey(next)) return;
     const id = current.id;
     setHeldBack((all) => {
       if (!all[id]) return all;
@@ -791,15 +805,7 @@ export default function ReviewSheet({
   function chooseFilter(filter: Filter) {
     if (!edit) return;
     rememberFilter(filter);
-    setLastFilter(filter);
     update({ ...edit, filter });
-  }
-
-  /** Whether the user has settled the shown photo's crop. */
-  function settle(settled: boolean) {
-    if (!current) return;
-    const id = current.id;
-    setChose((all) => (settled ? { ...all, [id]: true } : without(all, (other) => other === id)));
   }
 
   function remove() {
@@ -827,13 +833,16 @@ export default function ReviewSheet({
     setStep("preview");
   }
 
-  /** Back one step, then close: the header arrow and Escape do the same. */
+  /**
+   * Back one step, then close: the header arrow and Escape do the same. The sheet stays while an
+   * upload is being prepared, which works from the photos and edits as they were at the tap.
+   */
   function back() {
     // Escape closes an open tooltip first, wherever focus is.
     if (cropTip) setCropTip(false);
     else if (fullSize) closeFullSize();
     else if (step === "crop") closeCrop();
-    else setConfirmClose(true);
+    else if (!locked) setConfirmClose(true);
   }
 
   /**
@@ -852,6 +861,7 @@ export default function ReviewSheet({
     const waitForUpright = sharedDeadline(UPRIGHT_UPLOAD_WAIT_MS);
     try {
       for (const [i, image] of images.entries()) {
+        if (closed.current) return;
         setWorking(`Preparing ${i + 1} of ${images.length}…`);
         const saved = edits[image.id];
         const ready = encodes[image.id];
@@ -875,7 +885,7 @@ export default function ReviewSheet({
               async (bitmap) => {
                 const pending = uprightFor(image);
                 const [start, answer] = await Promise.all([
-                  startingEdit(bitmap, image.live),
+                  startingEdit(bitmap, image.live, startFilter),
                   pending && waitForUpright(pending),
                 ]);
                 return pending ? openingEdit(image, start, answer) : start;
@@ -893,6 +903,7 @@ export default function ReviewSheet({
       sending.current = false;
       setWorking(null);
     }
+    if (closed.current) return;
     const heldIds = images.filter((image) => image.id in held).map((image) => image.id);
     if (heldIds.length > 0) {
       setHeldBack(held);
@@ -911,8 +922,8 @@ export default function ReviewSheet({
 
   function primary() {
     if (step === "crop") {
-      if (guess && edit) update(resetToDetected(edit));
-      settle(true);
+      // Without an edit there was no crop to agree to yet.
+      if (edit) update({ ...(guess ? resetToDetected(edit) : edit), settled: true });
       closeCrop();
     } else send();
   }
@@ -922,7 +933,7 @@ export default function ReviewSheet({
   const position = Math.min(index, count - 1) + 1;
   const cropping = step === "crop";
   const held = current ? heldBack[current.id] : undefined;
-  const shownFilter = edit?.filter ?? lastFilter;
+  const shownFilter = edit?.filter ?? startFilter;
   // Same photo, new crop: the old tiles stay until the new ones are drawn.
   const filterThumbs = (current && thumbs[current.id]?.urls) ?? {};
   /** The photo as cropped and filtered now, small. */
@@ -941,11 +952,10 @@ export default function ReviewSheet({
   const settlingHere = !cropping && bitmap !== null && settling === current?.id;
   const uncroppedOf = (id: string) => {
     const own = edits[id];
-    return own ? isUncropped(own, chose[id] === true) : checks[id]?.uncropped === true;
+    return own ? isUncropped(own) : checks[id]?.uncropped === true;
   };
   const uncropped = edit !== undefined && current !== undefined && uncroppedOf(current.id);
-  const settledHere = current !== undefined && chose[current.id] === true;
-  const guess = edit ? guessOf(edit, settledHere) : null;
+  const guess = edit ? guessOf(edit) : null;
   // The editor starts on our guess as a draft: only Done or a moved handle saves it.
   const cropEdit = guess && edit ? resetToDetected(edit) : (edit ?? null);
   const choosable = plan !== null && plan.options.length > 1;
@@ -977,11 +987,11 @@ export default function ReviewSheet({
   }, [warning, currentId]);
   // Beside the text, in the same place before and after, so focus stays on it.
   const guessAction =
-    guess || (edit && tookGuess(edit, settledHere)) ? (
+    guess || (edit && tookGuess(edit)) ? (
       <Button
         aria-label={guess ? undefined : "Undo crop"}
         className="h-11 shrink-0 px-3"
-        disabled={working !== null}
+        disabled={locked}
         focusableWhenDisabled
         onClick={guess ? useGuess : undoGuess}
         size="sm"
@@ -997,6 +1007,8 @@ export default function ReviewSheet({
         canRetake ? (
           <Button
             className="relative shrink-0 px-3 max-md:h-8 after:absolute after:inset-x-0 after:-inset-y-1.5"
+            disabled={locked}
+            focusableWhenDisabled
             onClick={() => current && onRetake(current.id)}
             size="sm"
             variant="outline"
@@ -1023,37 +1035,33 @@ export default function ReviewSheet({
 
   const tool = "min-h-11 flex-1 px-1 text-xs md:justify-start md:px-3 md:text-sm";
   const tools = adjustTools(cropEdit);
-  const state = adjustState(cropEdit, settledHere);
+  const state = adjustState(cropEdit);
   const noOutlineId = useId();
   // An unavailable tool is aria-disabled, not disabled, so focus stays on it after use.
   const unavailable = "aria-disabled:pointer-events-none aria-disabled:opacity-50";
 
   function autoCrop() {
     if (!edit || !tools.autoCrop) return;
-    update(resetToDetected(edit));
-    settle(true);
+    update({ ...resetToDetected(edit), settled: true });
     setStatus(AUTO_CROP_ANNOUNCEMENT);
   }
 
   function chooseFullImage() {
     if (!edit || !tools.fullImage) return;
-    update(fullImage(edit));
-    settle(true);
+    update({ ...fullImage(edit), settled: true });
     setStatus(FULL_IMAGE_ANNOUNCEMENT);
   }
 
   function useGuess() {
     if (!edit) return;
-    update(resetToDetected(edit));
-    settle(true);
+    update({ ...resetToDetected(edit), settled: true });
     setStatus(TOOK_GUESS_ANNOUNCEMENT);
   }
 
   /** Back to how the photo opened: whole, with the outline drawn on it. */
   function undoGuess() {
     if (!edit) return;
-    update(fullImage(edit));
-    settle(false);
+    update({ ...fullImage(edit), settled: false });
     setStatus(FULL_IMAGE_ANNOUNCEMENT);
   }
 
@@ -1107,7 +1115,14 @@ export default function ReviewSheet({
           fullSize && "hidden",
         )}
       >
-        <Button aria-label={backName} onClick={back} size="icon" variant="ghost">
+        <Button
+          aria-label={backName}
+          disabled={locked}
+          focusableWhenDisabled
+          onClick={back}
+          size="icon"
+          variant="ghost"
+        >
           <ArrowLeft aria-hidden="true" />
         </Button>
         <div className="min-w-0 text-center">
@@ -1118,6 +1133,8 @@ export default function ReviewSheet({
         </div>
         <Button
           aria-label="Delete this photo"
+          disabled={locked}
+          focusableWhenDisabled
           onClick={() => setConfirmDelete(true)}
           size="icon"
           variant="ghost"
@@ -1142,7 +1159,11 @@ export default function ReviewSheet({
             // the stage takes what the rows around it (25.5rem) leave, so nothing needs scrolling.
             fullSize
               ? "max-md:flex-1"
-              : "h-[clamp(12rem,calc(100svh_-_25.5rem_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)),34rem)]",
+              : cn(
+                  "h-[clamp(var(--least),calc(100svh_-_25.5rem_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)),34rem)]",
+                  // One photo has no strip, so the smallest phones have room for more of it.
+                  count > 1 ? "[--least:8.5rem]" : "[--least:12rem]",
+                ),
           )}
           data-testid="stage"
           ref={stageRef}
@@ -1181,7 +1202,11 @@ export default function ReviewSheet({
                 ) : null}
                 {bitmap && (cropping || settlingHere) ? (
                   <div className="absolute inset-0" inert={!cropping} key="editor">
-                    <CropEditor bitmap={bitmap} edit={cropEdit} onChange={update} />
+                    <CropEditor
+                      bitmap={bitmap}
+                      edit={cropEdit}
+                      onChange={(next) => update(keptCrop(next))}
+                    />
                   </div>
                 ) : cropping && standIn ? (
                   // Placed as the editor places the photo, so nothing moves when it takes over.
@@ -1227,6 +1252,8 @@ export default function ReviewSheet({
             <Button
               aria-label={backName}
               className="-ml-2"
+              disabled={locked}
+              focusableWhenDisabled
               onClick={back}
               size="icon"
               variant="ghost"
@@ -1241,6 +1268,8 @@ export default function ReviewSheet({
             </div>
             <Button
               aria-label="Delete this photo"
+              disabled={locked}
+              focusableWhenDisabled
               onClick={() => setConfirmDelete(true)}
               size="icon"
               variant="ghost"
@@ -1310,6 +1339,7 @@ export default function ReviewSheet({
                       aria-expanded={sizeOpen}
                       className="-ml-1 inline-flex h-full items-center gap-1 rounded-md px-1 text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                       data-testid="size-change"
+                      disabled={locked}
                       onClick={() => setSizeOpen((open) => !open)}
                       type="button"
                     >
@@ -1330,7 +1360,7 @@ export default function ReviewSheet({
                       <Button
                         aria-label="Rotate photo"
                         className="size-11"
-                        disabled={!edit || working !== null}
+                        disabled={!edit || locked}
                         focusableWhenDisabled
                         onClick={() => edit && update(rotateClockwise(edit))}
                         size="icon"
@@ -1345,7 +1375,7 @@ export default function ReviewSheet({
                             <Button
                               aria-label={count > 1 ? `Crop photo ${position}` : "Crop photo"}
                               className="h-11"
-                              disabled={working !== null}
+                              disabled={locked}
                               onClick={openCrop}
                               ref={cropRef}
                               variant="outline"
@@ -1363,6 +1393,7 @@ export default function ReviewSheet({
                 {sizeOpen && choosable ? (
                   <div className="shrink-0" ref={pickerRef}>
                     <SizePicker
+                      disabled={locked}
                       id="upload-size"
                       onChange={chooseSize}
                       options={pickerOptions}
@@ -1383,7 +1414,7 @@ export default function ReviewSheet({
                         "flex flex-col items-center gap-1 rounded-lg p-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                         shownFilter === filter ? "text-foreground" : "text-muted-foreground",
                       )}
-                      disabled={!edit}
+                      disabled={!edit || locked}
                       key={filter}
                       onClick={() => chooseFilter(filter)}
                       type="button"

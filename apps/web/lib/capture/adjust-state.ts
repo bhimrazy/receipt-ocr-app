@@ -1,5 +1,5 @@
 import type { Quad } from "@receipt-ocr/vision";
-import { isDetected, isFullFrame, type EditState } from "./edit-state";
+import { fullImage, isDetected, isFullFrame, type EditState } from "./edit-state";
 
 /**
  * What the Crop step shows and offers, from the edit in the editor alone.
@@ -13,11 +13,11 @@ import { isDetected, isFullFrame, type EditState } from "./edit-state";
 export type AdjustState =
   "finding" | "on-outline" | "unsure-outline" | "full-kept" | "adjusted" | "none-found";
 
-/** `chose`: the user has already pressed Auto crop, Whole photo, Use this crop or Done here. */
-export function adjustState(edit: EditState | null, chose = false): AdjustState {
+export function adjustState(edit: EditState | null): AdjustState {
   if (!edit) return "finding";
   if (!edit.detected) return "none-found";
-  if (isDetected(edit)) return edit.level === "suggest" && !chose ? "unsure-outline" : "on-outline";
+  if (isDetected(edit))
+    return edit.level === "suggest" && !edit.settled ? "unsure-outline" : "on-outline";
   return isFullFrame(edit.quad) ? "full-kept" : "adjusted";
 }
 
@@ -25,19 +25,25 @@ export function adjustState(edit: EditState | null, chose = false): AdjustState 
  * The photo uploads whole though the user never said so: it started that way, because the receipt's
  * edges were unsure or not found, and nobody has settled its crop.
  */
-export const isUncropped = (edit: EditState, chose: boolean) =>
-  isFullFrame(edit.quad) && edit.start === "full" && !chose;
+export const isUncropped = (edit: EditState) =>
+  isFullFrame(edit.quad) && edit.start === "full" && !edit.settled;
 
 /**
  * The outline of a photo left whole because we weren't sure of it: drawn on the photo in Preview,
  * and where the frame starts in Crop. Null when there is none or the user has settled the crop.
  */
-export const guessOf = (edit: EditState, chose: boolean): Quad | null =>
-  isUncropped(edit, chose) ? edit.detected : null;
+export const guessOf = (edit: EditState): Quad | null => (isUncropped(edit) ? edit.detected : null);
 
 /** The user took the outline we weren't sure of, so they can also go back to the whole photo. */
-export const tookGuess = (edit: EditState, chose: boolean) =>
-  edit.start === "full" && isDetected(edit) && chose;
+export const tookGuess = (edit: EditState) =>
+  edit.start === "full" && isDetected(edit) && edit.settled === true;
+
+/**
+ * What the crop editor hands back, as it is kept. A cancelled drag of an untouched draft comes back
+ * as the draft, our guess: the photo is still whole, because nobody has settled it.
+ */
+export const keptCrop = (edit: EditState): EditState =>
+  adjustState(edit) === "unsure-outline" ? fullImage(edit) : edit;
 
 /** Which tools act now. An unavailable one is `aria-disabled`, not `disabled`, so focus stays. */
 export function adjustTools(edit: EditState | null) {

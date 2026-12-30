@@ -6,11 +6,13 @@ import {
   foundAnnouncement,
   guessOf,
   isUncropped,
+  keptCrop,
   tookGuess,
 } from "@/lib/capture/adjust-state";
 import { cropInfo } from "@/lib/capture/crop-outcome";
 import {
   editFromDetection,
+  type EditState,
   fullImage,
   moveCorner,
   resetToDetected,
@@ -26,53 +28,62 @@ const quad: Quad = [
 const onOutline = editFromDetection({ quad, level: "apply", detector: "model" }, null);
 const unsure = editFromDetection({ quad, level: "suggest", detector: "model" }, null);
 const nothing = editFromDetection({ quad: null, level: "none" }, null);
+const settled = (edit: EditState): EditState => ({ ...edit, settled: true });
 
 describe("isUncropped", () => {
   it("is true for a photo that starts whole, whether its edges were unsure or not found", () => {
-    expect(isUncropped(unsure, false)).toBe(true);
-    expect(isUncropped(nothing, false)).toBe(true);
+    expect(isUncropped(unsure)).toBe(true);
+    expect(isUncropped(nothing)).toBe(true);
   });
 
   it("is false once the user has settled the crop, or it is no longer the whole photo", () => {
-    expect(isUncropped(unsure, true)).toBe(false);
-    expect(isUncropped(resetToDetected(unsure), false)).toBe(false);
-    expect(isUncropped(moveCorner(nothing, 0, { x: 0.2, y: 0.2 }), false)).toBe(false);
+    expect(isUncropped(settled(unsure))).toBe(false);
+    expect(isUncropped(resetToDetected(unsure))).toBe(false);
+    expect(isUncropped(moveCorner(nothing, 0, { x: 0.2, y: 0.2 }))).toBe(false);
   });
 
   it("is false for a cropped photo, and for one the user made whole", () => {
-    expect(isUncropped(onOutline, false)).toBe(false);
-    expect(isUncropped(fullImage(onOutline), false)).toBe(false);
+    expect(isUncropped(onOutline)).toBe(false);
+    expect(isUncropped(fullImage(onOutline))).toBe(false);
   });
 });
 
 describe("guessOf and tookGuess", () => {
   it("offers the unsure outline, turned with the photo, until the crop is settled or moved", () => {
-    expect(guessOf(unsure, false)).toEqual(quad);
+    expect(guessOf(unsure)).toEqual(quad);
     const turned = rotateClockwise(unsure);
-    expect(guessOf(turned, false)).toEqual(turned.detected);
-    expect(guessOf(unsure, true)).toBeNull();
-    expect(guessOf(moveCorner(unsure, 0, { x: 0.2, y: 0.2 }), false)).toBeNull();
+    expect(guessOf(turned)).toEqual(turned.detected);
+    expect(guessOf(settled(unsure))).toBeNull();
+    expect(guessOf(moveCorner(unsure, 0, { x: 0.2, y: 0.2 }))).toBeNull();
   });
 
   it("draws the outline that Use this crop and the Crop step then use, margin included", () => {
     const score = { score: 1, quad };
     const found = gateDetections({ quad: null, confidence: 0, level: "none" }, score);
     const edit = editFromDetection(found, null);
-    const guess = guessOf(edit, false);
+    const guess = guessOf(edit);
     expect(guess).toEqual(found.quad);
     expect(guess).not.toEqual(quad);
     expect(resetToDetected(edit).quad).toEqual(guess);
   });
 
   it("offers nothing for a sure crop or a photo with no outline", () => {
-    expect(guessOf(onOutline, false)).toBeNull();
-    expect(guessOf(nothing, false)).toBeNull();
+    expect(guessOf(onOutline)).toBeNull();
+    expect(guessOf(nothing)).toBeNull();
   });
 
   it("can go back only from an unsure outline the user took", () => {
-    expect(tookGuess(resetToDetected(unsure), true)).toBe(true);
-    expect(tookGuess(unsure, true)).toBe(false);
-    expect(tookGuess(onOutline, true)).toBe(false);
+    expect(tookGuess(settled(resetToDetected(unsure)))).toBe(true);
+    expect(tookGuess(settled(unsure))).toBe(false);
+    expect(tookGuess(settled(onOutline))).toBe(false);
+  });
+
+  it("keeps an untouched draft as the whole photo it is, and any frame the user settled", () => {
+    const draft = resetToDetected(unsure);
+    expect(keptCrop(draft)).toEqual(unsure);
+    expect(keptCrop(settled(draft))).toEqual(settled(draft));
+    expect(keptCrop(settled(unsure))).toEqual(settled(unsure));
+    expect(keptCrop(onOutline)).toBe(onOutline);
   });
 });
 
@@ -91,12 +102,12 @@ describe("adjustState and adjustTools", () => {
     const draft = resetToDetected(unsure);
     expect(adjustState(draft)).toBe("unsure-outline");
     expect(adjustTools(draft)).toEqual({ rotate: true, autoCrop: false, fullImage: true });
-    expect(adjustState(draft, true)).toBe("on-outline");
+    expect(adjustState(settled(draft))).toBe("on-outline");
   });
 
   it("the whole photo by choice offers Auto crop", () => {
-    expect(adjustState(fullImage(onOutline), true)).toBe("full-kept");
-    expect(adjustState(unsure, true)).toBe("full-kept");
+    expect(adjustState(settled(fullImage(onOutline)))).toBe("full-kept");
+    expect(adjustState(settled(unsure))).toBe("full-kept");
     expect(adjustTools(unsure)).toEqual({ rotate: true, autoCrop: true, fullImage: false });
   });
 
@@ -126,7 +137,7 @@ describe("adjustState and adjustTools", () => {
     const found = gateDetections({ quad: page, confidence: 0.6, level: "suggest" }, null);
     const edit = editFromDetection(found, null);
     expect(adjustState(edit)).toBe("full-kept");
-    expect(isUncropped(edit, false)).toBe(true);
+    expect(isUncropped(edit)).toBe(true);
     expect(adjustTools(edit)).toMatchObject({ autoCrop: true, fullImage: false });
     expect(foundAnnouncement(edit)).toBe(
       "Not sure of the receipt's edges. The whole photo is kept.",

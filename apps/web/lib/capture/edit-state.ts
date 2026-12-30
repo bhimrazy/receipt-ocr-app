@@ -37,6 +37,8 @@ export type EditState = {
   /** Where the crop started; fixed for the life of the edit. */
   start: CropStart;
   filter: Filter;
+  /** The user has settled the crop: moved it, or pressed Auto crop, Whole photo, Use this crop or Done. */
+  settled?: boolean;
 } & DetectedBy;
 
 export const FULL_QUAD: Quad = [
