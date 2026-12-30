@@ -194,11 +194,12 @@ export const rateLimit = pgTable(
   "rate_limit",
   {
     id: text("id").primaryKey(),
-    key: text("key"),
+    key: text("key").notNull(),
     count: integer("count"),
     lastRequest: bigint("last_request", { mode: "number" }),
   },
-  (table) => [index("rate_limit_key_idx").on(table.key)],
+  // One row per key: Better Auth inserts the first request and counts the rest on that row.
+  (table) => [uniqueIndex("rate_limit_key_idx").on(table.key)],
 ).enableRLS();
 
 /**

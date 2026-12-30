@@ -454,6 +454,15 @@ until the next UTC month starts, so this month's counts carry over.
 
 Steps specific to one release, newest first.
 
+### One row per rate-limit key (migration 0018)
+
+- **`0018_rate_limit_key`** makes `rate_limit.key` `NOT NULL` and its index unique, as Better Auth's limiter expects.
+  It first keeps the highest count per key and removes rows without a key.
+- `lock_timeout` 3 s, `statement_timeout` 5 s. Auth requests wait while it runs, a moment on a small table. Don't run it
+  during a backup, which holds the table; if it times out, nothing is applied, so run it again.
+- **Run Database Migration** on `staging-db`, then `production-db`, **then** deploy. The code before this release works
+  with the new index, so rolling the deployment back needs no database change.
+
 ### Free scans per workspace owner (migration 0017)
 
 - **`0017_free_allowance_per_owner`** adds the nullable `ocr_rounds.allowance_key` and a partial index on it.
