@@ -352,36 +352,21 @@ export const forgetTrustedDevices = (userId: string) =>
   );
 
 /**
- * After the user's email changed: deletes the links sent to the old address (password reset,
- * account deletion). Identifiers are hashed, so every row but device trust goes, a two-step
- * sign-in waiting for its code included.
- */
-export const forgetEmailedLinks = (userId: string) =>
-  Effect.flatMap(Db, ({ use }) =>
-    use((db) =>
-      db
-        .delete(verification)
-        .where(
-          and(
-            eq(verification.value, userId),
-            sql`${verification.identifier} not like ${`${TRUST_DEVICE_STORED_PREFIX}%`}`,
-          ),
-        ),
-    ),
-  );
-
-/**
  * After a factor was removed or replaced: the user's other sessions stay signed in but must prove
  * a current factor again. A session doesn't record which passkey or authenticator it proved, so
- * checking that the user still has one isn't enough. `sessionId` made the change and keeps its
- * proof: the step-up it needed is minutes old.
+ * checking that the user still has one isn't enough. `sessionId` made the change and is left
+ * alone: the step-up it needed is minutes old.
  */
 export const forgetFactorProofs = (userId: string, sessionId: string) =>
   Effect.flatMap(Db, ({ use }) =>
     use((db) =>
       db
         .update(session)
-        .set({ authMethod: "unknown", stepUpAt: null, stepUpMethod: null })
+        .set({
+          authMethod: sql`case when ${inArray(session.authMethod, STRONG_SIGN_INS)} then 'unknown' else ${session.authMethod} end`,
+          stepUpAt: null,
+          stepUpMethod: null,
+        })
         .where(
           and(
             eq(session.userId, userId),

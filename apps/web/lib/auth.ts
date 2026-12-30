@@ -59,16 +59,15 @@ import {
   socialProviderOptions,
   withoutProviderTokens,
 } from "./auth-accounts";
+import { forgetEmailProofsOnChange, isStillEmailOf, noteEmailChange } from "./auth-email-change";
 import {
   authMethodOf,
   authMethodSessionField,
   FACTOR_REMOVED,
   factorChangedAfter,
   forgetFactorProofsAfter,
-  forgetLinksOnEmailWrite,
   guardPasskeyName,
   hideSessionTokens,
-  noteEmailWrite,
   rememberRemovedPasskey,
   replaceSessionOnSignIn,
   trustDeviceIdentifier,
@@ -83,6 +82,7 @@ import {
   confirmationLinkUrl,
   confirmedLink,
   isEmailChangeToken,
+  ownResetPage,
   ownReturnPage,
   proveSignUpBrowser,
   refuseUnconfirmedMove,
@@ -485,6 +485,7 @@ export const auth = betterAuth({
     sendResetPassword: async ({ user, url }, request) => {
       const ip = request ? clientIp(request) : null;
       if (!(await allowRequestedEmail("password-reset", user.email, ip))) return;
+      if (!(await isStillEmailOf(user))) return;
       await deliver({
         to: user.email,
         ...passwordResetEmail(emailContext, {
@@ -641,6 +642,9 @@ export const auth = betterAuth({
       if (ctx.path === "/sign-up/email" || ctx.path === "/send-verification-email") {
         return ownReturnPage(ctx);
       }
+      if (ctx.path === "/request-password-reset" || ctx.path === "/reset-password/:token") {
+        return ownResetPage(ctx);
+      }
       if (ctx.path === "/sign-in/email") {
         // Counted here, atomically, before the password check; a correct sign-in clears it in `after`.
         const email = signInEmail(ctx.body);
@@ -792,6 +796,7 @@ export const auth = betterAuth({
       deleteTokenExpiresIn: DELETE_TOKEN_SECONDS,
       // The sole-owner check and the per-address cap run in hooks.before.
       sendDeleteAccountVerification: async ({ user, url, token }) => {
+        if (!(await isStillEmailOf(user))) return;
         await deliver({
           to: user.email,
           ...deleteAccountEmail(emailContext, {
@@ -883,13 +888,13 @@ export const auth = betterAuth({
       },
       update: {
         before: async (data, ctx) => {
-          noteEmailWrite(data, ctx);
+          await noteEmailChange(data, ctx);
           const cleaned = nameOnUpdate(data);
           if (cleaned === null) throw new APIError("BAD_REQUEST", { message: "Enter your name." });
           return cleaned;
         },
         after: async (user, ctx) => {
-          await forgetLinksOnEmailWrite(user, ctx);
+          await forgetEmailProofsOnChange(user, ctx);
           await twoFactorUserUpdated(deliver)(user, ctx);
         },
       },

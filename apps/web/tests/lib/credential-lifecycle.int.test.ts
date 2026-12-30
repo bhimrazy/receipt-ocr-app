@@ -9,12 +9,14 @@ import {
   rateLimit,
   session,
   sql,
+  stepUpCodes,
   twoFactor,
   user,
   verification,
 } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
+import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const enabled = process.env.INTEGRATION === "1";
@@ -27,6 +29,19 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
     return { delivered: true };
   },
 }));
+
+/** Makes a clean-up fail while it is on. */
+const cleanUps = vi.hoisted(() => ({ fail: false }));
+vi.mock("@receipt-ocr/core", async (importOriginal) => {
+  const core = await importOriginal<typeof import("@receipt-ocr/core")>();
+  const orFail = <A extends unknown[], R>(run: (...args: A) => R) =>
+    ((...args: A) => (cleanUps.fail ? Effect.fail(new Error("down")) : run(...args))) as typeof run;
+  return {
+    ...core,
+    forgetFactorProofs: orFail(core.forgetFactorProofs),
+    forgetEmailProofs: orFail(core.forgetEmailProofs),
+  };
+});
 
 const tag = `int-cred-${Date.now()}`;
 const password = "int-password-123";
@@ -89,6 +104,11 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
   const sessionOf = async (headers: Headers) =>
     (await auth.api.getSession({ headers, query: { disableCookieCache: true } }))?.session;
 
+  const sessionRow = async (headers: Headers) => {
+    const { id } = (await sessionOf(headers))!;
+    return (await db.select().from(session).where(eq(session.id, id)))[0]!;
+  };
+
   const mailsTo = (email: string) => sent.filter((mail) => mail.to === email);
 
   const resetToken = (email: string) =>
@@ -133,7 +153,7 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
     );
     await db
       .update(session)
-      .set({ stepUpAt: new Date(), stepUpMethod: "totp" })
+      .set({ authMethod: "password", stepUpAt: new Date(), stepUpMethod: "totp" })
       .where(eq(session.userId, admin.id));
     const strong = await sessionOf(signedInWithFactor);
     await db
@@ -167,10 +187,8 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
           expect(await loadAdminAccess((await sessionOf(headers))!.id)).toBe("ok");
         }
 
+        // Each admin still has another factor afterwards.
         const res = await removals[removed](admin.headers, name);
-        // The user still has a factor, or adds one again.
-        await db.update(user).set({ twoFactorEnabled: true }).where(eq(user.id, admin.id));
-
         for (const headers of others) {
           const other = await sessionOf(headers);
           expect(other).toBeTruthy();
@@ -182,7 +200,15 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
           replaced ? new Headers({ cookie: replaced }) : admin.headers,
         );
         expect(current).toBeTruthy();
-        if (removed !== "authenticator") expect(await loadAdminAccess(current!.id)).toBe("ok");
+        // The replacement keeps how the session signed in (a password here), not its step-up.
+        expect(await loadAdminAccess(current!.id)).toBe(
+          removed === "authenticator" ? "verify" : "ok",
+        );
+        // Only a sign-in that proved a factor is relabelled.
+        const labels = await Promise.all(
+          others.map(async (headers) => (await sessionRow(headers)).authMethod),
+        );
+        expect(labels).toEqual(["unknown", "password"]);
       },
     );
 
@@ -238,6 +264,7 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
           .where(eq(verification.value, userId))
       ).map((row) => row.id);
 
+    let editors = 0;
     const changes: Record<
       string,
       (account: { id: string; email: string; headers: Headers }, newEmail: string) => Promise<void>
@@ -261,7 +288,7 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
         }
       },
       "by an admin": async (account, newEmail) => {
-        const admin = await provedAdmin("admin-editor");
+        const admin = await provedAdmin(`admin-editor-${++editors}`);
         await auth.api.adminUpdateUser({
           headers: admin.headers,
           body: { userId: account.id, data: { email: newEmail } },
@@ -284,11 +311,143 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
       expect(await reset(await requestReset(newEmail))).toBe(200);
     });
 
-    it("another profile change keeps them", async () => {
-      const account = await withPendingLinks("rename");
+    /** One session with a fresh emailed-code step-up and another with an unused code. */
+    async function withEmailProofs(account: { id: string; email: string; headers: Headers }) {
+      const waiting = await signIn(account.email);
+      const factor = await signIn(account.email);
+      const step = async (headers: Headers, method: "email" | "totp") =>
+        db
+          .update(session)
+          .set({ stepUpAt: new Date(), stepUpMethod: method })
+          .where(eq(session.id, (await sessionOf(headers))!.id));
+      await step(account.headers, "email");
+      await step(factor, "totp");
+      const stepUp = await import("@/lib/step-up");
+      const current = (await auth.api.getSession({ headers: waiting }))!;
+      const caller = { session: current.session, user: current.user, ip: null, headers: waiting };
+      expect(await stepUp.sendStepUpCode(caller, "account.delete")).toEqual({ ok: true });
+      const code = mailsTo(account.email)
+        .at(-1)!
+        .text.match(/\b\d{6}\b/)![0];
+      return {
+        useCode: () =>
+          stepUp.verifyStepUp(caller, { action: "account.delete", method: "email", code }),
+        methods: async () => [
+          (await sessionRow(account.headers)).stepUpMethod,
+          (await sessionRow(factor)).stepUpMethod,
+        ],
+      };
+    }
+
+    it("codes and step-ups from the old address stop counting, a factor's don't", async () => {
+      const account = await withPendingLinks("proofs");
+      const proofs = await withEmailProofs(account);
+      expect(await proofs.methods()).toEqual(["email", "totp"]);
+      await changes["by an admin"]!(account, `${tag}-proofs-new@example.com`);
+      expect(await proofs.methods()).toEqual([null, "totp"]);
+      expect(await proofs.useCode()).toMatchObject({ ok: false });
+      // Spent codes still count towards the send limit.
+      const codes = await db.select().from(stepUpCodes).where(eq(stepUpCodes.userId, account.id));
+      expect(codes).toHaveLength(1);
+    });
+
+    it("a write of the same address, or another profile change, keeps everything", async () => {
+      const account = await withPendingLinks("same");
+      const proofs = await withEmailProofs(account);
+      await changes["by an admin"]!(account, account.email.toUpperCase());
       await auth.api.updateUser({ headers: account.headers, body: { name: "New Name" } });
       expect(await pending(account.id)).toHaveLength(3);
+      expect(await proofs.methods()).toEqual(["email", "totp"]);
+      expect(await proofs.useCode()).toEqual({ ok: true });
     });
+
+    it("a link or code asked for as the email changes isn't sent to the old address", async () => {
+      const account = await newUser("racing");
+      // What the request loaded before the change landed.
+      const loaded = (await auth.api.getSession({ headers: account.headers }))!;
+      const stepUp = await import("@/lib/step-up");
+      const url = `${origin}/api/auth/reset-password/racing-token`;
+      const link = { user: loaded.user, url, token: "racing-token" };
+      const caller = {
+        session: loaded.session,
+        user: loaded.user,
+        ip: null,
+        headers: account.headers,
+      };
+      const sendAll = async () => {
+        const before = mailsTo(account.email).length;
+        await auth.options.emailAndPassword.sendResetPassword(link, new Request(origin));
+        await auth.options.user.deleteUser.sendDeleteAccountVerification(link);
+        const code = await stepUp.sendStepUpCode(caller, "account.delete");
+        return { sent: mailsTo(account.email).length - before, code: code.ok };
+      };
+      expect(await sendAll()).toEqual({ sent: 3, code: true });
+      await changes["by an admin"]!(account, `${tag}-racing-new@example.com`);
+      expect(await sendAll()).toEqual({ sent: 0, code: false });
+    });
+  });
+
+  it("a clean-up that fails is logged once and the change stands", async () => {
+    const { logger } = await import("@/lib/log");
+    const admin = await provedAdmin("admin-cleanup");
+    const moved = await newUser("cleanup");
+    const newEmail = `${tag}-cleanup-new@example.com`;
+    const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
+    cleanUps.fail = true;
+    try {
+      await auth.api.adminUpdateUser({
+        headers: admin.headers,
+        body: { userId: moved.id, data: { email: newEmail } },
+      });
+      await auth.api.deletePasskey({
+        headers: admin.headers,
+        body: { id: `${tag}-admin-cleanup-old` },
+      });
+      expect(logged.mock.calls.map(([event]) => [event.event, event.user_id])).toEqual([
+        ["auth.emailed_links_forget_failed", moved.id],
+        ["auth.factor_proofs_forget_failed", admin.id],
+      ]);
+    } finally {
+      cleanUps.fail = false;
+      logged.mockRestore();
+    }
+    const [row] = await db.select().from(user).where(eq(user.id, moved.id));
+    expect(row?.email).toBe(newEmail);
+    const left = await db.select().from(passkey).where(eq(passkey.userId, admin.id));
+    expect(left.map((key) => key.id)).toEqual([`${tag}-admin-cleanup-kept`]);
+  });
+
+  it("a reset link opens our reset page, whatever return page was asked for", async () => {
+    const { email } = await newUser("return-page");
+    const call = (path: string, body?: object) =>
+      auth.handler(
+        new Request(new URL(path, `${origin}/api/auth/`), {
+          method: body ? "POST" : "GET",
+          headers: { origin, "content-type": "application/json", "x-forwarded-for": newIp() },
+          body: body && JSON.stringify(body),
+        }),
+      );
+    for (const redirectTo of ["/reset-password", "/receipt-to-csv?x=1", undefined]) {
+      const res = await call("request-password-reset", { email, redirectTo });
+      expect(res.status).toBe(200);
+      const link = new URL(
+        mailsTo(email)
+          .at(-1)!
+          .text.match(/https?:\/\/\S+/)![0],
+      );
+      expect(link.searchParams.get("callbackURL")).toBe("/reset-password");
+      const token = link.pathname.split("/").at(-1)!;
+      link.searchParams.set("callbackURL", "/receipt-to-csv");
+      const landed = async (href: string) => {
+        const opened = await call(href);
+        expect(opened.status).toBe(302);
+        return new URL(opened.headers.get("location")!, origin).href;
+      };
+      expect(await landed(link.href)).toBe(`${origin}/reset-password?token=${token}`);
+      expect(await landed(link.href.replace(token, "expired"))).toBe(
+        `${origin}/reset-password?error=INVALID_TOKEN`,
+      );
+    }
   });
 
   it("caps reset emails per client for an address, and for the address as a whole", async () => {

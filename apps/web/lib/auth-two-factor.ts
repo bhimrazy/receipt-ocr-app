@@ -2,7 +2,6 @@ import "server-only";
 import {
   adoptPasskeySession,
   findPasskey,
-  forgetEmailedLinks,
   forgetFactorProofs,
   forgetTrustedDevices,
   loadTotpSecret,
@@ -251,7 +250,8 @@ export const FACTOR_REMOVED = new Set([
  */
 export async function forgetFactorProofsAfter(ctx: AfterContext) {
   if (!FACTOR_REMOVED.has(ctx.path) || isAPIError(ctx.context.returned)) return;
-  // Turning two-step sign-in off replaces the caller's session.
+  // Turning two-step sign-in off replaces the caller's session. The new one keeps how it signed in,
+  // not its step-up.
   const current = ctx.context.newSession ?? ctx.context.session;
   if (!current) return;
   const userId = current.user.id;
@@ -373,32 +373,6 @@ export async function factorChangedAfter(ctx: AfterContext, deliver: Deliver) {
       },
       "passkey_removed",
     );
-  }
-}
-
-/**
- * Better Auth calls that wrote a user's email. Only the update's `before` hook sees which fields
- * change and only its `after` hook sees the user; both get the same context object.
- */
-const emailWrites = new WeakSet<object>();
-
-/** For `databaseHooks.user.update.before`. */
-export function noteEmailWrite(data: { email?: unknown }, ctx: object | null) {
-  if (ctx && typeof data.email === "string") emailWrites.add(ctx);
-}
-
-/** For `databaseHooks.user.update.after`: links sent to an address stop working when it changes. */
-export async function forgetLinksOnEmailWrite(user: { id: string }, ctx: object | null) {
-  if (!ctx || !emailWrites.has(ctx)) return;
-  try {
-    await runtime.runPromise(forgetEmailedLinks(user.id));
-  } catch (error) {
-    logger.error({
-      event: "auth.emailed_links_forget_failed",
-      unit: "log",
-      user_id: user.id,
-      error: errorFields(error),
-    });
   }
 }
 

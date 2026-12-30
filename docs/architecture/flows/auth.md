@@ -296,7 +296,9 @@ sequenceDiagram
   in, but what they proved with a factor stops counting (`forgetFactorProofs` clears `step_up_at` and
   `step_up_method`, and an `auth_method` of `mfa` or `passkey` becomes `unknown`), so they verify again with a current
   factor. A session doesn't record which passkey or authenticator it used, so having another one isn't enough. The
-  session that made the change keeps its proof; it needed a step-up minutes earlier.
+  session that made the change is left alone; it needed a step-up minutes earlier. Turning two-step sign-in off
+  replaces that session, though: the new one keeps its `auth_method` but not its step-up, so an admin who
+  still has a passkey verifies again if signing in proved no factor (Google, GitHub or a trusted device).
 - An impersonation session can't call any `/two-factor/*` or `/passkey/*` endpoint (`IMPERSONATING`), so an admin
   can't enrol their own authenticator on a customer's account.
 - With a session, some checks aren't answered over HTTP (404): `/two-factor/get-totp-uri` and `/verify-password`
@@ -548,6 +550,8 @@ plan's `workspaces` limit, read fresh from the database.
   [`email-limits.ts`](../../../apps/web/lib/email-limits.ts)). The other kinds stay at 3 per hour per address
   (`allowAuthEmail`): deletion and email change need the account's session, and "you already have an account" blocks
   nobody when it is skipped. A skipped email never changes the answer.
+- **Return page:** a reset link always opens `/reset-password`, whatever `redirectTo` or `callbackURL` says
+  (`ownResetPage`). An expired or used one opens it without a token, and the page offers a new link.
 - **Delete own account** (Settings): confirmed by an emailed link (see
   [below](#sensitive-account-changes)). The deletion runs the `beforeDelete` hook, which calls core's
   `prepareUserDeletion`. Workspaces where the user is the only member are deleted with their files; deletion is
@@ -620,8 +624,12 @@ sequenceDiagram
   address. Since Better Auth 1.7.18 the tokens are bound to the user id and the new-address link no longer signs
   anyone in. While verification is required, an unverified account can't change its address (`403 CONFIRM_EMAIL_FIRST`),
   and `refuseUnconfirmedMove` answers a link it already has as invalid; with verification off it skips the first step.
-  When the address changes, whoever changes it, the user's pending reset and deletion links stop working
-  (`forgetEmailedLinks`, from the `user.update` hooks); trusted devices stay.
+  When the address changes, `forgetEmailProofs` (from the `user.update` hooks) deletes the user's pending reset and
+  deletion links, spends unused step-up codes and clears emailed-code step-ups on every session: the link that
+  completes the change is often opened in another browser, so the session that asked for it isn't known, and asking it
+  again costs one code sent to the new address. Trusted devices and step-ups with a factor stay, and a write of the
+  address the user already has changes nothing. A reset link, deletion link or code is sent only if the address is
+  still the user's (`isStillEmailOf`).
   Neither link ever grants the admin role. With the new address already taken, Better Auth answers the
   same and sends nothing, so the 3-per-hour cap per account address is counted in `hooks.before` on every attempt,
   not per email sent: otherwise a free address would hit 429 while a taken one kept answering 200.

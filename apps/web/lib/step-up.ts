@@ -19,6 +19,7 @@ import { APIError } from "better-auth/api";
 import { symmetricDecrypt } from "better-auth/crypto";
 import { createHmac, randomInt } from "node:crypto";
 import { auth, deliverEmail } from "./auth";
+import { isStillEmailOf } from "./auth-email-change";
 import { emailContext } from "./env";
 import { errorFields, logger } from "./log";
 import { runtime } from "./runtime";
@@ -82,6 +83,8 @@ async function admit(caller: Caller, method: StepUpMethod, action: StepUpAction)
   return { ok: true } as const;
 }
 
+const NOT_SENT = "We couldn't send the email. Try again in a minute.";
+
 export async function sendStepUpCode(caller: Caller, action: StepUpAction): Promise<StepUpResult> {
   const admitted = await admit(caller, "email", action);
   if (!("ok" in admitted)) return { ok: false, ...admitted };
@@ -103,6 +106,7 @@ export async function sendStepUpCode(caller: Caller, action: StepUpAction): Prom
     };
   }
   try {
+    if (!(await isStillEmailOf(caller.user))) return { ok: false, error: NOT_SENT };
     await deliverEmail({
       to: caller.user.email,
       ...stepUpCodeEmail(emailContext, { code, expiresInSeconds: STEP_UP_CODE_TTL_MS / 1000 }),
@@ -115,7 +119,7 @@ export async function sendStepUpCode(caller: Caller, action: StepUpAction): Prom
       action,
       error: errorFields(error),
     });
-    return { ok: false, error: "We couldn't send the email. Try again in a minute." };
+    return { ok: false, error: NOT_SENT };
   }
   await runtime.runPromise(
     recordStepUpEvent({
