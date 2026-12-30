@@ -1,4 +1,4 @@
-import type { ContentCollection, ContentPage } from "./types";
+import type { ContentCollection, UseCasePage } from "./types";
 
 export const useCasesCollection: ContentCollection = {
   id: "use-cases",
@@ -14,7 +14,7 @@ export const useCasesCollection: ContentCollection = {
   updated: "2026-11-08",
 };
 
-export const useCasePages: ContentPage[] = [
+export const useCasePages: UseCasePage[] = [
   {
     collection: "use-cases",
     slug: "expense-reports",
