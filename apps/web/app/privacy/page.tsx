@@ -160,7 +160,7 @@ export default function PrivacyPage() {
                   `Cookie settings, in the footer and the account menu, turns analytics off at any time. ${policyCopy.signals}`,
                 ]
               : []),
-            "We don't use advertising cookies. The cookie policy lists everything we collect this way and every cookie.",
+            "We don't use advertising cookies. The cookie policy has the details.",
           ],
           links: [{ label: "Cookie policy", href: "/cookies" }],
         },

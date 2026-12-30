@@ -22,12 +22,12 @@ export function VisitorAnalytics({
   googleAnalytics: boolean;
   /** On a public page, and the visitor hasn't objected. */
   on: boolean;
-  /** The visitor accepted analytics cookies, on this page or an earlier one. */
+  /** Analytics cookies are allowed, so the ID outlives the page. */
   keepId: boolean;
 }) {
   useEffect(() => {
     library?.setVisitorCookie(keepId ? daysLeft() : null);
-    // Also clears an ID whose consent has run out, or that a new privacy signal overrules.
+    // Also clears an ID that a decline elsewhere or a new privacy signal overrules.
     if (!keepId) deleteVisitorId(projectKey);
   }, [keepId, projectKey]);
 
@@ -67,8 +67,7 @@ export function VisitorAnalytics({
   return null;
 }
 
-/** The ID ends with the consent it rests on, so repeat visits don't extend it. */
+/** After an answer the ID ends with it, so repeat visits don't extend it. */
 function daysLeft(): number {
-  const { record } = currentConsent();
-  return record ? consentDaysLeft(record, Date.now() / 1000) : 0;
+  return consentDaysLeft(currentConsent().record, Date.now() / 1000);
 }

@@ -97,7 +97,7 @@ Merged since 2026-12-19, by area:
 - CI and releases: missing backups, skipped migrations and an unready production fail loudly, and e2e runs in three
   shards ([#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410)). The nightly backup run stays red until backups are set up.
 - Analytics: accurate PostHog events, app opens, edits and single exports ([#404](https://github.com/bhimrazy/receipt-ocr-app/pull/404)), approximate location ([#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381)). In flight: visit counts on the
-  public pages and an analytics cookie people are asked about ([how](architecture/web.md#consent-and-analytics)).
+  public pages and an analytics cookie people can decline ([how](architecture/web.md#consent-and-analytics)).
 - Security: [#385](https://github.com/bhimrazy/receipt-ocr-app/pull/385), [#386](https://github.com/bhimrazy/receipt-ocr-app/pull/386), [#388](https://github.com/bhimrazy/receipt-ocr-app/pull/388), [#389](https://github.com/bhimrazy/receipt-ocr-app/pull/389), [#390](https://github.com/bhimrazy/receipt-ocr-app/pull/390), [#391](https://github.com/bhimrazy/receipt-ocr-app/pull/391), [#393](https://github.com/bhimrazy/receipt-ocr-app/pull/393), [#395](https://github.com/bhimrazy/receipt-ocr-app/pull/395), [#398](https://github.com/bhimrazy/receipt-ocr-app/pull/398), [#399](https://github.com/bhimrazy/receipt-ocr-app/pull/399), [#411](https://github.com/bhimrazy/receipt-ocr-app/pull/411).
 - Capture and fields: rotated photos are turned upright on the phone ([#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362)); missing fields stay empty, with no
   guessed date or currency ([#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361)).

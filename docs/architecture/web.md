@@ -220,9 +220,9 @@ sign-up and the legal pages). `/app` and `/admin` URLs and titles carry receipt 
 
 | Tool                 | When it runs                                           | Consent                                           |
 | -------------------- | ------------------------------------------------------ | ------------------------------------------------- |
-| Vercel Web Analytics | Vercel builds (`VERCEL=1`), allowlisted pages          | Until a choice; off after Decline                 |
-| PostHog              | `POSTHOG_KEY` set at build, allowlisted pages          | Until a choice; off after Decline; kept in memory |
-| PostHog visitor ID   | The same                                               | Analytics cookies: opt-in                         |
+| Vercel Web Analytics | Vercel builds (`VERCEL=1`), allowlisted pages          | On until Decline                                  |
+| PostHog              | `POSTHOG_KEY` set at build, allowlisted pages          | On until Decline                                  |
+| PostHog visitor ID   | The same                                               | Cookie on until Decline; opt-in with GA           |
 | Google Analytics 4   | `NEXT_PUBLIC_GA_MEASUREMENT_ID` set, allowlisted pages | Analytics cookies: opt-in; Consent Mode v2, basic |
 | Browser signals      | GPC and DNT turn all of it off, and nobody is asked    | Can't be overridden in the dialog                 |
 
@@ -240,8 +240,8 @@ flowchart TD
   M -->|allowed + public page| G[gtag.js, page views with stripped URL]
   M -->|counts allowed + public page| V[Vercel Analytics, beforeSend strips query, drops non-public]
   M -->|counts allowed + public page, after load and idle| P[posthog-js, before_send filters every event]
-  M -->|cookie accepted| K[(ph_* cookie and storage)]
-  M -->|not accepted, withdrawn or expired| X[Delete ph_*]
+  M -->|cookie allowed| K[(ph_* cookie and storage)]
+  M -->|declined, or GPC or DNT| X[Delete ph_*]
 ```
 
 - **Referrer.** Allowlisted pages send `Referrer-Policy: origin` (`next.config.ts`), so the same-origin `/view` fetch and Google never see a path or query. gtag's `page_location` and `page_referrer` are set in `config` and `set` so its automatic hits are stripped too. Withdrawing deletes `_ga*` in `saveConsent` even when gtag never loaded.
@@ -252,14 +252,14 @@ flowchart TD
   [`lib/consent/store.ts`](../../apps/web/lib/consent/store.ts) is the browser store. `POST /api/consent` re-sets the
   cookie from the server because Safari caps script-written cookies at 7 days. `currentConsent()` reads the cookie
   each time and passes a change on to React, so a withdrawal in one window stops the others and clears `ph_*` there.
-- **Card and switch.** Accept allows analytics and its cookie; Decline turns all of it off. The dialog has the same
-  choice as one Analytics switch and Save. Until someone answers, visits are counted without cookies, so the
-  switch starts on (off with GA); the cookie is kept only after Accept or Save. With GPC or DNT the dialog explains why and offers only Close. While the card is up,
+- **Card and switch.** Analytics runs from the first visit, PostHog's cookie included, until someone declines (with GA,
+  only after Accept). Decline turns all of it off and deletes the ID. The dialog has the same choice as one Analytics
+  switch, which starts on what is already running, and Save. With GPC or DNT the dialog explains why and offers only Close. While the card is up,
   `--site-bottom-inset` pads the end of the page so the footer scrolls clear of it (`globals.css`). All the wording is in [`lib/consent/copy.ts`](../../apps/web/lib/consent/copy.ts), shared by the card, the dialog, `/cookies` and `/privacy`.
-- **PostHog.** Until someone accepts, the ID lives in memory and a reload counts as a new visitor. Accepting moves the
-  same ID to PostHog's cookie (this host only) and browser storage, expiring with the consent. Withdrawing, a new GPC
-  or DNT signal, or an expired consent deletes `ph_*` ([`visitor-id.ts`](../../apps/web/lib/consent/visitor-id.ts)) on
-  the next page, `/app` included, and later counts get a new ID. What is sent:
+- **PostHog.** The ID is in PostHog's cookie (this host only) and browser storage for about 6 months; after an answer
+  it expires with that answer. Declining, or a new GPC or DNT signal, deletes `ph_*`
+  ([`visitor-id.ts`](../../apps/web/lib/consent/visitor-id.ts)) on the next page, `/app` included. With GA also
+  configured, the ID stays in memory until Accept. What is sent:
   [observability](flows/observability.md#visitor-analytics-in-the-browser).
 - **GA.** With GA configured nothing runs before a choice, visit counts included.
   [`lib/consent/gtag.ts`](../../apps/web/lib/consent/gtag.ts) queues `consent default` (all four signals
@@ -267,8 +267,8 @@ flowchart TD
   `origin + pathname`. gtag.js can't be unloaded, so `ga-disable-<id>` is set during render whenever the page leaves
   the allowlist or consent is withdrawn. Withdrawing also deletes the `_ga*` cookies.
 - **Cookie list.** [`lib/consent/cookies.ts`](../../apps/web/lib/consent/cookies.ts) lists every cookie and storage
-  key; `/cookies` renders it, and `cookies.test.ts` scans the code for cookie, `localStorage`, Cache Storage and
-  IndexedDB names that have no entry.
+  key, and `cookies.test.ts` scans the code for cookie, `localStorage`, Cache Storage and
+  IndexedDB names that have no entry. `/cookies` shows a short summary by purpose, not the list.
 - **CSP.** `buildContentSecurityPolicy` adds Google's origins only when GA is on, and PostHog's host (`connect-src` only) when its key is set at build. Vercel's script is same-origin. Paddle's origins (`cdn.paddle.com` script, `buy.paddle.com` and `sandbox-buy.paddle.com` frames, `*.paddle.com` connect) are added only when `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` is set at build time, so changing it needs a redeploy.
 
 ## Search indexing and hosts

@@ -2,8 +2,8 @@ import type { ConsentFeatures } from "./state";
 
 /**
  * Every name and sentence about analytics consent, so the card, the Cookie settings dialog,
- * /cookies and /privacy say the same thing. The card and the dialog stay short; /cookies has the
- * detail.
+ * /cookies and /privacy say the same thing. The card and the dialog stay short; /cookies says
+ * a little more.
  */
 export const COOKIE_SETTINGS = "Cookie settings";
 export const COOKIE_POLICY = "Cookie policy";
@@ -35,7 +35,8 @@ export const dialogCopy = {
   analytics: (features: ConsentFeatures) =>
     sentences(
       "Shows us how our site is used, so we can make it better.",
-      features.googleAnalytics && "Includes Google Analytics.",
+      features.postHog && "We use PostHog.",
+      features.googleAnalytics && "We use Google Analytics.",
     ),
   blocked: (signal: string) => `Your browser sends a ${signal} signal, so analytics is off.`,
   save: "Save",
@@ -45,7 +46,9 @@ export const dialogCopy = {
 /** The analytics passages of /cookies and /privacy. */
 export const policyCopy = {
   collected: (features: ConsentFeatures) =>
-    `On our public pages we collect basic information, such as pages viewed, ${
+    `On our public pages we ${
+      features.postHog ? "use PostHog, an analytics service, to " : ""
+    }collect basic information, such as pages viewed, ${
       // Without PostHog only Vercel counts visits, and it records no clicks.
       features.postHog ? "clicks, " : ""
     }browser and approximate location, to see how the site is used and make it better. Your IP address isn't stored.`,
@@ -53,7 +56,7 @@ export const policyCopy = {
     if (features.googleAnalytics) return sentences("Analytics is off until you accept.", GOOGLE);
     return features.postHog
       ? // "About": the library renews its cookie while a page stays open, by as long as that is.
-        "Until you choose, we count visits without cookies. If you accept, we also save a cookie for up to about 6 months to recognise a return visit. If you decline, analytics is off."
+        "It saves a cookie for about 6 months to recognise a return visit. If you decline, analytics is turned off and the cookie is deleted."
       : `It uses no cookies, and you can turn it off in ${COOKIE_SETTINGS}.`;
   },
   signals:

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { CookieSettingsButton } from "@/components/consent/cookie-settings-button";
 import { LegalPage } from "@/components/legal-page";
-import { entriesFor, type StorageCategory, type StorageEntry } from "@/lib/consent/cookies";
 import { ANALYTICS, COOKIE_SETTINGS, NECESSARY, policyCopy } from "@/lib/consent/copy";
 import { consentFeatures, turnstileOn } from "@/lib/consent/env";
 import { LEGAL_UPDATED, formatLegalDate, pageMetadata } from "@/lib/seo";
@@ -9,8 +8,7 @@ import { parsePostHog } from "@/lib/telemetry/posthog-config";
 
 export const metadata: Metadata = pageMetadata({
   title: "Cookie policy",
-  description:
-    "Every cookie and storage key ReceiptOCR uses, what it is for, how long it lasts, and how to change your choice.",
+  description: "Which cookies ReceiptOCR uses, what they are for, and how to change your choice.",
   path: "/cookies",
 });
 
@@ -18,28 +16,55 @@ const { googleAnalytics, postHog, visitCounts } = consentFeatures;
 const pageCounts = process.env.VERCEL === "1";
 const productAnalytics = Boolean(parsePostHog(process.env));
 
-const categoryTitle: Record<StorageCategory, string> = {
-  necessary: NECESSARY,
-  analytics: "Analytics (only if you accept)",
-  marketing: "Marketing",
-};
-
-const kindLabel: Record<StorageEntry["kind"], string> = {
-  cookie: "Cookie",
-  localStorage: "Local storage",
-  sessionStorage: "Session storage",
-  cache: "Cache storage",
-};
+const summary = [
+  {
+    name: "Sign-in and security",
+    purpose: "Keep you signed in and protect your account.",
+    setBy: "ReceiptOCR",
+    lasts: "Up to 30 days",
+  },
+  {
+    name: "Preferences",
+    purpose: "Remember your choices, such as your cookie settings.",
+    setBy: "ReceiptOCR",
+    lasts: "Up to 400 days, or until you clear your browser's data",
+  },
+  ...(turnstileOn
+    ? [
+        {
+          name: "Bot check",
+          purpose: "Tells people from bots on our forms.",
+          setBy: "Cloudflare",
+          lasts: "Set by Cloudflare",
+        },
+      ]
+    : []),
+  ...(postHog
+    ? [
+        {
+          name: ANALYTICS,
+          purpose: "Recognises a return visit with a random ID.",
+          setBy: "PostHog",
+          lasts: "About 6 months, or until you decline",
+        },
+      ]
+    : []),
+  ...(googleAnalytics
+    ? [
+        {
+          name: ANALYTICS,
+          purpose: "Counts visits, only if you accept.",
+          setBy: "Google",
+          lasts: "Up to 2 years, or until you turn it off",
+        },
+      ]
+    : []),
+];
 
 export default function CookiesPage() {
-  const entries = entriesFor({ turnstile: turnstileOn, googleAnalytics, postHog });
-  const groups = (["necessary", "analytics", "marketing"] as const)
-    .map((category) => ({ category, items: entries.filter((e) => e.category === category) }))
-    .filter((group) => group.items.length > 0);
-
   return (
     <LegalPage
-      intro="This page says which cookies and browser storage ReceiptOCR uses and how to change your choice. The full list is at the bottom, generated from the same list the app is checked against."
+      intro="This page says how ReceiptOCR uses cookies and similar browser storage, and how to change your choice."
       sections={[
         {
           heading: NECESSARY,
@@ -69,7 +94,7 @@ export default function CookiesPage() {
           body:
             visitCounts || googleAnalytics
               ? [
-                  `Use ${COOKIE_SETTINGS}, below, in the footer or in the account menu, to change your choice at any time. We save it for 6 months, then ask again. Clearing your browser's cookies clears it too. Turning analytics off deletes its cookies.`,
+                  `Use ${COOKIE_SETTINGS}, below, in the footer or in the account menu, to change your choice at any time. We save it for 6 months. Clearing your browser's cookies clears it too. Turning analytics off deletes its cookies.`,
                   `${policyCopy.signals}${productAnalytics ? " Inside the app, those signals turn off only the event for opening the app." : ""}`,
                 ]
               : ["There is nothing optional to turn on or off."],
@@ -83,47 +108,18 @@ export default function CookiesPage() {
         <CookieSettingsButton variant="secondary" />
       </div>
 
-      <h2 className="mt-12 text-lg font-semibold tracking-tight">Everything we store</h2>
-      {groups.map((group) => (
-        <section
-          aria-labelledby={`cookies-${group.category}`}
-          className="mt-6"
-          key={group.category}
-        >
-          <h3
-            className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground"
-            id={`cookies-${group.category}`}
-          >
-            {categoryTitle[group.category]}
-          </h3>
-          <ul className="mt-3 flex flex-col gap-3">
-            {group.items.map((entry) => (
-              <li
-                className="rounded-xl border border-border bg-card p-4"
-                key={`${entry.kind} ${entry.name}`}
-              >
-                <p className="break-words font-mono text-sm text-foreground">{entry.name}</p>
-                {entry.note && <p className="mt-0.5 text-xs text-muted-foreground">{entry.note}</p>}
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{entry.purpose}</p>
-                <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-3">
-                  <div>
-                    <dt className="inline text-muted-foreground">Type: </dt>
-                    <dd className="inline text-foreground">{kindLabel[entry.kind]}</dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-muted-foreground">Set by: </dt>
-                    <dd className="inline text-foreground">{entry.setBy}</dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-muted-foreground">Lasts: </dt>
-                    <dd className="inline text-foreground">{entry.duration}</dd>
-                  </div>
-                </dl>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <h2 className="mt-12 text-lg font-semibold tracking-tight">Cookies we use</h2>
+      <ul className="mt-4 divide-y divide-border rounded-xl border border-border bg-card">
+        {summary.map((row) => (
+          <li className="p-4 text-sm leading-6" key={`${row.name} ${row.setBy}`}>
+            <h3 className="font-medium text-foreground">{row.name}</h3>
+            <p className="text-muted-foreground">{row.purpose}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Set by {row.setBy} · {row.lasts}
+            </p>
+          </li>
+        ))}
+      </ul>
     </LegalPage>
   );
 }

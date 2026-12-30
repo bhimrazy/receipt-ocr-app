@@ -5,10 +5,10 @@ export type ConsentRecord = {
   version: number;
   /** Seconds since the epoch. */
   savedAt: number;
-  /** Analytics cookies (PostHog's returning-visitor ID, Google Analytics): opt-in. Null: ask. */
+  /** Analytics cookies: PostHog's, on until declined, and Google Analytics', opt-in. Null: ask. */
   analytics: boolean | null;
   marketing: boolean;
-  /** Visits counted without cookies (PostHog, Vercel Web Analytics): from the start, until the visitor declines. */
+  /** Visits counted (PostHog, Vercel Web Analytics): from the start, until the visitor declines. */
   visitCounts: boolean;
 };
 
@@ -69,8 +69,9 @@ export function parseConsent(raw: string | undefined, nowSeconds: number): Conse
   };
 }
 
-/** Until the choice expires and the card asks again. */
-export function consentDaysLeft(record: ConsentRecord, nowSeconds: number): number {
+/** Until the choice expires and the card asks again; before an answer, the full lifetime. */
+export function consentDaysLeft(record: ConsentRecord | null, nowSeconds: number): number {
+  if (!record) return CONSENT_MAX_AGE_SECONDS / 86_400;
   return (record.savedAt + CONSENT_MAX_AGE_SECONDS - nowSeconds) / 86_400;
 }
 
@@ -98,16 +99,18 @@ export function allowedTools(
   features: ConsentFeatures,
 ): { analytics: boolean; visitCounts: boolean } {
   const objects = signals.gpc || signals.dnt;
+  const visitCounts =
+    features.visitCounts && !objects && (record ? record.visitCounts : !features.googleAnalytics);
   return {
-    analytics:
-      (features.googleAnalytics || features.postHog) && !objects && record?.analytics === true,
-    visitCounts:
-      features.visitCounts && !objects && (record ? record.visitCounts : !features.googleAnalytics),
+    analytics: features.googleAnalytics
+      ? !objects && record?.analytics === true
+      : features.postHog && visitCounts && record?.analytics !== false,
+    visitCounts,
   };
 }
 
 /**
- * The card asks only when a tool that needs consent is configured, the visitor hasn't answered,
+ * The card asks only when a tool that sets cookies is configured, the visitor hasn't answered,
  * and the browser hasn't already answered for them. Someone who turned visit counts off isn't
  * asked for more.
  */

@@ -42,7 +42,8 @@ describe("consent record", () => {
   it("asks a version 1 visitor about analytics cookies again, even after Accept all", () => {
     const record = parseConsent("v=1&ts=1800000000&analytics=1&marketing=0&pagecounts=1", now);
     expect(record).toMatchObject({ analytics: null, visitCounts: true });
-    expect(allowedTools(record, none, live)).toEqual({ analytics: false, visitCounts: true });
+    expect(allowedTools(record, none, live)).toEqual({ analytics: true, visitCounts: true });
+    expect(allowedTools(record, none, withGa)).toEqual({ analytics: false, visitCounts: true });
     expect(needsAnswer(record, none, live)).toBe(true);
   });
 
@@ -58,6 +59,7 @@ describe("consent record", () => {
     expect(parseConsent(value, now + CONSENT_MAX_AGE_SECONDS + 1)).toBeNull();
     expect(parseConsent(value, now - 2 * 86_400)).toBeNull();
     expect(consentDaysLeft(makeRecord(ACCEPT_ALL, now), now + 182 * 86_400)).toBe(1);
+    expect(consentDaysLeft(null, now)).toBe(183);
   });
 
   it("treats missing or malformed values as no choice", () => {
@@ -74,8 +76,9 @@ describe("consent record", () => {
 });
 
 describe("what may run", () => {
-  it("counts visits before a choice, keeps an ID after an accept, and stops after a decline", () => {
-    expect(allowedTools(null, none, live)).toEqual({ analytics: false, visitCounts: true });
+  it("runs from the first visit, cookie included, until a decline", () => {
+    expect(allowedTools(null, none, live)).toEqual({ analytics: true, visitCounts: true });
+    expect(allowedTools(null, none, countsOnly)).toEqual({ analytics: false, visitCounts: true });
     expect(allowedTools(makeRecord(ACCEPT_ALL, now), none, live)).toEqual({
       analytics: true,
       visitCounts: true,

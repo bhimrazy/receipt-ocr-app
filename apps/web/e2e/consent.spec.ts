@@ -25,15 +25,15 @@ test("a visitor who has answered isn't asked, and the footer opens cookie settin
   expect(google).toEqual([]);
 });
 
-test("the cookie policy lists what the app stores", async ({ page }) => {
+test("the cookie policy sums up the cookies this build uses", async ({ page }) => {
   await page.goto("/cookies");
   await expect(page.getByRole("heading", { level: 1, name: "Cookie policy" })).toBeVisible();
-  for (const name of ["better-auth.session_token", "signed_in_hint", "consent"]) {
-    await expect(page.getByText(name, { exact: true })).toBeVisible();
+  for (const name of ["Sign-in and security", "Preferences", "Analytics"]) {
+    await expect(page.getByRole("listitem").getByRole("heading", { name })).toBeVisible();
   }
-  await expect(page.getByText(/^ph_\*_posthog/)).toHaveCount(3);
-  // GA isn't configured in this build, so its cookies aren't listed.
-  await expect(page.getByText("_ga", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Set by PostHog")).toBeVisible();
+  // GA isn't configured in this build, so it isn't mentioned.
+  await expect(page.getByText(/Google Analytics|Set by Google/)).toHaveCount(0);
   await page.goto("/privacy");
   await expect(page.getByRole("link", { name: "Cookie policy" })).toHaveAttribute(
     "href",

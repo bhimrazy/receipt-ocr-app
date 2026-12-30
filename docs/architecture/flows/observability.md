@@ -245,7 +245,7 @@ analytics cookies are in [web.md](../web.md#consent-and-analytics).
 | Referrer                                     | `document.referrer`     | No: cut to the path; dropped when it is an app page                                    |
 | `utm_*` tags                                 | Page address            | No, unless a campaign link puts some in; ad click ids and other parameters are dropped |
 | Clicked element: tag, class, text, link      | Autocapture             | No: never in forms, dialogs or the pricing question, and no typed values               |
-| Visitor, device, session and window ids      | Random, made in browser | A pseudonymous id: per page load, or about 6 months with analytics cookies             |
+| Visitor, device, session and window ids      | Random, made in browser | A pseudonymous id, kept for about 6 months or until Decline                            |
 | Browser, OS, screen size, language, timezone | `navigator`             | Device details                                                                         |
 | Time on page and scroll depth                | `$prev_pageview_*`      | No: dropped when the page before wasn't a public one                                   |
 | Loading times                                | `web-vitals`            | No                                                                                     |

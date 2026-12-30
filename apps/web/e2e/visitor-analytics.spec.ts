@@ -56,21 +56,6 @@ async function collect(page: Page) {
   await page.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
     Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined });
-    const writes: string[] = [];
-    Object.assign(window, { __writes: writes });
-    const setItem = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key: string, value: string) {
-      writes.push(key);
-      return setItem.call(this, key, value);
-    };
-    const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
-    Object.defineProperty(Document.prototype, "cookie", {
-      get: cookie.get,
-      set(value: string) {
-        writes.push(value.split("=")[0]!);
-        cookie.set!.call(this, value);
-      },
-    });
   });
   const named = (name: string) => sent.filter((e) => e.event === name);
   return {
@@ -105,6 +90,18 @@ const VISITOR_COOKIE = /^ph_.*_posthog$/;
 const visitorCookie = async (page: Page) =>
   (await kept(page)).cookies.find((c) => VISITOR_COOKIE.test(c.name));
 
+/** Everything PostHog keeps in the browser is in our registry. */
+async function expectListed(page: Page) {
+  const { cookies, keys } = await kept(page);
+  expect(cookies.length).toBeGreaterThan(0);
+  for (const name of [...cookies.map((c) => c.name), ...keys]) {
+    expect(
+      storageEntries.some((entry) => entryCovers(entry, name)),
+      name,
+    ).toBe(true);
+  }
+}
+
 /** A consent cookie saved `daysAgo`, as the app would have written it. */
 async function savedChoice(page: Page, daysAgo: number, params: string) {
   const at = Math.floor(Date.now() / 1000 - daysAgo * 86_400);
@@ -123,9 +120,7 @@ const consoleLines = (page: Page) => {
   return lines;
 };
 
-test("counts each public page once, without queries, storage or a profile", async ({
-  page,
-}, testInfo) => {
+test("counts each public page once, without queries or a profile", async ({ page }, testInfo) => {
   const { sent, requests, named, paths, started } = await collect(page);
   const lines = consoleLines(page);
   await page.goto("/?utm_source=newsletter&gclid=click-1&email=ada@example.com#pricing", {
@@ -160,17 +155,7 @@ test("counts each public page once, without queries, storage or a profile", asyn
   expect(JSON.stringify(sent)).not.toMatch(/ada|click-1|gclid|\btitle\b|\$set/);
   for (const url of requests) expect(url).toMatch(new RegExp(`^${HOST}/e/`));
 
-  const stored = await page.evaluate(() => ({
-    keys: [...Object.keys(localStorage), ...Object.keys(sessionStorage)],
-    cookies: document.cookie,
-    writes: (window as unknown as { __writes: string[] }).__writes,
-  }));
-  expect(JSON.stringify(stored.keys)).not.toMatch(/ph_|posthog|mplss|support__/i);
-  expect(stored.cookies).not.toMatch(/ph_|posthog|dmn_chk/i);
-  // One probe, written and removed in the same call, is all the library puts in storage.
-  expect(stored.writes.filter((key) => /ph_|posthog|dmn_chk|support__/i.test(key))).toEqual([
-    "__mplssupport__",
-  ]);
+  await expectListed(page);
   expect(lines.filter((line) => line.includes(HOST) && /policy/i.test(line))).toEqual([]);
 });
 
@@ -352,9 +337,8 @@ test.describe("when the visitor objects", () => {
     await page.goto("/pricing");
     await started();
     const dialog = await openSettings(page);
-    // On before an answer, as visits are being counted, but no cookie is kept yet.
+    // On before an answer, as it is already running.
     await expect(dialog.getByRole("switch", { name: "Analytics" })).toBeChecked();
-    expect(await kept(page)).toEqual(nothingKept);
     await dialog.getByRole("switch", { name: "Analytics" }).click();
     const before = requests.length;
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -386,48 +370,39 @@ async function turnOff(dialog: Locator) {
 }
 
 test.describe("analytics cookies", () => {
-  test("Accept keeps this visit's ID for later visits, no longer than the consent", async ({
+  test("the ID is kept from the first visit, and Accept goes on with the same one", async ({
     page,
   }) => {
     const { named, started, paths } = await collect(page);
     await page.goto("/");
     await started();
-    expect(await kept(page)).toEqual(nothingKept);
-    await card(page).getByRole("button", { name: "Accept" }).click();
-    await expect(card(page)).toContainText("Saved.");
     await expect.poll(() => visitorCookie(page)).toBeDefined();
-    // The confirmation leaves by itself.
-    await expect(card(page)).toHaveCount(0, { timeout: 8000 });
-
-    await page.reload();
-    await expect.poll(paths).toEqual(["/", "/"]);
-    await page.goto("/pricing");
-    await expect.poll(paths).toEqual(["/", "/", "/pricing"]);
-    await expect(card(page)).toHaveCount(0);
-    const ids = new Set(named("$pageview").map((e) => e.properties.distinct_id));
-    expect(ids.size).toBe(1);
-
     const cookie = await visitorCookie(page);
-    // Everything it keeps is on /cookies.
-    const { cookies, keys } = await kept(page);
-    for (const name of [...cookies.map((c) => c.name), ...keys]) {
-      expect(
-        storageEntries.some((entry) => entryCovers(entry, name)),
-        name,
-      ).toBe(true);
-    }
-
     // Host-only: other sites share the parent domain.
     expect(cookie!.domain).toBe(new URL(page.url()).hostname);
     const days = (cookie!.expires * 1000 - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(182);
     expect(days).toBeLessThanOrEqual(183);
+
+    await page.reload();
+    await expect.poll(paths).toEqual(["/", "/"]);
+    await card(page).getByRole("button", { name: "Accept" }).click();
+    await expect(card(page)).toContainText("Saved.");
+    // The confirmation leaves by itself.
+    await expect(card(page)).toHaveCount(0, { timeout: 8000 });
+
+    await page.goto("/pricing");
+    await expect.poll(paths).toEqual(["/", "/", "/pricing"]);
+    await expect(card(page)).toHaveCount(0);
+    const ids = new Set(named("$pageview").map((e) => e.properties.distinct_id));
+    expect(ids.size).toBe(1);
+    await expectListed(page);
   });
 
-  test("a repeat visit doesn't extend it, and it goes when the consent runs out", async ({
+  test("a repeat visit doesn't extend it past the answer, and the card asks again after that", async ({
     page,
   }) => {
-    const { named, started } = await collect(page);
+    const { started } = await collect(page);
     await savedChoice(page, 173, "v=2&analytics=1&marketing=0&pagecounts=1");
     await page.goto("/");
     await started();
@@ -435,22 +410,19 @@ test.describe("analytics cookies", () => {
     const cookie = await visitorCookie(page);
     expect((cookie!.expires * 1000 - Date.now()) / 86_400_000).toBeLessThanOrEqual(10);
 
-    // The same browser after the 183 days: storage has no expiry of its own.
     await savedChoice(page, 184, "v=2&analytics=1&marketing=0&pagecounts=1");
     await page.goto("/pricing");
     await expect(card(page)).toBeVisible();
-    await expect.poll(() => named("$pageview").length).toBe(2);
-    expect(await kept(page)).toEqual(nothingKept);
-    const [first, second] = named("$pageview");
-    expect(second!.properties.distinct_id).not.toBe(first!.properties.distinct_id);
   });
 
-  test("Decline stops the counts and saves no ID", async ({ page }) => {
+  test("Decline stops the counts and deletes the ID", async ({ page }) => {
     const { requests, started, paths } = await collect(page);
     await page.goto("/");
     await started();
+    await expect.poll(() => visitorCookie(page)).toBeDefined();
     await card(page).getByRole("button", { name: "Decline" }).click();
     await expect(card(page)).toContainText("Saved.");
+    await expect.poll(() => kept(page)).toEqual(nothingKept);
     const before = requests.length;
     await page.goto("/pricing");
     await settle(page);
@@ -546,7 +518,6 @@ test.describe("the consent card", () => {
     await page.goto("/");
     await started();
     await expect(card(page)).toBeVisible();
-    expect(await kept(page)).toEqual(nothingKept);
   });
 
   test("honours an objection saved before the cookie existed", async ({ page }) => {

@@ -67,8 +67,7 @@ function ConsentForm({
   const allowed = allowedTools(record, signals, features);
   const cookies = features.googleAnalytics || features.postHog;
   const optional = cookies || features.visitCounts;
-  // Before an answer it shows on where visits are already being counted. The cookie still waits
-  // for Accept or Save.
+  // Before an answer it shows what is already running.
   const [analytics, setAnalytics] = useState(allowed.analytics || allowed.visitCounts);
 
   return (

@@ -127,7 +127,7 @@ or `/admin`, and page addresses are sent without their query string.
 - **Vercel Web Analytics** (cookie-free page counts) is on in every Vercel build. Turn it on for the project in the
   Vercel dashboard (**Analytics → Enable**); no env var is needed. Visitors can switch it off in Cookie settings, and
   Do Not Track and Global Privacy Control turn it off, and with GA configured it waits for a choice. Docker images run no analytics.
-- **PostHog** counts visits the same way, keeps an analytics cookie with permission and stops on Decline, once `POSTHOG_KEY` is
+- **PostHog** counts visits the same way, keeps an analytics cookie and stops on Decline, once `POSTHOG_KEY` is
   set for the build ([production-environment.md, 9d](production-environment.md#9d-posthog)). The consent card shows on
   public pages until the visitor answers.
 - **Google Analytics 4** is optional. Bump `CONSENT_VERSION` when turning it on, so earlier answers don't count for
@@ -139,7 +139,7 @@ or `/admin`, and page addresses are sent without their query string.
 
 When analytics cookies start covering something new, bump `CONSENT_VERSION` in
 `apps/web/lib/consent/config.ts`: the card asks again, and an earlier objection to visit counts still holds. New cookies or storage keys need an entry in `apps/web/lib/consent/cookies.ts`
-(a unit test fails otherwise), which also updates `/cookies`.
+(a unit test fails otherwise); check that the summary on `/cookies` still holds.
 
 ### 5. Deploy
 
