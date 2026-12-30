@@ -217,7 +217,13 @@ test("Done with half a batch never says the batch is full", async ({ page }) => 
 });
 
 /** What the test below counts in the page, frame by frame. */
-type Handover = { uncovered: number; cameraBlank: number; frames: number; stop: boolean };
+type Handover = {
+  uncovered: number;
+  cameraBlank: number;
+  frames: number;
+  stop: boolean;
+  stalled?: number;
+};
 
 for (const motion of ["no-preference", "reduce", "stalled"] as const) {
   test(`the upload page never shows between Done and the review (${motion} motion)`, async ({
@@ -240,7 +246,9 @@ for (const motion of ["no-preference", "reduce", "stalled"] as const) {
           const review = document.querySelectorAll('[role="dialog"]')[1];
           if (!review) return;
           observer.disconnect();
-          for (const fade of review.getAnimations()) fade.pause();
+          const fades = review.getAnimations();
+          for (const fade of fades) fade.pause();
+          (window as unknown as Handover).stalled = fades.length;
         }).observe(document.body, { childList: true, subtree: true });
       });
     }
@@ -287,9 +295,15 @@ for (const motion of ["no-preference", "reduce", "stalled"] as const) {
     const seen = await page.evaluate(() => {
       const w = window as unknown as Handover;
       w.stop = true;
-      return { uncovered: w.uncovered, cameraBlank: w.cameraBlank, frames: w.frames };
+      return {
+        uncovered: w.uncovered,
+        cameraBlank: w.cameraBlank,
+        frames: w.frames,
+        stalled: w.stalled ?? 0,
+      };
     });
     expect(seen.frames).toBeGreaterThan(0);
+    if (motion === "stalled") expect(seen.stalled).toBeGreaterThan(0);
     expect(seen.uncovered).toBe(0);
     expect(seen.cameraBlank).toBe(0);
   });
