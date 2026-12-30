@@ -168,7 +168,7 @@ outline worker, not in the OCR worker. How its answer is combined with the class
 | [`corners/model.ts`](../../packages/ocr-local/src/corners/model.ts)     | `DOC_CORNER_LEAN` (path, size, SHA-256, licence), `cornerInput` (224 x 224 RGBA to NHWC float32, ImageNet normalisation by lookup table), `readCorners` (outputs to an ordered quad and a sigmoid score) |
 | [`corners/runtime.ts`](../../packages/ocr-local/src/corners/runtime.ts) | `loadCornerModel`: `fetchVerified` at low fetch priority, one session, one call per frame; the only ONNX Runtime import for this model                                                                   |
 | [`wasm-url.ts`](../../packages/ocr-local/src/wasm-url.ts)               | `ortWasmUrl()`: the one runtime binary URL the OCR worker and the corner model both use                                                                                                                  |
-| [`bench/corners.ts`](../../packages/ocr-local/bench/corners.ts)         | `bun run bench:corners --set express\|roboflow\|smartdoc\|labels --dir <path>`: classical, model and gate against hand-drawn corners                                                                     |
+| [`bench/corners.ts`](../../packages/ocr-local/bench/corners.ts)         | `bun run bench:corners --set express\|roboflow\|smartdoc\|labels --dir <path>`: classical, model and gate against hand-drawn corners; `--margins` for the crop margin                                    |
 
 ### Loading and caching
 

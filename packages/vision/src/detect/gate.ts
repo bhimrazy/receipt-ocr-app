@@ -1,4 +1,4 @@
-import { isConvex, quadArea, type Quad } from "../geometry";
+import { growQuad, isConvex, quadArea, type Quad } from "../geometry";
 import { quadIoU } from "../stabilise/quad-iou";
 import type { Detection } from "./detect-quad";
 import { orderCorners } from "./outline";
@@ -17,6 +17,13 @@ export const AGREE_IOU = 0.9;
 export const MODEL_MIN_SCORE = 0.5;
 /** A model quad covering less of the frame than this is not trusted as a receipt. */
 export const MODEL_MIN_COVER = 0.05;
+
+/**
+ * How far outside the found edges the outline is drawn and cropped, as a share of the receipt's
+ * size on each side. Both detectors run slightly inside the paper, which cost characters at its
+ * edge. Measured in docs/architecture/vision.md (`bun run bench:corners --margins`).
+ */
+export const CROP_MARGIN = 0.02;
 
 /** A corner model's answer: the quad (normalised, top-left first, clockwise) and its document score. */
 export type ModelCorners = { quad: Quad; score: number };
@@ -44,6 +51,9 @@ export function quadFromCorners(xy: ArrayLike<number>): Quad {
  * (`loaded`), gives no outline, never `classical`'s: on a blurred hand-held frame that is the
  * huge quad over the hand and the background. A steadied outline then holds through its miss
  * grace and fades.
+ *
+ * The one place CROP_MARGIN is added: the viewfinder, the crop frame and Auto crop all use this
+ * quad, so what is drawn is what is cropped, and nothing after it grows the quad again.
  */
 export function gateDetections(
   classical: Detection | null,
@@ -52,7 +62,11 @@ export function gateDetections(
 ): GatedDetection {
   const base = classical ?? NONE;
   const unsure: GatedDetection = { ...NONE, detector: "model" };
-  if (!model) return loaded ? unsure : { ...base, detector: "classical" };
+  if (!model) {
+    if (loaded) return unsure;
+    const quad = base.quad && growQuad(base.quad, CROP_MARGIN);
+    return { ...base, quad, detector: "classical" };
+  }
   const usable =
     model.score >= MODEL_MIN_SCORE &&
     isConvex(model.quad) &&
@@ -60,7 +74,7 @@ export function gateDetections(
   if (!usable) return unsure;
   const agreement = base.quad ? quadIoU(model.quad, base.quad) : 0;
   return {
-    quad: model.quad,
+    quad: growQuad(model.quad, CROP_MARGIN),
     confidence: agreement,
     level: agreement >= AGREE_IOU ? "apply" : "suggest",
     detector: "model",

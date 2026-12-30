@@ -1,6 +1,7 @@
 export {
   applyHomography,
   cornerAngles,
+  growQuad,
   homography,
   isConvex,
   minAreaRect,
@@ -36,6 +37,7 @@ export { DETECT_EDGE } from "./detect/channels";
 export { detectQuad, type Detection } from "./detect/detect-quad";
 export {
   AGREE_IOU,
+  CROP_MARGIN,
   gateDetections,
   MODEL_MIN_COVER,
   MODEL_MIN_SCORE,

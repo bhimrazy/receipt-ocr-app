@@ -3,7 +3,15 @@
  * per-set summary of the classical detector, the model and the agreement gate. Pure, so it is
  * tested without images or ONNX Runtime.
  */
-import { convexHull, quadIoU, type Detection, type Point, type Quad } from "@receipt-ocr/vision";
+import {
+  convexHull,
+  growQuad,
+  quadArea,
+  quadIoU,
+  type Detection,
+  type Point,
+  type Quad,
+} from "@receipt-ocr/vision";
 
 /** Same grid as the earlier crop evals, so numbers line up with them. */
 const GRID = 300;
@@ -110,9 +118,18 @@ export function polygonToQuad(poly: readonly Point[]): Point[] | null {
   return hull;
 }
 
+/** Share of the paper left out of `crop`, and share of `crop` that is not paper. Exact, no grid. */
+export function cropFit(paper: Quad, crop: Quad) {
+  const iou = quadIoU(paper, crop);
+  const both = (iou * (quadArea(paper) + quadArea(crop))) / (1 + iou);
+  return { lost: 1 - both / quadArea(paper), background: 1 - both / quadArea(crop) };
+}
+
 export type Scored = {
   id: string;
   tags: string[];
+  /** The hand-drawn paper, normalised. */
+  truth: Quad;
   classical: { detection: Detection; iou: number; contain: number; ms: number };
   model: { quad: Quad; score: number; iou: number; contain: number; ms: number };
   gate: { quad: Point[] | null; level: Detection["level"]; iou: number; contain: number };
@@ -170,6 +187,26 @@ export function summarise(rows: readonly Scored[]): Summary {
       lowestIou: applied.length ? Math.min(...applied.map((r) => r.gate.iou)) : Number.NaN,
     },
   };
+}
+
+/**
+ * What a margin around the model's outline saves and adds, over the photos whose outline is usable
+ * (IoU 0.7 or more): no margin rescues a wrong one.
+ */
+export function marginSweep(rows: readonly Scored[], margins: readonly number[]) {
+  const usable = rows.filter((r) => r.gate.level !== "none" && r.model.iou >= HARMFUL);
+  return margins.map((margin) => {
+    const fits = usable.map((r) => cropFit(r.truth, growQuad(r.model.quad, margin)));
+    return {
+      margin,
+      n: usable.length,
+      /** Over 0.1%: less is finer than the hand-drawn corners. */
+      losesAny: fits.filter((f) => f.lost > 0.001).length,
+      loses1: fits.filter((f) => f.lost > 0.01).length,
+      loses3: fits.filter((f) => f.lost > 0.03).length,
+      background: mean(fits.map((f) => f.background)),
+    };
+  });
 }
 
 /** Passing, precise and harmful counts if the gate's threshold were `t` instead. */

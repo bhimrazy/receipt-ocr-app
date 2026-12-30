@@ -40,6 +40,18 @@ export function quadArea(quad: Quad): number {
   return Math.abs(sum) / 2;
 }
 
+/**
+ * `quad` (normalised) grown about its middle, so each side moves outward by `margin` of the quad's
+ * size across it, then limited to the frame.
+ */
+export function growQuad(quad: Quad, margin: number): Quad {
+  const cx = quad.reduce((sum, p) => sum + p.x, 0) / 4;
+  const cy = quad.reduce((sum, p) => sum + p.y, 0) / 4;
+  const out = (n: number, middle: number) =>
+    Math.min(1, Math.max(0, middle + (n - middle) * (1 + 2 * margin)));
+  return quad.map((p) => ({ x: out(p.x, cx), y: out(p.y, cy) })) as Quad;
+}
+
 /** Interior angle at each corner, in degrees. */
 export function cornerAngles(quad: Quad): number[] {
   return quad.map((p, i) => {
