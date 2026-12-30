@@ -71,11 +71,12 @@ export default function CameraSheet({
   const stageRef = useRef<HTMLDivElement>(null);
   // Set at the tap: a second tap is ignored and the outline checks stop competing for the frame.
   const capturingRef = useRef(false);
-  const full = shots.length >= room;
-  const { svgRef, liveRef, view, hint, announcement } = useSteadyOutline(
+  // After Done, `room` already counts these photos.
+  const full = !leaving && shots.length >= room;
+  const { svgRef, readLive, view, hint, announcement } = useSteadyOutline(
     videoRef,
     stageRef,
-    status === "live" && !full,
+    status === "live" && !full && !leaving,
     capturingRef,
   );
   const [capturing, setCapturing] = useState(false);
@@ -208,7 +209,7 @@ export default function CameraSheet({
     // Shown at the tap, not after the encode, which takes most of a second on a phone.
     setFlash(hasFrame(video));
     // The steady outline at the tap, not whatever the next check finds.
-    const live = liveRef.current;
+    const live = readLive();
     try {
       const taking = takePhoto(video);
       // Timed from here: reading the frame can hold the page longer than the flash lasts.

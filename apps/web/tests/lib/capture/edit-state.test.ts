@@ -394,7 +394,7 @@ describe("startingDetection", () => {
       while (!steady.sure && t < 5000) steady = s.push({ quad: live, level: "apply" }, (t += step));
       expect(steady.sure).toBe(true);
       steady = s.push(next, (t += step));
-      const shot = liveFromSteady({ ...steady, steadyMs: 1000 });
+      const shot = liveFromSteady({ ...steady, steadyMs: 1000 }, 0);
       expect(shot?.sure).toBe(true);
       await expect(startingDetection(shot, found(next.quad, next.level))).resolves.toEqual({
         quad: next.quad,
@@ -448,12 +448,18 @@ describe("liveFromSteady", () => {
   ];
 
   it("has no outline when none shows", () => {
-    expect(liveFromSteady({ quad: null, sure: false, steadyMs: 0 })).toBeNull();
+    expect(liveFromSteady({ quad: null, sure: false, steadyMs: 0 }, 0)).toBeNull();
   });
 
   it("calls a sure outline sure only after it has held still for 300 ms", () => {
-    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 299 })?.sure).toBe(false);
-    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 300 })?.sure).toBe(true);
-    expect(liveFromSteady({ quad: q, sure: false, steadyMs: 5000 })?.sure).toBe(false);
+    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 299 }, 0)?.sure).toBe(false);
+    expect(liveFromSteady({ quad: q, sure: true, steadyMs: 300 }, 0)?.sure).toBe(true);
+    expect(liveFromSteady({ quad: q, sure: false, steadyMs: 5000 }, 0)?.sure).toBe(false);
+  });
+
+  it("ignores an outline from a check answered more than half a second before the tap", () => {
+    const steady = { quad: q, sure: true, steadyMs: 1000 };
+    expect(liveFromSteady(steady, 500)?.sure).toBe(true);
+    expect(liveFromSteady(steady, 501)).toBeNull();
   });
 });

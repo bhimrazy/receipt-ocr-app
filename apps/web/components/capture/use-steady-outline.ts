@@ -55,8 +55,14 @@ export function useSteadyOutline(
   pausedRef: RefObject<boolean>,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
-  /** The latest steady outline, for the shutter. */
-  const liveRef = useRef<LiveOutline | null>(null);
+  /** The last answered check, for the shutter. */
+  const checkRef = useRef<{ steady: Parameters<typeof liveFromSteady>[0]; at: number } | null>(
+    null,
+  );
+  const readLive = (): LiveOutline | null => {
+    const check = checkRef.current;
+    return check && liveFromSteady(check.steady, performance.now() - check.at);
+  };
   const [mounted, setMounted] = useState<Shown | null>(null);
   const [fade, setFade] = useState<Fade>({ visible: false, fadeMs: FADE_MS });
   const [stage, setStage] = useState<{ w: number; h: number } | null>(null);
@@ -160,7 +166,7 @@ export function useSteadyOutline(
         setVideo(size);
       }
       const steady = stabiliser.push(detection, now);
-      liveRef.current = liveFromSteady(steady);
+      checkRef.current = { steady, at: now };
 
       // Outline: appear, follow, fade on loss, fade across a big move.
       if (steady.quad) {
@@ -250,7 +256,7 @@ export function useSteadyOutline(
       window.clearTimeout(lossTimer);
       if (frame) cancelAnimationFrame(frame);
       release();
-      liveRef.current = null;
+      checkRef.current = null;
       setMounted(null);
       setHint(null);
       setAnnouncement(null);
@@ -260,5 +266,5 @@ export function useSteadyOutline(
   const box = stage && video ? containBox(stage.w, stage.h, video.w, video.h) : null;
   const view: OutlineView | null =
     mounted && box ? { box, ...mounted, visible: fade.visible, fadeMs: fade.fadeMs } : null;
-  return { svgRef, liveRef, view, hint, announcement };
+  return { svgRef, readLive, view, hint, announcement };
 }

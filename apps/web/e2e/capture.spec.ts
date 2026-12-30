@@ -117,6 +117,39 @@ test("take two photos, edit one, and upload both", async ({ page }) => {
   }
 });
 
+test("Done with half a batch never says the batch is full", async ({ page }) => {
+  await signUp(page, uniqueEmail("half-batch"));
+  await page.goto("/app/upload?capture=1");
+  const camera = page.getByRole("dialog", { name: "Camera" });
+  const shutter = camera.getByRole("button", { name: "Take photo" });
+  await expect(shutter).toBeEnabled({ timeout: 15_000 });
+  const taken = camera.getByRole("list", { name: "Photos taken" }).getByRole("img");
+  // Five of ten: counted once they fit, counted twice (here and in the review) they don't.
+  for (let count = 1; count <= 5; count++) {
+    await shutter.click();
+    await expect(taken).toHaveCount(count);
+  }
+  // The message would only be there while the review opens, so watch every change.
+  await page.evaluate(() => {
+    const w = window as unknown as { saidFull: boolean };
+    w.saidFull = false;
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes("receipts at a time. Upload these first"))
+        w.saidFull = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await camera.getByRole("button", { name: /Done/ }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Review photos" })
+      .getByRole("heading", { name: "Adjust corners" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(camera).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { saidFull: boolean }).saidFull)).toBe(
+    false,
+  );
+});
+
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test(`the upload page never shows between Done and Adjust corners (${reducedMotion} motion)`, async ({
     page,
