@@ -443,7 +443,7 @@ test.describe("analytics cookies", () => {
   });
 
   test("Decline stops the counts and deletes the ID", async ({ page }) => {
-    const { requests, started, paths } = await collect(page);
+    const { named, requests, started, paths } = await collect(page);
     await page.goto("/");
     await started();
     await expect.poll(() => visitorCookie(page)).toBeDefined();
@@ -456,6 +456,7 @@ test.describe("analytics cookies", () => {
     await settle(page);
     expect(requests).toHaveLength(before);
     expect(paths()).toEqual(["/"]);
+    expect(named("$autocapture")).toEqual([]);
     await expect(card(page)).toHaveCount(0);
     expect(await kept(page)).toEqual(nothingKept);
   });

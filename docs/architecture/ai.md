@@ -312,7 +312,7 @@ against the real API yet; the first benchmark is the check.
   value) is `not-configured`; a 400 that names the image is `bad-image`. The SDK's Responses schema has no refusal
   part, so a refusal is a 2xx it cannot parse; any 2xx parse failure is `invalid-output`, which falls to the next
   model. The key check treats a 429 naming a quota as `no-billing-or-quota`.
-- **Retention (privacy policy):** not used for training unless opted in; abuse-monitoring logs up to 30 days (longer where the law requires it or to protect OpenAI's services or others from harm);
+- **Retention:** not used for training unless opted in; abuse-monitoring logs up to 30 days (longer where the law requires it or to protect OpenAI's services or others from harm);
   zero data retention only with OpenAI's prior approval. Use a project key with a spend limit.
 - **Benchmark:** `OPENAI_API_KEY=... bun run bench:ocr --models openai:gpt-6-luna,openai:gpt-6.1-terra`. The dry run
   counts one token per 32 px patch (the docs give no multiplier for these models).

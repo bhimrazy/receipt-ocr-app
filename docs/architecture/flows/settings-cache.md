@@ -81,11 +81,11 @@ Validation rules:
 
 ## How long a change takes to apply
 
-| Where                                                                                                   | When the new value is used                              |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| The process that saved it                                                                               | Immediately (its cache is invalidated)                  |
-| Other processes or function instances                                                                   | Within 30 s, on their next read after the cache expires |
-| Cached pages that print plan limits (`/terms`, `/sign-in`, `/sign-up`, password pages, invitation page) | After `revalidatePlanCopy()` regenerates them           |
+| Where                                                                                                     | When the new value is used                              |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| The process that saved it                                                                                 | Immediately (its cache is invalidated)                  |
+| Other processes or function instances                                                                     | Within 30 s, on their next read after the cache expires |
+| Cached pages that print plan limits (`/pricing`, `/sign-in`, `/sign-up`, password pages, invitation page) | After `revalidatePlanCopy()` regenerates them           |
 
 A workspace's plan (Free or Pro) is not cached either: `workspacePlan`
 ([`service.ts`](../../../packages/core/src/billing/service.ts)) reads the workspace's subscription and its
