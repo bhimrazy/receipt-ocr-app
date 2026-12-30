@@ -634,10 +634,10 @@ export const deleteReceipt = (input: {
   );
 
 /**
- * Deletes every stored file of a workspace or user at once, with no row delete: cleanup only.
+ * Deletes every stored file of a workspace at once, with no row delete: cleanup only.
  * Deletes that remove rows queue `storage.delete` jobs in their transaction instead.
  */
-export const purgeReceiptFiles = (owner: { organizationId: string } | { userId: string }) =>
+export const purgeReceiptFiles = (owner: { organizationId: string }) =>
   Effect.gen(function* () {
     const repo = yield* ReceiptRepo;
     const storage = yield* Storage;

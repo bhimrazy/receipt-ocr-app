@@ -111,14 +111,20 @@ async function audited(ctx: Context, entry: Entry, call: () => Promise<unknown>)
   }
 }
 
+/** Only a message written for people is kept; any other can carry query values. */
+function failureText(error: unknown): string {
+  if (error instanceof ActionError || error instanceof APIError) return error.message.slice(0, 300);
+  const { type, class: name, code } = errorFields(error);
+  return [type ?? name, code].filter(Boolean).join(" ");
+}
+
 async function recordFailure(ctx: Context, entry: Entry, error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
   await core(
     recordAudit({
       ...ctx.audit,
       ...entry,
       action: `${entry.action}_failed`,
-      metadata: { ...entry.metadata, error: message.slice(0, 300) },
+      metadata: { ...entry.metadata, error: failureText(error) },
     }),
   ).catch((auditError: unknown) =>
     logger.error({
