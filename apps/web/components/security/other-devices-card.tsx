@@ -15,21 +15,21 @@ async function signOutOthers(): Promise<string | void> {
   if (error) {
     // Sessions end one by one, so some may be gone already. Trying again is safe.
     return error.status >= 500
-      ? "Couldn't sign out every other device. Try again."
+      ? "Some devices may still be signed in. Try again."
       : authErrorMessage(error);
   }
-  notify.success("Signed out other devices", {
-    description: "Only this browser is signed in now.",
-  });
+  notify.success("Signed out other devices");
 }
 
 /** Settings → Security: ends every session but this one. */
 export function OtherDevicesCard({
   hasPassword,
+  hasPasskeys,
   twoFactorEnabled,
   readOnly = false,
 }: {
   hasPassword: boolean;
+  hasPasskeys: boolean;
   twoFactorEnabled: boolean;
   /** Impersonation: the endpoint refuses that session. */
   readOnly?: boolean;
@@ -52,6 +52,7 @@ export function OtherDevicesCard({
         <p className="text-sm">
           Use this if you lost a device or are still signed in on one you no longer use.
           {hasPassword ? " If someone else may know your password, change it too." : null}
+          {hasPasskeys ? " If the lost device had a passkey, remove it too." : null}
         </p>
         <div>
           <Button onClick={() => setConfirming(true)} type="button" variant="outline">
@@ -63,11 +64,11 @@ export function OtherDevicesCard({
         confirmLabel="Sign out other devices"
         description={
           <>
-            You&apos;ll stay signed in here and can sign in again on the others. Anything unsaved or
-            still uploading on them may be lost.
+            Only this browser stays signed in. Anything unsaved or still uploading on other devices
+            may be lost.
             {/* Only password sign-ins ask for the code. */}
             {hasPassword && twoFactorEnabled
-              ? " Every device, this one included, asks for a two-step code the next time you sign in with your password."
+              ? " Next time you sign in with your password, even here, you'll need your authenticator app or a backup code."
               : null}
           </>
         }

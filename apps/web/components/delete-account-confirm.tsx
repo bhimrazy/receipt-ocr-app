@@ -32,12 +32,13 @@ export function DeleteAccountConfirm({ token }: { token: string | null }) {
     const { error: deleteError } = await settle(authClient.deleteUser({ token }));
     if (deleteError) {
       setPending(false);
-      // A request that never arrived or threw, rate limits, a workspace that still needs another owner and a
-      // live subscription leave the link usable.
+      // A request that never arrived or threw, rate limits, a session that ended, a workspace that still
+      // needs another owner and a live subscription leave the link usable.
       if (
         deleteError.code === NETWORK_ERROR ||
         deleteError.code === UNEXPECTED_ERROR ||
         deleteError.status === 429 ||
+        deleteError.code === "UNAUTHORIZED" ||
         deleteError.code === WORKSPACE_NEEDS_OWNER ||
         deleteError.code === WORKSPACE_HAS_SUBSCRIPTION
       )

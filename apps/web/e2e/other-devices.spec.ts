@@ -37,7 +37,7 @@ test("signs out the other browser and keeps this one", async ({ page, browser })
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await dialog.getByRole("button", { name: "Sign out other devices" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Only this browser is signed in now.").first()).toBeVisible();
+  await expect(page.getByText("Signed out other devices").first()).toBeVisible();
   await expect(trigger(page)).toBeFocused();
 
   await other.goto("/app/settings/security");
@@ -56,7 +56,7 @@ test("a failure stays in the dialog, and trying again works", async ({ page }) =
   await page.route(ENDPOINT, (route) => route.fulfill({ status: 500, body: "" }));
   await confirm.click();
   await expect(dialog.getByRole("alert")).toHaveText(
-    "Couldn't sign out every other device. Try again.",
+    "Some devices may still be signed in. Try again.",
   );
   await page.unroute(ENDPOINT);
   await page.route(ENDPOINT, (route) => route.abort());
@@ -66,16 +66,18 @@ test("a failure stays in the dialog, and trying again works", async ({ page }) =
 
   await confirm.click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Only this browser is signed in now.").first()).toBeVisible();
+  await expect(page.getByText("Signed out other devices").first()).toBeVisible();
 });
 
-test("mentions a password and two-step codes only where they apply", async ({ page }) => {
+test("mentions a password, passkeys and two-step codes only where they apply", async ({ page }) => {
   const email = uniqueEmail("others-copy");
   await signUp(page, email);
   await page.goto("/app/settings/security");
   const password = section(page).getByText("change it too");
-  const code = page.getByText("asks for a two-step code");
+  const code = page.getByText("you'll need your authenticator app");
+  const passkey = section(page).getByText("If the lost device had a passkey, remove it too.");
   await expect(password).toBeVisible();
+  await expect(passkey).toHaveCount(0);
   await openDialog(page);
   await expect(code).toHaveCount(0);
 
@@ -84,12 +86,20 @@ test("mentions a password and two-step codes only where they apply", async ({ pa
   await openDialog(page);
   await expect(code).toBeVisible();
 
+  await sql(
+    (
+      db,
+    ) => db`insert into passkey (id, name, user_id, public_key, credential_id, counter, device_type, backed_up)
+               select ${email}, 'Work laptop', id, 'key', ${email}, 0, 'multiDevice', true
+               from "user" where email = ${email}`,
+  );
   // Google and GitHub sign-ins aren't asked for a code.
   await sql(
     (db) => db`update account set provider_id = 'google', password = null
                where user_id = (select id from "user" where email = ${email})`,
   );
   await page.reload();
+  await expect(passkey).toBeVisible();
   await openDialog(page);
   await expect(password).toHaveCount(0);
   await expect(code).toHaveCount(0);

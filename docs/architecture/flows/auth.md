@@ -459,15 +459,16 @@ The last section of Settings → Security
 `/revoke-other-sessions` after a confirmation: every session of the user ends except the one that asked. It works
 without a password, and no step-up guards it ([why](#confirm-its-you-step-up)).
 
-- **Trusted devices go too.** `forgetDeviceTrustAfter` in `hooks.after` deletes the user's trust rows, so a lost
-  device needs a two-step code again. A trust row doesn't say which browser it belongs to, so this browser's goes with
-  them; the dialog says so to people whose password sign-in asks for a code.
-- **If that fails**, `auth.trusted_devices_forget_failed` is logged and the sign-out stands
-  ([runbook](../../runbook.md#a-clean-up-after-a-credential-change-failed)).
+- **Every other session ends.** `signOutOthersAfter` in `hooks.after` deletes them in one statement
+  (`endOtherSessions` in core). If that fails, `auth.other_sessions_end_failed` is logged and the hook throws, which
+  replaces the endpoint's answer with a 500: the dialog stays open, says some devices may still be signed in, and
+  trying again is safe.
+- **Trusted devices go too**, once the sessions have ended, so a lost device needs a two-step code again. A trust row
+  doesn't say which browser it belongs to, so this browser's goes with them; the dialog says so to people whose
+  password sign-in asks for a code. If only this fails, `auth.trusted_devices_forget_failed` is logged and the sign-out
+  stands ([runbook](../../runbook.md#a-clean-up-after-a-credential-change-failed)).
 - Sessions the caller started by impersonating someone end as well. An impersonation session can't call it
   (`IMPERSONATING`), and the card shows no button.
-- Changing a password with "Sign out other devices" ticked ends the other sessions inside `/change-password`. It
-  doesn't call this endpoint, so trusted devices stay trusted.
 
 ## Admins
 

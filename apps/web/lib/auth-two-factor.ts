@@ -1,6 +1,7 @@
 import "server-only";
 import {
   adoptPasskeySession,
+  endOtherSessions,
   findPasskey,
   forgetFactorProofs,
   forgetTrustedDevices,
@@ -282,13 +283,30 @@ async function forgetDeviceTrust(userId: string) {
 }
 
 /**
- * In `hooks.after`: signing out the other devices also ends their trust, so a lost one needs a
- * two-step code again. A trust row doesn't say which device it is for, so this browser's goes too.
+ * In `hooks.after` for /revoke-other-sessions. The endpoint works through a page of sessions, so
+ * this ends all of them. An APIError thrown here replaces the endpoint's answer: nobody is told
+ * their devices are signed out when that failed, and trying again is safe.
+ *
+ * Device trust goes too, so a lost device needs a two-step code again. A trust row doesn't say
+ * which device it is for, so this browser's goes with the rest.
  */
-export async function forgetDeviceTrustAfter(ctx: AfterContext) {
+export async function signOutOthersAfter(ctx: AfterContext) {
   if (ctx.path !== "/revoke-other-sessions" || isAPIError(ctx.context.returned)) return;
-  const userId = ctx.context.session?.user.id;
-  if (userId) await forgetDeviceTrust(userId);
+  const current = ctx.context.session;
+  if (!current) return;
+  const userId = current.user.id;
+  try {
+    await runtime.runPromise(endOtherSessions(userId, current.session.id));
+  } catch (error) {
+    logger.error({
+      event: "auth.other_sessions_end_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
+    throw new APIError("INTERNAL_SERVER_ERROR");
+  }
+  await forgetDeviceTrust(userId);
 }
 
 const AFTER_PATHS = new Set([

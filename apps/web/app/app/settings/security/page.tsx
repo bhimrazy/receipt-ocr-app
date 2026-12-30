@@ -179,6 +179,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         title="Other devices"
       >
         <OtherDevicesCard
+          hasPasskeys={passkeyCount > 0}
           hasPassword={hasPassword}
           readOnly={impersonating}
           twoFactorEnabled={enabled}

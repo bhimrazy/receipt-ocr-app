@@ -63,6 +63,7 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    | `auth.factor_proofs_forget_failed`    | A factor was removed but the user's other sessions still count as verified ([fix][credential-cleanup])     |
    | `auth.emailed_links_forget_failed`    | An email changed but links to the old address still work, up to 1 hour ([fix][credential-cleanup])         |
    | `auth.trusted_devices_forget_failed`  | Trusted devices still skip the two-step code, up to 30 days ([fix][credential-cleanup])                    |
+   | `auth.other_sessions_end_failed`      | "Sign out other devices" failed; the person was told and can try again                                     |
    | `user.delete_requested`               | A deletion link was emailed; `user.deleted` follows only if the link was used                              |
    | `auth.step_up_required`               | A delete or email change was refused until the user signs in again (`action`)                              |
    | `auth.notice_sent`, `delivered:false` | A "password changed" notice did not go out; the change itself went through                                 |

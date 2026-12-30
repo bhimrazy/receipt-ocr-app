@@ -351,6 +351,14 @@ export const forgetTrustedDevices = (userId: string) =>
     ),
   );
 
+/** Ends every session of the user but `sessionId`. Safe to repeat. */
+export const endOtherSessions = (userId: string, sessionId: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use((db) =>
+      db.delete(session).where(and(eq(session.userId, userId), ne(session.id, sessionId))),
+    ),
+  );
+
 /**
  * After a factor was removed or replaced: the user's other sessions stay signed in but must prove
  * a current factor again. A session doesn't record which passkey or authenticator it proved, so
