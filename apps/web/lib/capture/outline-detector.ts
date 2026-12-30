@@ -1,6 +1,7 @@
 import { DOC_CORNER_LEAN, unsupportedReason } from "@receipt-ocr/ocr-local";
 import { DETECT_EDGE, detectQuad, gateDetections, type Detection } from "@receipt-ocr/vision";
 import { cornerModelRequested, cornerModelSwitchedOff } from "./corner-prefetch";
+import { beginModelLoad, type ModelLoad } from "./model-load-guard";
 import {
   MODEL_SIZE,
   MODEL_WAIT_MS,
@@ -8,6 +9,7 @@ import {
   type OutlineDetection,
   type OutlineReply,
   type OutlineRequest,
+  type WorkerMessage,
   type WorkerModelState,
 } from "./outline-protocol";
 import { detectOnBitmap } from "./render";
@@ -19,6 +21,9 @@ export const OUTLINE_INTERVAL_MS = 1000 / OUTLINE_CHECKS_PER_SECOND;
 const WORKER_TIMEOUT_MS = 2000;
 /** A dropped worker is started again this many times, so one stall does not end the model for the session. */
 const WORKER_RESTARTS = 1;
+/** How long a camera check, and a still photo, wait for leave to load the model (another tab may be loading it). */
+const LIVE_LEAVE_MS = 50;
+const STILL_LEAVE_MS = 500;
 /** How long the shared detector outlives its last user, so the review sheet finds the model warm. */
 export const SHARED_IDLE_MS = 30_000;
 /** Must match MODEL_CACHE in public/sw.js. */
@@ -41,6 +46,8 @@ type Options = {
   createWorker?: () => WorkerLike | null;
   /** Why the model is off for this detector; null runs it. */
   modelOff?: ModelFallback | null;
+  /** Asks for leave to load the model, once per worker (`beginModelLoad`). */
+  beginLoad?: () => ModelLoad;
   /** The classical detection of a still photo, run on the page. */
   classicalStill?: (bitmap: ImageBitmap) => Detection;
 };
@@ -112,11 +119,13 @@ async function square(source: ImageBitmapSource): Promise<ImageBitmap | null> {
  * worker on first use, in the background. A camera check or still photo that stalls, or a worker
  * that errors, drops the worker; the next one starts a new worker, up to WORKER_RESTARTS times,
  * and after that the classical detector runs alone on the page, as before the model. A still
- * photo the worker never answered uses the classical detection.
+ * photo the worker never answered uses the classical detection. No square is sent, and so no model
+ * loads, before `beginLoad` gives leave; a refusal keeps the model off for this detector.
  */
 export function createOutlineDetector({
   createWorker = defaultWorker,
   modelOff = null,
+  beginLoad = beginModelLoad,
   classicalStill = detectOnBitmap,
 }: Options = {}): OutlineDetector {
   let worker: WorkerLike | null = null;
@@ -128,19 +137,31 @@ export function createOutlineDetector({
   let nextId = 1;
   /** The model as the worker last reported it; "failed" too once no worker is left. */
   let modelState: WorkerModelState = "off";
+  /** Why the model is off here: set from the start, or once `beginLoad` refuses. */
+  let off = modelOff;
+  /** The current worker's leave to load the model, and whether it was given. */
+  let load: ModelLoad | null = null;
+  let mayLoad = false;
   const waiting = new Map<number, (reply: OutlineReply | null) => void>();
 
   const dropWorker = () => {
     worker?.terminate();
     worker = null;
     modelState = "off";
+    load?.end();
+    load = null;
+    mayLoad = false;
     for (const answer of [...waiting.values()]) answer(null);
   };
 
   const attach = (w: WorkerLike) => {
     w.addEventListener("message", (event) => {
-      const reply = (event as MessageEvent<OutlineReply>).data;
-      waiting.get(reply.id)?.(reply);
+      const message = (event as MessageEvent<WorkerMessage>).data;
+      if ("settled" in message) {
+        if (worker === w) load?.end();
+        return;
+      }
+      waiting.get(message.id)?.(message);
     });
     w.addEventListener("error", () => {
       if (worker === w) dropWorker();
@@ -161,6 +182,22 @@ export function createOutlineDetector({
 
   /** No worker can be had any more: its model is as good as failed. */
   const workerGone = () => started && !worker && restarts >= WORKER_RESTARTS;
+
+  async function leaveToLoad(w: WorkerLike, waitMs: number): Promise<boolean> {
+    // Asked for a worker that is gone, nothing would ever end the load, and its marker would stay.
+    if (worker !== w) return false;
+    if (mayLoad || off) return mayLoad;
+    const asked = (load ??= beginLoad());
+    const answer = await Promise.race([
+      asked.granted,
+      new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), waitMs)),
+    ]);
+    // Dropped or closed meanwhile: this leave was the old worker's.
+    if (load !== asked || answer === "waiting") return false;
+    if (answer === null) mayLoad = true;
+    else off = answer;
+    return mayLoad;
+  }
 
   const ask = (request: Omit<OutlineRequest, "id">, timeoutMs: number) =>
     new Promise<OutlineReply | null>((resolve) => {
@@ -190,7 +227,7 @@ export function createOutlineDetector({
    */
   const gated = (classical: Detection | null, reply: OutlineReply | null): OutlineDetection => {
     if (reply?.model) return gateDetections(classical, reply.model);
-    if (modelOff) return { ...gateDetections(classical, null), fallback: modelOff };
+    if (off) return { ...gateDetections(classical, null), fallback: off };
     if (reply?.modelState === "ready") return gateDetections(classical, null, { loaded: true });
     const fallback = modelState === "failed" || workerGone() ? "failed" : "not_loaded";
     return { ...gateDetections(classical, null), fallback };
@@ -198,14 +235,16 @@ export function createOutlineDetector({
 
   async function viaWorker(video: HTMLVideoElement, w: WorkerLike) {
     const size = detectSize(video);
-    const [frame, small] = await Promise.all([
+    const [frame, square224] = await Promise.all([
       createImageBitmap(video, {
         resizeWidth: size.width,
         resizeHeight: size.height,
         resizeQuality: "low",
       }),
-      modelOff ? null : square(video).catch(() => null),
+      off ? null : square(video).catch(() => null),
     ]);
+    const small = square224 && (await leaveToLoad(w, LIVE_LEAVE_MS)) ? square224 : null;
+    if (!small) square224?.close();
     // Closed while the frame was being made, or an engine that ignores the resize options.
     if (closed || worker !== w || Math.max(frame.width, frame.height) > DETECT_EDGE * 1.5) {
       frame.close();
@@ -240,11 +279,11 @@ export function createOutlineDetector({
     },
     async detectStill(bitmap) {
       const classical = classicalStill(bitmap);
-      const w = modelOff || closed ? null : ensureWorker();
+      const w = off || closed ? null : ensureWorker();
       if (!w) return gated(classical, null);
       const small = await square(bitmap).catch(() => null);
       if (!small) return gated(classical, null);
-      if (worker !== w) {
+      if (!(await leaveToLoad(w, STILL_LEAVE_MS)) || worker !== w) {
         small.close();
         return gated(classical, null);
       }

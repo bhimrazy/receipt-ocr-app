@@ -1,4 +1,5 @@
 import { DOC_CORNER_LEAN, ortWasmUrl, unsupportedReason } from "@receipt-ocr/ocr-local";
+import { modelLoadRefusal } from "./model-load-guard";
 
 type Connection = { saveData?: boolean; effectiveType?: string; type?: string };
 
@@ -46,12 +47,14 @@ export const prefetchUrls = () => [
  * Fetches the corner model's files at low priority once the page is idle, so the HTTP cache (and
  * the service worker's model cache) hold them before the camera opens. Returns a cancel for a
  * prefetch that has not started; one under way finishes, since its bytes fill the same caches.
+ * It only downloads: nothing is compiled before the camera or a photo asks for the model.
  */
 export function prefetchCornerModel(): () => void {
   if (prefetched) return () => {};
   const env = {
     coarsePointer: window.matchMedia?.("(pointer: coarse)").matches === true,
-    modelRuns: !cornerModelSwitchedOff() && unsupportedReason() === null,
+    modelRuns:
+      !cornerModelSwitchedOff() && unsupportedReason() === null && modelLoadRefusal() === null,
     connection: (navigator as Navigator & { connection?: Connection }).connection,
   };
   if (!shouldPrefetch(env)) return () => {};

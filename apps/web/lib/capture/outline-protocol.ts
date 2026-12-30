@@ -24,17 +24,22 @@ export type OutlineReply = {
   modelState: WorkerModelState;
 };
 
+/** Sent once, when the model's load ends either way, even if no check is waiting for a reply. */
+export type ModelSettled = { settled: true };
+export type WorkerMessage = OutlineReply | ModelSettled;
+
 /**
  * Why the classical detector decided alone: the model was switched off for everyone (`off`),
- * was still loading or timed out (`not_loaded`), failed in this session (`failed`), cannot run in
- * this browser (`unsupported`), was skipped for Save-Data (`save_data`), or for a library photo on
- * a device without touch where the model was not already cached (`desktop`). Sent with the crop
- * telemetry.
+ * was still loading or timed out (`not_loaded`), failed in this session (`failed`), ended the
+ * page on an earlier visit (`crashed`), cannot run in this browser (`unsupported`), was skipped
+ * for Save-Data (`save_data`), or for a library photo on a device without touch where the model
+ * was not already cached (`desktop`). Sent with the crop telemetry.
  */
 export const MODEL_FALLBACKS = [
   "off",
   "not_loaded",
   "failed",
+  "crashed",
   "unsupported",
   "save_data",
   "desktop",
