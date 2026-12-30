@@ -14,6 +14,7 @@ vi.mock("server-only", () => ({}));
 const onError: ((error: unknown) => void)[] = [];
 const client = {
   capture: vi.fn(),
+  identify: vi.fn(),
   flush: vi.fn(async () => {}),
   shutdown: vi.fn(async () => {}),
   on: vi.fn((event: string, cb: (error: unknown) => void) => {
@@ -97,6 +98,45 @@ describe("PostHog on the server", () => {
       event: "signed_up",
       properties: { method: "email", $geoip_disable: true },
     });
+  });
+});
+
+describe("linking a sign-up to its visits", () => {
+  const visitor = "0199a0b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b";
+  beforeEach(() => {
+    client.capture.mockClear();
+    client.identify.mockClear();
+  });
+
+  it("links the visitor id, and sends the event with the browser's id", () => {
+    track({
+      name: "signed_up",
+      userId: "u_3",
+      visitorId: visitor,
+      props: { $device_id: visitor },
+    });
+    expect(client.identify).toHaveBeenCalledWith({
+      distinctId: "u_3",
+      properties: { $anon_distinct_id: visitor },
+      disableGeoip: true,
+    });
+    expect(client.capture).toHaveBeenCalledWith({
+      distinctId: "u_3",
+      event: "signed_up",
+      properties: { $device_id: visitor, $geoip_disable: true },
+    });
+  });
+
+  it("links nothing without a visitor id, or with one PostHog didn't make", () => {
+    track({ name: "signed_up", userId: "u_4", props: { method: "email" } });
+    track({
+      name: "signed_up",
+      userId: "u_4",
+      visitorId: "jane@example.com",
+      props: { $device_id: "device 1" },
+    });
+    expect(client.identify).not.toHaveBeenCalled();
+    expect(client.capture.mock.lastCall![0].properties).toEqual({ $geoip_disable: true });
   });
 });
 

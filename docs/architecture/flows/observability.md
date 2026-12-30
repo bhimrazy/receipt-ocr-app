@@ -221,6 +221,42 @@ from the server, described here, and [visits to the public pages](#visitor-analy
   through the sinks.
 - Not built: `$ai_generation` events.
 
+### A sign-up and the visits before it
+
+At an email, Google or GitHub sign-up, [`visit-link.ts`](../../../apps/web/lib/telemetry/visit-link.ts) reads
+posthog-js's first-party cookie (`ph_<project key>_posthog`) from the request, so PostHog shows which visits led to an
+account and which accounts share a browser.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as Server (sign-up)
+  participant P as PostHog
+  B->>P: public page visits (visitor id V, device id D)
+  B->>S: sign-up, with the PostHog and consent cookies
+  S->>P: $identify: V belongs to user A
+  S->>P: signed_up by A, $device_id D
+  S-->>B: visits_linked cookie
+  Note over B: once answered: posthog.reset(), visitor id W, still device D
+  B->>P: later visits (W, D), not joined to A
+```
+
+- **Consent.** The same rule as in the browser (`allowedTools`): after a Decline, or with Global Privacy Control or Do
+  Not Track, the PostHog cookie isn't read and nothing is linked, even if an old one is still there. Nor while server events are off.
+- **Two ids.** `$device_id` stays the same for the browser, so sign-ups can be grouped by it. The visitor id is one
+  person's visits: an `$identify` event with `$anon_distinct_id` joins them to the user. The joined page views carry the
+  first page, referrer and campaign; the person has no `$initial_*` properties, so break sign-ups down by the first page view.
+- **Several accounts in one browser never merge.** The server sets `visits_linked` with the sign-up. The sign-up form
+  calls `posthog.reset()` as soon as it is answered, because the page can stay open for whoever is next; after Google or
+  GitHub the next public page does, before its first page view. That makes a new visitor id and keeps the device id. While the mark is still there, another
+  sign-up sends `$device_id` only. PostHog also refuses to merge a visitor id that belongs to an identified user.
+- **Sign-up only.** Nothing runs in `/app`, and signing in links nothing. An account an admin creates gets no visits. Both ids must be UUIDs; anything else counts
+  as no cookie, and a failure never reaches the sign-up. Like the device cookie, the mark is set for every email sign-up
+  that is answered, so the answer is the same for an address that already has an account.
+- **Reading the numbers.** The first account made in a browser gets the visits, even one made with a mistyped address that
+  is never confirmed; the next one gets only the visits after that. A sign-up attempt for an address that already has an account links
+  nothing but still starts a new visitor id.
+
 ### Visitor analytics in the browser
 
 `posthog-js` counts visits to the public pages, signed in or not. When it runs, the consent card and its
@@ -239,7 +275,8 @@ analytics cookies are in [web.md](../web.md#consent-and-analytics).
   sent name outside it. Events go out one at a time, so nothing waits in a queue when someone objects.
 - **Consent per event.** The filter reads the `consent` cookie each time, so a choice made in another window applies to
   the next event. The store also re-reads it on `focus`, `pageshow` and `visibilitychange`.
-- **No link to accounts.** No `identify()`, no person profile, and the server's events use the user id, not this one.
+- **No profile from the browser.** It never calls `identify()`, and its events have no person profile. Only a sign-up
+  links visits to an account, [from the server](#a-sign-up-and-the-visits-before-it).
 
 | Sent from the browser                        | Source                  | Personal data                                                                          |
 | -------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------- |

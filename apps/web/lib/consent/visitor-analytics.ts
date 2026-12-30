@@ -3,6 +3,7 @@ import posthog from "posthog-js/dist/module.slim.no-external";
 // Registers the web vitals observers, which the library would otherwise load from PostHog's CDN.
 import "posthog-js/dist/web-vitals";
 import { filterVisitorEvent } from "./visitor-events";
+import { takeLinkedMark } from "./visitor-id";
 
 /**
  * PostHog in the browser, public pages only. Import this file dynamically: it is the whole library.
@@ -45,6 +46,8 @@ export function startVisitorAnalytics(
         "[data-ph-no-autocapture]",
       ],
     },
+    // Runs before the first page view is sent.
+    loaded: separateNextVisits,
     // A queue would go on sending for a few seconds after someone turns this off.
     request_batching: false,
     // Its localhost default creates a person profile.
@@ -56,6 +59,16 @@ export function startVisitorAnalytics(
       return filterVisitorEvent(event, location);
     },
   });
+  // Back to a page kept from before a Google or GitHub sign-up: the library is still in its memory.
+  window.addEventListener("pageshow", separateNextVisits);
+}
+
+/**
+ * After a sign-up the visits so far are that account's, so the next ones get a visitor ID of their
+ * own: whoever uses this browser next is not joined to it. The device ID stays the same.
+ */
+export function separateNextVisits() {
+  if (posthog.__loaded && takeLinkedMark()) posthog.reset();
 }
 
 /** Follows a choice made while the library is on the page. Accepting keeps the current visit's ID. */

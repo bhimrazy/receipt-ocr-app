@@ -610,7 +610,7 @@ Previews and Docker builds emit no maps. Docker: pass `--build-arg SENTRY_DSN=..
 5. Check: sign up or upload a receipt, then **Activity** in PostHog shows `signed_up` or `receipt_uploaded` with the
    user's id as the person and no email or name.
 
-Server events (`lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`, `device_accounts`, `network_sign_ups_today`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
+Server events (`lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`, `device_accounts`, `network_sign_ups_today`, `$device_id`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
 `receipt_scanned` (`trigger`, `model`, `fallback`, `calls`, `reading_ms`, `primary_failure_kind`: why the first model didn't answer, when
 `fallback`), `receipt_scan_failed` (`trigger`, `error_kind`), `receipt_edited` (`fields`: how many, and `true` for each field
 corrected), `csv_exported` (`count`, `source`: `list` or `receipt`), `app_opened` (`standalone`: installed app or browser tab; the
@@ -620,7 +620,8 @@ first time each UTC day, not with Global Privacy Control or Do Not Track), `plan
 see [billing](architecture/flows/billing.md#upgrade-offer)). `signed_up` also
 carries `standalone` (signed up from the installed app) and `entry` (the tool page that linked to sign-up, from an allowlist in `lib/sign-up-entry.ts`, sent with the sign-up request and through the OAuth state). Its `device_accounts` is how many
 accounts the browser has and `network_sign_ups_today` how many were created from its network since midnight UTC, the new one included in
-both ([how they are counted](architecture/flows/auth.md)). Each
+both ([how they are counted](architecture/flows/auth.md)). Unless the visitor turned analytics off, it also carries PostHog's
+`$device_id` for the browser, and the visits before it join the account ([how](architecture/flows/observability.md#a-sign-up-and-the-visits-before-it)). Each
 carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the paid group-analytics add-on) and the
 `workspace` group. Nothing is sent for what an admin does while impersonating a user,
 including the scans of receipts they upload. Platform admins carry the person property `$internal_or_test_user`, so keep the
@@ -674,6 +675,9 @@ Set once per provider; recheck after creating a new project. Why each one, and t
 - [ ] **PostHog → Dashboards → "Founder weekly"**, last 30 days: activation funnel `signed_up` → `receipt_uploaded`
       → `receipt_scanned` → `csv_exported` (7-day window, breakdown by `method`), weekly active uploaders, 8-week
       `receipt_uploaded` retention, `plan_limit_hit` by `plan`. **⋯ → Subscribe**, weekly, Monday morning.
+- [ ] **PostHog alert, one browser:** a `signed_up` event with `device_accounts` of 3 or more.
+- [ ] **PostHog alert, one network:** a `signed_up` event with `network_sign_ups_today` of 3 or more and `device_accounts` of
+      2 or more. Both, because offices and mobile networks share an address. "Today" is the UTC day.
 - [ ] **Uptime:** a free external check (UptimeRobot, Better Stack or similar) on `GET /api/health/ready` every
       5 minutes, alert on any status other than 200, email after 2 failures. It covers the database, storage and the
       queue drain (`"queue":"down"` once due jobs have waited 17 minutes with no drain). Healthy answers aren't logged, so the pinger costs no log volume.
