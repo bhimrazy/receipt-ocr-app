@@ -19,7 +19,7 @@
     "onnxruntime-web": "1.31.1"
   },
   "devDependencies": {
-    "@types/node": "25.9.1",
+    "@types/node": "25.9.13",
     "sharp": "0.35.6",
     "typescript": "6.0.3"
   }
