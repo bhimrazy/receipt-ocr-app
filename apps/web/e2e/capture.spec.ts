@@ -1067,14 +1067,82 @@ test("an interrupted camera says so, then comes back or is reopened", async ({ p
   expect(await track()).not.toBe(first);
 });
 
+/** What the test below records in the page. */
+type ShutterProbe = {
+  reads: number;
+  release: () => void;
+  atPhoto?: { framesSinceFlash: number; opacity?: string };
+};
+
+test("a camera that opens interrupted is complete once the picture comes back", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("opens-muted"));
+  await page.addInitScript(() => {
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const stream = await open(constraints);
+      const track = stream.getVideoTracks()[0]!;
+      Object.defineProperty(track, "muted", { value: true, writable: true });
+      track.getCapabilities = () => ({ torch: true }) as MediaTrackCapabilities;
+      return stream;
+    };
+  });
+  await page.goto("/app/upload?capture=1");
+  const camera = page.getByRole("dialog", { name: "Camera" });
+  const torch = camera.getByRole("button", { name: "Torch" });
+  await page.waitForFunction(() => document.querySelector("video")?.srcObject);
+  await expect(camera.getByRole("button", { name: "Take photo" })).toBeDisabled();
+  await expect(torch).toHaveCount(0);
+  await page.evaluate(() => {
+    const stream = document.querySelector("video")!.srcObject as MediaStream;
+    const track = stream.getVideoTracks()[0]! as MediaStreamTrack & { muted: boolean };
+    track.muted = false;
+    track.dispatchEvent(new Event("unmute"));
+  });
+  await expect(camera.getByRole("button", { name: "Take photo" })).toBeEnabled();
+  await expect(torch).toBeVisible();
+});
+
 test("the shutter answers at the tap and keeps focus while the photo is saved", async ({
   page,
 }) => {
   await signUp(page, uniqueEmail("shutter"));
-  // Holds every encode until released, as a slow phone would, and counts frames read for checks.
+  // As on a slow phone: reading the full frame holds the page, and every encode waits until
+  // released. Also counts frames read for checks, and notes what was on screen at the photo.
   await page.addInitScript(() => {
-    const w = window as unknown as { reads: number; release: () => void };
+    const w = window as unknown as ShutterProbe;
     w.reads = 0;
+    let frames = 0;
+    const count = () => {
+      frames++;
+      requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
+    let flashedAt = Infinity;
+    document.addEventListener("DOMContentLoaded", () =>
+      new MutationObserver(() => {
+        const flash = document.querySelector('[data-testid="shutter-flash"]');
+        if (flash?.classList.contains("opacity-60")) flashedAt = Math.min(flashedAt, frames);
+      }).observe(document.body, { subtree: true, attributeFilter: ["class"] }),
+    );
+    const draw = CanvasRenderingContext2D.prototype.drawImage as (...args: unknown[]) => void;
+    CanvasRenderingContext2D.prototype.drawImage = function (
+      this: CanvasRenderingContext2D,
+      ...args: unknown[]
+    ) {
+      const [source] = args;
+      if (source instanceof HTMLVideoElement && this.canvas.width === source.videoWidth) {
+        const flash = document.querySelector('[data-testid="shutter-flash"]')!;
+        w.atPhoto = {
+          framesSinceFlash: frames - flashedAt,
+          opacity: getComputedStyle(flash).opacity,
+        };
+        const until = performance.now() + 700;
+        while (performance.now() < until);
+      }
+      draw.apply(this, args);
+    } as typeof CanvasRenderingContext2D.prototype.drawImage;
     const read = window.createImageBitmap.bind(window) as (...args: unknown[]) => unknown;
     window.createImageBitmap = ((...args: unknown[]) => {
       if (args[0] instanceof HTMLVideoElement) w.reads++;
@@ -1089,15 +1157,16 @@ test("the shutter answers at the tap and keeps focus while the photo is saved", 
   const { camera, shutter } = await openedCamera(page);
   const reads = () => page.evaluate(() => (window as unknown as { reads: number }).reads);
   await expect.poll(reads).toBeGreaterThan(0);
-  await camera.getByTestId("shutter-flash").evaluate((el) => {
-    new MutationObserver(() => {
-      if (el.classList.contains("opacity-60")) el.dataset.flashed = "";
-    }).observe(el, { attributeFilter: ["class"] });
-  });
 
   await shutter.focus();
   await page.keyboard.press("Enter");
-  await expect(camera.locator("[data-flashed]")).toBeAttached();
+  const atPhoto = () =>
+    page.evaluate(() => (window as unknown as ShutterProbe).atPhoto ?? { framesSinceFlash: -1 });
+  await expect.poll(async () => (await atPhoto()).framesSinceFlash).not.toBe(-1);
+  // One frame to paint the flash and one to know it was painted, before the page is held.
+  const seen = await atPhoto();
+  expect(seen.framesSinceFlash).toBeGreaterThanOrEqual(2);
+  expect(seen).toHaveProperty("opacity", "0.6");
   await expect(shutter).toBeDisabled();
   await expect(shutter).toBeFocused();
   // No frames are read for the outline while the photo is being saved.

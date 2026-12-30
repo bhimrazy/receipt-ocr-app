@@ -11,10 +11,11 @@ import {
   cameraProblemMessage,
   isStandalone,
   openCamera,
+  painted,
   setTorch,
   stopStream,
   takePhoto,
-  torchSupported,
+  torchState,
   watchTrack,
   type CameraProblem,
 } from "@/lib/capture/camera";
@@ -100,6 +101,12 @@ export default function CameraSheet({
           streamRef.current = stream;
           const video = videoRef.current;
           const track = stream.getVideoTracks()[0];
+          const ready = () => {
+            reopenedRef.current = false;
+            setTorchState(torchState(track));
+            setProblem(null);
+            setStatus("live");
+          };
           // Unplugged, taken by another app, or revoked.
           const ended = () => {
             stop();
@@ -112,14 +119,13 @@ export default function CameraSheet({
               ended,
               lost: () => setStatus("starting"),
               back: () => {
-                reopenedRef.current = false;
                 if (video) {
                   // Attached again: iOS can keep the picture black or the wrong size otherwise.
                   video.srcObject = null;
                   video.srcObject = stream;
                   video.play().catch(() => {});
                 }
-                setStatus("live");
+                ready();
               },
               stuck: () => {
                 // Reopened once already: something else has the camera, so the user decides.
@@ -136,10 +142,7 @@ export default function CameraSheet({
           }
           // Closed, hidden or restarted while play() was pending; `stop` has the stream.
           if (stale() || track?.muted) return;
-          reopenedRef.current = false;
-          setTorchState({ supported: torchSupported(track), on: false });
-          setProblem(null);
-          setStatus("live");
+          ready();
         })
         .catch((error: unknown) => {
           if (stale()) return;
@@ -192,10 +195,10 @@ export default function CameraSheet({
     // The steady outline at the tap, not whatever the next check finds.
     const live = liveRef.current;
     try {
-      const taking = takePhoto(video);
-      // Timed from here: reading the frame can hold the page longer than the flash lasts.
+      // Reading the frame holds the page, up to a second on a phone, so the flash goes first.
+      await painted();
       window.setTimeout(() => setFlash(false), FLASH_MS);
-      const { blob, thumb } = await taking;
+      const { blob, thumb } = await takePhoto(video);
       setShots((current) => [
         ...current,
         { id: crypto.randomUUID(), blob, live, url: URL.createObjectURL(thumb) },
@@ -295,7 +298,8 @@ export default function CameraSheet({
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute inset-0 bg-foreground opacity-0 transition-opacity duration-100 motion-reduce:transition-none",
-            flash && "opacity-60",
+            // At once, not faded in: the page may be held right after its first paint.
+            flash && "opacity-60 transition-none",
           )}
           data-testid="shutter-flash"
         />
