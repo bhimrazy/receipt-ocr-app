@@ -19,9 +19,9 @@ const productAnalytics = Boolean(parsePostHog(process.env));
 const summary = [
   {
     name: "Sign-in and security",
-    purpose: "Keep you signed in and protect your account.",
+    purpose: "Keep you signed in, protect your account and help prevent misuse.",
     setBy: "ReceiptOCR",
-    lasts: "Up to 30 days",
+    lasts: "Up to 400 days",
   },
   {
     name: "Preferences",

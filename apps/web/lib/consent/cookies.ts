@@ -93,6 +93,15 @@ export const storageEntries: StorageEntry[] = [
     duration: "24 hours, or until you confirm",
   },
   {
+    name: "__Host-device-accounts",
+    kind: "cookie",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Counts the accounts used on this browser, to help prevent misuse. Not readable by page scripts.",
+    duration: "400 days, renewed when you sign in",
+  },
+  {
     name: "signed_in_hint",
     kind: "cookie",
     setBy: "ReceiptOCR",

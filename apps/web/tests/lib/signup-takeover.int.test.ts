@@ -394,6 +394,31 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     expect(await signInStatus(email, ownerPassword)).toBe(200);
   });
 
+  it("counts unconfirmed sign-ups in one browser, and a repeat for the same address once", async () => {
+    const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+    const counts: unknown[] = [];
+    setProductEventSender((event) => counts.push(event.props?.device_accounts));
+    onTestFinished(() => setProductEventSender(undefined));
+    const jar: Jar = {};
+    const signUpHere = async (name: string) => {
+      const email = `${tag}-counts-${name}@example.com`;
+      const body = { email, password: ownerPassword, name, callbackURL: "/sign-in" };
+      const res = await post("/sign-up/email", body, { jar });
+      expect(res.status).toBe(200);
+      jarFrom(res, jar);
+      expect(hasSession(jar)).toBe(false);
+      return email;
+    };
+    await signUpHere("a");
+    await signUpHere("a");
+    const second = await signUpHere("b");
+    jarFrom(await open(linkFor(second), jar), jar);
+    expect(hasSession(jar)).toBe(true);
+    delete jar[Object.keys(jar).find((name) => name.includes("session_token"))!];
+    await signUpHere("c");
+    expect(counts).toEqual([1, 2, 3]);
+  });
+
   it("answers a repeat sign-up like a new one: same status, headers and body values", async () => {
     const confirmed = `${tag}-same-confirmed@example.com`;
     const owner = await signUp(confirmed, ownerPassword);
