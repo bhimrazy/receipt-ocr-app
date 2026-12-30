@@ -11,8 +11,8 @@ import {
 
 /**
  * Server-side PostHog: named product events only (`analytics.ts`). No
- * autocapture, no session recording, no browser SDK and no GeoIP lookup:
- * PostHog never gets an IP address. The only person properties are the ones
+ * autocapture, no session recording and no GeoIP lookup: these events carry no
+ * IP address. Visits to public pages are lib/consent/visitor-analytics.ts. The only person properties are the ones
  * `noteCaller` builds: approximate location (country, region, city) from the
  * host's geolocation headers (`geo.ts`) and the internal-user mark. Loaded by `register()` only when
  * POSTHOG_KEY is a project key; importing this module is what loads the SDK.

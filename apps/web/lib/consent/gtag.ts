@@ -34,6 +34,8 @@ export function initGtag(id: string) {
   gtag("consent", "update", { analytics_storage: "granted" });
   gtag("js", new Date());
   // Page views are sent by gtagPageView with a stripped URL, never by gtag itself.
+  // The title is the path: left out, gtag sends document.title, which can still be the receipt
+  // page's (with a merchant) just after leaving the app.
   // page_location and page_referrer are set here and again on every page view: gtag's automatic
   // hits (user_engagement, scroll, form and outbound-click events) default to location.href,
   // which on /sign-in can carry ?redirect=/app/receipts/<id>.
@@ -43,6 +45,7 @@ export function initGtag(id: string) {
     cookie_domain: location.hostname,
     page_location: location.origin + location.pathname,
     page_referrer: safeReferrer(document.referrer),
+    page_title: location.pathname,
     send_page_view: false,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
@@ -64,10 +67,11 @@ export function gtagPageView(pathname: string) {
   const page = {
     page_location: `${location.origin}${pathname}`,
     page_referrer: safeReferrer(document.referrer),
+    page_title: pathname,
   };
   // "set" first, so every later automatic hit inherits the stripped values.
   gtag("set", page);
-  gtag("event", "page_view", { ...page, page_title: document.title });
+  gtag("event", "page_view", page);
 }
 
 /**

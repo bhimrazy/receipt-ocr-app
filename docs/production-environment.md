@@ -495,13 +495,13 @@ free does the work.
 None of these is needed to run the app. Each is off until its variables are set; unset, its code isn't loaded and
 it makes no network calls.
 
-| Service              | What it adds                                        | Status                                                           |
-| -------------------- | --------------------------------------------------- | ---------------------------------------------------------------- |
-| Vercel Web Analytics | Cookie-free page counts on public pages             | **Works.** Vercel → Analytics → Enable; no variable              |
-| Google Analytics 4   | Visitor analytics on public pages, after consent    | **Works.** Set `NEXT_PUBLIC_GA_MEASUREMENT_ID` (9a)              |
-| Axiom                | Searchable logs kept longer than Vercel's           | **Works.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` and `_HEADERS` (9b) |
-| Sentry               | Error grouping and alerts, server and browser       | **Works.** Set `SENTRY_DSN` (9c)                                 |
-| PostHog              | Product analytics (funnels, retention), server-side | **Works.** Set `POSTHOG_KEY` and `POSTHOG_HOST` (9d)             |
+| Service              | What it adds                                     | Status                                                           |
+| -------------------- | ------------------------------------------------ | ---------------------------------------------------------------- |
+| Vercel Web Analytics | Cookie-free page counts on public pages          | **Works.** Vercel → Analytics → Enable; no variable              |
+| Google Analytics 4   | Visitor analytics on public pages, after consent | **Works.** Set `NEXT_PUBLIC_GA_MEASUREMENT_ID` (9a)              |
+| Axiom                | Searchable logs kept longer than Vercel's        | **Works.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` and `_HEADERS` (9b) |
+| Sentry               | Error grouping and alerts, server and browser    | **Works.** Set `SENTRY_DSN` (9c)                                 |
+| PostHog              | Product events and visits to public pages        | **Works.** Set `POSTHOG_KEY` and `POSTHOG_HOST` (9d)             |
 
 Do them in this order when the time comes: Axiom first (logs are what you need during an incident), then Sentry, then
 PostHog once there are users to learn from.
@@ -517,7 +517,7 @@ PostHog once there are users to learn from.
 4. **Admin → Data settings → Data retention:** 2 months. Leave **Google signals** and ads links off.
 5. Vercel: add `NEXT_PUBLIC_GA_MEASUREMENT_ID` (Production, **Config**, not Sensitive). It is read at build time, so
    redeploy ([step 7](#7-deploy-and-check)).
-6. Check: open the site in a private window. A cookie banner appears; after **Accept**, GA → Reports → Realtime shows
+6. Check: open the site in a private window. The consent card appears; after **Accept**, GA → Reports → Realtime shows
    you. In `/app` nothing is sent.
 
 ### 9b. Axiom
@@ -577,14 +577,13 @@ Previews and Docker builds emit no maps. Docker: pass `--build-arg SENTRY_DSN=..
 2. **Billing:** stay on Free with no card: usage is hard-capped at the free allotment (1M events a month) and PostHog
    emails at 80% and 100%. If a card is ever added, set **Product analytics → billing limit $0** the same day.
 3. Vercel (Production): `POSTHOG_KEY` (the `phc_` project key, **Config**, not Sensitive: it is read at build for the
-   privacy page, and PostHog designs it to be public; it has no `NEXT_PUBLIC_` name because only the server sends
-   events) and `POSTHOG_HOST`
+   privacy page, and PostHog designs it to be public; the build also puts it in the browser code that counts visits) and `POSTHOG_HOST`
    (`https://us.i.posthog.com` or `https://eu.i.posthog.com`).
-4. Redeploy: the privacy page names PostHog only when `POSTHOG_KEY` is set at build.
+4. Redeploy: visits are counted, and the privacy page names PostHog, only when `POSTHOG_KEY` is set at build.
 5. Check: sign up or upload a receipt, then **Activity** in PostHog shows `signed_up` or `receipt_uploaded` with the
    user's id as the person and no email or name.
 
-Events (server-side only, `lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
+Server events (`lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
 `receipt_scanned` (`trigger`, `model`, `fallback`, `calls`, `reading_ms`, `primary_failure_kind`: why the first model didn't answer, when
 `fallback`), `receipt_scan_failed` (`trigger`, `error_kind`), `receipt_edited` (`fields`: how many, and `true` for each field
 corrected), `csv_exported` (`count`, `source`: `list` or `receipt`), `app_opened` (`standalone`: installed app or browser tab; the
@@ -597,8 +596,11 @@ carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the
 `workspace` group. Nothing is sent for what an admin does while impersonating a user,
 including the scans of receipts they upload. Platform admins carry the person property `$internal_or_test_user`, so keep the
 project's **Filter out internal and test users** on. The mark is never cleared by the app: when someone stops being an
-admin, remove it from their person in PostHog. Browser PostHog (page views, landing-page funnels) needs a consent
-decision first and is not built (see `docs/status.md`).
+admin, remove it from their person in PostHog.
+
+Visits to the public pages arrive as `$pageview`, `$pageleave`, `$autocapture`, `$rageclick` and `$web_vitals`
+([what is sent](architecture/flows/observability.md#visitor-analytics-in-the-browser)). The project's own autocapture,
+replay, heatmap and survey switches have no effect: the site doesn't read them.
 
 ### 9e. Provider privacy and alert settings
 

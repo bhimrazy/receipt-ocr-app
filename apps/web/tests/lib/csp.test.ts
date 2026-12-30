@@ -64,4 +64,11 @@ describe("buildContentSecurityPolicy", () => {
     expect(directive(on, "connect-src")).toBe("connect-src 'self' https://o1.ingest.us.sentry.io");
     expect(directive(on, "script-src")).not.toMatch(/sentry/);
   });
+
+  it("allows PostHog's host for requests only, and only when it is configured", () => {
+    expect(buildContentSecurityPolicy(undefined)).not.toMatch(/posthog/);
+    const on = buildContentSecurityPolicy(undefined, { postHogHost: "https://eu.i.posthog.com" });
+    expect(directive(on, "connect-src")).toBe("connect-src 'self' https://eu.i.posthog.com");
+    expect(directive(on, "script-src")).not.toMatch(/posthog/);
+  });
 });
