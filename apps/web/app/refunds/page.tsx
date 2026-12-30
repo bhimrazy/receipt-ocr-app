@@ -14,25 +14,25 @@ export default function RefundsPage() {
     <LegalPage
       title="Refund policy"
       updated={formatLegalDate(LEGAL_UPDATED.refunds)}
-      intro="This policy covers payments for ReceiptOCR Pro. Paddle.com is our reseller and the merchant of record for every order, so Paddle processes refunds and sends any money back to the card or account you paid with."
+      intro="This policy covers payments for ReceiptOCR Pro. Paddle.com is our reseller and the merchant of record for every order, so Paddle makes refunds, to the payment method you used."
       sections={[
         {
           heading: `${REFUND_DAYS} days on your first payment`,
           body: [
-            `If Pro isn't right for you, ask for a refund within ${REFUND_DAYS} days of a subscription's first payment and you'll get the full amount back, whether you paid monthly or yearly. The workspace goes back to the Free plan when the refund is made.`,
-            "Later renewals aren't refunded, except where the law gives you a right to one or something went wrong on our side, such as being charged twice or the service being unavailable for a long time.",
+            `Ask within ${REFUND_DAYS} days of a subscription's first payment and you'll get the full amount back, whether you paid monthly or yearly. The workspace then goes back to the Free plan.`,
+            "Later renewals aren't refunded, unless the law gives you a right to one or something went wrong on our side, such as being charged twice.",
           ],
         },
         {
           heading: "Cancel any time",
           body: [
-            "You can cancel a subscription at any time from Settings, Plan and billing, in the workspace it pays for. Nothing more is charged after that. Pro stays on until the end of the period you've already paid for, then the workspace moves to the Free plan. Your receipts stay where they are.",
+            "Cancel from Settings, Plan and billing, and nothing more is charged. Pro stays on until the end of the period you've paid for, then the workspace moves to the Free plan and keeps its receipts.",
           ],
         },
         {
-          heading: "Scan packs",
+          heading: "How to ask for a refund",
           body: [
-            `If we sell scan packs, an unused pack can be refunded within ${REFUND_DAYS} days of buying it. Once any scan in a pack is used, it can't be refunded. Scan packs aren't on sale yet.`,
+            "Reply to the receipt email Paddle sent you, or find your order at paddle.net. You can also use the support button at the bottom right of this page; tell us the email address you paid with.",
           ],
         },
         {
@@ -45,12 +45,6 @@ export default function RefundsPage() {
               label: "Paddle buyer terms",
               href: "https://www.paddle.com/legal/checkout-buyer-terms",
             },
-          ],
-        },
-        {
-          heading: "How to ask for a refund",
-          body: [
-            "Reply to the receipt email Paddle sent you, or find your order at paddle.net and ask for a refund there. You can also use the support button at the bottom right of this page; tell us the email address you paid with.",
           ],
         },
       ]}

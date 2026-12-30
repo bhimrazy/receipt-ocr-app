@@ -1,7 +1,7 @@
 /**
  * Pro's list prices in US dollars, before sales tax or VAT (Paddle adds it at
  * checkout). The Paddle price ids (PADDLE_PRICE_PRO_MONTHLY / _YEARLY) must
- * charge these amounts; the pricing page and the terms print them.
+ * charge these amounts; the pricing page prints them.
  */
 export const PRO_PRICE = { month: 9, year: 90 } as const;
 

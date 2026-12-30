@@ -63,8 +63,8 @@ None right now.
   manager: Vercel Sensitive variables can't be read back.
 - **Effort `xhigh`/`max`:** stay hidden until an OCR call may run longer than 50 s (a worker app or a longer function
   limit).
-- **Groq or OpenAI key in production:** turn on Groq zero data retention first. OpenAI keeps requests up to 30 days,
-  and the privacy policy says so.
+- **Groq or OpenAI key in production:** turn on Groq zero data retention first. OpenAI keeps requests up to 30 days;
+  the privacy policy says only that AI providers may keep files for a limited time.
 
 ### Before launch (real user data)
 
