@@ -420,6 +420,10 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
   });
 
   it("answers a repeat sign-up like a new one: same status, headers and body values", async () => {
+    // The account counts cookie is set only while product events are on.
+    const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+    setProductEventSender(() => {});
+    onTestFinished(() => setProductEventSender(undefined));
     const confirmed = `${tag}-same-confirmed@example.com`;
     const owner = await signUp(confirmed, ownerPassword);
     await open(linkFor(confirmed), owner.jar);
@@ -450,8 +454,10 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
         // An empty name falls back to the start of the address.
         name: name === email.split("@")[0] ? "from the address" : name,
       };
+      const device = jarFrom(res)["__Host-device-accounts"];
       return {
         status: res.status,
+        deviceCookieLength: device?.length,
         body: JSON.stringify({ ...body, user: { ...body.user, ...same } }),
         headers: [...res.headers.keys()].sort(),
         cookies: res.headers.getSetCookie().map((c) => c.replace(/=[^;]*/, "")),
@@ -471,6 +477,7 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       const label = JSON.stringify(input).slice(0, 60);
       const fresh = await answer(`${tag}-same-new-${i}@example.com`, input);
       expect(fresh.status, label).toBe(200);
+      expect(fresh.deviceCookieLength, label).toBeGreaterThan(0);
       for (const email of [waiting, confirmed]) {
         expect(await answer(email, input), label).toEqual(fresh);
       }

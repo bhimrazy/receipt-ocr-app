@@ -19,7 +19,7 @@ const EVENTS = {
     standalone: "bool",
     entry: "token",
     device_accounts: "int",
-    network_accounts: "int",
+    network_sign_ups_today: "int",
     // PostHog's own property name: the browser's id, from the visitor cookie (visit-link.ts).
     $device_id: "uuid",
   },

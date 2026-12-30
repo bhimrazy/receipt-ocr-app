@@ -26,9 +26,9 @@ describe.skipIf(!enabled)("app rate limits against Postgres", () => {
 
   it("allows `max` hits a window and starts a new window once it has passed", async () => {
     const key = `${tag}-window`;
-    expect((await run(hitRateLimit(key, DAY, 1))).allowed).toBe(true);
+    expect(await run(hitRateLimit(key, DAY, 1))).toMatchObject({ allowed: true, count: 1 });
     const refused = await run(hitRateLimit(key, DAY, 1));
-    expect(refused.allowed).toBe(false);
+    expect(refused).toMatchObject({ allowed: false, count: 2 });
     expect(refused.retryAfterSeconds).toBeGreaterThan(DAY / 1000 - 60);
     await db((d) =>
       d
@@ -36,7 +36,7 @@ describe.skipIf(!enabled)("app rate limits against Postgres", () => {
         .set({ windowStart: Date.now() - DAY - 1000 })
         .where(eq(appRateLimits.key, key)),
     );
-    expect((await run(hitRateLimit(key, DAY, 1))).allowed).toBe(true);
+    expect(await run(hitRateLimit(key, DAY, 1))).toMatchObject({ allowed: true, count: 1 });
   });
 
   it("purges counters two days past their start and keeps a day-old one", async () => {

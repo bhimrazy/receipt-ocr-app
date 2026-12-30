@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCEPT_ALL, makeRecord, REJECT_ALL, serializeConsent } from "@/lib/consent/state";
 
 const env = vi.hoisted(() => ({
@@ -7,9 +7,10 @@ const env = vi.hoisted(() => ({
   consentFeatures: { googleAnalytics: false, postHog: true, visitCounts: true },
 }));
 vi.mock("@/lib/consent/env", () => env);
-vi.mock("@/lib/runtime", () => ({ runtime: { runPromise: vi.fn() } }));
+vi.mock("@/lib/runtime", () => ({ runtime: { runPromise: vi.fn(async () => ({ count: 1 })) } }));
 
 const { countSignUp } = await import("@/lib/account-counts");
+const { setProductEventSender } = await import("@/lib/telemetry/analytics");
 const { markVisitsLinked, visitorOf } = await import("@/lib/telemetry/visit-link");
 
 const visitorId = "0199a0b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b";
@@ -24,7 +25,9 @@ const headers = (cookies: string[], extra: Record<string, string> = {}) =>
 
 beforeEach(() => {
   env.consentFeatures.googleAnalytics = false;
+  setProductEventSender(vi.fn());
 });
+afterEach(() => setProductEventSender(undefined));
 
 describe("visitorOf", () => {
   it("reads both ids once analytics is accepted, or before any answer", () => {
@@ -101,5 +104,12 @@ describe("markVisitsLinked", () => {
       markVisitsLinked(ctx);
       expect(setCookie, ctx.path).not.toHaveBeenCalled();
     }
+  });
+
+  it("sets nothing while product events are off, when nothing was linked", () => {
+    setProductEventSender(undefined);
+    const { ctx, setCookie } = context("/sign-up/email", [posthog(stored)]);
+    markVisitsLinked(ctx);
+    expect(setCookie).not.toHaveBeenCalled();
   });
 });

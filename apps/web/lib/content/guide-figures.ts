@@ -18,12 +18,12 @@ export const receiptToRow = {
     ["Tax", "1,65 €"],
     ["TOTAL", "25,15 €"],
   ],
-  /** `decided`: the value is not printed that way; the tool chose it (date order, currency, decimal mark). */
+  /** `interpreted`: the paper leaves it open and the tool settled it (date order, currency, decimal mark). */
   fields: [
-    { key: "merchant", value: "Bäckerei Sonnenschein", decided: false },
-    { key: "receiptDate", value: "2026-11-04", decided: true },
-    { key: "currency", value: "EUR", decided: true },
-    { key: "total", value: "25.15", decided: true },
+    { key: "merchant", value: "Bäckerei Sonnenschein", interpreted: false },
+    { key: "receiptDate", value: "2026-11-04", interpreted: true },
+    { key: "currency", value: "EUR", interpreted: true },
+    { key: "total", value: "25.15", interpreted: true },
   ],
   /** The four checks of step 5, short: each line, the lines' sum, plus tax, the date. */
   checks: ["4 x 1.20 = 4.80", "lines = 23.50", "+ 1.65 = 25.15", "date is real"],
@@ -37,7 +37,7 @@ export const pipelineStrip = {
   /** 1-based: the step that is OCR proper. */
   ocrStep: 3,
   /** 1-based: the first step after the text is read. */
-  errorsFrom: 4,
+  hardFrom: 4,
 } as const;
 
 /** Field accuracy compounding over a receipt: `perField ^ fields`, as the guide's table says. */
@@ -64,7 +64,7 @@ type BenchRow = {
 /** receipt-bench, November 2026, in the guide table's row order. */
 export const benchResults: readonly BenchRow[] = [
   { label: "Eight vision models", correct: [89.9, 96.6], passedWrong: [4, 13] },
-  { label: "Textract, then a vision model repairs", correct: [81.1], passedWrong: [25] },
+  { label: "Textract, then a vision model fixes failures", correct: [81.1], passedWrong: [25] },
   { label: "AWS Textract only", correct: [66.9], passedWrong: [21] },
 ];
 
@@ -75,12 +75,20 @@ export const sampleSize = {
   large: { receipts: 1000, within: 3 },
 } as const;
 
-/** The five failures, in the order the guide's section gives them. */
+/** No arithmetic check can fail on these. */
+export const NOT_ARITHMETIC = "Arithmetic cannot catch it";
+
+/** What makes a receipt hard to read, top to bottom on the drawn receipt and in the order the guide's section gives them. */
 export const failureMap = [
   {
     title: "Faded thermal paper",
     note: "If you cannot read the total, a tool that returns one has guessed.",
     check: null,
+  },
+  {
+    title: "Day and month order",
+    note: "03/08/2026 is March 8 or August 3. Both are real dates.",
+    check: NOT_ARITHMETIC,
   },
   {
     title: "Folds and long receipts",
@@ -93,14 +101,9 @@ export const failureMap = [
     check: "Caught if a subtotal is printed",
   },
   {
-    title: "Day and month order",
-    note: "03/08/2026 is March 8 or August 3. Both are real dates.",
-    check: "No check fails",
-  },
-  {
     title: "Decimal and grouping marks",
     note: "Rp 155.100 read as 155.1 is 1,000 times too small, and still adds up.",
-    check: "No check fails",
+    check: NOT_ARITHMETIC,
   },
 ] as const;
 
@@ -116,7 +119,7 @@ type CostRow = {
 export const costBars: readonly CostRow[] = [
   { label: "AWS Textract", row: "[AWS Textract]", price: [10] },
   { label: "Google Document AI", row: "[Google Document AI]", price: [100] },
-  { label: "Veryfi Starter", row: "[Veryfi]", price: [80] },
+  { label: "Veryfi Starter ($500 a month plan)", row: "[Veryfi]", price: [80] },
   { label: "Vision model, tokens only", row: "Vision model", price: [0.7, 30.6] },
   { label: "Open-source engine", row: "Open-source OCR engine", price: [0] },
 ];

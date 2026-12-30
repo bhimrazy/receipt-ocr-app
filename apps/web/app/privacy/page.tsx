@@ -183,7 +183,7 @@ export default function PrivacyPage() {
               : []),
             ...(productAnalytics
               ? [
-                  "Inside the app, we record which features you use and your approximate location, linked to a random account ID. This uses no cookies, so Cookie settings doesn't change it.",
+                  "Inside the app, we record which features you use and your approximate location, linked to a random account ID. Cookie settings doesn't change this.",
                 ]
               : []),
           ],

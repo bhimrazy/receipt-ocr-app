@@ -43,6 +43,7 @@ describe("readingMinutes", () => {
   const guide = (blocks: GuidePage["sections"][number]["blocks"]) =>
     ({
       lead: [],
+      summary: [],
       howWeWrote: [],
       sections: [{ id: "a", heading: "A", blocks }],
     }) as unknown as GuidePage;
@@ -62,12 +63,31 @@ describe("readingMinutes", () => {
         caption: "",
         mobile: "grid",
       },
-      { kind: "pipeline", label: "", highlight: 1, steps: [{ name: "a", text: words(29) }] },
+      { kind: "pipeline", title: "", steps: [{ name: "a", text: words(29) }] },
       { kind: "code", label: "x", code: words(1000) },
       { kind: "p", text: "[one](https://example.com/a/very/long/url)" },
     ]);
     expect(guideTexts(g).map(visibleText).join(" ").split(/\s+/)).toHaveLength(231);
     expect(readingMinutes(g)).toBe(2);
+  });
+
+  it("leaves out a collapsed table, which repeats a figure", () => {
+    const minutes = (collapsed?: string) =>
+      readingMinutes(
+        guide([
+          { kind: "p", text: "word" },
+          {
+            kind: "table",
+            columns: [{ header: "x" }],
+            rows: [[words(300)]],
+            caption: "",
+            mobile: "grid",
+            collapsed,
+          },
+        ]),
+      );
+    expect(minutes()).toBe(2);
+    expect(minutes("See the numbers")).toBe(1);
   });
 
   it("the first guide reads in 10 to 14 minutes", () => {
