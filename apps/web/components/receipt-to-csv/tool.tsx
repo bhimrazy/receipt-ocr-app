@@ -756,7 +756,7 @@ function ToolFallback() {
 
 /**
  * The tool inside an error boundary that reports nothing. No request carries the photo, its text or
- * its results, and a render error here could carry receipt text. Page counts and consented
- * analytics run as on the rest of the public site; browser Sentry is off on this path.
+ * its results, and a render error here could carry receipt text. Visits are
+ * counted (page views only, never clicks); browser Sentry is off on this path.
  */
 export const ReceiptToCsvBoundary = catchError(ToolFallback);

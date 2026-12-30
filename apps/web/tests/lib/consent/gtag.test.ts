@@ -5,7 +5,7 @@ function stubBrowser(cookie: string, hostname = "app.example.com") {
   const written: string[] = [];
   const doc = {
     referrer: "https://app.example.com/sign-in?redirect=/app/receipts/abc",
-    title: "Sign in",
+    title: "Cafe Merchant",
     get cookie() {
       return cookie;
     },
@@ -44,11 +44,14 @@ describe("deleteGaCookies", () => {
 });
 
 describe("initGtag", () => {
-  it("keeps _ga on this host so a rejection can't touch a shared parent domain", () => {
+  it("keeps _ga on this host, away from a shared parent domain, and sends the path as the title", () => {
     const { calls } = stubBrowser("");
     initGtag("G-TEST123456");
     const config = calls.find((c) => c[0] === "config");
-    expect((config![2] as { cookie_domain: string }).cookie_domain).toBe("app.example.com");
+    expect(config![2]).toMatchObject({
+      cookie_domain: "app.example.com",
+      page_title: "/sign-in",
+    });
   });
 });
 
@@ -59,9 +62,10 @@ describe("gtagPageView", () => {
     const stripped = {
       page_location: "https://app.example.com/sign-in",
       page_referrer: "https://app.example.com/sign-in",
+      page_title: "/sign-in",
     };
     expect(calls[0]).toEqual(["set", stripped]);
-    expect(calls[1]).toEqual(["event", "page_view", { ...stripped, page_title: "Sign in" }]);
-    expect(JSON.stringify(calls)).not.toContain("?");
+    expect(calls[1]).toEqual(["event", "page_view", stripped]);
+    expect(JSON.stringify(calls)).not.toMatch(/\?|Merchant/);
   });
 });

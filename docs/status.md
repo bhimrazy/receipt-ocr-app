@@ -96,7 +96,8 @@ Merged since 2026-12-19, by area:
   runbook has a rehearsal ([#409](https://github.com/bhimrazy/receipt-ocr-app/pull/409)); admins are warned when the first OCR model keeps failing ([#405](https://github.com/bhimrazy/receipt-ocr-app/pull/405)).
 - CI and releases: missing backups, skipped migrations and an unready production fail loudly, and e2e runs in three
   shards ([#410](https://github.com/bhimrazy/receipt-ocr-app/pull/410)). The nightly backup run stays red until backups are set up.
-- Analytics: accurate PostHog events, app opens, edits and single exports ([#404](https://github.com/bhimrazy/receipt-ocr-app/pull/404)), approximate location ([#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381)).
+- Analytics: accurate PostHog events, app opens, edits and single exports ([#404](https://github.com/bhimrazy/receipt-ocr-app/pull/404)), approximate location ([#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381)). In flight: visit counts on the
+  public pages and an analytics cookie people can decline ([how](architecture/web.md#consent-and-analytics)).
 - Security: [#385](https://github.com/bhimrazy/receipt-ocr-app/pull/385), [#386](https://github.com/bhimrazy/receipt-ocr-app/pull/386), [#388](https://github.com/bhimrazy/receipt-ocr-app/pull/388), [#389](https://github.com/bhimrazy/receipt-ocr-app/pull/389), [#390](https://github.com/bhimrazy/receipt-ocr-app/pull/390), [#391](https://github.com/bhimrazy/receipt-ocr-app/pull/391), [#393](https://github.com/bhimrazy/receipt-ocr-app/pull/393), [#395](https://github.com/bhimrazy/receipt-ocr-app/pull/395), [#398](https://github.com/bhimrazy/receipt-ocr-app/pull/398), [#399](https://github.com/bhimrazy/receipt-ocr-app/pull/399), [#411](https://github.com/bhimrazy/receipt-ocr-app/pull/411).
 - Capture and fields: rotated photos are turned upright on the phone ([#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362)); missing fields stay empty, with no
   guessed date or currency ([#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361)).
@@ -125,7 +126,7 @@ names that exact key. No migration.
 Receipt to CSV page (merged, #325, 2026-12-05): the signed-out `/receipt-to-csv` page reads a photo on the device
 with `packages/ocr-local`, guesses merchant, date, total and tax, and downloads a one-row CSV. It is gated by
 `RECEIPT_TO_CSV_PAGE`: off in any build unless set, a 404 and no links while off ([flow](architecture/flows/receipt-to-csv.md)).
-No request carries the photo, its text or its results; page counts and consented analytics run as on the rest of
+No request carries the photo, its text or its results; visits are counted (page views only) as on the rest of
 the public site, and browser Sentry is off on this page (decided in review, open for the owner to reverse).
 Launch gate, still open: timing and memory on a budget Android and an iPhone 11 or newer (needs the owner's go on
 `OCR_LOCAL_HARNESS=1` for Vercel Preview), guess accuracy on the private set, the Devanagari comparison row, and
@@ -202,7 +203,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
    members see each other's usage; admin access to receipt photos (recommended: hidden, logged "Show photo").
 4. Default OCR chain: decided 2026-11-08. Claude Haiku 5.5, then Gemini 3.5 Flash-Lite, then Qwen 3.8 27B on Groq; steps
    without an API key are skipped ([ai.md](architecture/ai.md#default-chain)). Groq zero data retention must be on first.
-5. PostHog: server-only first (recommended) or browser too; Sentry tracing off; source-map upload approach.
+5. ~~PostHog: server-only first or browser too~~ Decided 2026-12-29: both ([decisions](decisions.md)). Still open: Sentry tracing off; source-map upload approach.
 6. ~~Members: free seats 3 or 5~~ Decided 2026-11-14: Free 2, Pro 5 members per workspace, pending invites count,
    admin-editable in the plan limits. Still open: single owner + transfer ([members plan](archive/plans/2026-11-06-members-admin-plan.md)).
 7. ~~Branch protection on `main` requiring CI~~ Done: a repository ruleset requires CI.
@@ -218,8 +219,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
     which amounts are converted, sign-up default from country.
 12. UX decisions ([plan](archive/plans/2026-11-07-ux-decisions.md)): five-slot phone bar with centred Scan and Groups (no
     drawer), the name spelled ReceiptOCR, push notifications deferred until batch capture data. The install offer
-    is built (`feat/install-offer`). Still open: measuring the landing install surfaces needs browser PostHog,
-    which needs the consent decision; the landing sheet's defaults (Android only, 7-day snooze, 3 shows) are the
+    is built (`feat/install-offer`). Still open: the landing sheet's defaults (Android only, 7-day snooze, 3 shows) are the
     design review's and the owner may revise them.
 13. ~~Custom plan card: its name, and how a custom deal is delivered~~ Decided 2026-11-08: the card stays "Custom";
     per-workspace overrides are deferred (see "Later, once the app is stable"). Its copy, decided 2026-11-14
@@ -266,9 +266,8 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
    off unless their env is set; provider privacy settings done 2026-11-08
    ([§9e](production-environment.md#9e-provider-privacy-and-alert-settings); its quota, alert and dashboard
    steps are still to do). Source-map upload is built (`production.yml`).
-   Next: browser PostHog after a consent decision, which needs `instrumentation-client.ts`, an `/ingest` rewrite
-   proxy with `skipTrailingSlashRedirect`, cookieless mode or consent, `identify`/`reset`, and
-   `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`/`HOST`; PostHog `groupIdentify` for the workspace plan once billing lands
+   Browser PostHog counts visits to the public pages
+   ([observability](architecture/flows/observability.md#visitor-analytics-in-the-browser)). Next: PostHog `groupIdentify` for the workspace plan once billing lands
    ([observability](archive/plans/2026-11-06-observability.md)) with the [security requirements](archive/reviews/2026-11-06-security-plan.md).
 4. Accuracy: arithmetic checks, low thinking, a real benchmark set, then Flash-Lite-first cascade
    ([extraction cost and accuracy](archive/plans/2026-11-06-extraction-cost-accuracy.md)). No Docling/OCR-first pipeline.
