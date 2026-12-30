@@ -221,8 +221,9 @@ flowchart TD
   none in 4 s (2 s for a loading model plus 2 s), drops the worker, and the next one starts a new worker, once; after
   that the classical detector runs on the page. After 20 answers the one restart is available again, and a shared
   detector that lost its worker is replaced after 30 s, once nobody holds it. A worker is not dropped while it loads
-  the model (up to 15 s), for an answer that arrived while the page was frozen, or because the video had no frame:
-  those only miss a check. A photo whose worker never answered uses the classical detection.
+  the model, for an answer that arrived while the page was frozen, or because the video had no frame:
+  those only miss a check. A worker that misses 15 s of checks in a row while loading has hung: it is dropped, and the
+  model stays off until the page is loaded again (`failed`). A photo whose worker never answered uses the classical detection.
   When the loaded model does answer but finds nothing it trusts, there is no outline: the classical detector's outline
   is not shown or applied then. The crop telemetry says why the model had no part
   (`crop.fallback`: `off`, `not_loaded`, `failed`, `worker_lost`, `crashed`, `unsupported`, `save_data` or `desktop`).

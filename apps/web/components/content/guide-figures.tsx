@@ -19,6 +19,7 @@ import {
   dollars,
   failureMap,
   fieldVsReceipt,
+  NOT_ARITHMETIC,
   percent,
   pipelineStrip,
   receiptAccuracy,
@@ -26,7 +27,7 @@ import {
   sampleSize,
   span,
 } from "@/lib/content/guide-figures";
-import type { GuideFigureBlock } from "@/lib/content/types";
+import type { GuideBlock, GuideFigureBlock } from "@/lib/content/types";
 
 // Each figure is drawn in HTML and inline SVG on theme tokens, and sits inside a role="img"
 // whose label (`block.alt`) carries every number, so the drawing itself is never read out.
@@ -34,6 +35,8 @@ import type { GuideFigureBlock } from "@/lib/content/types";
 
 const pct = (value: number, max: number) => `${(value / max) * 100}%`;
 const eyebrow = "font-mono text-2xs uppercase tracking-[0.18em]";
+/** Marks steps 4 to 6 in both process figures. */
+const HARD_PART = "The hard part comes after the text is read";
 const axisText = "font-mono text-2xs text-muted-foreground tabular-nums";
 
 function Frame({
@@ -90,55 +93,108 @@ function Frame({
 function Stage({
   name,
   step,
-  first,
+  from,
   children,
 }: {
   name: string;
   step: string;
-  first?: boolean;
+  /** Side the arrow comes in from at `sm`, where the stages sit two in a row; none on the first stage. */
+  from?: "left" | "top";
   children: ReactNode;
 }) {
+  // The last stage spans both columns at `sm`, so it keeps the phone's label-beside-content layout.
+  const last = name === "Export";
   return (
-    <div className="relative grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border border-border bg-background/80 p-3.5 lg:row-start-2 lg:p-3 xl:p-3.5 lg:flex lg:flex-col lg:items-stretch lg:gap-0">
-      {first ? null : (
-        <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-primary lg:top-1/2 lg:-left-5 lg:translate-x-0 lg:-translate-y-1/2">
-          <ArrowDown className="size-4 lg:hidden" />
-          <ArrowRight className="hidden size-4 lg:block" />
-        </span>
+    <div
+      className={cn(
+        "relative grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border border-border bg-background/80 p-3.5 lg:row-start-2 lg:flex lg:flex-col lg:items-stretch lg:gap-0 lg:p-3 xl:p-3.5",
+        last ? "sm:col-span-2 lg:col-span-1" : "sm:flex sm:flex-col sm:items-stretch sm:gap-0",
       )}
+    >
+      {from ? (
+        <span
+          className={cn(
+            "absolute -top-5 left-1/2 -translate-x-1/2 text-primary lg:top-1/2 lg:-left-5 lg:translate-x-0 lg:-translate-y-1/2",
+            from === "left" && "sm:top-1/2 sm:-left-5 sm:translate-x-0 sm:-translate-y-1/2",
+          )}
+        >
+          <ArrowDown className={cn("size-4 lg:hidden", from === "left" && "sm:hidden")} />
+          <ArrowRight className={cn("hidden size-4 lg:block", from === "left" && "sm:block")} />
+        </span>
+      ) : null}
       <p className="flex flex-col self-start lg:self-auto">
         <span className="text-sm leading-5 font-semibold">{name}</span>
         <span className="font-mono text-2xs text-muted-foreground">{step}</span>
       </p>
-      <div className="flex flex-col justify-center lg:mt-3 lg:flex-1">{children}</div>
+      <div
+        className={cn(
+          "flex min-w-0 flex-col justify-center lg:mt-3 lg:flex-1",
+          !last && "sm:mt-3 sm:flex-1",
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** The example receipt with the corners of the crop the prep step finds. */
+function CroppedPhoto({ className }: { className?: string }) {
+  const { photo } = receiptToRow;
+  const corner = "absolute size-3 border-primary";
+  return (
+    <div className={cn("relative", className)}>
+      <Image
+        alt=""
+        className="h-auto w-full -rotate-2 rounded-sm shadow-float ring-1 ring-border"
+        height={photo.height}
+        sizes="240px"
+        src={photo.src}
+        width={photo.width}
+      />
+      <span className={cn(corner, "-top-1.5 -left-1.5 border-t-2 border-l-2")} />
+      <span className={cn(corner, "-top-1.5 -right-1.5 border-t-2 border-r-2")} />
+      <span className={cn(corner, "-bottom-1.5 -left-1.5 border-b-2 border-l-2")} />
+      <span className={cn(corner, "-right-1.5 -bottom-1.5 border-r-2 border-b-2")} />
+    </div>
+  );
+}
+
+/** The hub card's picture: the receipt and the fields read from it. Decorative; the card's text says it. */
+export function ReceiptToRowCard() {
+  return (
+    <div
+      aria-hidden
+      className="relative flex items-center justify-center gap-4 overflow-hidden border-t border-border bg-background/60 px-5 py-8 sm:gap-6 lg:border-t-0 lg:border-l"
+    >
+      <div className="grid-mask pointer-events-none absolute inset-0 opacity-50">
+        <div className="receipt-grid absolute -inset-1" />
+      </div>
+      <div className="pointer-events-none absolute -bottom-32 left-1/2 size-64 -translate-x-1/2 rounded-full bg-primary/10 blur-3xl" />
+      <CroppedPhoto className="w-24 shrink-0 sm:w-44 lg:w-36" />
+      <ArrowRight className="relative size-4 shrink-0 text-primary" />
+      <dl className="relative min-w-0 rounded-lg border border-border bg-card p-3 font-mono text-2xs shadow-float">
+        {receiptToRow.fields.map((field) => (
+          <div className="not-last:mb-2" key={field.key}>
+            <dt className="text-muted-foreground">{field.key}</dt>
+            <dd className="truncate tabular-nums">{field.value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
 
 function ReceiptToRow() {
-  const { photo, lines, fields, checks, row } = receiptToRow;
-  const corner = "absolute size-3 border-primary";
+  const { lines, fields, checks, row } = receiptToRow;
+  const [photo, prep, read, structure, check, exported] = pipelineStrip.steps;
   return (
-    <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr_1fr_1fr_1fr] lg:gap-x-6 lg:gap-y-2">
-      <Stage first name="Photo" step="steps 1-2">
-        <div className="relative my-2 ml-2 w-32 max-w-full lg:mx-1.5 lg:w-auto">
-          <Image
-            alt=""
-            className="h-auto w-full -rotate-2 rounded-sm shadow-float ring-1 ring-border"
-            height={photo.height}
-            sizes="160px"
-            src={photo.src}
-            width={photo.width}
-          />
-          {/* The crop the prep step finds. */}
-          <span className={cn(corner, "-top-1.5 -left-1.5 border-t-2 border-l-2")} />
-          <span className={cn(corner, "-top-1.5 -right-1.5 border-t-2 border-r-2")} />
-          <span className={cn(corner, "-bottom-1.5 -left-1.5 border-b-2 border-l-2")} />
-          <span className={cn(corner, "-right-1.5 -bottom-1.5 border-r-2 border-b-2")} />
-        </div>
+    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-[0.9fr_1.1fr_1fr_1fr_1fr] lg:gap-x-6 lg:gap-y-2">
+      <Stage name={`${photo} and ${prep.toLowerCase()}`} step="steps 1-2">
+        <CroppedPhoto className="my-2 ml-2 w-32 max-w-full sm:max-lg:mx-auto sm:max-lg:w-44 lg:mx-1.5 lg:w-auto" />
       </Stage>
 
-      <Stage name="Text" step="step 3">
+      <Stage from="left" name={read} step="step 3">
         <div className="relative overflow-hidden font-mono text-2xs leading-4">
           {lines.map(([start, end]) => (
             <p
@@ -156,23 +212,20 @@ function ReceiptToRow() {
         </div>
       </Stage>
 
-      <div className="flex items-center gap-3 lg:col-span-3 lg:col-start-3 lg:row-start-1 lg:flex-col lg:gap-1.5">
+      <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-3 lg:col-start-3 lg:row-start-1 lg:flex-col lg:gap-1.5">
         <span className="h-px flex-1 bg-warning/50 lg:hidden" />
-        <span className="inline-flex items-center gap-1.5 text-xs leading-4 font-medium text-warning">
-          <TriangleAlert className="size-3.5 shrink-0" />
-          Most errors happen after the text is read
-        </span>
+        <span className="text-xs leading-4 font-medium text-warning">{HARD_PART}</span>
         <span className="h-px flex-1 bg-warning/50 lg:hidden" />
         <span className="hidden h-2.5 w-full rounded-t-md border-x border-t border-dashed border-warning/70 lg:block" />
       </div>
 
-      <Stage name="Fields" step="step 4">
+      <Stage from="top" name={structure} step="step 4">
         <dl className="flex flex-col gap-1.5 font-mono text-2xs">
           {fields.map((field) => (
             <div className="max-lg:flex max-lg:justify-between max-lg:gap-2" key={field.key}>
               <dt className="flex items-center gap-1.5 text-muted-foreground">
                 {field.key}
-                {field.decided ? <span className="size-1.5 rounded-full bg-warning" /> : null}
+                {field.interpreted ? <span className="size-1.5 rounded-full bg-warning" /> : null}
               </dt>
               <dd className="truncate text-foreground tabular-nums">{field.value}</dd>
             </div>
@@ -180,11 +233,11 @@ function ReceiptToRow() {
         </dl>
         <p className="mt-2.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
           <span className="size-1.5 shrink-0 rounded-full bg-warning" />
-          decided, not printed
+          interpreted by the tool
         </p>
       </Stage>
 
-      <Stage name="Checks" step="step 5">
+      <Stage from="left" name={check} step="step 5">
         <ul className="flex flex-col gap-2 font-mono text-2xs">
           {checks.map((check) => (
             <li className="flex items-center gap-2 lg:gap-1.5 xl:gap-2" key={check}>
@@ -198,7 +251,7 @@ function ReceiptToRow() {
         <p className="mt-3 text-2xs text-muted-foreground">All pass</p>
       </Stage>
 
-      <Stage name="CSV row" step="step 6">
+      <Stage from="top" name={exported} step="step 6">
         <p className="font-mono text-2xs text-muted-foreground">receipts.csv</p>
         <div className="mt-1.5 overflow-hidden rounded-md border border-border font-mono text-2xs tabular-nums">
           <div className="grid grid-cols-[1.25rem_auto_1fr] lg:grid-cols-[auto_1fr]">
@@ -230,55 +283,71 @@ function ReceiptToRow() {
   );
 }
 
-/* 2. The six steps as one strip, OCR in the middle. */
+/* 2. The six steps as a list, OCR in the middle. */
 
 const STEP_ICONS = [Camera, Crop, ScanText, Braces, ListChecks, Sheet];
 
-function PipelineStrip() {
-  const { steps, ocrStep, errorsFrom } = pipelineStrip;
-  const after = steps.length - errorsFrom + 1;
-  return (
-    <div className="-mx-1.5 grid grid-cols-6 sm:mx-0">
-      <div
-        className="mb-3 flex flex-col items-center gap-1.5 px-2"
-        style={{ gridColumn: `${errorsFrom} / span ${after}` }}
-      >
-        <span className="inline-flex items-center gap-1.5 text-center text-xs leading-4 font-medium text-warning">
-          <TriangleAlert className="size-3.5 shrink-0 max-sm:hidden" />
-          Most errors happen here
-        </span>
-        <span className="h-2.5 w-full rounded-t-md border-x border-t border-dashed border-warning/70" />
-      </div>
-      <div className="relative col-span-6 grid grid-cols-6">
-        <span className="absolute top-5 right-[8.33%] left-[8.33%] h-px bg-border" />
-        {steps.map((name, index) => {
-          const n = index + 1;
-          const Icon = STEP_ICONS[index] ?? Camera;
-          return (
-            <div className="relative flex flex-col items-center px-0.5 text-center" key={name}>
-              <span
-                className={cn(
-                  "flex size-10 items-center justify-center rounded-full border bg-card",
-                  n === ocrStep && "border-primary bg-primary text-primary-foreground",
-                  n >= errorsFrom && "border-warning/70 text-warning",
-                  n < ocrStep && "border-border text-muted-foreground",
-                )}
-              >
-                <Icon className="size-4" />
-              </span>
-              <span className="mt-2 font-mono text-2xs text-muted-foreground tabular-nums">
-                {String(n).padStart(2, "0")}
-              </span>
-              <span className="text-2xs font-medium sm:text-sm sm:leading-5">{name}</span>
-              {n === ocrStep ? (
-                <span className="mt-1.5 rounded-full bg-primary/15 px-2 py-0.5 font-mono text-2xs text-primary">
-                  OCR
+type PipelineBlock = Extract<GuideBlock, { kind: "pipeline" }>;
+
+/** Real text, unlike the figures: two rows of three from `sm`, one column below it. */
+export function PipelineSteps({ block, id }: { block: PipelineBlock; id: string }) {
+  const { ocrStep, hardFrom } = pipelineStrip;
+  const list = (from: number, to: number) => (
+    <ol
+      aria-labelledby={id}
+      className="grid gap-4 sm:grid-cols-3 sm:gap-6"
+      role="list"
+      start={from}
+    >
+      {block.steps.slice(from - 1, to).map((step, index) => {
+        const n = from + index;
+        const Icon = STEP_ICONS[n - 1] ?? Camera;
+        return (
+          <li className="flex gap-3 sm:flex-col" key={step.name}>
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-full border",
+                n === ocrStep && "border-primary bg-primary text-primary-foreground",
+                n < ocrStep && "border-border text-muted-foreground",
+                n >= hardFrom && "border-warning/70 text-warning",
+              )}
+            >
+              <Icon className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-sm leading-5 font-semibold">
+                <span>
+                  <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground tabular-nums">
+                    {n}
+                  </span>
+                  {step.name}
                 </span>
-              ) : null}
+                {n === ocrStep ? (
+                  <span className="rounded-full bg-primary/15 px-2 font-mono text-2xs text-primary">
+                    OCR
+                  </span>
+                ) : null}
+              </p>
+              <p className="mt-0.5 text-sm leading-5 text-muted-foreground">{step.text}</p>
             </div>
-          );
-        })}
-      </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+  return (
+    <div className="rounded-xl border border-border bg-card p-4 sm:p-6">
+      <p className="mb-5 text-sm leading-5 font-semibold md:text-base md:leading-6" id={id}>
+        {block.title}
+      </p>
+      {list(1, hardFrom - 1)}
+      <p className="my-4 flex items-center gap-3 text-xs leading-4 font-medium text-warning sm:my-5">
+        <span aria-hidden className="h-px flex-1 bg-warning/50" />
+        {HARD_PART}
+        <span aria-hidden className="h-px flex-1 bg-warning/50" />
+      </p>
+      {list(hardFrom, block.steps.length)}
     </div>
   );
 }
@@ -295,14 +364,14 @@ function FieldVsReceipt() {
       <div className="flex flex-wrap items-end gap-x-5 gap-y-2 sm:gap-x-8">
         <div>
           <p className={cn(eyebrow, "text-muted-foreground")}>Each field</p>
-          <p className="mt-1.5 font-sans text-[2.75rem] leading-none font-semibold tracking-tighter text-muted-foreground tabular-nums sm:text-7xl">
+          <p className="mt-1.5 font-sans text-[2.75rem] leading-none font-semibold tracking-tighter text-primary tabular-nums sm:text-7xl">
             {percent(highlight * 100, 0)}
           </p>
         </div>
         <ArrowRight className="mb-1.5 size-6 text-muted-foreground sm:mb-3" />
         <div>
-          <p className={cn(eyebrow, "text-primary")}>All {maxFields} fields</p>
-          <p className="mt-1.5 font-sans text-[2.75rem] leading-none font-semibold tracking-tighter text-primary tabular-nums sm:text-7xl">
+          <p className={cn(eyebrow, "text-muted-foreground")}>All {maxFields} fields</p>
+          <p className="mt-1.5 font-sans text-[2.75rem] leading-none font-semibold tracking-tighter text-warning tabular-nums sm:text-7xl">
             {percent(headline)}
           </p>
         </div>
@@ -338,7 +407,7 @@ function FieldVsReceipt() {
           >
             {perField.map((p) => (
               <polyline
-                className={p === highlight ? "stroke-primary" : "stroke-muted-foreground/70"}
+                className={p === highlight ? "stroke-warning" : "stroke-muted-foreground/70"}
                 fill="none"
                 key={p}
                 points={counts.map((n) => `${x(n)},${100 - receiptAccuracy(p, n)}`).join(" ")}
@@ -354,7 +423,7 @@ function FieldVsReceipt() {
               <span
                 className={cn(
                   "absolute size-2 -translate-1/2 rounded-full ring-2 ring-card",
-                  p === highlight ? "bg-primary" : "bg-muted-foreground",
+                  p === highlight ? "bg-warning" : "bg-muted-foreground",
                 )}
                 key={`${p}-${n}`}
                 style={{ left: pct(x(n), 100), top: pct(100 - receiptAccuracy(p, n), 100) }}
@@ -391,27 +460,38 @@ function FieldVsReceipt() {
 
 /* 4. receipt-bench: two measures, the eight vision models as a range. */
 
+/** One bar on its own stretch of grid, so no grid line runs through the labels between bars. */
 function RangeBar({
   values,
-  max,
+  ticks,
   tone,
 }: {
   values: readonly number[];
-  max: number;
+  ticks: readonly number[];
   tone: "primary" | "warning";
 }) {
+  const max = Math.max(...ticks);
   const [low = 0, high] = values;
   const solid = tone === "primary" ? "bg-primary" : "bg-warning";
-  const faint = tone === "primary" ? "bg-primary/35" : "bg-warning/35";
+  const pale = tone === "primary" ? "bg-primary/70" : "bg-warning/70";
   return (
     <div className="relative h-2.5">
-      <span
-        className={cn("absolute inset-y-0 left-0 rounded-r-[4px]", solid, low === 0 && "w-0.5")}
-        style={low === 0 ? undefined : { width: pct(low, max) }}
-      />
+      {ticks.map((tick) => (
+        <span
+          className="absolute -inset-y-1 w-px bg-border"
+          key={tick}
+          style={{ left: pct(tick, max) }}
+        />
+      ))}
+      {low > 0 ? (
+        <span
+          className={cn("absolute inset-y-0 left-0 rounded-r-[4px]", solid)}
+          style={{ width: pct(low, max) }}
+        />
+      ) : null}
       {high === undefined ? null : (
         <span
-          className={cn("absolute inset-y-0 rounded-r-[4px]", faint)}
+          className={cn("absolute inset-y-0 rounded-r-[4px]", pale)}
           style={{
             left: `calc(${pct(low, max)} + 2px)`,
             width: `calc(${pct(high - low, max)} - 2px)`,
@@ -419,6 +499,78 @@ function RangeBar({
         />
       )}
     </div>
+  );
+}
+
+/** Says how a range is drawn, under charts where a row is a range. */
+function RangeKey() {
+  const swatch = "h-2.5 w-4 rounded-[2px]";
+  return (
+    <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-4 text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5">
+        <span className={cn(swatch, "bg-primary")} />
+        solid: lowest
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className={cn(swatch, "bg-primary/70")} />
+        pale: up to the highest
+      </span>
+    </p>
+  );
+}
+
+/** Labels under a set of bars: the first and last stay inside the plot. */
+function Axis({ ticks, format }: { ticks: readonly number[]; format: (tick: number) => string }) {
+  return (
+    <div className="relative mt-3 h-4">
+      {ticks.map((tick, index) => (
+        <span
+          className={cn(
+            axisText,
+            "absolute",
+            index === 0
+              ? ""
+              : index === ticks.length - 1
+                ? "-translate-x-full"
+                : "-translate-x-1/2",
+          )}
+          key={tick}
+          style={{ left: pct(tick, Math.max(...ticks)) }}
+        >
+          {format(tick)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Labelled bars and their axis. */
+function BarRows({
+  rows,
+  ticks,
+  tone,
+  format,
+}: {
+  rows: ReadonlyArray<{ label: string; values: readonly number[]; text: string }>;
+  ticks: readonly number[];
+  tone: "primary" | "warning";
+  format: (tick: number) => string;
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-4">
+        {rows.map((row) => (
+          <div key={row.label}>
+            <p className="mb-2 flex items-baseline justify-between gap-3 text-sm leading-5">
+              <span className="min-w-0">{row.label}</span>
+              <span className="shrink-0 font-mono text-xs tabular-nums">{row.text}</span>
+            </p>
+            <RangeBar ticks={ticks} tone={tone} values={row.values} />
+          </div>
+        ))}
+      </div>
+      <Axis format={format} ticks={ticks} />
+    </>
   );
 }
 
@@ -437,7 +589,6 @@ function BarPanel({
   rows: Array<{ label: string; values: readonly number[]; text: string }>;
   tone: "primary" | "warning";
 }) {
-  const max = ticks[ticks.length - 1] ?? 100;
   return (
     <div className="min-w-0">
       <p className="flex items-center gap-1.5 text-sm leading-5 font-medium">
@@ -445,44 +596,13 @@ function BarPanel({
         {title}
       </p>
       <p className="mt-0.5 text-xs leading-4 text-muted-foreground">{note}</p>
-      <div className="relative mt-4">
-        {ticks.map((tick) => (
-          <span
-            className="absolute inset-y-0 w-px bg-border"
-            key={tick}
-            style={{ left: pct(tick, max) }}
-          />
-        ))}
-        <div className="relative flex flex-col gap-4 pb-1">
-          {rows.map((row) => (
-            <div key={row.label}>
-              <p className="mb-1.5 flex items-baseline justify-between gap-3 text-sm leading-5">
-                <span className="min-w-0">{row.label}</span>
-                <span className="shrink-0 font-mono text-xs tabular-nums">{row.text}</span>
-              </p>
-              <RangeBar max={max} tone={tone} values={row.values} />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="relative mt-2 h-4">
-        {ticks.map((tick, index) => (
-          <span
-            className={cn(
-              axisText,
-              "absolute",
-              index === 0
-                ? ""
-                : index === ticks.length - 1
-                  ? "-translate-x-full"
-                  : "-translate-x-1/2",
-            )}
-            key={tick}
-            style={{ left: pct(tick, max) }}
-          >
-            {tone === "primary" ? `${tick}%` : tick}
-          </span>
-        ))}
+      <div className="mt-4">
+        <BarRows
+          format={(tick) => (tone === "primary" ? `${tick}%` : String(tick))}
+          rows={rows}
+          ticks={ticks}
+          tone={tone}
+        />
       </div>
     </div>
   );
@@ -490,31 +610,34 @@ function BarPanel({
 
 function BenchResults() {
   return (
-    <div className="grid gap-8 sm:grid-cols-2 sm:gap-10">
-      <BarPanel
-        note="Share of 148 receipts"
-        rows={benchResults.map((row) => ({
-          label: row.label,
-          values: row.correct,
-          text: span(row.correct, (v) => percent(v)),
-        }))}
-        ticks={[0, 50, 100]}
-        title="Line items and total all correct"
-        tone="primary"
-      />
-      <BarPanel
-        icon={<TriangleAlert className="size-3.5 shrink-0 text-warning" />}
-        note="Receipts out of 148"
-        rows={benchResults.map((row) => ({
-          label: row.label,
-          values: row.passedWrong,
-          text: span(row.passedWrong, String),
-        }))}
-        ticks={[0, 10, 20, 30]}
-        title="Wrong, but passed the totals check"
-        tone="warning"
-      />
-    </div>
+    <>
+      <div className="grid gap-8 sm:grid-cols-2 sm:gap-10">
+        <BarPanel
+          note="Share of 148 receipts"
+          rows={benchResults.map((row) => ({
+            label: row.label,
+            values: row.correct,
+            text: span(row.correct, (v) => percent(v)),
+          }))}
+          ticks={[0, 50, 100]}
+          title="Line items and total all correct"
+          tone="primary"
+        />
+        <BarPanel
+          icon={<TriangleAlert className="size-3.5 shrink-0 text-warning" />}
+          note="Receipts out of 148"
+          rows={benchResults.map((row) => ({
+            label: row.label,
+            values: row.passedWrong,
+            text: span(row.passedWrong, String),
+          }))}
+          ticks={[0, 10, 20, 30]}
+          title="Wrong, but passed the totals check"
+          tone="warning"
+        />
+      </div>
+      <RangeKey />
+    </>
   );
 }
 
@@ -544,11 +667,11 @@ function SampleSize() {
           <div className="relative h-4">
             <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border" />
             <span
-              className="absolute inset-y-0 rounded-full border border-primary/60 bg-primary/20"
+              className="absolute inset-y-0 rounded-sm border border-primary bg-primary/25"
               style={{ left: pct(row.low, 100), width: pct(row.high - row.low, 100) }}
             />
             <span
-              className="absolute top-1/2 size-3.5 -translate-1/2 rounded-full bg-primary ring-2 ring-card"
+              className="absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-foreground"
               style={{ left: pct(measured, 100) }}
             />
             <span
@@ -569,8 +692,11 @@ function SampleSize() {
               ))
             ) : (
               <span
-                className="absolute top-1/2 ml-2.5 -translate-y-1/2 font-mono text-2xs whitespace-nowrap text-muted-foreground tabular-nums"
-                style={{ left: pct(row.high, 100) }}
+                className={cn(
+                  axisText,
+                  "absolute top-full mt-1.5 -translate-x-1/2 whitespace-nowrap",
+                )}
+                style={{ left: pct(measured, 100) }}
               >
                 about ±{large.within} points
               </span>
@@ -580,31 +706,15 @@ function SampleSize() {
       ))}
       <div className="sm:grid sm:grid-cols-[10rem_1fr] sm:gap-4">
         <span className="max-sm:hidden" />
-        <div className="relative h-4 border-t border-muted-foreground/40">
-          {[0, 25, 50, 75, 100].map((tick, index, all) => (
-            <span
-              className={cn(
-                axisText,
-                "absolute top-1.5",
-                index === 0
-                  ? ""
-                  : index === all.length - 1
-                    ? "-translate-x-full"
-                    : "-translate-x-1/2",
-              )}
-              key={tick}
-              style={{ left: pct(tick, 100) }}
-            >
-              {tick}%
-            </span>
-          ))}
+        <div className="border-t border-muted-foreground/40">
+          <Axis format={(tick) => `${tick}%`} ticks={[0, 25, 50, 75, 100]} />
         </div>
       </div>
     </div>
   );
 }
 
-/* 6. A drawn receipt with the five places it goes wrong. */
+/* 6. A drawn receipt with the five things that make it hard to read. */
 
 function Badge({ n, x, y }: { n: number; x: number; y: number }) {
   return (
@@ -640,7 +750,7 @@ function ReceiptDrawing() {
     return `L${(x - 4.9).toFixed(1)},322 L${(x - 9.8).toFixed(1)},316`;
   }).join(" ");
   return (
-    <svg className="mx-auto h-auto w-[200px] max-w-full sm:w-[236px]" viewBox="0 0 236 336">
+    <svg className="mx-auto h-auto w-full max-w-[280px]" viewBox="0 0 236 336">
       <path
         className="fill-card stroke-border dark:fill-foreground dark:stroke-foreground"
         d={`M20,8 H216 V316 ${teeth} Z`}
@@ -651,7 +761,7 @@ function ReceiptDrawing() {
         <rect className={bar} height="4" rx="2" width="140" x="48" y="44" />
         <rect className={bar} height="4" rx="2" width="80" x="78" y="54" />
       </g>
-      {/* 4: the date. */}
+      {/* 2: the date. */}
       <text className={cn(ink, "font-mono")} fontSize="11" textAnchor="middle" x="118" y="82">
         03/08/2026
       </text>
@@ -669,7 +779,7 @@ function ReceiptDrawing() {
           <rect className={bar} height="4" rx="2" width="34" x="170" y={y} />
         </g>
       ))}
-      {/* 2: a fold across the item lines. */}
+      {/* 3: a fold across the item lines. */}
       <path
         className="fill-foreground/5 dark:fill-background/15"
         d="M20,140 L216,128 L216,140 L20,152 Z"
@@ -690,9 +800,9 @@ function ReceiptDrawing() {
         y1="176"
         y2="176"
       />
-      {/* 3: the block of totals; 5: the amount whose dot is a grouping mark. */}
+      {/* 4: the block of totals; 5: the amount whose dot is a grouping mark. */}
       <rect
-        className="fill-none stroke-warning"
+        className="fill-none stroke-paper-warning"
         height="92"
         rx="4"
         strokeDasharray="4 3"
@@ -730,9 +840,9 @@ function ReceiptDrawing() {
       })}
       <rect className={bar} height="4" rx="2" width="60" x="88" y="294" />
       <Badge n={1} x={216} y={44} />
-      <Badge n={4} x={172} y={78} />
-      <Badge n={2} x={216} y={134} />
-      <Badge n={3} x={26} y={184} />
+      <Badge n={2} x={172} y={78} />
+      <Badge n={3} x={216} y={134} />
+      <Badge n={4} x={26} y={184} />
       <Badge n={5} x={216} y={236} />
     </svg>
   );
@@ -740,7 +850,7 @@ function ReceiptDrawing() {
 
 function FailureMap() {
   return (
-    <div className="grid gap-8 sm:grid-cols-[236px_1fr] sm:items-center sm:gap-10">
+    <div className="grid gap-8 sm:grid-cols-[264px_1fr] sm:items-center sm:gap-8">
       <ReceiptDrawing />
       <ol className="flex flex-col divide-y divide-border">
         {failureMap.map((item, index) => (
@@ -750,12 +860,15 @@ function FailureMap() {
             </span>
             <div className="min-w-0">
               <p className="text-sm leading-5 font-semibold">{item.title}</p>
-              <p className="mt-0.5 text-sm leading-5 text-muted-foreground">{item.note}</p>
+              {/* On phones the paragraph right below says it. */}
+              <p className="mt-0.5 text-sm leading-5 text-muted-foreground max-sm:hidden">
+                {item.note}
+              </p>
               {item.check ? (
                 <p
                   className={cn(
                     "mt-1.5 font-mono text-2xs",
-                    item.check === "No check fails" ? "text-warning" : "text-muted-foreground",
+                    item.check === NOT_ARITHMETIC ? "text-warning" : "text-muted-foreground",
                   )}
                 >
                   {item.check}
@@ -772,58 +885,25 @@ function FailureMap() {
 /* 7. List price for 1,000 receipts. */
 
 function CostBars() {
-  const ticks = [0, 25, 50, 75, 100];
-  const max = 100;
   return (
-    <div>
-      <div className="relative">
-        {ticks.map((tick) => (
-          <span
-            className="absolute inset-y-0 w-px bg-border"
-            key={tick}
-            style={{ left: pct(tick, max) }}
-          />
-        ))}
-        <div className="relative flex flex-col gap-4">
-          {costBars.map((row) => (
-            <div key={row.label}>
-              <p className="mb-1.5 flex items-baseline justify-between gap-3 text-sm leading-5">
-                <span className="min-w-0">{row.label}</span>
-                <span className="shrink-0 font-mono text-xs tabular-nums">
-                  {span(row.price, dollars)}
-                </span>
-              </p>
-              <RangeBar max={max} tone="primary" values={row.price} />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="relative mt-2 h-4">
-        {ticks.map((tick, index) => (
-          <span
-            className={cn(
-              axisText,
-              "absolute",
-              index === 0
-                ? ""
-                : index === ticks.length - 1
-                  ? "-translate-x-full"
-                  : "-translate-x-1/2",
-            )}
-            key={tick}
-            style={{ left: pct(tick, max) }}
-          >
-            {dollars(tick)}
-          </span>
-        ))}
-      </div>
-    </div>
+    <>
+      <BarRows
+        format={dollars}
+        rows={costBars.map((row) => ({
+          label: row.label,
+          values: row.price,
+          text: span(row.price, dollars),
+        }))}
+        ticks={[0, 25, 50, 75, 100]}
+        tone="primary"
+      />
+      <RangeKey />
+    </>
   );
 }
 
 const FIGURES: Record<GuideFigureBlock["figure"], () => ReactNode> = {
   "receipt-to-row": ReceiptToRow,
-  "pipeline-strip": PipelineStrip,
   "field-vs-receipt": FieldVsReceipt,
   "bench-results": BenchResults,
   "sample-size": SampleSize,
