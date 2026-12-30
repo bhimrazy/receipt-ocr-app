@@ -22,7 +22,7 @@ import { NewsletterSignup } from "@/components/newsletter-signup";
 import { SiteFooter } from "@/components/site-footer";
 import { SkipLink } from "@/components/skip-link";
 import { newsletterEnabled } from "@/lib/env";
-import { SiteHeader } from "@/components/site-header";
+import { marketingLinks, SiteHeader } from "@/components/site-header";
 import { StandaloneHome } from "@/components/standalone";
 import { SupportWidget } from "@/components/support-widget";
 import { homeFaqs, receiptToCsvFaq } from "@/lib/home-faqs";
@@ -138,7 +138,7 @@ export function LandingPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(faqJsonLd(faqs)) }}
       />
-      <SiteHeader />
+      <SiteHeader links={marketingLinks({ home: true })} />
 
       <main className="focus:outline-none" id="main-content" tabIndex={-1}>
         <Hero tryIt={tryIt} />
@@ -365,6 +365,15 @@ export function LandingPage({
                 </details>
               ))}
             </div>
+            <p className="mt-8 text-center text-sm text-muted-foreground">
+              Want the longer answers?{" "}
+              <Link
+                className="inline-flex min-h-11 items-center gap-1 rounded-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                href="/guides"
+              >
+                Read the guides <ArrowRight aria-hidden className="size-4" />
+              </Link>
+            </p>
           </div>
         </section>
 

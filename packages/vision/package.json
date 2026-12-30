@@ -13,7 +13,7 @@
     "bench:edges": "bun bench/run.ts"
   },
   "devDependencies": {
-    "@types/node": "25.9.1",
+    "@types/node": "25.9.13",
     "typescript": "6.0.3"
   }
 }
