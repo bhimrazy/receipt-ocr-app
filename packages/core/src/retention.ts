@@ -3,6 +3,8 @@ import {
   and,
   inArray,
   invitation,
+  isNotNull,
+  ocrRounds,
   session,
   sql,
   stepUpEvents,
@@ -25,6 +27,8 @@ const ADMIN_AUDIT_RETENTION_YEARS = 2;
  * reset, email change) and lapsed trusted-device rows would stay forever. None is usable after expiry.
  */
 const VERIFICATION_RETENTION_DAYS = 1;
+/** Quota counts at most the current UTC month. */
+const ALLOWANCE_KEY_RETENTION_DAYS = 32;
 
 /**
  * Deletes up to `limit` rows matching `expired` and returns how many. The delete repeats the
@@ -63,3 +67,29 @@ export const purgeAdminAuditLog = purgeWhere(adminAuditLog, adminAuditLog.id, ()
 export const purgeVerifications = purgeWhere(verification, verification.id, () =>
   olderThan(verification.expiresAt, sql`make_interval(days => ${VERIFICATION_RETENTION_DAYS})`),
 );
+
+/** Clears the owner's key from up to `limit` old ledger rows and returns how many; the rows stay. */
+export const clearAllowanceKeys = (limit: number) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use(async (db) => {
+      const ids = db
+        .select({ id: ocrRounds.id })
+        .from(ocrRounds)
+        .where(
+          and(
+            isNotNull(ocrRounds.allowanceKey),
+            olderThan(
+              ocrRounds.createdAt,
+              sql`make_interval(days => ${ALLOWANCE_KEY_RETENTION_DAYS})`,
+            ),
+          ),
+        )
+        .limit(limit);
+      const cleared = await db
+        .update(ocrRounds)
+        .set({ allowanceKey: null })
+        .where(inArray(ocrRounds.id, ids))
+        .returning({ id: ocrRounds.id });
+      return cleared.length;
+    }),
+  );

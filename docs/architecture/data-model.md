@@ -203,6 +203,7 @@ erDiagram
     text user_id FK "nullable"
     smallint round "1 = upload, 2+ = retry"
     text plan "free or pro, CHECK; the allowance it draws from"
+    text allowance_key "keyed hash of the owner's mailbox; null on Pro and after 32 days"
     timestamptz created_at
   }
   ocr_calls {
@@ -234,6 +235,9 @@ How the ledger is used:
 - `ocr_rounds.plan` is the plan of the workspace when the round was accepted (`free` by default). Usage is per
   workspace on both plans (`DEFAULT_PLANS`): a workspace's `free` or `pro` rounds, whoever uploaded them. See
   [Plans and limits](flows/billing.md#plans-and-limits).
+- `ocr_rounds.allowance_key` (migration `0017_free_allowance_per_owner`) links the Free rounds of one workspace owner,
+  who has one Free allowance across their workspaces, live or deleted. It is a keyed hash of the owner's mailbox, never
+  the address ([how](core.md#design-principles-and-invariants)). Pro rounds have none, and the daily purge clears it after 32 days.
 - Quota, the global daily cap and cost rollups read only these two tables. See
   [core: quota ledger semantics](core.md#design-principles-and-invariants).
 - Neither table has free-text columns, so neither can hold receipt contents or provider messages.
@@ -620,6 +624,7 @@ Two rules sit on top of the cascades, in [packages/core](core.md):
 | `receipt_originals_created_at_idx`                                                                                                                                                                                                                       | The daily purge of originals older than 90 days                                                                                                             |
 | `ocr_rounds_user_created_at_idx`                                                                                                                                                                                                                         | Per-user quota windows                                                                                                                                      |
 | `ocr_rounds_org_created_at_idx` (`organization_id, created_at`)                                                                                                                                                                                          | A Pro workspace's day and month counts; also the set-null when a workspace is deleted (replaces `ocr_rounds_organization_id_idx`, migration `0001_billing`) |
+| `ocr_rounds_allowance_key_created_at_idx` (`allowance_key, created_at` where not null)                                                                                                                                                                   | A Free workspace owner's day and month counts; partial, and small because the purge clears old keys                                                         |
 | `ocr_rounds_created_at_idx`                                                                                                                                                                                                                              | Global daily cap                                                                                                                                            |
 | `ocr_calls_user_id_idx`, `jobs_user_id_idx`                                                                                                                                                                                                              | The set-null when an account is deleted                                                                                                                     |
 | `billing_checkouts_user_idx` (`user_id, created_at`), `billing_checkouts_org_idx`                                                                                                                                                                        | A buyer's last customer and the portal check; the cascades on account and workspace delete                                                                  |

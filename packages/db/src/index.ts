@@ -306,6 +306,12 @@ export const ocrRounds = pgTable(
      * draws from, so a Free round never uses up a Pro allowance nor the reverse.
      */
     plan: text("plan").notNull().default("free"),
+    /**
+     * On a Free round, a keyed hash of the workspace owner's mailbox (core's `allowanceKeys`), so
+     * one owner's Free rounds count together after the workspace or account is gone. The daily
+     * purge clears it once no quota window can read it. Null on Pro.
+     */
+    allowanceKey: text("allowance_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -316,6 +322,10 @@ export const ocrRounds = pgTable(
     index("ocr_rounds_created_at_idx").on(table.createdAt),
     // Workspace-scoped day and month windows, and the set-null when a workspace is deleted.
     index("ocr_rounds_org_created_at_idx").on(table.organizationId, table.createdAt),
+    // An owner's Free rounds, and the purge that clears old keys.
+    index("ocr_rounds_allowance_key_created_at_idx")
+      .on(table.allowanceKey, table.createdAt)
+      .where(sql`allowance_key is not null`),
     check("ocr_rounds_plan_check", sql`plan in ('free', 'pro')`),
   ],
 ).enableRLS();

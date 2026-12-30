@@ -4,10 +4,11 @@ import { expect, it, vi } from "vitest";
 
 vi.mock("@/lib/runtime", () => ({ runtime: {} }));
 vi.mock("@/lib/session", () => ({}));
-vi.mock("@/lib/plan-limits", () => ({}));
+vi.mock("@/lib/plan-limits", () => ({
+  uploadPlan: () => Effect.succeed({ plan: "pro", policy: {}, limits: {} }),
+}));
 vi.mock("@receipt-ocr/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@receipt-ocr/core")>()),
-  workspacePlan: () => Effect.succeed({ plan: "pro", policy: {} }),
   enforceQuota: () => Effect.fail(new QuotaExceeded({ message: "Too many", kind: "minute" })),
 }));
 

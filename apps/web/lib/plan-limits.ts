@@ -1,18 +1,21 @@
 import "server-only";
 import {
   accountPlan,
+  allowanceKeys,
   DEFAULT_PLAN,
   DEFAULT_PLANS,
+  quotaLimits,
   Settings,
   workspacePlan,
   type PlanId,
   type PlanPolicy,
   type PlanTable,
+  type QuotaLimits,
 } from "@receipt-ocr/core";
 import { Effect } from "effect";
 import { revalidatePath } from "next/cache";
 import { cache } from "react";
-import { authEnv } from "./env";
+import { authEnv, newsletterSecrets } from "./env";
 import { errorFields, logger } from "./log";
 import { runtime } from "./runtime";
 import { getActiveScope, getSession } from "./session";
@@ -36,7 +39,17 @@ export const getPlanTable = cache(async (): Promise<PlanTable> => {
 export type CurrentPlan = {
   plan: PlanId;
   policy: PlanPolicy;
+  /** What uploads are checked against. Server only: on Free it holds the owner's allowance keys. */
+  limits: QuotaLimits;
 };
+
+/** A workspace's plan with the limits its uploads are checked against, read fresh. */
+export const uploadPlan = (organizationId: string) =>
+  Effect.map(workspacePlan(organizationId), ({ plan, policy, ownerEmail }): CurrentPlan => ({
+    plan,
+    policy,
+    limits: quotaLimits(plan, policy, allowanceKeys(newsletterSecrets(), ownerEmail)),
+  }));
 
 /**
  * The active workspace's plan and its limits, read from
@@ -46,9 +59,10 @@ export type CurrentPlan = {
 export const getCurrentPlan = cache(async (): Promise<CurrentPlan> => {
   const [session, scope] = await Promise.all([getSession(), getActiveScope()]);
   if (!session || !scope) {
-    return { plan: DEFAULT_PLAN, policy: DEFAULT_PLANS[DEFAULT_PLAN] };
+    const policy = DEFAULT_PLANS[DEFAULT_PLAN];
+    return { plan: DEFAULT_PLAN, policy, limits: quotaLimits(DEFAULT_PLAN, policy) };
   }
-  return runtime.runPromise(workspacePlan(scope.organizationId));
+  return runtime.runPromise(uploadPlan(scope.organizationId));
 });
 
 /**

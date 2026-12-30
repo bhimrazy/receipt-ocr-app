@@ -1,7 +1,13 @@
 import { Effect } from "effect";
 import { loadDailyOcrCap } from "./config";
 import { QuotaExceeded } from "./errors";
-import { DEFAULT_PLAN, type PlanId, type PlanPolicy, type QuotaScope } from "./plans";
+import {
+  DEFAULT_PLAN,
+  SHARED_FREE_SCANS,
+  type PlanId,
+  type PlanPolicy,
+  type QuotaScope,
+} from "./plans";
 import { ReceiptRepo, STALE_AFTER_MS, type QuotaGate } from "./repository";
 import type { UsageCounts, UsageSubject, UsageWindow } from "./usage";
 
@@ -22,10 +28,18 @@ export type QuotaLimits = {
   plan?: PlanId;
   /** The workspace's storage cap in bytes; omitted (tests, older callers) means no cap. */
   storageBytes?: number | null;
+  /** The workspace owner's `allowanceKeys`, on Free only. */
+  allowanceKeys?: readonly string[];
 };
 
-export const quotaLimits = (plan: PlanId, policy: PlanPolicy): QuotaLimits => ({
+/** `ownerKeys`: the workspace owner's `allowanceKeys`. Pro has no use for them and drops them. */
+export const quotaLimits = (
+  plan: PlanId,
+  policy: PlanPolicy,
+  ownerKeys: readonly string[] = [],
+): QuotaLimits => ({
   plan,
+  allowanceKeys: plan === "free" ? ownerKeys : [],
   scope: policy.scope,
   perMinute: policy.receiptsPerMinute,
   perDay: policy.receiptsPerDay,
@@ -51,6 +65,8 @@ export type QuotaVerdict = {
   resetsAt: Date;
   /** With a monthly limit: today's count and limit as well. */
   day?: { used: number; limit: number };
+  /** Some of `used` was in the owner's other or deleted Free workspaces. */
+  elsewhere: boolean;
   retryAfterSeconds?: number;
 };
 
@@ -99,6 +115,7 @@ export function decideQuota(
           used: counts.month ?? 0,
           limit: perMonth,
           resetsAt: nextUtcMonthStart(now),
+          elsewhere: counts.elsewhere,
           day: { used: counts.day, limit: limits.perDay },
         }
       : {
@@ -108,6 +125,7 @@ export function decideQuota(
           used: counts.day,
           limit: limits.perDay,
           resetsAt: midnight,
+          elsewhere: counts.elsewhere,
         };
   const blocked = (window: QuotaWindowName, retryAfterSeconds: number): QuotaVerdict => ({
     ...base,
@@ -132,7 +150,10 @@ export function decideQuota(
 export const usageWindow = (
   now: Date,
   includeGlobal: boolean,
-  limits: Pick<QuotaLimits, "plan" | "scope" | "perMonth" | "planPoolPerDay"> = {},
+  limits: Pick<
+    QuotaLimits,
+    "plan" | "scope" | "perMonth" | "planPoolPerDay" | "allowanceKeys"
+  > = {},
 ): UsageWindow => ({
   dayStart: utcDayStart(now),
   minuteStart: new Date(now.getTime() - 60_000),
@@ -140,6 +161,7 @@ export const usageWindow = (
   pendingSince: new Date(now.getTime() - STALE_AFTER_MS),
   plan: limits.plan ?? DEFAULT_PLAN,
   scope: limits.scope ?? "user",
+  allowanceKeys: limits.allowanceKeys ?? [],
   includePlanPool: (limits.planPoolPerDay ?? null) !== null,
   includeGlobal,
 });
@@ -196,6 +218,7 @@ const monthDay = (date: Date) =>
 export function quotaMessage(verdict: QuotaVerdict): string {
   const reset = `They reset on ${monthDay(verdict.resetsAt)} at 00:00 UTC.`;
   const workspace = verdict.scope === "workspace";
+  const used = (n: number) => `${n} free ${n === 1 ? "scan is" : "scans are"} used`;
   switch (verdict.window) {
     case "minute":
       return "Too many uploads at once. Wait a minute and try again.";
@@ -204,6 +227,8 @@ export function quotaMessage(verdict: QuotaVerdict): string {
     case "pool":
       return "Free scanning is busy today: the Free plan's shared daily capacity is used up. Try again after 00:00 UTC.";
     case "month":
+      if (verdict.elsewhere)
+        return `This month's ${used(verdict.limit)}. ${SHARED_FREE_SCANS} Free scans reset on ${monthDay(verdict.resetsAt)} at 00:00 UTC.`;
       return workspace
         ? `This workspace has used all ${scans(verdict.limit)} for this month. ${reset}`
         : `You've used all ${scans(verdict.limit)} on the Free plan this month. ${reset}`;
@@ -211,6 +236,8 @@ export function quotaMessage(verdict: QuotaVerdict): string {
       const day = verdict.day?.limit ?? verdict.limit;
       if (workspace) {
         const left = Math.max(0, verdict.limit - verdict.used);
+        if (verdict.elsewhere)
+          return `Today's ${used(day)}. ${SHARED_FREE_SCANS} Uploads open at 00:00 UTC; ${left} of ${scans(verdict.limit)} are left this month.`;
         return `This workspace has used its ${scans(day)} for today. Uploads open at 00:00 UTC; ${left} of ${scans(verdict.limit)} are left this month.`;
       }
       return `You've used all ${scans(day)} for today. You can upload again at 00:00 UTC.`;

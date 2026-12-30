@@ -185,24 +185,29 @@ const resolve = (pro: boolean) =>
  * subscription covers exactly one workspace, and Pro never spreads to the
  * owner's other workspaces. The one exception is an admin comp: an owner
  * whose `user.plan` an admin set to `pro` gets Pro on the workspaces they own
- * (recorded on the user, so no webhook can undo it).
+ * (recorded on the user, so no webhook can undo it). Also returns the longest-standing owner's
+ * address, whose Free allowance the uploads draw from (`allowanceKeys`).
  */
 export const workspacePlan = (organizationId: string, now = new Date()) =>
   Effect.gen(function* () {
     const { use } = yield* Db;
     const rows = yield* use((db) =>
       db
-        .execute<{ pro: boolean }>(
+        .execute<{ pro: boolean; owner_email: string | null }>(
           sql`select (
         exists (select 1 from billing_subscriptions s
           where s.organization_id = ${organizationId} and ${entitledSql(now)})
         or exists (select 1 from member m join "user" u on u.id = m.user_id
           where m.organization_id = ${organizationId} and m.role = 'owner' and u.plan = 'pro')
-      ) as pro`,
+      ) as pro,
+      (select u.email from member m join "user" u on u.id = m.user_id
+        where m.organization_id = ${organizationId} and m.role = 'owner'
+        order by m.created_at, m.id limit 1) as owner_email`,
         )
         .then((r) => r.rows),
     );
-    return yield* resolve(rows[0]?.pro === true);
+    const resolution = yield* resolve(rows[0]?.pro === true);
+    return { ...resolution, ownerEmail: rows[0]?.owner_email ?? null };
   });
 
 /**

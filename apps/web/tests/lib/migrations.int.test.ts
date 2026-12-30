@@ -68,7 +68,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     await admin.end();
   });
 
-  it("is the baseline, billing, receipt review, receipt fields, billing checkouts, billing plan, support messages, the dropped plan default, support retention, cleared OAuth tokens, the Data API grants, the app rate-limit table, the receipt duplicates, the storage cap, the backup runs, the purge indexes and the receipt originals", () => {
+  it("is the baseline, billing, receipt review, receipt fields, billing checkouts, billing plan, support messages, the dropped plan default, support retention, cleared OAuth tokens, the Data API grants, the app rate-limit table, the receipt duplicates, the storage cap, the backup runs, the purge indexes, the receipt originals and the Free allowance key", () => {
     const journal = JSON.parse(readFileSync(path.join(dir, "meta", "_journal.json"), "utf8"));
     expect(journal.entries.map((e: { tag: string }) => e.tag)).toEqual([
       "0000_baseline",
@@ -88,6 +88,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "0014_backup_runs",
       "0015_purge_indexes",
       "0016_receipt_originals",
+      "0017_free_allowance_per_owner",
     ]);
   });
 
@@ -230,6 +231,9 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     // The workspace quota index leads with organization_id, so it serves the set-null too.
     expect(def("ocr_rounds_org_created_at_idx")).toContain("(organization_id, created_at)");
     expect(def("ocr_rounds_organization_id_idx")).toBe("");
+    expect(def("ocr_rounds_allowance_key_created_at_idx")).toMatch(
+      /\(allowance_key, created_at\) WHERE \(allowance_key IS NOT NULL\)$/,
+    );
     expect(def("receipts_reviewed_by_idx")).toMatch(
       /\(reviewed_by\) WHERE \(reviewed_by IS NOT NULL\)$/,
     );

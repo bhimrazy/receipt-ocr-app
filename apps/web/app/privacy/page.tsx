@@ -146,7 +146,7 @@ export default function PrivacyPage() {
             },
             {
               label: "Billing and usage records",
-              text: "Kept as business records. After you delete your account or workspace they no longer name it, and they never hold what's on your receipts.",
+              text: "Kept as business records. They never hold what's on your receipts, and they don't show your name or workspace after you delete them. After you delete your account, we may keep a coded form of your email address for about a month to prevent misuse of free limits.",
             },
             ...(newsletterEnabled
               ? [

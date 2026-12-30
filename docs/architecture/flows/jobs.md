@@ -93,7 +93,7 @@ sequenceDiagram
   participant A as after()
 
   B->>R: upload
-  R->>DB: one transaction: lock user, quota, receipt, ocr_rounds, jobs row
+  R->>DB: one transaction: quota locks, quota, receipt, ocr_rounds, jobs row
   R->>DB: instant: claim this job, run attempt 1
   alt completed or dead
     R-->>B: 200 completed / failed
@@ -293,6 +293,7 @@ deletes data past its retention period, each table in turn:
 | `admin_audit_log`         | 2 years after `created_at`                                                                                                                       | `purgeAdminAuditLog` (`retention.ts`)         |
 | `app_rate_limits`         | 2 days after `window_start` (the longest window is a day)                                                                                        | `purgeRateLimits` (`workspace.ts`)            |
 | `account`, tokens only    | Nulls Google and GitHub tokens on any row that has one (written by an older release during a deploy, or a path the account hooks miss)           | `clearProviderTokens` (`account-security.ts`) |
+| `ocr_rounds`, key only    | Nulls `allowance_key` 32 days after `created_at`; quota reads at most the current UTC month. The row stays                                       | `clearAllowanceKeys` (`retention.ts`)         |
 
 Originals go first, so a backlog in another table can't use up the run's 30 s before them.
 

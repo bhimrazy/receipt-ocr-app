@@ -120,6 +120,13 @@
       "when": 1798615089442,
       "tag": "0016_receipt_originals",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798619791343,
+      "tag": "0017_free_allowance_per_owner",
+      "breakpoints": true
     }
   ]
 }

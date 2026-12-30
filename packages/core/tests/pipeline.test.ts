@@ -68,6 +68,7 @@ function harness(
     userMinute: 0,
     day: options.usedToday ?? 0,
     month: null,
+    elsewhere: false,
     planDay: null,
     globalDay: null,
   });

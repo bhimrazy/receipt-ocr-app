@@ -11,7 +11,7 @@ import { ContactButton } from "@/components/contact-button";
 import { SettingsSection } from "@/components/settings-section";
 import { PlanBadge, UsageMeter, type Usage } from "@/components/usage-meter";
 import { formatDate } from "@/lib/format";
-import { formatStorage } from "@receipt-ocr/core/plans";
+import { formatStorage, SHARED_FREE_SCANS } from "@receipt-ocr/core/plans";
 import {
   freeFeatures,
   membersLine,
@@ -124,7 +124,7 @@ export function PlanAndBilling(props: PlanAndBillingProps) {
       <SettingsSection
         description={
           usage.scope === "workspace"
-            ? "Shared by everyone in this workspace."
+            ? `Shared by everyone in this workspace.${usage.elsewhere ? ` ${SHARED_FREE_SCANS}` : ""}`
             : "Free scans are counted per person, across every Free workspace you use."
         }
         id="billing-usage-heading"

@@ -26,6 +26,7 @@ const counts = (fields: Partial<UsageCounts>): UsageCounts => ({
   userMinute: 0,
   day: 0,
   month: null,
+  elsewhere: false,
   planDay: null,
   globalDay: null,
   ...fields,
@@ -151,6 +152,17 @@ describe("decideQuota, Free (per workspace: 20 a day, 50 a month, shared pool)",
     );
   });
 
+  it("says the owner's other workspaces count when some of the scans were made there", () => {
+    const month = counts({ day: 5, month: 50, planDay: 0, elsewhere: true });
+    expect(quotaMessage(decideQuota(month, free, undefined, now))).toBe(
+      "This month's 50 free scans are used. Scans from the owner's other workspaces and deleted accounts count too. Free scans reset on 1 December at 00:00 UTC.",
+    );
+    const day = counts({ day: 20, month: 25, planDay: 0, elsewhere: true });
+    expect(quotaMessage(decideQuota(day, free, undefined, now))).toBe(
+      "Today's 20 free scans are used. Scans from the owner's other workspaces and deleted accounts count too. Uploads open at 00:00 UTC; 25 of 50 scans are left this month.",
+    );
+  });
+
   it("words a user-scoped plan's refusals for the person", () => {
     const perUser = quotaLimits("free", { ...DEFAULT_PLANS.free, scope: "user" });
     const verdict = decideQuota(counts({ day: 5, month: 50, planDay: 0 }), perUser, undefined, now);
@@ -225,6 +237,7 @@ describe("quotaMessage", () => {
     used: 50,
     limit: 50,
     resetsAt: now,
+    elsewhere: false,
   };
   it("names the limit and the reset, and distinguishes the windows", () => {
     expect(quotaMessage({ ...base, window: "day" })).toContain("50");
