@@ -14,6 +14,7 @@ const STATUS: Record<AppError["_tag"], number> = {
   InvalidInput: 400,
   NotFound: 404,
   Forbidden: 403,
+  StepUpRequired: 403,
   Conflict: 409,
   QuotaExceeded: 429,
   NotConfigured: 503,
@@ -28,6 +29,7 @@ const PUBLIC = new Set<AppError["_tag"]>([
   "InvalidInput",
   "NotFound",
   "Forbidden",
+  "StepUpRequired",
   "Conflict",
   "QuotaExceeded",
 ]);
@@ -91,6 +93,9 @@ export function failureResponse(cause: Cause.Cause<AppError>, event?: WideEvent)
     : error._tag === "NotConfigured"
       ? "This feature isn't available right now."
       : "Something went wrong. Try again.";
+  if (error._tag === "StepUpRequired") {
+    return NextResponse.json({ error: message, code: error.code }, { status });
+  }
   // A client can't tell a full workspace from a busy minute by the status alone.
   if (error._tag === "QuotaExceeded" && error.kind === "storage") {
     return NextResponse.json(

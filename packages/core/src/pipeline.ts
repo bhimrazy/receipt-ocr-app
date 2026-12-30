@@ -7,6 +7,7 @@ import {
   Conflict,
   InvalidInput,
   NotFound,
+  StepUpRequired,
   type DbError,
   type NotConfigured,
   type OcrAttempt,
@@ -582,12 +583,17 @@ export const claimRetry = (input: {
  * Permanently deletes receipts the caller may delete: the rows in one transaction, which also
  * enqueues the `storage.delete` job for their files. Run `jobId` soon (the drain picks it up
  * otherwise). Fails Conflict when a filter now matches a different number than `expected`,
- * and InvalidInput over MAX_BULK_DELETE; nothing is deleted then.
+ * InvalidInput over MAX_BULK_DELETE, and StepUpRequired when it isn't `checked` (a recent "Confirm
+ * it's you") and takes the person past CONFIRM_DELETES_PER_DAY; nothing is deleted then.
  */
-export const deleteReceipts = (input: { scope: ReceiptScope; target: DeleteTarget }) =>
+export const deleteReceipts = (input: {
+  scope: ReceiptScope;
+  target: DeleteTarget;
+  checked?: boolean;
+}) =>
   Effect.gen(function* () {
     const repo = yield* ReceiptRepo;
-    const result = yield* repo.removeMany(input.scope, input.target);
+    const result = yield* repo.removeMany(input.scope, input.target, input.checked);
     if (result.kind === "changed") {
       return yield* new Conflict({
         message: "The list changed since you selected these receipts. Check it and try again.",
@@ -598,6 +604,9 @@ export const deleteReceipts = (input: { scope: ReceiptScope; target: DeleteTarge
         message: `You can delete up to ${MAX_BULK_DELETE.toLocaleString("en")} receipts at a time. Narrow the filters and try again.`,
       });
     }
+    if (result.kind === "unchecked") {
+      return yield* new StepUpRequired({ message: "Confirm it's you to continue." });
+    }
     return {
       deleted: result.deleted.length,
       skipped: result.skipped,
@@ -607,9 +616,17 @@ export const deleteReceipts = (input: { scope: ReceiptScope; target: DeleteTarge
   });
 
 /** One receipt, through `deleteReceipts`. NotFound when it isn't there or isn't the caller's to delete. */
-export const deleteReceipt = (input: { receiptId: string; scope: ReceiptScope }) =>
+export const deleteReceipt = (input: {
+  receiptId: string;
+  scope: ReceiptScope;
+  checked?: boolean;
+}) =>
   Effect.flatMap(
-    deleteReceipts({ scope: input.scope, target: { ids: [input.receiptId] } }),
+    deleteReceipts({
+      scope: input.scope,
+      target: { ids: [input.receiptId] },
+      checked: input.checked,
+    }),
     (result) =>
       result.deleted === 0
         ? Effect.fail(new NotFound({ message: "Receipt not found" }))

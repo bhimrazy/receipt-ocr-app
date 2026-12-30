@@ -35,6 +35,7 @@ import { Conflict, DbError, InvalidInput } from "./errors";
 import { liveReceiptJob, STALE_AFTER_MS } from "./jobs/live";
 import { enqueueJob } from "./jobs/queue";
 import { PRIORITY_INTERACTIVE, receiptExtractJob } from "./jobs/receipt-extract-job";
+import { addToDeleteTotal, restartDeleteTotal } from "./delete-total";
 import { deleteLockedReceipts, enqueueFileDeletes } from "./originals";
 import { MAX_BULK_DELETE } from "./bulk-limits";
 import type { QuotaVerdict } from "./quota";
@@ -212,7 +213,9 @@ export type BulkDeleteResult =
       jobId: string | null;
     }
   | { kind: "changed"; matched: number }
-  | { kind: "too-many"; deletable: number };
+  | { kind: "too-many"; deletable: number }
+  /** Over CONFIRM_DELETES_PER_DAY without a recent "Confirm it's you". */
+  | { kind: "unchecked" };
 
 /** Workspace-wide counts for the home screen; `needsReview` and `failed` are what to act on. */
 export type ReceiptCounts = {
@@ -267,6 +270,9 @@ class ListChanged extends Error {
     super("The receipts changed during the delete");
   }
 }
+
+/** The same, for a delete that needs a check first. */
+class DeleteTotalReached extends Error {}
 
 /** Upload plus two retries: a receipt that keeps failing can't loop provider calls. */
 export { MAX_EXTRACTION_ATTEMPTS };
@@ -671,11 +677,14 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
      * Deletes the receipts the caller may delete (items and group memberships cascade) and
      * enqueues the deletion of their stored files, in one transaction. Others' uploads are
      * skipped for a plain member; other workspaces' ids count as not found. Refuses, deleting
-     * nothing, over MAX_BULK_DELETE or when a filter's match count isn't `expected`.
+     * nothing, over MAX_BULK_DELETE or when a filter's match count isn't `expected`. `checked`: the
+     * caller passed a recent "Confirm it's you"; without it the deletes count towards the person's
+     * total (`addToDeleteTotal`) and are refused past it.
      */
     readonly removeMany: (
       scope: ReceiptScope,
       target: DeleteTarget,
+      checked?: boolean,
     ) => Effect.Effect<BulkDeleteResult, DbError>;
     /** Object keys, originals included, of every receipt in a workspace or uploaded by a user. */
     readonly objectKeys: (
@@ -1238,7 +1247,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
           return rows.length > 0;
         }),
 
-      removeMany: (scope, target) =>
+      removeMany: (scope, target, checked = false) =>
         use(async (db): Promise<BulkDeleteResult> => {
           const ids =
             "filters" in target ? null : [...new Set(target.ids.map((id) => id.toLowerCase()))];
@@ -1284,18 +1293,26 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
             ) {
               throw new ListChanged(matched);
             }
+            const jobId = await enqueueFileDeletes(tx, keys, scope.organizationId);
+            if (deleted.length > 0) {
+              if (checked) await restartDeleteTotal(tx, scope.userId);
+              else if (!(await addToDeleteTotal(tx, scope.userId, deleted.length))) {
+                throw new DeleteTotalReached();
+              }
+            }
             return {
               kind: "deleted",
               deleted,
               skipped: Math.max(0, matched - deleted.length),
               notFound: ids ? Math.max(0, ids.length - matched) : 0,
-              jobId: await enqueueFileDeletes(tx, keys, scope.organizationId),
+              jobId,
             };
           });
           try {
             return await deleting;
           } catch (error) {
             if (error instanceof ListChanged) return { kind: "changed", matched: error.matched };
+            if (error instanceof DeleteTotalReached) return { kind: "unchecked" };
             throw error;
           }
         }),

@@ -15,6 +15,13 @@ export class Forbidden extends Data.TaggedError("Forbidden")<{
   readonly message: string;
 }> {}
 
+/** The action needs a recent "Confirm it's you"; the browser asks for it on this `code` and tries again. */
+export class StepUpRequired extends Data.TaggedError("StepUpRequired")<{
+  readonly message: string;
+}> {
+  readonly code = "STEP_UP_REQUIRED";
+}
+
 /** The receipt is not in a state that allows the action (e.g. retrying a completed one). */
 export class Conflict extends Data.TaggedError("Conflict")<{
   readonly message: string;
@@ -104,6 +111,7 @@ export type AppError =
   | InvalidInput
   | NotFound
   | Forbidden
+  | StepUpRequired
   | Conflict
   | QuotaExceeded
   | NotConfigured

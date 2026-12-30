@@ -82,7 +82,7 @@ checks). The Bikram Sambat calendar is its own package, [`packages/calendar`](..
 | Settings    | `Settings`, `providerAvailability`, `planTableSchema`, `ocrRoutingSchema`                                                                                                                     |
 | Connections | `checkConnections`, `checkAiProviders`, `checkStorage`, `checkChainProviders`: on-demand status checks for Admin → Settings → Connections (statuses only, rate-limited, audited)              |
 | Groups      | `listGroups`, `createGroup`, `updateGroup`, `deleteGroup`, `addReceiptsToGroup`, `removeReceiptsFromGroup`, `groupsOfReceipt`, `canManageGroup`, the schemas and limits in `group-rules.ts`   |
-| Errors      | `InvalidInput`, `NotFound`, `Forbidden`, `Conflict`, `QuotaExceeded`, `NotConfigured`, `DbError`, `StorageError`, `OcrError`                                                                  |
+| Errors      | `InvalidInput`, `NotFound`, `Forbidden`, `StepUpRequired`, `Conflict`, `QuotaExceeded`, `NotConfigured`, `DbError`, `StorageError`, `OcrError`                                                |
 
 ## Key modules
 
