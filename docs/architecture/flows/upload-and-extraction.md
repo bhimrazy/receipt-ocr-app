@@ -86,15 +86,13 @@ flowchart LR
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.
 - **Review.** Every photo opens here before upload. The sheet opens on Preview, the receipt as it will upload; Crop, a button
-  on the picture, opens the corners. The strip of thumbnails moves between photos in both. `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px copy
+  under the picture, opens the corners. The strip of thumbnails moves between photos in both. `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px copy
   (Otsu thresholds on luma and on a paper channel that sinks coloured tables, largest component of each mask, convex
   hull, four corners, best-ranked candidate), the corner model's answer for a 224 px copy comes from the shared
   outline worker (waiting at most 2 s from the start of a load, then going without; on a device without touch only
   if the model is already cached), and `gateDetections` decides:
-  a photo is cropped to the outline when the two agree (`apply`). The photo on screen also starts on the model's outline
-  when they don't (`suggest`), with a hint that we're less sure of these edges, because the user sees it and can fix
-  it; one that only `detectQuad` found, or that nobody opens, starts as the whole image, with the outline kept for
-  Auto crop.
+  a photo is cropped to the outline when the two agree (`apply`). When they
+  don't (`suggest`), or nothing is found, the photo stays whole. It uploads the same whether or not anyone opened it.
   - _Upright_: on a touch device (`(pointer: coarse)`, not Save-Data, a browser that can run on-device OCR), the
     sheet sends a 1,024 px copy of each photo to the on-device OCR worker, one at a time, the shown photo first
     ([upright check](../ocr-local.md#upright-check)). The photo shows as taken at once, and its crop waits
@@ -105,13 +103,12 @@ flowchart LR
     ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows, in place of its usual text, one amber
     line for the worst issue (dark, glare or washed out; blur is measured but not shown yet), with a Retake button for in-app camera photos.
     Retake reopens the camera for one photo, which goes straight back to Preview in the old one's place.
-    It never blocks Upload; a warned photo gets a dot on its thumbnail.
-  - _Not cropped_: a photo that starts whole, because its edges were unsure or not found, says so: a chip on the picture, a
-    line under the size and a mark on its thumbnail (`isUncropped`). Cropping it clears that, and so does Done in Crop,
-    which means the whole photo is wanted. Upload is never blocked. Photos nobody has opened are marked by the background
-    check, from the same edit Upload would use.
-  - _Check the crop_: a photo cropped to an outline that was only suggested (`isUnsureCrop`) has the same chip, line and
-    mark with its own words, so an unsure crop never looks like a sure one. Done in Crop or moving a corner clears it.
+    It never blocks Upload; a warned photo gets a warning mark on its thumbnail, in place of the crop mark if it has both.
+  - _Not cropped_: a photo that starts whole says so in an amber row under the filters and with a mark on its thumbnail
+    (`isUncropped`). Upload is never blocked. Photos nobody has opened are marked by the background check, from the same
+    edit Upload would use. When there is an outline we weren't sure of (`guessOf`), Preview draws it on the whole photo
+    and the row offers "Use this crop"; after that the row offers Undo, which goes back to the whole photo. A photo
+    warning takes the row first, and keeps that button unless it needs the place for Retake.
   - _Preview_: the crop warped straight (`packages/vision` solves the homography and warps the pixels) at up to
     1.5 MP, with the four filters (Original, Enhance, Greyscale, B&W; Enhance is the default when a receipt was found,
     and the last choice is remembered for the session) applied after the warp. The filter thumbnails are of the same
@@ -122,17 +119,19 @@ flowchart LR
     width, capped at 100%, from the top, and zooms freely from Fit to 400% (100% is one image pixel per CSS pixel) by
     pinch, Ctrl/Cmd + wheel, click or double-tap, the `−` · readout · `+` pill or the keys; drag, wheel and arrows pan
     within bounds (the maths is `apps/web/lib/capture/zoom.ts`). It is captioned from the file itself ("Uploads as
-    1000 × 2163 px · 241 KB JPEG"); a size change keeps the last image, dimmed, until the new file decodes. While a
-    new encode runs, the size line keeps the last values, dimmed. "Upload" sends the files already made and encodes any photo that wasn't previewed;
+    1000 × 2163 px · 241 KB JPEG"); a size change keeps the last image, dimmed, until the new file decodes. The row under the
+    picture names the upload size, whose picker lists each option's pixels and bytes, and holds Rotate and Crop.
+    "Upload" sends the files already made and encodes any photo that wasn't previewed;
     it waits for the shown photo's crop.
   - _Crop_: the whole photo with the crop outline. Corners drag with pointer events (a circular
     loupe at 2.8x, drawn from the canvas already on screen, shows the exact point above the finger) or move with arrow
     keys. The handle in the middle of each side moves that whole side, its corners sliding along the neighbouring
     sides so every angle is kept (`slideEdge` in `lib/capture/edges.ts`); a drag stops at the image border or where corners
     would get too close, rather than freezing. Rotate turns in quarter turns; Auto crop puts the crop back on
-    the receipt we found and Full image on the whole photo; the frame glides there in 200 ms. While the outline is
+    the receipt we found and Whole photo on the whole photo; the frame glides there in 200 ms. While the outline is
     being worked out the photo shows without a frame, with "Finding the receipt…" after 400 ms. Done, the back arrow and Escape
-    return to Preview; the corners stay on screen until the new preview is drawn.
+    return to Preview; the corners stay on screen until the new preview is drawn. For an outline we weren't sure of, the
+    frame starts on it as a draft: only Done or a moved handle saves it, and leaving any other way keeps the photo whole.
   - State (corners, rotation, filter) is kept per photo; a photo is decoded while it is shown. On a switch the stage shows
     the selected photo at once: its finished upload file if there is one, else its small crop from the strip, else its
     poster, until the photo is decoded. Escape or the back arrow goes from Crop to Preview, then asks to discard. The stage
