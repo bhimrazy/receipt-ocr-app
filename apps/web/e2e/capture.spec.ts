@@ -63,6 +63,57 @@ async function uploadShown(review: Locator, size: { width: number; height: numbe
   ).toEqual(size);
 }
 
+/**
+ * Holds every photo decode or canvas encode in the page from now on, so a test acts while one is
+ * pending. The function it returns lets them go and resolves once those held have finished.
+ */
+async function hold(page: Page, what: "decode" | "encode") {
+  await page.evaluate((kind) => {
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const pending: Promise<unknown>[] = [];
+    let restore = () => {};
+    if (kind === "decode") {
+      const decode = window.createImageBitmap;
+      restore = () => (window.createImageBitmap = decode);
+      window.createImageBitmap = ((...args: Parameters<typeof decode>) => {
+        const made = gate.then(() => decode.apply(window, args));
+        pending.push(made.catch(() => {}));
+        return made;
+      }) as typeof decode;
+    } else {
+      const { toBlob } = HTMLCanvasElement.prototype;
+      const { convertToBlob } = OffscreenCanvas.prototype;
+      restore = () => {
+        HTMLCanvasElement.prototype.toBlob = toBlob;
+        OffscreenCanvas.prototype.convertToBlob = convertToBlob;
+      };
+      OffscreenCanvas.prototype.convertToBlob = function (options) {
+        const made = gate.then(() => convertToBlob.call(this, options));
+        pending.push(made.catch(() => {}));
+        return made;
+      };
+      HTMLCanvasElement.prototype.toBlob = function (callback, ...rest) {
+        pending.push(
+          new Promise<void>((done) => {
+            const finished = (blob: Blob | null) => {
+              callback(blob);
+              done();
+            };
+            void gate.then(() => toBlob.call(this, finished, ...rest));
+          }),
+        );
+      };
+    }
+    (window as unknown as { letGo: () => Promise<number> }).letGo = async () => {
+      restore();
+      open();
+      return (await Promise.all(pending)).length;
+    };
+  }, what);
+  return () => page.evaluate(() => (window as unknown as { letGo: () => Promise<number> }).letGo());
+}
+
 /** Opens the corners of the photo on screen from Preview. */
 async function openCrop(review: Locator) {
   await review.getByRole("button", { name: /^Crop photo/ }).click();
@@ -1139,7 +1190,7 @@ test("on a short phone every tool is in view without scrolling", async ({ page }
   // On a screen where the panel has to scroll, another photo still starts at its top.
   await review.getByRole("button", { name: "Done" }).click();
   await review.getByTestId("size-change").click();
-  await page.setViewportSize({ width: 390, height: 540 });
+  await page.setViewportSize({ width: 390, height: 480 });
   await expect
     .poll(() =>
       body.evaluate((el) => {
@@ -1184,9 +1235,199 @@ test("a photo that wasn't cropped says so until its crop is looked at", async ({
   await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeEnabled();
 });
 
-/** A pale receipt on a pale table: the corner model finds it, the classical check does not agree. */
-async function paleReceipt(page: Page) {
-  const data = await page.evaluate(() => {
+test("while an upload is being prepared, nothing in the batch can be dropped or changed", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("preparing"));
+  const uploaded = await recordUploads(page);
+  const large = await largePhoto(page);
+  const review = await pickFiles(page, [large, { ...large, name: "two.jpg" }]);
+  await expect(review.getByTestId("size-change")).toBeVisible({ timeout: 15_000 });
+  await review.getByTestId("size-change").click();
+  const letGo = await hold(page, "encode");
+  // A new edit, so Upload has to encode this photo too.
+  await review.getByRole("button", { name: "Greyscale" }).click();
+  await review.getByRole("button", { name: "Upload 2 receipts" }).click();
+  await expect(review.getByTestId("primary")).toHaveText("Preparing 1 of 2…");
+
+  for (const name of [
+    "Back without uploading",
+    "Delete this photo",
+    "Rotate photo",
+    "Crop photo 1",
+    ...["Original", "Enhance", "Greyscale", "B&W"],
+  ]) {
+    await expect(review.getByRole("button", { name }), name).toBeDisabled();
+  }
+  await expect(review.getByTestId("size-change")).toBeDisabled();
+  for (const option of await review.getByRole("radio").all()) await expect(option).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(review).toBeVisible();
+
+  await letGo();
+  await expect(page.getByText("2 receipts uploaded.")).toBeVisible({ timeout: 30_000 });
+  expect(await uploaded()).toHaveLength(2);
+});
+
+test("leaving the page with the browser's Back stops an upload that is being prepared", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("preparing-left"));
+  const uploaded = await recordUploads(page);
+  await page.goto("/app/receipts");
+  await page
+    .getByRole("link", { name: "Home", exact: true })
+    .filter({ visible: true })
+    .last()
+    .press("Enter");
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.locator("[data-ready]")).toBeAttached({ timeout: 15_000 });
+  await page
+    .locator('input[type="file"][multiple]')
+    .setInputFiles([
+      await edgelessPhoto(page, "one.jpg", "#d8d2c4"),
+      await edgelessPhoto(page, "two.jpg", "#c4ccd8"),
+    ]);
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  const letGo = await hold(page, "encode");
+  await review.getByRole("button", { name: "Greyscale" }).click({ timeout: 15_000 });
+  await review.getByRole("button", { name: "Upload 2 receipts" }).click();
+  await expect(review.getByTestId("primary")).toHaveText(/^Preparing/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/app\/receipts$/);
+  await expect(review).toHaveCount(0);
+  await letGo();
+  // Nothing should happen, so there is nothing to wait for.
+  await page.waitForTimeout(2000);
+  expect(await uploaded()).toHaveLength(0);
+});
+
+test("switching away and straight back shows and encodes the photo again", async ({ page }) => {
+  await signUp(page, uniqueEmail("quick-switch"));
+  const review = await pickFiles(page, [
+    await edgelessPhoto(page, "one.jpg", "#d8d2c4"),
+    await edgelessPhoto(page, "two.jpg", "#c4ccd8"),
+  ]);
+  const strip = review.getByRole("list", { name: "Photos to upload" });
+  await expect(strip.locator("img")).toHaveCount(2, { timeout: 15_000 });
+  await uploadShown(review, { width: 1200, height: 1600 });
+  const letGo = await hold(page, "decode");
+  // In the page, so photo 1 is left before its new filter is encoded and is back before photo 2 opens.
+  await review.evaluate(async (dialog) => {
+    const button = (label: RegExp) =>
+      [...dialog.querySelectorAll("button")].find((b) =>
+        label.test(b.getAttribute("aria-label") ?? b.textContent ?? ""),
+      )!;
+    button(/^Greyscale$/).click();
+    for (const n of [2, 1]) {
+      button(new RegExp(`^Photo ${n}\\b`)).click();
+      while (!button(new RegExp(`^Photo ${n}\\b`)).hasAttribute("aria-current")) {
+        await Promise.resolve();
+      }
+    }
+  });
+  await letGo();
+  const preview = review.getByRole("img", { name: "Receipt preview, Greyscale" });
+  await expect(preview).toHaveAttribute("data-source", "upload", { timeout: 15_000 });
+});
+
+test("Done in Crop before the crop is known doesn't hide that the photo isn't cropped", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("early-done"));
+  await page.goto("/app");
+  await expect(page.locator("[data-ready]")).toBeAttached();
+  const photo = await edgelessPhoto(page, "one.jpg", "#d8d2c4");
+  const letGo = await hold(page, "decode");
+  await page.locator('input[type="file"][multiple]').setInputFiles(photo);
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  await review.getByRole("button", { name: "Crop photo" }).click();
+  await review.getByRole("button", { name: "Done" }).click();
+  await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible();
+  await letGo();
+  await expect(review.getByRole("button", { name: "Upload", exact: true })).toBeEnabled({
+    timeout: 15_000,
+  });
+  await expect(review.getByText(/^Not cropped\./)).toBeVisible();
+});
+
+/** The strongest colour of each picture as a whole: 0 for greyscale. */
+const colours = (page: Page, urls: string[]) =>
+  page.evaluate(
+    (all) =>
+      Promise.all(
+        all.map(async (url) => {
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          const c = document.createElement("canvas");
+          c.width = c.height = 1;
+          const x = c.getContext("2d")!;
+          x.drawImage(img, 0, 0, 1, 1);
+          const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
+          return Math.max(r!, g!, b!) - Math.min(r!, g!, b!);
+        }),
+      ),
+    urls,
+  );
+
+test("a filter changes only its own photo, so each picture in the strip is what uploads", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("strip-filter"));
+  await page.addInitScript(() => {
+    const w = window as unknown as { sent: string[] };
+    w.sent = [];
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+      const file = body instanceof FormData ? body.get("file") : null;
+      if (file instanceof Blob) w.sent.push(URL.createObjectURL(file));
+      return send.call(this, body);
+    };
+  });
+  const photos = [
+    await edgelessPhoto(page, "one.jpg", "#d8b070"),
+    await edgelessPhoto(page, "two.jpg", "#d8b070"),
+  ];
+  const review = await pickFiles(page, photos);
+  const strip = review.getByRole("list", { name: "Photos to upload" });
+  // The mark comes with the picture of the crop, so the picture is no longer the plain photo.
+  await expect(strip.getByTestId("crop-mark")).toHaveCount(2, { timeout: 15_000 });
+  const greyscale = review.getByRole("button", { name: "Greyscale" });
+  await greyscale.click();
+  const shown = async () =>
+    colours(
+      page,
+      await strip.locator("img").evaluateAll((all) => all.map((i) => (i as HTMLImageElement).src)),
+    );
+  await expect.poll(async () => (await shown())[0]).toBeLessThan(5);
+  expect((await shown())[1]).toBeGreaterThan(50);
+
+  await review.getByRole("button", { name: "Upload 2 receipts" }).click();
+  await expect(page.getByText("2 receipts uploaded.")).toBeVisible({ timeout: 30_000 });
+  const sent = await colours(
+    page,
+    await page.evaluate(() => (window as unknown as { sent: string[] }).sent),
+  );
+  sent.sort((a, b) => a - b);
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toBeLessThan(5);
+  expect(sent[1]).toBeGreaterThan(50);
+
+  // The next batch starts with it.
+  await pickFiles(page, photos);
+  await expect(greyscale).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+  await expect(strip.getByTestId("crop-mark")).toHaveCount(2, { timeout: 15_000 });
+  for (const colour of await shown()) expect(colour).toBeLessThan(5);
+});
+
+/**
+ * A pale receipt on a pale table: the corner model finds it, the classical check does not agree.
+ * With `atTop` it runs off the top of the photo, so the guess's top corners sit on its edge.
+ */
+async function paleReceipt(page: Page, { atTop = false } = {}) {
+  const data = await page.evaluate((top) => {
     const c = document.createElement("canvas");
     c.width = 1200;
     c.height = 1600;
@@ -1195,17 +1436,18 @@ async function paleReceipt(page: Page) {
     x.fillRect(0, 0, c.width, c.height);
     x.translate(600, 800);
     x.fillStyle = "#f1efe8";
-    x.fillRect(-360, -640, 720, 1280);
+    const start = top ? -1000 : -640;
+    x.fillRect(-360, start, 720, 640 - start);
     x.fillStyle = "#222222";
     x.font = "40px monospace";
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < (top ? 18 : 15); i++) {
       x.textAlign = "left";
-      x.fillText(`Item ${i + 1}`, -310, -500 + i * 78);
+      x.fillText(`Item ${i + 1}`, -310, (top ? -790 : -500) + i * 78);
       x.textAlign = "right";
-      x.fillText(`${i + 1}.99`, 310, -500 + i * 78);
+      x.fillText(`${i + 1}.99`, 310, (top ? -790 : -500) + i * 78);
     }
     return c.toDataURL("image/jpeg", 0.9);
-  });
+  }, atTop);
   return {
     name: "pale.jpg",
     mimeType: "image/jpeg",
@@ -1347,6 +1589,101 @@ test("an unsure photo stays whole until its crop is used, and can go back", asyn
   await review.getByRole("button", { name: "Back to preview" }).click();
   await expect(clean).toBeVisible();
   await expect(row).toHaveCount(0);
+});
+
+test("an unsure photo can be made whole by hand, and stays that way", async ({ page }) => {
+  await signUp(page, uniqueEmail("unsure-by-hand"));
+  const review = await pickWithModel(page, [await paleReceipt(page)]);
+  await expect(review.getByText(NOT_SURE)).toBeVisible({ timeout: 15_000 });
+  await openCrop(review);
+  const corner = (name: string) =>
+    review.getByRole("button", { name: new RegExp(`^${name} corner`) });
+  const photo = (await review.getByRole("img", { name: "Receipt photo" }).boundingBox())!;
+  const [right, bottom] = [photo.x + photo.width, photo.y + photo.height];
+  const out = [
+    ["Top-left", photo.x - 20, photo.y - 20],
+    ["Top-right", right + 20, photo.y - 20],
+    ["Bottom-right", right + 20, bottom + 20],
+    ["Bottom-left", photo.x - 20, bottom + 20],
+  ] as const;
+  for (const [name, x, y] of out) {
+    const box = (await corner(name).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 4 });
+    await page.mouse.up();
+  }
+  const whole = async () => {
+    for (const [name, at] of [
+      ["Top-left", "0% across, 0% down"],
+      ["Top-right", "100% across, 0% down"],
+      ["Bottom-right", "100% across, 100% down"],
+      ["Bottom-left", "0% across, 100% down"],
+    ] as const) {
+      await expect(corner(name)).toHaveAccessibleName(`${name} corner, ${at}`);
+    }
+  };
+  await whole();
+  await review.getByRole("button", { name: "Done" }).click();
+  await uploadShown(review, { width: 1200, height: 1600 });
+  await expect(review.getByText(NOT_SURE)).toHaveCount(0);
+  await openCrop(review);
+  await whole();
+});
+
+test("a key or a cancelled drag that moves nothing leaves an unsure photo whole", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("unsure-unmoved"));
+  const review = await pickWithModel(page, [await paleReceipt(page, { atTop: true })]);
+  const row = review.getByText(NOT_SURE);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  const corner = review.getByRole("button", { name: /^Top-left corner/ });
+  const back = review.getByRole("button", { name: "Back to preview" });
+
+  // Already on the photo's edge, so it can't move further up.
+  await openCrop(review);
+  await expect(corner).toHaveAccessibleName(/, 0% down$/);
+  await corner.press("ArrowUp");
+  await back.click();
+  await expect(row).toBeVisible();
+  await uploadShown(review, { width: 1200, height: 1600 });
+
+  await openCrop(review);
+  const start = (await corner.getAttribute("aria-label"))!;
+  const box = (await corner.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + 60, { steps: 4 });
+  await expect(corner).not.toHaveAccessibleName(start);
+  await page.keyboard.press("Escape");
+  await expect(corner).toHaveAccessibleName(start);
+  await page.mouse.up();
+  await back.click();
+  await expect(row).toBeVisible();
+  await uploadShown(review, { width: 1200, height: 1600 });
+});
+
+test("on the smallest iPhone the message row and its button are in view", async ({ page }) => {
+  // An iPhone SE in Safari with both its bars showing.
+  await page.setViewportSize({ width: 375, height: 548 });
+  await signUp(page, uniqueEmail("smallest-phone"));
+  const review = await pickWithModel(page, [
+    await paleReceipt(page),
+    { ...(await paleReceipt(page)), name: "two.jpg" },
+  ]);
+  const body = review.getByTestId("panel-body");
+  const inView = async (action: string) => {
+    for (const name of [action, "Crop photo 1", "Rotate photo", "B&W", "Upload 2 receipts"]) {
+      await expect(review.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    }
+    expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  };
+  const use = review.getByRole("button", { name: "Use this crop" });
+  await expect(use).toBeVisible({ timeout: 15_000 });
+  await inView("Use this crop");
+  await use.click();
+  await inView("Undo crop");
 });
 
 type StageWatch = { blank: number; stale: number; rough: number; stop: boolean };
@@ -1549,30 +1886,44 @@ test("closing the camera while a retake is being saved asks, and Discard keeps t
   await review.getByRole("button", { name: "Retake" }).click({ timeout: 15_000 });
   await dim(page, false);
   await expect(shutter).toHaveAttribute("aria-disabled", "false", { timeout: 15_000 });
-  // The photo takes a second to encode, as on a phone.
-  await page.evaluate(() => {
-    const toBlob = HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob = function (...args) {
-      window.setTimeout(() => toBlob.apply(this, args), 1000);
-    };
-  });
+  let letGo = await hold(page, "encode");
   await shutter.click();
   const close = camera.getByRole("button", { name: "Close camera" });
   await close.click();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(camera).toHaveCount(0);
-  await page.waitForTimeout(1500);
+  expect(await letGo()).toBeGreaterThan(0);
+  // Nothing should change, so there is nothing to wait for.
+  await page.waitForTimeout(500);
   await expect.poll(() => shades(strip)).toEqual(["dark", "dark"]);
 
   // Asked while the photo lands: the camera waits for the answer, and keeping it uses it.
   await review.getByRole("button", { name: "Retake" }).click();
   await expect(shutter).toHaveAttribute("aria-disabled", "false", { timeout: 15_000 });
+  letGo = await hold(page, "encode");
   await shutter.click();
   await close.click();
-  await page.waitForTimeout(1500);
-  await page.getByRole("button", { name: "Keep them" }).click();
+  const keep = page.getByRole("button", { name: "Keep them" });
+  await expect(keep).toBeVisible();
+  await letGo();
+  // In the camera behind the question, which stays until it is answered.
+  await expect(page.getByAltText("Photo 1", { exact: true })).toBeAttached();
+  await expect(keep).toBeVisible();
+  await keep.click();
   await expect(camera).toHaveCount(0);
   await expect.poll(() => shades(strip)).toEqual(["lit", "dark"]);
+
+  // No retake once Upload works from the photos it has.
+  await strip.getByRole("button", { name: /^Photo 2/ }).click();
+  const retake = review.getByRole("button", { name: "Retake" });
+  await expect(retake).toBeEnabled({ timeout: 15_000 });
+  letGo = await hold(page, "encode");
+  await review.getByRole("button", { name: "Greyscale" }).click();
+  await review.getByRole("button", { name: "Upload 2 receipts" }).click();
+  await expect(review.getByTestId("primary")).toHaveText(/^Preparing/);
+  await expect(retake).toBeDisabled();
+  await letGo();
+  await expect(page.getByText("2 receipts uploaded.")).toBeVisible({ timeout: 30_000 });
 });
 
 test("the viewfinder keeps its size when a photo is taken", async ({ page }) => {
