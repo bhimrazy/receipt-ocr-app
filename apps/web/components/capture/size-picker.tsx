@@ -27,7 +27,7 @@ export function formatSize(bytes: number) {
  * A number in a fixed-width mono slot, right-aligned, so a value changing from "800" to "1200",
  * or "…" to "471", never moves what follows it. Pixel sizes stay under 2,576, so four characters.
  */
-export function Slot({ children, chars = 4 }: { children: React.ReactNode; chars?: 3 | 4 }) {
+function Slot({ children, chars = 4 }: { children: React.ReactNode; chars?: 3 | 4 }) {
   return (
     <span
       className={`inline-block text-right font-mono tabular-nums ${chars === 3 ? "min-w-[3ch]" : "min-w-[4ch]"}`}
@@ -41,7 +41,7 @@ export function Slot({ children, chars = 4 }: { children: React.ReactNode; chars
  * "471 KB" from a real encode, in the same width as its placeholders: "…" while it is being
  * made (undefined), "–" when it couldn't be made (null).
  */
-export function Bytes({ bytes }: { bytes: number | null | undefined }) {
+function Bytes({ bytes }: { bytes: number | null | undefined }) {
   const size = typeof bytes === "number" ? formatSize(bytes) : null;
   return (
     <>
@@ -63,6 +63,7 @@ export function SizePicker({
   value,
   onChange,
   photos,
+  disabled = false,
 }: {
   id: string;
   options: SizedOption[];
@@ -70,15 +71,17 @@ export function SizePicker({
   onChange: (value: SizeId) => void;
   /** Photos in the batch; the choice applies to all of them. */
   photos: number;
+  disabled?: boolean;
 }) {
   const grid = options.length > 3;
   return (
     <div className="flex flex-col gap-2" id={id}>
       <fieldset
         className={cn(
-          "grid gap-1 rounded-lg border border-border bg-card p-1 md:flex md:flex-col",
+          "grid gap-1 rounded-lg border border-border bg-card p-1 disabled:opacity-50 md:flex md:flex-col",
           grid ? "grid-cols-2 sm:grid-cols-4" : "auto-cols-fr grid-flow-col",
         )}
+        disabled={disabled}
       >
         <legend className="sr-only">Upload size</legend>
         {options.map((option) => (

@@ -18,22 +18,18 @@ const quad: Quad = [
 const seen = { seen: true };
 
 describe("cropInfo", () => {
-  it("reports an untouched model suggestion on screen as kept, started on the outline", () => {
-    const edit = editFromDetection({ quad, level: "suggest", detector: "model" }, null, {
-      shown: true,
-    });
-    expect(cropInfo(edit, seen)).toMatchObject({
+  it("reports a suggestion nobody took as uploading whole, and one the user took as kept", () => {
+    const edit = editFromDetection({ quad, level: "suggest", detector: "model" }, null);
+    for (const opened of [true, false]) {
+      expect(cropInfo(edit, { seen: opened })).toMatchObject({
+        outcome: "full_image",
+        seen: opened,
+        start: "full",
+      });
+    }
+    expect(cropInfo(resetToDetected(edit), seen)).toMatchObject({
       outcome: "kept",
       level: "suggest",
-      start: "outline",
-    });
-  });
-
-  it("reports an unopened model suggestion as uploading whole, seen false", () => {
-    const edit = editFromDetection({ quad, level: "suggest", detector: "model" }, null);
-    expect(cropInfo(edit, { seen: false })).toMatchObject({
-      outcome: "full_image",
-      seen: false,
       start: "full",
     });
   });

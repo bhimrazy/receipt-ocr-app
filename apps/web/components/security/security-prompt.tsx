@@ -9,12 +9,15 @@ import { dismissSecurityPromptAction } from "@/app/app/settings/security/actions
 
 /**
  * Shown once, server-decided, after a user's fifth scanned receipt while they have neither a
- * passkey nor an authenticator app. Dismissing hides it for good (lib/security-prompt.ts).
+ * passkey nor an authenticator app. Dismissing hides it for good (lib/security-prompt.ts). Not on
+ * the upload page, where it would arrive with the fifth upload and push its result down.
  */
 export function SecurityPrompt() {
   const pathname = usePathname();
   const [dismissed, setDismissed] = useState(false);
-  if (dismissed || pathname.startsWith("/app/settings/security")) return null;
+  if (dismissed || pathname === "/app/upload" || pathname.startsWith("/app/settings/security")) {
+    return null;
+  }
 
   function dismiss() {
     setDismissed(true);

@@ -34,6 +34,8 @@ export type RenderBudget = { source: number; output: number };
 export const FULL_RENDER: RenderBudget = { source: SOURCE_BUDGET, output: OUTPUT_BUDGET };
 export const PREVIEW_RENDER: RenderBudget = { source: 2_000_000, output: 1_500_000 };
 export const THUMB_RENDER: RenderBudget = { source: 400_000, output: 40_000 };
+/** The whole photo, small, to show while its full decode runs. */
+export const POSTER_RENDER: RenderBudget = { source: 180_000, output: 180_000 };
 
 /** Frees a canvas's pixel memory now rather than at garbage collection (iOS caps the total). */
 export function releaseCanvas(canvas: HTMLCanvasElement) {

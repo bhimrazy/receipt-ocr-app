@@ -5,6 +5,7 @@ import {
   BLANK_WAIT_MS,
   CAMERA_CONSTRAINTS,
   CAMERA_MEDIA_QUERY,
+  framePoster,
   MUTED_RESTART_MS,
   painted,
   PAINT_TIMEOUT_MS,
@@ -274,5 +275,40 @@ describe("takePhoto", () => {
       await expect(takePhoto(video)).resolves.toHaveProperty("blob");
       expect(readsOf(made, video)).toBe(1);
     }
+  });
+});
+
+describe("framePoster", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubCanvas() {
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage: () => {} }),
+      toDataURL: () => `data:${canvas.width}x${canvas.height}`,
+    };
+    vi.stubGlobal("document", { createElement: () => canvas });
+    return canvas;
+  }
+
+  it("is the whole frame, 480 px on its long side, and frees its canvas", () => {
+    const canvas = stubCanvas();
+    const video = { videoWidth: 3024, videoHeight: 4032, readyState: 4 } as HTMLVideoElement;
+    expect(framePoster(video)).toBe("data:360x480");
+    expect([canvas.width, canvas.height]).toEqual([0, 0]);
+  });
+
+  it("is missing, never an error, when there is no frame or it can't be drawn", () => {
+    const canvas = stubCanvas();
+    expect(
+      framePoster({ videoWidth: 3024, videoHeight: 4032, readyState: 1 } as HTMLVideoElement),
+    ).toBeUndefined();
+    canvas.toDataURL = () => {
+      throw new Error("out of memory");
+    };
+    expect(
+      framePoster({ videoWidth: 3024, videoHeight: 4032, readyState: 4 } as HTMLVideoElement),
+    ).toBeUndefined();
   });
 });

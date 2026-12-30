@@ -671,9 +671,10 @@ export function UploadPanel({
       withReplacement(
         all,
         replaced,
-        fit.kept.map(({ blob, live }, i) => ({
+        fit.kept.map(({ blob, live, poster }, i) => ({
           blob,
           live,
+          poster,
           name: `photo-${stamp}-${all.length + i + 1}.jpg`,
           source: "camera" as const,
         })),
@@ -770,6 +771,29 @@ export function UploadPanel({
     <div className="flex flex-col gap-4" data-ready={hydrated ? "" : undefined}>
       {usage ? (
         <PlanStrip className="hidden max-md:flex pointer-coarse:flex" plan={plan} usage={usage} />
+      ) : null}
+      {/* Above the drop zone: the list it reports on is gone, and below it a phone shows nothing. */}
+      {success ? (
+        <Alert className="px-4 py-3" variant="success">
+          <Check aria-hidden="true" />
+          <p>
+            {success.count === 1
+              ? "1 receipt uploaded. It's being scanned now."
+              : `${success.count} receipts uploaded. They're being scanned now.`}{" "}
+            <Link
+              className="font-medium underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+              href={
+                success.count === 1 && success.receiptId
+                  ? `/app/receipts/${success.receiptId}`
+                  : "/app/receipts"
+              }
+            >
+              {success.count === 1 && success.receiptId
+                ? "Open the receipt"
+                : "See them in Receipts"}
+            </Link>
+          </p>
+        </Alert>
       ) : null}
       <Card
         aria-describedby="upload-hint"
@@ -917,29 +941,6 @@ export function UploadPanel({
           </p>
         </Alert>
       ) : null}
-      {success ? (
-        <Alert className="px-4 py-3" variant="success">
-          <Check aria-hidden="true" />
-          <p>
-            {success.count === 1
-              ? "1 receipt uploaded. It's being scanned now."
-              : `${success.count} receipts uploaded. They're being scanned now.`}{" "}
-            <Link
-              className="font-medium underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center"
-              href={
-                success.count === 1 && success.receiptId
-                  ? `/app/receipts/${success.receiptId}`
-                  : "/app/receipts"
-              }
-            >
-              {success.count === 1 && success.receiptId
-                ? "Open the receipt"
-                : "See them in Receipts"}
-            </Link>
-          </p>
-        </Alert>
-      ) : null}
-
       {!empty ? (
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-border py-2 pr-2 pl-4">
@@ -1066,6 +1067,7 @@ export function UploadPanel({
             cameraRef.current?.click();
           }}
           onShown={() => flowEvent("cameraShown")}
+          retaking={retaking !== null}
           room={retaking ? 1 : room}
         />
       ) : null}

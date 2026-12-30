@@ -139,7 +139,7 @@ describe("photoHint", () => {
     expect(photoHint(["no_outline"], false, true)).toMatch(/Drag the corners/);
     const preview = photoHint(["no_outline"], false, false)!;
     expect(preview).not.toMatch(/drag/i);
-    expect(preview).toMatch(/Go back/);
+    expect(preview).toMatch(/Crop it/);
   });
 
   it("names the other issues instead of counting them", () => {

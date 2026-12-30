@@ -9,6 +9,7 @@ import { batchFullMessage } from "@/lib/capture/batch-limit";
 import {
   cameraProblem,
   cameraProblemMessage,
+  framePoster,
   isStandalone,
   openCamera,
   painted,
@@ -26,7 +27,7 @@ import { OutlineHint, OutlineOverlay } from "./outline-overlay";
 import { useSteadyOutline } from "./use-steady-outline";
 
 /** A photo from the shutter, with the outline the viewfinder showed at that moment (null: none). */
-export type CapturedShot = { blob: Blob; live: LiveOutline | null };
+export type CapturedShot = { blob: Blob; live: LiveOutline | null; poster?: string };
 type Shot = CapturedShot & { id: string; url: string };
 
 const FLASH_MS = 120;
@@ -43,6 +44,7 @@ export default function CameraSheet({
   onDone,
   onClose,
   onFallback,
+  retaking = false,
   leaving = false,
   onShown,
 }: {
@@ -53,6 +55,8 @@ export default function CameraSheet({
   onClose: () => void;
   /** Opens the phone's own camera app (file input with `capture`). */
   onFallback: () => void;
+  /** One photo is taken in place of another: it goes straight back to the review. */
+  retaking?: boolean;
   /** Done was pressed and the review is opening over this sheet; it is inert until unmounted. */
   leaving?: boolean;
   /** The sheet has finished fading in (on Retake, over the review). */
@@ -74,7 +78,7 @@ export default function CameraSheet({
   const capturingRef = useRef(false);
   // After Done, `room` already counts these photos.
   const full = !leaving && shots.length >= room;
-  const { svgRef, readLive, view, hint, announcement } = useSteadyOutline(
+  const { svgRef, readLive, box, view, hint, quietHint, announcement } = useSteadyOutline(
     videoRef,
     stageRef,
     status === "live" && !full && !leaving,
@@ -85,6 +89,10 @@ export default function CameraSheet({
   const [notReady, setNotReady] = useState(false);
   const notReadyTimer = useRef(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const askingRef = useRef(false);
+  useEffect(() => {
+    askingRef.current = confirmDiscard;
+  }, [confirmDiscard]);
   const finished = useRef(false);
   // The review's code is fetched while the camera is open, so it is usually ready at Done; a
   // miss shows a spinner on Done once the wait is long enough to notice.
@@ -178,6 +186,7 @@ export default function CameraSheet({
   }
 
   useEffect(() => {
+    finished.current = false;
     void start();
     // iOS (standalone apps especially) leaves a black stream after a switch away: reopen it.
     const onVisibility = () => {
@@ -191,6 +200,8 @@ export default function CameraSheet({
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", stop);
+      // Closed while a retake was still encoding: the old photo stays.
+      finished.current = true;
       stop();
     };
   }, [start, stop]);
@@ -213,20 +224,25 @@ export default function CameraSheet({
     setFlash(hasFrame(video));
     // The steady outline at the tap, not whatever the next check finds.
     const live = readLive();
+    quietHint();
     try {
       // Reading the frame holds the page, up to a second on a phone, so the flash goes first.
       await painted();
       window.setTimeout(() => setFlash(false), FLASH_MS);
-      const { blob, thumb, retried } = await takePhoto(video);
-      setShots((current) => [
-        ...current,
-        {
-          id: crypto.randomUUID(),
-          blob,
-          live: retried ? null : live,
-          url: URL.createObjectURL(thumb),
-        },
-      ]);
+      const taking = takePhoto(video);
+      const poster = framePoster(video);
+      const { blob, thumb, retried } = await taking;
+      const shot = {
+        id: crypto.randomUUID(),
+        blob,
+        live: retried ? null : live,
+        // The frame at the tap was blank too.
+        poster: retried ? framePoster(video) : poster,
+        url: URL.createObjectURL(thumb),
+      };
+      setShots((current) => [...current, shot]);
+      // Not behind Close's question: keeping the photo there hands it over.
+      if (retaking && !askingRef.current) finish([shot]);
     } catch {
       // Close was asking about this photo alone, and there is nothing left to discard.
       if (shots.length === 0) setConfirmDiscard(false);
@@ -239,6 +255,8 @@ export default function CameraSheet({
   }
 
   function removeShot(id: string) {
+    // Its remove button goes with the last photo; otherwise the one before takes its place.
+    if (shots.length === 1) shutterRef.current?.focus();
     setShots((current) => {
       const shot = current.find((s) => s.id === id);
       if (shot) URL.revokeObjectURL(shot.url);
@@ -246,11 +264,11 @@ export default function CameraSheet({
     });
   }
 
-  function finish() {
+  function finish(taken: Shot[]) {
     if (finished.current) return;
     finished.current = true;
     stop();
-    onDone(shots.map(({ blob, live }) => ({ blob, live })));
+    onDone(taken.map(({ blob, live, poster }) => ({ blob, live, poster })));
   }
 
   // The photo being saved counts too: closing would lose it.
@@ -272,6 +290,9 @@ export default function CameraSheet({
   }
 
   const standalone = isStandalone();
+  const latest = shots.at(-1);
+  const fullMessage = full && !retaking ? batchFullMessage(batchMax) : null;
+  const notice = notReady ? NOT_READY : fullMessage;
 
   return (
     <FullScreen
@@ -322,19 +343,32 @@ export default function CameraSheet({
           playsInline
           ref={videoRef}
         />
+        {leaving && latest?.poster ? (
+          // The camera has stopped: its last picture fills in until the review is over it.
+          // eslint-disable-next-line @next/next/no-img-element -- a local data: URL
+          <img
+            alt=""
+            className="absolute inset-0 size-full object-contain"
+            data-testid="last-photo"
+            decoding="sync"
+            src={latest.poster}
+          />
+        ) : null}
         {view ? <OutlineOverlay svgRef={svgRef} view={view} /> : null}
-        <OutlineHint hint={notReady ? { text: NOT_READY, visible: true } : hint} />
+        <OutlineHint hint={notice ? { text: notice, visible: true } : hint} />
         <span aria-live="polite" className="sr-only" role="status">
-          {notReady ? NOT_READY : announcement}
+          {notice ?? announcement}
         </span>
         <div
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute inset-0 bg-foreground opacity-0 transition-opacity duration-100 motion-reduce:transition-none",
+            "pointer-events-none absolute bg-foreground opacity-0 transition-opacity duration-100 motion-reduce:transition-none",
             // At once, not faded in: the page may be held right after its first paint.
             flash && "opacity-60 transition-none",
           )}
           data-testid="shutter-flash"
+          // The picture only; the whole stage until its place is known.
+          style={box ?? { inset: 0 }}
         />
         <p
           className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-foreground/80"
@@ -379,42 +413,30 @@ export default function CameraSheet({
         ) : null}
       </div>
 
-      {shots.length > 0 ? (
-        <ul
-          aria-label="Photos taken"
-          className="flex gap-2 overflow-x-auto px-3 pt-3 [scrollbar-width:none]"
-        >
-          {shots.map((shot, i) => (
-            <li className="relative shrink-0" key={shot.id}>
+      {/* As tall as the shutter from the first photo to the last, so the picture never changes size. */}
+      <div className="grid grid-cols-3 items-center px-4 pt-3 pb-4">
+        <div>
+          {latest ? (
+            <div className="relative w-fit">
               {/* eslint-disable-next-line @next/next/no-img-element -- a local blob: URL */}
               <img
-                alt={`Photo ${i + 1}`}
+                alt={`Photo ${shots.length}`}
                 className="h-16 w-12 rounded-md border border-foreground/30 object-cover"
-                src={shot.url}
+                src={latest.url}
               />
               <button
-                aria-label={`Remove photo ${i + 1}`}
+                aria-label={`Remove photo ${shots.length}`}
                 className="absolute -top-3 -right-3 flex size-11 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => removeShot(shot.id)}
+                onClick={() => removeShot(latest.id)}
                 type="button"
               >
                 <span className="flex size-6 items-center justify-center rounded-full bg-background/80 text-foreground ring-1 ring-foreground/40">
                   <X aria-hidden="true" className="size-3.5" />
                 </span>
               </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      {full ? (
-        <p className="px-4 pt-2 text-center text-xs text-foreground/80" role="status">
-          {batchFullMessage(batchMax)}
-        </p>
-      ) : null}
-
-      <div className="grid grid-cols-3 items-center px-4 pt-3 pb-4">
-        <span />
+            </div>
+          ) : null}
+        </div>
         <button
           // Not `disabled`, which would drop keyboard focus at every shot.
           aria-disabled={full || status !== "live" || capturing}
@@ -430,7 +452,7 @@ export default function CameraSheet({
           <Button
             aria-busy={leaving && slow ? true : undefined}
             disabled={shots.length === 0 || capturing}
-            onClick={finish}
+            onClick={() => finish(shots)}
           >
             {leaving && slow ? (
               <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
@@ -451,11 +473,15 @@ export default function CameraSheet({
         description={`The ${unsaved === 1 ? "photo you took isn't" : `${unsaved} photos you took aren't`} saved anywhere else.`}
         destructive
         onConfirm={() => {
+          finished.current = true;
           setConfirmDiscard(false);
           stop();
           onClose();
         }}
-        onOpenChange={setConfirmDiscard}
+        onOpenChange={(open) => {
+          setConfirmDiscard(open);
+          if (!open && retaking && shots.length > 0) finish(shots);
+        }}
         open={confirmDiscard}
         title={`Discard ${unsaved === 1 ? "this photo" : `${unsaved} photos`}?`}
       />
