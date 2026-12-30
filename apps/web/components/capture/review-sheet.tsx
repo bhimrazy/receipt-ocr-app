@@ -213,6 +213,8 @@ function adjustHint(state: Exclude<ReturnType<typeof adjustState>, "finding">) {
   switch (state) {
     case "on-outline":
       return "Cropped to the receipt we found. Check the edges, or drag a corner or side to fix them.";
+    case "unsure-outline":
+      return "We're less sure of these edges. Check them before you continue.";
     case "full-kept":
       return (
         <>

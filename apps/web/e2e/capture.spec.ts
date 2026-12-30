@@ -1368,7 +1368,9 @@ test("a tap while the camera has no picture says so and saves nothing", async ({
   await expect(camera.getByText("0 photos")).toBeVisible();
 });
 
-test("a black frame is read again, and never saved as a photo", async ({ page }) => {
+test("a black frame is read again, never saved, and the photo after it opens as less sure", async ({
+  page,
+}) => {
   await signUp(page, uniqueEmail("camera-blank"));
   // The video plays, but the next `blank` reads of its full frame come out black.
   await page.addInitScript(() => {
@@ -1399,6 +1401,7 @@ test("a black frame is read again, and never saved as a photo", async ({ page })
   ).toBeAttached();
   await expect(camera.getByText("0 photos")).toBeVisible();
 
+  await expect(camera.locator('svg[data-detector="model"]')).toBeAttached({ timeout: 30_000 });
   await blank(2);
   await shutter.click();
   const photo = camera.getByRole("img", { name: "Photo 1" });
@@ -1416,6 +1419,13 @@ test("a black frame is read again, and never saved as a photo", async ({ page })
     );
   });
   expect(brightest).toBeGreaterThan(100);
+
+  // The outline at the tap no longer counts, so even an outline both detectors agree on isn't sure.
+  await camera.getByRole("button", { name: /Done/ }).click();
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  await expect(
+    review.getByText("We're less sure of these edges. Check them before you continue."),
+  ).toBeVisible({ timeout: 15_000 });
 });
 
 test("the camera link opens once: Back from the receipt doesn't reopen it", async ({ page }) => {

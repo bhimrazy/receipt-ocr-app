@@ -88,8 +88,9 @@ flowchart LR
   outline worker (waiting at most 2 s from the start of a load, then going without; on a device without touch only
   if the model is already cached), and `gateDetections` decides:
   a photo is cropped to the outline when the two agree (`apply`). The photo on screen also starts on the model's outline
-  when they don't (`suggest`), because the user sees it and can fix it; one that only `detectQuad` found, or that nobody
-  opens, starts as the whole image, with the outline kept for Auto crop.
+  when they don't (`suggest`), with a hint that we're less sure of these edges, because the user sees it and can fix
+  it; one that only `detectQuad` found, or that nobody opens, starts as the whole image, with the outline kept for
+  Auto crop.
   - _Upright_: on a touch device (`(pointer: coarse)`, not Save-Data, a browser that can run on-device OCR), the
     sheet sends a 1,024 px copy of each photo to the on-device OCR worker, one at a time, the shown photo first
     ([upright check](../ocr-local.md#upright-check)). The photo shows as taken at once, and its crop frame waits

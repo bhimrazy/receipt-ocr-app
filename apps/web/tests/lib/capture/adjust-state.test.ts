@@ -18,6 +18,9 @@ const onOutline = editFromDetection({ quad, level: "apply", detector: "model" },
 const unsure = editFromDetection({ quad, level: "suggest", detector: "classical" }, null, {
   shown: true,
 });
+const unsureOutline = editFromDetection({ quad, level: "suggest", detector: "model" }, null, {
+  shown: true,
+});
 const nothing = editFromDetection({ quad: null, level: "none" }, null);
 
 describe("adjustState and adjustTools", () => {
@@ -29,6 +32,19 @@ describe("adjustState and adjustTools", () => {
   it("on the outline: Full image acts, Auto crop does not", () => {
     expect(adjustState(onOutline)).toBe("on-outline");
     expect(adjustTools(onOutline)).toEqual({ rotate: true, autoCrop: false, fullImage: true });
+  });
+
+  it("cropped to an outline we are less sure of: said on screen and to a screen reader", () => {
+    expect(adjustState(unsureOutline)).toBe("unsure-outline");
+    expect(adjustTools(unsureOutline)).toEqual(adjustTools(onOutline));
+    expect(foundAnnouncement(unsureOutline)).toBe(
+      "Receipt cropped, but we're less sure of the edges. Check them before you continue.",
+    );
+    const moved = moveCorner(unsureOutline, 0, { x: 0.2, y: 0.2 });
+    expect(adjustState(moved)).toBe("adjusted");
+    expect(adjustState(resetToDetected(moved))).toBe("unsure-outline");
+    // Auto crop on a photo that started whole for the same reason.
+    expect(adjustState(resetToDetected(unsure), true)).toBe("unsure-outline");
   });
 
   it("unsure and full: Auto crop acts, Full image does not", () => {
