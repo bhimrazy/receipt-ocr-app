@@ -10,16 +10,20 @@ import { settleAction } from "@/lib/api-request";
 import { saveOriginalsAction } from "../actions";
 
 const OPTIONS: { value: OriginalsAudience; label: string; hint: string }[] = [
-  { value: "off", label: "Off", hint: "Nothing new is kept. Originals already here still expire." },
+  {
+    value: "off",
+    label: "Off",
+    hint: "Stores the cropped receipt only. Full photos already stored still expire.",
+  },
   {
     value: "admins",
     label: "Admin workspaces only",
-    hint: "Workspaces owned by an administrator, for trying it out.",
+    hint: "Also stores the full photo in workspaces an administrator owns.",
   },
   {
     value: "everyone",
     label: "Everyone",
-    hint: "Make sure the privacy policy and terms cover this first.",
+    hint: "Also stores the full photo in every workspace.",
   },
 ];
 

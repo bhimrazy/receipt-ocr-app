@@ -2,7 +2,7 @@ import { TooLargeError } from "@/lib/upload-encoding";
 import { encodeUpload, prepareFile, type SizeId } from "@/lib/upload-prep";
 import { cropInfo, type CropSource } from "./crop-outcome";
 import { isFullFrame, type EditState } from "./edit-state";
-import { noteOriginal } from "./original-photo";
+import { noteOriginal } from "./note-original";
 import type { PhotoCheckInfo } from "./photo-check";
 import type { UprightInfo } from "./upright";
 import { FULL_RENDER, loadImage, releaseCanvas, renderEdit } from "./render";
@@ -94,7 +94,7 @@ export async function preparePhoto(
         upright: image.upright?.(chosen),
       }),
     );
-    noteOriginal(file, image.blob, chosen);
+    noteOriginal(file, image.blob, chosen, edit !== undefined);
     return file;
   } catch (error) {
     if (error instanceof TooLargeError) throw error;

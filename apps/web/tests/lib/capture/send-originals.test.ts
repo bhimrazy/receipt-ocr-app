@@ -1,135 +1,91 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FULL_QUAD } from "@/lib/capture/edit-state";
-import { createOriginalSender, savesData, type OriginalToSend } from "@/lib/capture/send-originals";
+import { createOriginalQueue, type OriginalToSend } from "@/lib/capture/original-queue";
+import { encodeOriginal, postOriginal, SEND_TIMEOUT_MS } from "@/lib/capture/send-originals";
 
+const encoded = new File(["jpeg"], "original.jpg", { type: "image/jpeg" });
 const original = (receiptId: string): OriginalToSend => ({
   receiptId,
-  photo: { blob: new Blob([receiptId]), corners: FULL_QUAD, rotation: 90, filter: "original" },
+  organizationId: "o1",
+  photo: {
+    blob: new Blob(["photo"]),
+    edit: { corners: FULL_QUAD, rotation: 90, filter: "bw", cropSource: "none", seen: false },
+  },
 });
-const encoded = new File(["jpeg"], "original.jpg", { type: "image/jpeg" });
+const stubFetch = (answer: (url: string, init: RequestInit) => Promise<Response>) => {
+  const fetch = vi.fn(answer);
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+};
 
-/** A sender whose steps are logged in order; `failing` receipts ask for another try every time. */
-function sender({
-  failing = [],
-  unreadable = [],
-  skip = false,
-}: { failing?: string[]; unreadable?: string[]; skip?: boolean } = {}) {
-  const log: string[] = [];
-  const created = createOriginalSender({
-    skip: () => skip,
-    idle: async () => {},
-    wait: async (ms) => void log.push(`wait ${ms}`),
-    encodePhoto: async ({ blob }) => {
-      const id = await blob.text();
-      log.push(`encode ${id}`);
-      if (unreadable.includes(id)) throw new Error("can't decode");
-      return encoded;
-    },
-    send: async ({ receiptId }, file) => {
-      expect(file).toBe(encoded);
-      log.push(`send ${receiptId}`);
-      return failing.includes(receiptId);
-    },
-  });
-  return { ...created, log };
-}
-
-afterEach(() => vi.unstubAllGlobals());
-
-describe("sending original photos", () => {
-  it("waits for flush, then encodes and sends one at a time", async () => {
-    const { add, flush, log } = sender();
-    add(original("a"));
-    add(original("b"));
-    expect(log).toEqual([]);
-    await flush();
-    expect(log).toEqual(["encode a", "send a", "encode b", "send b"]);
-    await flush();
-    expect(log).toHaveLength(4);
-  });
-
-  it("takes on what is flushed while it is sending, still one at a time", async () => {
-    const { add, flush, log } = sender();
-    add(original("a"));
-    const first = flush();
-    add(original("b"));
-    await flush();
-    await first;
-    expect(log).toEqual(["encode a", "send a", "encode b", "send b"]);
-  });
-
-  it("retries once, then drops it and goes on, without throwing", async () => {
-    const { add, flush, log } = sender({ failing: ["a"], unreadable: ["b"] });
-    for (const id of ["a", "b", "c"]) add(original(id));
-    await expect(flush()).resolves.toBeUndefined();
-    expect(log).toEqual([
-      "encode a",
-      "send a",
-      "wait 5000",
-      "send a",
-      "encode b",
-      "encode c",
-      "send c",
-    ]);
-  });
-
-  it("sends nothing when the browser asks to save data", async () => {
-    const { add, flush, log } = sender({ skip: true });
-    add(original("a"));
-    await flush();
-    expect(log).toEqual([]);
-  });
-
-  it("reads both of the browser's signs of saving data", () => {
-    const browser = (saveData: boolean | undefined, reduced: boolean) => {
-      vi.stubGlobal("navigator", saveData === undefined ? {} : { connection: { saveData } });
-      vi.stubGlobal("window", { matchMedia: () => ({ matches: reduced }) });
-    };
-    browser(true, false);
-    expect(savesData()).toBe(true);
-    browser(undefined, true);
-    expect(savesData()).toBe(true);
-    browser(undefined, false);
-    expect(savesData()).toBe(false);
-  });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-describe("the request", () => {
-  const post = async (answer: () => Promise<Response>) => {
-    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(answer);
-    vi.stubGlobal("fetch", fetch);
-    const { add, flush } = createOriginalSender({
-      skip: () => false,
-      idle: async () => {},
-      wait: async () => {},
-      encodePhoto: async () => encoded,
-    });
-    add({ ...original("r1"), organizationId: "o1" });
-    await flush();
-    return fetch.mock.calls;
-  };
-
+describe("sending one original", () => {
   it("carries the photo, the edit and the workspace, at low priority", async () => {
-    const calls = await post(async () => new Response(null, { status: 201 }));
-    expect(calls).toHaveLength(1);
-    const [url, init] = calls[0]!;
+    const fetch = stubFetch(async () => new Response(null, { status: 201 }));
+    expect(await postOriginal(original("r1"), encoded)).toBe(false);
+    const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("/api/receipts/r1/original");
     expect(init).toMatchObject({ method: "POST", priority: "low" });
     expect(Object.values(init.headers ?? {})).toEqual(["o1"]);
     const form = init.body as FormData;
     expect((form.get("file") as File).type).toBe("image/jpeg");
-    expect(JSON.parse(form.get("edit") as string)).toEqual({
-      corners: FULL_QUAD,
-      rotation: 90,
-      filter: "original",
-    });
+    expect(JSON.parse(form.get("edit") as string)).toEqual(original("r1").photo.edit);
   });
 
-  it("is repeated after no answer or a server error, never after a refusal", async () => {
-    expect(await post(() => Promise.reject(new TypeError("offline")))).toHaveLength(2);
-    expect(await post(async () => new Response(null, { status: 503 }))).toHaveLength(2);
-    for (const status of [204, 403, 429]) {
-      expect(await post(async () => new Response(null, { status }))).toHaveLength(1);
+  it("is worth another try after no answer or a server error, never after a refusal", async () => {
+    stubFetch(() => Promise.reject(new TypeError("offline")));
+    expect(await postOriginal(original("r1"), encoded)).toBe(true);
+    for (const [status, again] of [
+      [503, true],
+      [204, false],
+      [403, false],
+      [429, false],
+    ] as const) {
+      stubFetch(async () => new Response(null, { status }));
+      expect(await postOriginal(original("r1"), encoded), String(status)).toBe(again);
     }
+  });
+
+  it("gives up on a request that hangs, as its one retry, and goes on to the next photo", async () => {
+    const limits: AbortController[] = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const limit = new AbortController();
+      limits.push(limit);
+      return limit.signal;
+    });
+    const fetch = stubFetch((url, { signal }) =>
+      url.includes("hangs")
+        ? new Promise((_, reject) =>
+            signal!.addEventListener("abort", () => reject(signal!.reason)),
+          )
+        : Promise.resolve(new Response(null, { status: 201 })),
+    );
+    const queue = createOriginalQueue({
+      load: async () => ({ encodeOriginal: async () => encoded, postOriginal }),
+      idle: async () => {},
+      wait: async () => {},
+      skip: () => false,
+    });
+    const sent = () => fetch.mock.calls.map(([url]) => url.split("/")[3]);
+    queue.add(original("hangs"));
+    queue.add(original("next"));
+    await vi.waitFor(() => expect(sent()).toEqual(["hangs"]));
+    limits.at(-1)!.abort();
+    await vi.waitFor(() => expect(sent()).toEqual(["hangs", "next", "hangs"]));
+    limits.at(-1)!.abort();
+    queue.add(original("last"));
+    await vi.waitFor(() => expect(sent()).toEqual(["hangs", "next", "hangs", "last"]));
+    expect(timeout).toHaveBeenCalledWith(SEND_TIMEOUT_MS);
+  });
+
+  it("doesn't decode a photo whose size it can't read first", async () => {
+    const decode = vi.fn();
+    vi.stubGlobal("createImageBitmap", decode);
+    await expect(encodeOriginal(original("r1").photo)).rejects.toThrow("photo size unknown");
+    expect(decode).not.toHaveBeenCalled();
   });
 });

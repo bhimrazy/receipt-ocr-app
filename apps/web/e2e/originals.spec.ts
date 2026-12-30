@@ -86,9 +86,7 @@ test("the original of an edited photo is kept only while the admin setting is on
     expect(sent).toEqual([edited]);
 
     const rows = await sql(
-      (
-        db,
-      ) => db`select o.receipt_id, o.object_key, o.rotation, o.filter, o.corners, o.width, o.height
+      (db) => db`select o.receipt_id, o.object_key, o.rotation, o.filter, o.crop_source, o.seen
         from receipt_originals o join receipts r on r.id = o.receipt_id
         join "user" u on u.id = r.user_id where u.email = ${email}`,
     );
@@ -98,6 +96,7 @@ test("the original of an edited photo is kept only while the admin setting is on
       object_key: expect.stringMatching(`^originals/${edited}-`),
       rotation: 90,
       filter: "original",
+      seen: true,
     });
 
     await page.goto("/admin/settings");

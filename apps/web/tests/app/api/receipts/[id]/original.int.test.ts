@@ -24,8 +24,9 @@ const state = vi.hoisted(() => ({ scope: null as null | Scope }));
 vi.mock("@/lib/session", () => ({ getActiveScope: async () => state.scope }));
 
 const JPEG = new Uint8Array([
-  ...[0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x06, 0x40, 0x04, 0xb0, 0x03],
-  ...new Uint8Array(100),
+  ...[0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x06, 0x40, 0x04, 0xb0, 0x01, 0x01, 0x11, 0x00],
+  ...[0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, ...new Uint8Array(100)],
+  ...[0xff, 0xd9],
 ]);
 const EDIT = {
   corners: [
@@ -36,6 +37,8 @@ const EDIT = {
   ],
   rotation: 180,
   filter: "bw",
+  cropSource: "automatic",
+  seen: false,
 };
 
 describe.skipIf(!enabled)("POST /api/receipts/[id]/original", () => {
@@ -163,7 +166,10 @@ describe.skipIf(!enabled)("POST /api/receipts/[id]/original", () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(await post(id, { body: png })).toBe(400);
     expect(await post(id, { body: new Uint8Array(4 * 1024 * 1024) })).toBe(413);
-    for (const edit of ["", "{", JSON.stringify({ ...EDIT, rotation: 45 }), "x".repeat(2000)]) {
+    const wrong = [{ rotation: 45 }, { cropSource: "someone" }, { seen: "yes" }].map((part) =>
+      JSON.stringify({ ...EDIT, ...part }),
+    );
+    for (const edit of ["", "{", ...wrong, "x".repeat(2000)]) {
       expect(await post(id, { edit })).toBe(400);
     }
     expect(await originals(id)).toEqual([]);
