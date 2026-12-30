@@ -9,8 +9,9 @@ import { useCallback, useEffect, useRef, type ComponentProps, type ReactNode } f
  * scroll lock come from the dialog; padding keeps controls clear of notches and home bars.
  *
  * It fades in over 150 ms, opacity only, so it can open over another full-screen sheet.
- * `onShown` runs once the fade has finished (or 250 ms after mounting, if the callback never
- * comes), and at once when the user prefers reduced motion, where there is no fade.
+ * `onShown` runs once the sheet is opaque: when the fade has finished, 250 ms after opening if it
+ * hasn't by then (the rest of the fade is skipped), and at once when the user prefers reduced
+ * motion, where there is no fade.
  */
 export function FullScreen({
   open,
@@ -36,6 +37,7 @@ export function FullScreen({
   useEffect(() => {
     shown.current = onShown;
   });
+  const popup = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   // One call per time the sheet opens, whichever of the three triggers comes first.
   const announce = useCallback(() => {
@@ -52,7 +54,12 @@ export function FullScreen({
       announce();
       return;
     }
-    const timer = window.setTimeout(announce, 250);
+    const timer = window.setTimeout(() => {
+      // On a slow phone the fade starts late and is still see-through here, and `onShown` may
+      // remove the sheet underneath.
+      for (const fade of popup.current?.getAnimations() ?? []) fade.finish();
+      announce();
+    }, 250);
     return () => window.clearTimeout(timer);
   }, [open, announce]);
   return (
@@ -71,6 +78,7 @@ export function FullScreen({
         initialFocus={initialFocus}
         inert={inert}
         phoneSheet={false}
+        ref={popup}
         showCloseButton={false}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
