@@ -230,8 +230,8 @@ export type OcrCallRow = Omit<NewOcrCall, "id" | "status"> & {
 };
 
 /**
- * The quota check run under the quota lock (the user's, and the workspace's on a pooled plan), in the same transaction that
- * records the new round, so parallel requests can't all pass it.
+ * The quota check run under the quota locks (`lockQuota`), in the same transaction that records the
+ * new round, so parallel requests can't all pass it.
  */
 export type QuotaGate = {
   window: UsageWindow;
@@ -702,7 +702,12 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
           db.transaction(async (tx): Promise<InsertResult> => {
             // The workspace lock also serializes the storage sum below with every other insert
             // into this workspace, so parallel uploads can't each see room for themselves.
-            await lockQuota(tx, scope, quota.window.scope === "workspace" || storageCap !== null);
+            await lockQuota(
+              tx,
+              scope,
+              quota.window.scope === "workspace" || storageCap !== null,
+              quota.window.allowanceKeys[0],
+            );
             // A retry of this user's upload is answered before the quota is read: it was counted once.
             const taken = await existingUpload(tx, id, scope);
             if (taken) return { kind: "exists", ...taken };
@@ -741,6 +746,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
               userId: scope.userId,
               round: 1,
               plan: quota.window.plan,
+              allowanceKey: quota.window.allowanceKeys[0],
             });
             const job = await enqueueJob(
               tx,
@@ -849,7 +855,12 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
         use(async (db): Promise<RetryClaim> => {
           if (!isReceiptId(id)) return { kind: "not-found" };
           return db.transaction(async (tx): Promise<RetryClaim> => {
-            await lockQuota(tx, scope, quota.window.scope === "workspace");
+            await lockQuota(
+              tx,
+              scope,
+              quota.window.scope === "workspace",
+              quota.window.allowanceKeys[0],
+            );
             const verdict = quota.decide(await countUsage(tx, scope, quota.window));
             if (!verdict.allowed) return { kind: "quota", verdict };
             const now = new Date();
@@ -878,6 +889,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
                 userId: scope.userId,
                 round,
                 plan: quota.window.plan,
+                allowanceKey: quota.window.allowanceKeys[0],
               });
               // A job still live for an older round can no longer write (the
               // round fences it); end it so the new round's job can be enqueued.

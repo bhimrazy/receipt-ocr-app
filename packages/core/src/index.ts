@@ -23,6 +23,7 @@ export * from "./config";
 export * from "./connections";
 export * from "./errors";
 export * from "./files";
+export * from "./free-allowance";
 export * from "./groups";
 export * from "./health";
 export * from "./impersonation";

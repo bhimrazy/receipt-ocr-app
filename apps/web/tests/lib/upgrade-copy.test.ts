@@ -69,6 +69,20 @@ describe("upgrade copy", () => {
     expect(ASK_OWNER).not.toMatch(/upgrade/i);
   });
 
+  it("doesn't say this workspace used them when some were in the owner's other workspaces", () => {
+    const shared = { scope: "workspace", elsewhere: true, limit: 50 } as const;
+    expect(bannerCopy(usage(50, { ...shared, blocked: "month" }), edited.pro)?.body).toMatch(
+      /^This month's 50 Free scans are used\. Uploads open on 1 December\./,
+    );
+    // The day has its own answer: the month's scans elsewhere may be from earlier days.
+    const today = (elsewhere: boolean) =>
+      usage(30, { ...shared, blocked: "day", day: { used: 20, limit: 20, elsewhere } });
+    expect(bannerCopy(today(true), edited.pro)?.body).toMatch(/^Today's 20 Free scans are used\. /);
+    expect(bannerCopy(today(false), edited.pro)?.body).toMatch(
+      /^This workspace has used today's 20 Free scans\. /,
+    );
+  });
+
   it("names the window and when uploads open in the banner", () => {
     expect(bannerCopy(usage(100, { blocked: "month" }), edited.pro)).toEqual({
       body: "You've used all 100 Free scans this month. Uploads open on 1 December. Pro gives this workspace 750 scans a month, up to 150 a day.",

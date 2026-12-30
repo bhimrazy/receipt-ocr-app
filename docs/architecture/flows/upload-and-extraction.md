@@ -196,7 +196,7 @@ sequenceDiagram
   R->>R: sniff type from bytes, max 10 MB
   R->>DB: sum the workspace's file_bytes (read-only)
   R->>S: put users/{userId}/receipts/{id}-{nonce}.{ext}
-  R->>DB: lock user and workspace, id still free?, count usage, sum file_bytes, insert receipt (id = upload id, ON CONFLICT DO NOTHING) + ocr_rounds round 1 + jobs row
+  R->>DB: lock user, workspace and (Free) the owner's allowance, id still free?, count usage, sum file_bytes, insert receipt (id = upload id, ON CONFLICT DO NOTHING) + ocr_rounds round 1 + jobs row
   R->>DB: claim that job (attempt 1, lease 90 s)
   R->>S: get file
   R->>O: extract (chain, 50 s deadline)

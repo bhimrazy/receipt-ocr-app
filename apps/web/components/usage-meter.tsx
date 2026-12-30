@@ -17,7 +17,9 @@ export type Usage = {
   /** When `period` resets. */
   resetsAt: Date;
   /** With a monthly limit: today's count and limit too. */
-  day?: { used: number; limit: number };
+  day?: { used: number; limit: number; elsewhere?: boolean };
+  /** Some of `used` was in the owner's other or deleted Free workspaces. */
+  elsewhere?: boolean;
   /**
    * Why uploads are refused right now. `pool` is the Free plan's shared daily
    * capacity. The per-minute burst limit clears itself, so it isn't reported.

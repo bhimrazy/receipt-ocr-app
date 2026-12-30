@@ -27,8 +27,9 @@ import { Db } from "./services";
  * - A plan's `scope` says whose rounds its day and month limits count.
  *   `workspace` (the default on both plans): the workspace's rounds of that
  *   plan, whoever uploaded them, plus the uploader's own rounds of that plan in
- *   workspaces since deleted, so deleting and recreating a workspace doesn't
- *   reset the allowance. `user`: the user's rounds of that plan across every
+ *   workspaces since deleted, unless they carry an allowance key. On Free, also the rounds of every other workspace
+ *   with the same owner, live or deleted (`allowanceKeys`): one owner has one
+ *   Free allowance. `user`: the user's rounds of that plan across every
  *   workspace. A member's Pro scans never use up a Free allowance, nor the
  *   reverse.
  * - Within a window: receipts read successfully, counted once, plus rounds
@@ -47,6 +48,8 @@ export type UsageCounts = {
   day: number;
   /** Null when the plan has no monthly limit. */
   month: number | null;
+  /** Whether part of the day's and of the month's count is from the owner's other or deleted Free workspaces. */
+  elsewhere: { day: boolean; month: boolean };
   /** Rounds of the plan today across every user; null when the plan has no pool. */
   planDay: number | null;
   globalDay: number | null;
@@ -63,6 +66,11 @@ export type UsageWindow = {
   plan: PlanId;
   /** Whose rounds the day and month count. */
   scope: QuotaScope;
+  /**
+   * On a Free workspace, its owner's keys (`allowanceKeys` in free-allowance.ts), current first:
+   * rounds with any of them count too, and new rounds get the first.
+   */
+  allowanceKeys: readonly string[];
   includePlanPool: boolean;
   includeGlobal: boolean;
 };
@@ -88,15 +96,22 @@ const ts = (date: Date) => sql`${date.toISOString()}::timestamptz`;
  * backlog, its owner's cap or a pause keeps holding quota. A round with no calls yet
  * is in flight while it is younger than `pendingSince` (waiting or running, or died, until it ages out).
  * A round that read is counted whatever its job, so its job isn't looked up (`live` is false).
+ * `elsewhere` marks the owner's rounds outside the workspace being checked.
  */
-const roundOutcomes = (which: SQL, since: Date, pendingSince: Date | null) => {
+const roundOutcomes = (
+  which: SQL,
+  since: Date,
+  pendingSince: Date | null,
+  elsewhere: SQL = sql`false`,
+) => {
   const inFlight =
     pendingSince === null
       ? sql`false`
       : sql`(rj.live or (r.created_at >= ${ts(pendingSince)} and rc.calls = 0))`;
   return sql`select r.receipt_id, r.created_at,
       (rc.ok or ${inFlight}) as counted,
-      (not rc.ok and not rj.live and rc.paid) as failed_paid
+      (not rc.ok and not rj.live and rc.paid) as failed_paid,
+      ${elsewhere} as elsewhere
     from ocr_rounds r
     cross join lateral (
       select coalesce(bool_or(c.status = 'ok'), false) as ok, count(*) as calls,
@@ -125,15 +140,28 @@ export async function countUsage(
   const { userId, organizationId } = subject;
   const earliest =
     window.monthStart && window.monthStart < window.dayStart ? window.monthStart : window.dayStart;
+  const keyed =
+    window.scope === "workspace" && window.allowanceKeys.length > 0
+      ? sql`(r.allowance_key is not null and r.allowance_key in ${window.allowanceKeys})`
+      : null;
+  // A keyed round of a deleted workspace counts for that workspace's owner, not for its uploader too.
+  const here = sql`(r.organization_id = ${organizationId} or (r.organization_id is null and r.user_id = ${userId} and r.allowance_key is null))`;
   const whose =
     window.scope === "workspace"
-      ? sql`(r.organization_id = ${organizationId} or (r.organization_id is null and r.user_id = ${userId})) and r.plan = ${window.plan}`
+      ? sql`${keyed ? sql`(${here} or ${keyed})` : here} and r.plan = ${window.plan}`
       : sql`r.user_id = ${userId} and r.plan = ${window.plan}`;
+  const elsewhere = keyed
+    ? sql`(r.organization_id is distinct from ${organizationId} and ${keyed})`
+    : undefined;
+  const ownSince = (start: Date | null) =>
+    keyed && start ? usedOf(sql`m.created_at >= ${ts(start)} and not m.elsewhere`) : NULL_INT;
   const rows = await db
     .execute<{
       user_minute: number;
       day: number;
       month: number | null;
+      own_day: number | null;
+      own_month: number | null;
       plan_day: number | null;
       global_day: number | null;
     }>(
@@ -141,13 +169,14 @@ export async function countUsage(
       sql`select
     (select count(*)::int from ocr_rounds r
       where r.user_id = ${userId} and r.created_at >= ${ts(window.minuteStart)}) as user_minute,
-    u.day, u.month,
+    u.day, u.month, u.own_day, u.own_month,
     ${window.includePlanPool ? planRoundsSince(window.plan, window.dayStart) : NULL_INT} as plan_day,
     ${window.includeGlobal ? roundsSince(window.dayStart) : NULL_INT} as global_day
   from (select
       ${usedOf(sql`m.created_at >= ${ts(window.dayStart)}`)} as day,
-      ${window.monthStart ? usedOf(sql`m.created_at >= ${ts(window.monthStart)}`) : NULL_INT} as month
-    from (${roundOutcomes(whose, earliest, window.pendingSince)}) m) u`,
+      ${window.monthStart ? usedOf(sql`m.created_at >= ${ts(window.monthStart)}`) : NULL_INT} as month,
+      ${ownSince(window.dayStart)} as own_day, ${ownSince(window.monthStart)} as own_month
+    from (${roundOutcomes(whose, earliest, window.pendingSince, elsewhere)}) m) u`,
     )
     .then((r) => r.rows);
   const row = rows[0];
@@ -156,6 +185,10 @@ export async function countUsage(
     userMinute: row?.user_minute ?? 0,
     day: row?.day ?? 0,
     month: orZero(row?.month, window.monthStart !== null),
+    elsewhere: {
+      day: typeof row?.own_day === "number" && row.own_day < row.day,
+      month: typeof row?.own_month === "number" && row.own_month < (row.month ?? 0),
+    },
     planDay: orZero(row?.plan_day, window.includePlanPool),
     globalDay: orZero(row?.global_day, window.includeGlobal),
   };
@@ -163,19 +196,30 @@ export async function countUsage(
 
 /**
  * Serializes one subject's quota check and reservation; released at commit.
- * Always the user, and the workspace too on a workspace-scoped plan, in that
- * order, so two members can't both take a workspace's last scan. The platform-wide pool and
- * the global cap take no lock: concurrent uploads by different users can pass
- * them together, so either can overshoot by at most the number of uploads in
- * flight at that moment.
+ * Always the user, then the workspace on a workspace-scoped plan (two members
+ * can't both take its last scan), then on Free the owner's allowance (nor can
+ * two of their workspaces). Always in that order, so two uploads can't deadlock.
+ * The platform-wide pool and the global cap take no lock: concurrent uploads by
+ * different users can pass them together, so either can overshoot by at most the
+ * number of uploads in flight at that moment.
  */
-export async function lockQuota(db: Queryable, subject: UsageSubject, pooled: boolean) {
+export async function lockQuota(
+  db: Queryable,
+  subject: UsageSubject,
+  pooled: boolean,
+  allowanceKey?: string,
+) {
   await db.execute(
     sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.user}, hashtext(${subject.userId}))`,
   );
   if (pooled) {
     await db.execute(
       sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.workspace},hashtext(${subject.organizationId}))`,
+    );
+  }
+  if (allowanceKey) {
+    await db.execute(
+      sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.allowance}, hashtext(${allowanceKey}))`,
     );
   }
 }
