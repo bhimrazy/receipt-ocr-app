@@ -11,6 +11,7 @@ import { SectionBoundary } from "@/components/section-error";
 import { canManageAnyReceipt } from "@receipt-ocr/core";
 import { UploadPanel } from "@/components/upload-panel";
 import { formatTimeUntil } from "@/lib/format";
+import { getKeepsOriginals } from "@/lib/originals";
 import { getCurrentPlan, getPlanTable } from "@/lib/plan-limits";
 import { getUsageSummary } from "@/lib/receipts";
 import { getActiveScope } from "@/lib/session";
@@ -24,16 +25,18 @@ export const metadata: Metadata = { title: "Add receipts" };
  * files land in review). Home has the same panel.
  */
 async function Panel() {
-  const [usage, { plan, policy }, offer, plans, scope] = await Promise.all([
+  const [usage, { plan, policy }, offer, plans, scope, keepsOriginals] = await Promise.all([
     getUsageSummary(),
     getCurrentPlan(),
     getUpgradeOffer(),
     getPlanTable(),
     getActiveScope(),
+    getKeepsOriginals(),
   ]);
   return (
     <UploadPanel
       batchMax={policy.batchMax}
+      keepsOriginals={keepsOriginals}
       organizationId={scope?.organizationId}
       plan={{
         plan,
@@ -55,7 +58,7 @@ export default function UploadPage() {
         <PageHeaderContent>
           <PageHeaderTitle>Add receipts</PageHeaderTitle>
           <PageHeaderDescription>
-            Take photos or add files. You can crop and straighten each photo before it uploads.
+            Take photos or add files. You can crop and straighten each photo.
           </PageHeaderDescription>
         </PageHeaderContent>
       </PageHeader>

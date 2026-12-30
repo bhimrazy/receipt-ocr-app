@@ -41,6 +41,8 @@ import { storageIsFull, storageStripNote } from "@/lib/storage-usage";
 import { fitBatch } from "@/lib/capture/batch-limit";
 import { createBatchQueue, type QueueItem } from "@/lib/capture/batch-queue";
 import { browserCameraSupport, wantsCamera, type CameraSupport } from "@/lib/capture/camera";
+import { takeOriginal, type OriginalPhoto } from "@/lib/capture/original-photo";
+import { originalSender } from "@/lib/capture/send-originals";
 import { postReceipt } from "@/lib/capture/upload-request";
 import { useHydrated } from "@/lib/use-hydrated";
 import { useOnline } from "@/lib/use-online";
@@ -68,8 +70,14 @@ const BUSY_NOTICE = "Wait for the current upload to finish before scanning more 
 const noSubscription = () => () => {};
 
 /** A file ready to upload, carried by its queue item. */
-/** `organizationId`: the workspace shown when the file was added, sent with its upload. */
-type Queued = { file: File; preview: string; organizationId?: string };
+type Queued = {
+  file: File;
+  preview: string;
+  /** The workspace shown when the file was added, sent with its upload. */
+  organizationId?: string;
+  /** The full photo to send after the receipt; set only for an edited photo while they are kept. */
+  original?: OriginalPhoto;
+};
 
 /** Rejects what the server would reject anyway, before spending a round trip on it. */
 function typeRejection(file: File): string | null {
@@ -435,11 +443,14 @@ export function UploadPanel({
   resetsIn,
   batchMax,
   organizationId,
+  keepsOriginals = false,
   plan = { plan: "pro", owner: false, manages: false, pro: null, offer: null },
 }: {
   usage: Usage | null;
   /** The workspace this page was rendered for, sent with each upload. */
   organizationId?: string;
+  /** The admin setting applies to this workspace; the server checks it again. */
+  keepsOriginals?: boolean;
   plan?: LimitPlan;
   /** "in 6 hours", computed on the server so it matches what was rendered. */
   resetsIn: string;
@@ -477,12 +488,24 @@ export function UploadPanel({
         if (!outcome.ok && outcome.storage === "no-fit") {
           notify.warning(`Skipped ${item.file.name}`, { description: outcome.error });
         }
+        if (outcome.ok && item.original) {
+          const { organizationId, original: photo } = item;
+          originalSender.add({ receiptId: outcome.receiptId, organizationId, photo });
+        }
         return outcome;
       },
     }),
   );
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
-  useEffect(() => () => queue.dispose(), [queue]);
+  useEffect(() => {
+    const unsubscribe = queue.onSettle(() => void originalSender.flush());
+    return () => {
+      unsubscribe();
+      queue.dispose();
+      // Leaving mid-batch ends the run without settling it.
+      void originalSender.flush();
+    };
+  }, [queue]);
   const pausedFor = useCountdown(snapshot.pausedUntil);
 
   const hydrated = useHydrated();
@@ -573,6 +596,7 @@ export function UploadPanel({
   function enqueue(files: File[], rejected: string[]) {
     const accepted: { id: string; payload: Queued }[] = [];
     for (const file of files) {
+      const original = takeOriginal(file);
       const rejection = sizeRejection(file);
       if (rejection) {
         rejected.push(rejection);
@@ -580,7 +604,15 @@ export function UploadPanel({
       }
       const preview = acceptedType(file) === "application/pdf" ? "" : URL.createObjectURL(file);
       if (preview) previews.current.add(preview);
-      accepted.push({ id: crypto.randomUUID(), payload: { file, preview, organizationId } });
+      accepted.push({
+        id: crypto.randomUUID(),
+        payload: {
+          file,
+          preview,
+          organizationId,
+          ...(keepsOriginals && original ? { original } : {}),
+        },
+      });
     }
     queue.add(accepted);
     return accepted.length;
@@ -823,9 +855,9 @@ export function UploadPanel({
               )}
             </p>
             <p className="mt-1 text-sm text-muted-foreground" id="upload-hint">
-              Photos of any size, which you can crop before they are shrunk and uploaded, or PDFs up
-              to <span className="whitespace-nowrap">{formatStorage(UPLOAD_LIMIT_BYTES)}</span>. Up
-              to {batchMax} at a time.
+              Photos of any size, which you can crop and straighten, or PDFs up to{" "}
+              <span className="whitespace-nowrap">{formatStorage(UPLOAD_LIMIT_BYTES)}</span>. Up to{" "}
+              {batchMax} at a time.
             </p>
             <p aria-live="polite" className="mt-1 text-sm text-muted-foreground">
               {preparing ? (

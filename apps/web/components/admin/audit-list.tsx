@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   "workspace.delete_started": "Started deleting workspace",
   "settings.plans": "Changed plan limits",
   "settings.ocr": "Changed OCR models",
+  "settings.originals": "Changed original photos",
   "connections.check": "Checked connections",
   "connections.test_email": "Sent test email",
   "support.status": "Changed support message status",
@@ -79,6 +80,16 @@ function planChanges(from: Record<string, Policy>, to: Record<string, Policy>): 
   }
   return parts.join(" · ") || "No change";
 }
+
+const KEEP_LABELS: Record<string, string> = {
+  off: "Off",
+  admins: "Admin workspaces only",
+  everyone: "Everyone",
+};
+const keepText = (value: unknown) => {
+  const keep = (value as { keep?: string } | undefined)?.keep;
+  return (keep && KEEP_LABELS[keep]) ?? "Off";
+};
 
 type Chain = { chain: { model: string; enabled: boolean }[] };
 const chainText = (value: Chain | undefined) =>
@@ -131,6 +142,8 @@ function details(entry: AdminAuditEntry): string | null {
       return planChanges(meta.from as Record<string, Policy>, meta.to as Record<string, Policy>);
     case "settings.ocr":
       return `${chainText(meta.from as Chain)} became ${chainText(meta.to as Chain)}`;
+    case "settings.originals":
+      return `${keepText(meta.from)} → ${keepText(meta.to)}`;
     case "connections.check": {
       const statuses = Object.entries((meta.statuses ?? {}) as Record<string, string>);
       return statuses.map(([id, status]) => `${id.replace("_", ": ")} ${status}`).join(", ");

@@ -44,6 +44,7 @@ import {
   warnedIssues,
   type Checked,
 } from "@/lib/capture/photo-check";
+import { noteOriginal } from "@/lib/capture/original-photo";
 import { EditFailedError, encodeOptions, preparePhoto } from "@/lib/capture/prepare-photo";
 import {
   checkOnBitmap,
@@ -632,6 +633,7 @@ export default function ReviewSheet({
             if (photoCheck) attachPhotoCheck(file, photoCheck);
             const upright = uprightOf(image)(saved);
             if (upright) attachUpright(file, upright);
+            noteOriginal(file, image.blob, saved);
             files.push(file);
             continue;
           }
