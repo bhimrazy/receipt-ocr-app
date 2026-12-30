@@ -42,34 +42,49 @@ export function needsStepUp(result: unknown): boolean {
   return value.code === STEP_UP_REQUIRED || value.error?.code === STEP_UP_REQUIRED;
 }
 
-type Requester = (action: string, asker: HTMLElement | null) => Promise<boolean>;
+type Requester = (
+  action: string,
+  asker: HTMLElement | null,
+  reason: string | undefined,
+) => Promise<boolean>;
 let requester: Requester | null = null;
 
 /**
- * Where focus returns when the check closes: the open dialog it was asked from, else the control.
- * Read before the call, because the button is disabled by the time the check opens and Base UI
- * would then return focus behind that dialog.
+ * Where focus returns when the check closes: the open dialog it was asked from, else the control,
+ * which for an option of a list or menu is what opened it. Read before the call: by the time the
+ * check opens the button is disabled and the list hidden, so Base UI, which looks then, would
+ * return focus behind that dialog or nowhere.
  */
 function focusedNow(): HTMLElement | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || active === document.body) return null;
-  return active.closest<HTMLElement>('[role="alertdialog"], [role="dialog"]') ?? active;
+  const list = active.closest('[role="listbox"], [role="menu"]');
+  const opener = list?.id
+    ? document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(list.id)}"]`)
+    : null;
+  const control = opener ?? active;
+  return control.closest<HTMLElement>('[role="alertdialog"], [role="dialog"]') ?? control;
 }
 
 /**
  * Runs `call`; if the server asks for a fresh check, shows the dialog and runs
  * it once more after the user passes. A cancelled dialog returns the first
  * result. `action` names what asked, for the audit trail; server actions send
- * their own.
+ * their own. `reason` replaces the dialog's first sentence: use it when passing
+ * the check does something that can't be undone.
  */
-export async function withStepUp<T>(call: () => Promise<T>, action?: string): Promise<T> {
+export async function withStepUp<T>(
+  call: () => Promise<T>,
+  action?: string,
+  reason?: string,
+): Promise<T> {
   const asker = focusedNow();
   const first = await call();
   if (!needsStepUp(first) || !requester) return first;
   const named = (first as { action?: unknown }).action;
   const label = typeof named === "string" ? named : action;
   if (!label) return first;
-  return (await requester(label, asker)) ? call() : first;
+  return (await requester(label, asker, reason)) ? call() : first;
 }
 
 export function StepUpForm({
@@ -178,6 +193,7 @@ export function StepUpForm({
           <Link
             className={buttonVariants({ className: "self-start" })}
             href="/app/settings/security"
+            onClick={onCancel}
           >
             Open Security settings
           </Link>
@@ -364,11 +380,14 @@ export function StepUpProvider() {
     action: string;
     resolve: (passed: boolean) => void;
   } | null>(null);
+  // Apart from `request`, so the text stays while the dialog animates closed.
+  const [reason, setReason] = useState<string>();
   const returnFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    requester = (action, asker) => {
+    requester = (action, asker, why) => {
       returnFocus.current = asker;
+      setReason(why);
       return new Promise<boolean>((resolve) => setRequest({ action, resolve }));
     };
     return () => {
@@ -383,15 +402,20 @@ export function StepUpProvider() {
 
   return (
     <Dialog onOpenChange={(open) => !open && close(false)} open={request !== null}>
-      <DialogContent finalFocus={returnFocus}>
+      <DialogContent
+        // No boxes once it is removed or hidden; Base UI then chooses.
+        finalFocus={() =>
+          returnFocus.current?.getClientRects().length ? returnFocus.current : true
+        }
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ShieldCheck aria-hidden="true" className="size-5 text-primary" />
             Confirm it&apos;s you
           </DialogTitle>
           <DialogDescription>
-            This is a sensitive change, so we check it&apos;s really you. You won&apos;t be asked
-            again for 10 minutes.
+            {reason ?? "This is a sensitive change, so we check it's really you."} You won&apos;t be
+            asked again for 10 minutes.
           </DialogDescription>
         </DialogHeader>
         {request ? (

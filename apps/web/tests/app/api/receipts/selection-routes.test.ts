@@ -203,6 +203,14 @@ describe("POST /api/receipts/delete", () => {
     expect(res.status).toBe(200);
   });
 
+  it("deletes nothing when the check itself fails", async () => {
+    requireStepUp.mockRejectedValue(new Error("database down"));
+    await expect(
+      remove.POST(post("/api/receipts/delete", { organizationId: ORG, ids: many(26) })),
+    ).rejects.toThrow("database down");
+    expect(repo.removeMany).not.toHaveBeenCalled();
+  });
+
   it("up to a page never asks", async () => {
     refuseStepUp();
     repo.removeMany.mockReturnValue(deleted(25));

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import postgres from "postgres";
 import { enrolAuthenticator, seedReceipts, signUp, totpCode, uniqueEmail } from "./helpers";
 
 // Sign-up is limited per client IP; give every test (and retry) its own address.
@@ -87,10 +88,15 @@ test("the row menu, then delete all that match a filter across pages after confi
 
   // More than a page asks to confirm it's you. Cancelling goes back with nothing deleted.
   const stepUp = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(stepUp).toContainText(
+    "We check it's you before deleting 29 receipts. They're deleted as soon as you confirm.",
+  );
   await expect(stepUp.getByLabel(/^Code from your app/)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(stepUp).toBeHidden();
-  await expect(confirm.getByRole("alert")).toHaveText("Confirm it's you to continue.");
+  await expect(confirm.getByRole("alert")).toHaveText(
+    "Nothing was deleted. Confirm it's you to continue.",
+  );
   const back = confirm.getByRole("button", { name: "Cancel" });
   await expect(back).toBeFocused();
   await back.click();
@@ -109,6 +115,38 @@ test("the row menu, then delete all that match a filter across pages after confi
   await page.goto("/app/receipts");
   await expect(page.getByText("1 receipt in this workspace")).toBeVisible();
   await expect(page.getByRole("table").getByRole("link", { name: "Hardware" })).toBeVisible();
+});
+
+test("an admin with no second factor leaves the check for Security settings", async ({ page }) => {
+  const email = uniqueEmail("bulk-admin");
+  await signUp(page, email);
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
+  try {
+    await sql`update "user" set role = 'admin' where email = ${email}`;
+  } finally {
+    await sql.end();
+  }
+  await seedReceipts(
+    email,
+    Array.from({ length: 26 }, (_, i) => `Shop ${i + 1}`),
+  );
+  await page.goto("/app/receipts");
+  await page.getByRole("checkbox", { name: "Select all on this page" }).check();
+  await page.getByRole("button", { name: "Select all 26 receipts that match" }).click();
+  await page
+    .getByRole("toolbar", { name: "Selected receipts" })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await page.getByRole("button", { name: "Delete 26 receipts" }).click();
+
+  const stepUp = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(stepUp).toContainText("Set up two-step sign-in");
+  await stepUp.getByRole("link", { name: "Open Security settings" }).click();
+  await expect(page).toHaveURL(/\/app\/settings\/security/);
+  await expect(stepUp).toBeHidden();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await page.goto("/app/receipts");
+  await expect(page.getByText("26 receipts in this workspace")).toBeVisible();
 });
 
 test("on a phone, Select turns rows into checkboxes with actions over the tab bar", async ({
