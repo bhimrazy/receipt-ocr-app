@@ -95,7 +95,8 @@ export default async function PricingPage() {
       a: (
         <>
           Yes, within {REFUND_DAYS} days of a subscription&apos;s first payment, in full. Later
-          renewals aren&apos;t refunded unless the law gives you that right. See the{" "}
+          renewals aren&apos;t refunded unless the law gives you that right or something went wrong
+          on our side. See the{" "}
           <Link className="text-foreground underline underline-offset-4" href="/refunds">
             refund policy
           </Link>

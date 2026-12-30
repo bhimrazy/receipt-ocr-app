@@ -64,9 +64,9 @@ pull` can't read them back), and the repository has no outside collaborators. Th
 - The production Gemini key must belong to a paid Google project (free-tier content can be used by Google).
 - If an admin saved an OCR chain naming `gemini-3.7-flash`, re-save it in Admin → Settings.
 - Groq: enable Zero Data Retention in the Groq org's Data Controls before adding `GROQ_API_KEY`; without it Groq may
-  keep inputs and outputs for up to 30 days, and the privacy policy says it does not ([deployment.md](deployment.md)).
+  keep inputs and outputs for up to 30 days, and the privacy policy says only that AI providers may keep files for a limited time ([deployment.md](deployment.md)).
 - OpenAI: requests are kept up to 30 days for abuse monitoring; zero data retention needs OpenAI's approval. The
-  privacy policy names OpenAI as an opt-in processor, so add `OPENAI_API_KEY` knowingly ([ai.md](architecture/ai.md#openai)).
+  privacy policy names OpenAI among the AI providers, so add `OPENAI_API_KEY` knowingly ([ai.md](architecture/ai.md#openai)).
 - `receipt-ocr.vercel.app` belongs to another Vercel project, so it is not this app's URL; use the project's own
   `*.vercel.app` URL or the custom domain (the production host is `receipt-ocr.bhimraj.com.np`).
 
@@ -414,7 +414,7 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
   purge's scan. Still to do: the Resend bounce webhook and suppression table (PR 4, owner: later).
 - Retention: the daily `maintenance.purge` job deletes support messages, expired sessions (1 day after expiry, with
   their step-up codes), `step_up_events` (90 days), invitations (30 days after expiry), finished jobs (30 days; dead or
-  cancelled 90) and the admin audit log (2 years); the privacy page states each period. The purges of `session.expires_at`,
+  cancelled 90) and the admin audit log (2 years); the privacy page gives the ones for personal data in general terms. The purges of `session.expires_at`,
   `invitation.expires_at` and `step_up_events.created_at` have no index; fine at batches of 500 a day, add them before
   scale.
 
