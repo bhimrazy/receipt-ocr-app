@@ -167,25 +167,23 @@ outline worker, not in the OCR worker. How its answer is combined with the class
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`corners/model.ts`](../../packages/ocr-local/src/corners/model.ts)     | `DOC_CORNER_LEAN` (path, size, SHA-256, licence), `cornerInput` (224 x 224 RGBA to NHWC float32, ImageNet normalisation by lookup table), `readCorners` (outputs to an ordered quad and a sigmoid score) |
 | [`corners/runtime.ts`](../../packages/ocr-local/src/corners/runtime.ts) | `loadCornerModel`: `fetchVerified` at low fetch priority, one session, one call per frame; the only ONNX Runtime import for this model                                                                   |
-| [`wasm-url.ts`](../../packages/ocr-local/src/wasm-url.ts)               | `ortWasmUrl()`: the one runtime binary URL the OCR worker, the corner model and the prefetch all use                                                                                                     |
+| [`wasm-url.ts`](../../packages/ocr-local/src/wasm-url.ts)               | `ortWasmUrl()`: the one runtime binary URL the OCR worker and the corner model both use                                                                                                                  |
 | [`bench/corners.ts`](../../packages/ocr-local/bench/corners.ts)         | `bun run bench:corners --set express\|roboflow\|smartdoc\|labels --dir <path>`: classical, model and gate against hand-drawn corners                                                                     |
 
 ### Loading and caching
 
 ```mermaid
 flowchart TD
-  upload[/app/upload on a touch device/] -->|idle, 4g, not cellular, no Save-Data| pre[low-priority prefetch of model.onnx and the WASM]
   cam[camera opens] --> v2[classical outline from the first frame]
   cam --> w[outline worker] -->|second check, once it may load| load[import the runtime chunk, fetch model at low priority, ORT fetches the WASM]
   load --> ready[model ready: gated outline]
   load -. fails or Save-Data or unsupported .-> v2only[classical outline only, as before]
-  pre --> sw[(service worker cache receiptocr-models-v1)]
-  load --> sw
+  load --> sw[(service worker cache receiptocr-models-v1)]
   sw --> http[(HTTP cache, immutable for a year)]
 ```
 
-- Nothing loads until it is needed or cheap. The camera shows the classical outline from the first frame; the worker
-  imports the ONNX Runtime chunk (74 KB, 21 KB with brotli) only when a check asks for the model, and the
+- Nothing loads until the camera or a photo asks for it; the upload page fetches nothing ahead. The camera shows the
+  classical outline from the first frame; the worker imports the ONNX Runtime chunk (74 KB, 21 KB with brotli) only when a check asks for the model, and the
   model takes over from the check after it is ready. On a fast desktop, from the video playing: classical outline
   after about 190 ms, model outline after about 570 ms on a first visit and 350 to 380 ms from cache.
 - One runtime binary. The corner runtime sets `wasmPaths` to `ortWasmUrl()`, the URL the OCR runtime fetches, so a
@@ -198,10 +196,6 @@ flowchart TD
   runtime binary is stored only as `application/wasm`. Storing a new runtime hash drops the old one; on activation,
   model files the new worker no longer lists are deleted. A checksum retry (`cache: "reload"`) goes past both caches
   and replaces the stored copy.
-- Prefetch only when cheap: on a coarse-pointer device where the camera works, in `requestIdleCallback`, when
-  `navigator.connection` reports a type of Wi-Fi, Ethernet or unknown (or none; never `cellular`), an effective type
-  of `4g`, and Save-Data off. Safari has no `navigator.connection`, so it loads on camera open. Desktops never
-  prefetch. An open camera cancels a pending prefetch.
 - Skipped altogether, with the classical outline as before, when the build sets `NEXT_PUBLIC_CORNER_MODEL=off` ([off
   switch](../runbook.md#turn-off-the-camera-outline-model)), on a device where loading it crashed the page (next point), where `unsupportedReason()` is not null or Save-Data is
   on, and for library photos on a device without touch (`(any-pointer: coarse)` false) unless the service worker
@@ -209,7 +203,7 @@ flowchart TD
 - Crash guard ([`model-load-guard.ts`](../../apps/web/lib/capture/model-load-guard.ts)). Starting the runtime, or the
   model's first run, can end the whole page, and nothing on the page survives to report it. So a localStorage marker (`receiptocr.corner-model`) is
   written before the model loads and removed when the worker says it is ready or failed, or when the worker is
-  dropped. The load includes one run on a blank frame, so "ready" means the model has run. A later page that finds the marker uses the classical detector and neither loads nor prefetches the model
+  dropped. The load includes one run on a blank frame, so "ready" means the model has run. A later page that finds the marker uses the classical detector and does not load the model
   (`crop.fallback: crashed`). It tries again when the model or runtime file changes, or after a
   day; after a second crash in a row, after 30 days. The first may be the phone ending a page that was only short of
   memory; a device that always crashes then does so at most monthly, and new browser versions get a chance. The marker is lifted while the
