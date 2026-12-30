@@ -87,6 +87,18 @@ sequenceDiagram
   new address or not, and after a correct password for an unconfirmed account, so the response looks the same either
   way. A cookie for another address, an expired one or a tampered one counts as none. Confirming its own address
   clears it; an expired or damaged link doesn't, so the next link opened there still needs no password.
+- **Account counts** ([`account-counts.ts`](../../../apps/web/lib/account-counts.ts)) go out with the `signed_up` event
+  and only measure: they refuse nothing, and a failed or slow count (1 second for the network) is logged as
+  `auth.account_count_failed` and left out.
+  - `device_accounts`: the accounts used in this browser, the new one included, up to 10. They are kept for 400 days in
+    `__Host-device-accounts`, encrypted with the auth secret, as short hashes of the user ids under a salt of that
+    cookie's own. `hooks.after` adds the account of every sign-up, sign-in (email, Google, GitHub, passkey),
+    confirmation link and daily session renewal. Signing out and deleting an account take nothing away, and an
+    admin's impersonation session adds nothing. A cookie that can't be read never fails the request. Every email
+    sign-up sets it, at the same size, so the answer stays the same for an address that already has an account.
+  - `network_accounts`: accounts at most 30 days old with a live session from the same IP address (the same /64 for IPv6, the
+    form Better Auth stores), plus the new one. Left out when the client IP is unknown. The query scans `session`, which holds live sessions only: 8 ms with 200,000 rows,
+    so it has no index of its own.
 - **An expired, damaged or used link in the browser that signed up** goes back to `/sign-in`. With a valid sign-up
   cookie, `?error=TOKEN_EXPIRED` or `INVALID_TOKEN` shows the check-email screen for the address in the cookie
   ([`sign-up-browser.ts`](../../../apps/web/lib/sign-up-browser.ts)), which sends a new link without asking for the
