@@ -459,6 +459,7 @@ Steps specific to one release, newest first.
   `originals/` that deletes objects after 91 days. The app deletes each photo itself at 90 days; the rule is the backstop
   for a purge that isn't running, and for a file left without a row by an upload that was cut off. Check the prefix
   before saving: a rule without one deletes every receipt older than 91 days.
+  Every field is in [production-environment.md](production-environment.md#1-storage-cloudflare-r2).
 - The feature is off until an admin turns it on under **Admin, Settings, Original photos**.
 - To look one up, or to delete them all at once in an incident:
   [runbook](runbook.md#original-photos-look-one-up-or-delete-them-now).

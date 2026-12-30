@@ -94,6 +94,34 @@ More help: [Create buckets](https://developers.cloudflare.com/r2/buckets/create-
 a run is cut off, one can be left behind. In the bucket's **Settings → Object lifecycle rules**, add a rule for the
 prefix `_health/` that deletes objects after 1 day.
 
+<details>
+<summary><b>Lifecycle rule for raw photos</b> (needed before turning on Admin → Settings → Original photos)</summary>
+
+The app deletes each raw photo after 90 days. This rule is the backup for one it misses.
+
+1. Cloudflare dashboard → **R2 Object Storage** → open the bucket (`receipt-ocr` for Production).
+2. **Settings → Object Lifecycle Rules → Add**.
+3. Fill in the form:
+
+   | Field                                      | Value                   |
+   | ------------------------------------------ | ----------------------- |
+   | Object lifecycle rule is enabled           | On                      |
+   | Rule name                                  | `delete-old-raw-photos` |
+   | Apply to objects with the following prefix | `originals/`            |
+   | Delete uploaded objects after              | Ticked, `91` **Days**   |
+   | Abort incomplete multipart uploads after   | Not ticked              |
+   | Transition objects to Infrequent Access    | Not ticked              |
+
+4. **Read the prefix again before saving.** The form calls it optional, but with an empty prefix the rule covers the
+   whole bucket and deletes every receipt older than 91 days.
+5. **Save changes**. The list then shows this rule and Cloudflare's default one, which stays as it is.
+
+Do the same in `receipt-ocr-staging` before turning the switch on there. What the feature keeps, and how to delete
+everything at once: [deployment.md](deployment.md#original-photos-migration-0016) and the
+[runbook](runbook.md#original-photos-look-one-up-or-delete-them-now).
+
+</details>
+
 **CORS: leave it unset.** The browser never calls R2 directly: uploads go through the app, and images load in a
 plain `<img>` from a signed link, which needs no CORS. With no policy, no website's scripts can read the bucket's
 responses, which is the strictest setting. Add one only when a feature needs it (direct browser uploads to R2, or a
