@@ -26,7 +26,8 @@ describe the code as it is; anything not built is under [Planned](#planned).
    it is protected by the provider's encryption, access control, retention and backups.
 3. **Keys live apart from the data.** Application keys are in the host's secret store, never in the database, the
    repository or a backup.
-4. **Every class has a retention rule,** and the privacy policy states it.
+4. **Every class has a retention rule.** The privacy policy states the ones for personal data in plain, general terms;
+   the exact ones are under [Retention](#retention).
 5. **Logs carry ids, not content.** Emails, names, receipt text, file names and tokens never reach logs, Sentry or
    PostHog.
 
@@ -172,7 +173,7 @@ password could slow those tables, never read or change their rows ([`scripts/db-
   only ([what is sent](../flows/observability.md#visitor-analytics-in-the-browser)). The two are never linked.
 - **Job records** hold ids, states and short error codes, never free text.
 - **Third parties** hold what they deliver: the email provider the messages it sent, Paddle the billing identity,
-  the model providers each uploaded file for their stated retention. The privacy policy lists them.
+  the model providers each uploaded file for their stated retention. The privacy policy describes them.
 
 ## Planned
 

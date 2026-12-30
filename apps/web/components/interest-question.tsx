@@ -123,7 +123,7 @@ export function InterestQuestion({
   return (
     <section
       aria-labelledby={`${ids}-title`}
-      // The privacy policy says the answer goes to our own logs only, so no click here is counted.
+      // The answer goes to our own logs only, so no click here is counted.
       data-ph-no-autocapture
       className={cn("border-t border-border px-5", step === "skipped" ? "py-8" : "py-16 md:py-20")}
     >
