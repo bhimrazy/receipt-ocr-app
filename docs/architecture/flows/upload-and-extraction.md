@@ -44,17 +44,17 @@ the [cron drain](jobs.md#who-runs-the-queue) runs the same job.
 
 ```mermaid
 flowchart LR
-  cam["In-app camera<br/>(getUserMedia)"] --> tray[Thumbnail tray]
+  cam["In-app camera<br/>(getUserMedia)"] --> tray["Photos taken<br/>(latest shown)"]
   fallback["Camera app<br/>(input capture)"] --> review
   pick["File picker,<br/>drop, share"] -->|photos| review
   pick -->|PDFs| prep
-  tray -->|Done| review["Review: 1 turned upright and corners (auto-detected), rotate;<br/>2 preview, filter, size; delete"]
+  tray -->|Done| review["Review: Preview (cropped and turned upright),<br/>filter, size, delete; Crop for corners and rotate"]
   review -->|"rendered canvas"| prep["encodeUpload<br/>(size by shape, quality ladder)"]
   prep --> queue["Batch queue<br/>2 at a time"]
   queue -->|"POST /api/receipts"| server[(Server)]
 ```
 
-- Files are checked for an accepted type (JPEG, PNG, WebP, HEIC/HEIF, PDF). One batch (camera tray plus picked
+- Files are checked for an accepted type (JPEG, PNG, WebP, HEIC/HEIF, PDF). One batch (camera photos plus picked
   files) holds up to the plan's `batchMax` (10 by default, set in Admin → Settings); picking more keeps the first ones
   and says so. The server still applies the per-minute and daily limits to each upload.
 - **Camera.** The back camera at the highest resolution it offers, full screen, with a torch toggle when the track
@@ -74,11 +74,14 @@ flowchart LR
   interrupts the camera (the track is muted and the picture goes black), the sheet shows "Starting the camera…" and
   blocks the shutter; the stream is attached again when it returns, or reopened once after 3 s (`watchTrack`). A video
   with no frame only misses that outline check, and the worker stays. `takePhoto` is the one place a photo is taken: it
-  reads the frame right after the flash is on screen and also makes the small copy the tray shows. Outline checks wait meanwhile. Without getUserMedia
+  reads the frame right after the flash is on screen and also makes the small copy shown beside the shutter; only the latest photo shows there, so the
+  viewfinder never changes size. `framePoster` keeps a 480 px copy of the whole frame, which stands in for the photo until
+  the review has decoded it, and for the camera's picture between Done and the review. Outline checks wait meanwhile, and
+  the hint is taken away at the tap (its rules are in `lib/capture/outline-hint.ts`). Without getUserMedia
   (plain HTTP, old browsers) or when access is blocked, "Take photos" falls back to the phone's camera app through
   `<input capture>`. The camera is touch-only: "Take photos" and `?capture=1` apply on `(pointer: coarse)` devices and viewports under `md`, never on fine-pointer desktops, even with a webcam.
-- **Review.** Every photo opens here before upload, in two steps like a document scanner, shared by the whole batch
-  (the photo dots move between photos in either step). `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px copy
+- **Review.** Every photo opens here before upload. The sheet opens on Preview, the receipt as it will upload; Crop, a button
+  on the picture, opens the corners. The strip of thumbnails moves between photos in both. `detectQuad` ([`packages/vision`](../vision.md)) finds the receipt on a 256 px copy
   (Otsu thresholds on luma and on a paper channel that sinks coloured tables, largest component of each mask, convex
   hull, four corners, best-ranked candidate), the corner model's answer for a 224 px copy comes from the shared
   outline worker (waiting at most 2 s from the start of a load, then going without; on a device without touch only
@@ -88,23 +91,20 @@ flowchart LR
   opens, starts as the whole image, with the outline kept for Auto crop.
   - _Upright_: on a touch device (`(pointer: coarse)`, not Save-Data, a browser that can run on-device OCR), the
     sheet sends a 1,024 px copy of each photo to the on-device OCR worker, one at a time, the shown photo first
-    ([upright check](../ocr-local.md#upright-check)). The photo shows as taken at once, and its crop frame waits
-    up to 1.5 s for the answer; a sure answer turns the photo upright as the frame appears. A later answer still turns it if nobody has touched
+    ([upright check](../ocr-local.md#upright-check)). The photo shows as taken at once, and its crop waits
+    up to 1.5 s for the answer; a sure answer turns the photo upright as the crop appears. A later answer still turns it if nobody has touched
     it and Upload hasn't started. A photo nobody opened waits up to 4 s at Upload. Unsure, failed or too late: the
     photo stays as taken, and Rotate turns it by hand. A desktop downloads nothing for it.
   - _Photo check_: once a photo is shown, and again about 300 ms after a crop or turn settles, `checkPhoto`
     ([`packages/vision`](../vision.md)) reads the crop box when the browser is idle and the hint block shows, in place of its usual text, one amber
     line for the worst issue (dark, glare or washed out; blur is measured but not shown yet), with a Retake button for in-app camera photos.
-    It never blocks Upload; a warned photo gets a dot on its number.
-  - _Step 1, Adjust corners_: the whole photo with the crop outline. Corners drag with pointer events (a circular
-    loupe at 2.8x, drawn from the canvas already on screen, shows the exact point above the finger) or move with arrow
-    keys. The handle in the middle of each side moves that whole side, its corners sliding along the neighbouring
-    sides so every angle is kept (`slideEdge` in `lib/capture/edges.ts`); a drag stops at the image border or where corners
-    would get too close, rather than freezing. Rotate turns in quarter turns; Auto crop puts the crop back on
-    the receipt we found and Full image on the whole photo; the frame glides there in 200 ms. While the outline is
-    being worked out the photo shows without a frame, with "Finding the receipt…" after 400 ms. "Next" opens step 2, where Upload
-    waits for the photo's crop.
-  - _Step 2, Preview_: the crop warped straight (`packages/vision` solves the homography and warps the pixels) at up to
+    Retake reopens the camera for one photo, which goes straight back to Preview in the old one's place.
+    It never blocks Upload; a warned photo gets a dot on its thumbnail.
+  - _Not cropped_: a photo that starts whole, because its edges were unsure or not found, says so: a chip on the picture, a
+    line under the size and a mark on its thumbnail (`isUncropped`). Cropping it clears that, and so does Done in Crop,
+    which means the whole photo is wanted. Upload is never blocked. Photos nobody has opened are marked by the background
+    check, from the same edit Upload would use.
+  - _Preview_: the crop warped straight (`packages/vision` solves the homography and warps the pixels) at up to
     1.5 MP, with the four filters (Original, Enhance, Greyscale, B&W; Enhance is the default when a receipt was found,
     and the last choice is remembered for the session) applied after the warp. The filter thumbnails are of the same
     flattened page. About 400 ms after the last change, the edit is rendered once at full size and the real upload
@@ -115,10 +115,21 @@ flowchart LR
     pinch, Ctrl/Cmd + wheel, click or double-tap, the `−` · readout · `+` pill or the keys; drag, wheel and arrows pan
     within bounds (the maths is `apps/web/lib/capture/zoom.ts`). It is captioned from the file itself ("Uploads as
     1000 × 2163 px · 241 KB JPEG"); a size change keeps the last image, dimmed, until the new file decodes. While a
-    new encode runs, the size line keeps the last values, dimmed. "Upload" sends the files already made and encodes any photo that wasn't previewed.
-  - State (corners, rotation, filter) is kept per photo across steps; the photo is decoded once and kept while it is
-    shown. Escape or the back arrow goes step 2, step 1, then asks to discard. The stage is a fixed box, so no action
-    moves the controls around it (the e2e suite measures this).
+    new encode runs, the size line keeps the last values, dimmed. "Upload" sends the files already made and encodes any photo that wasn't previewed;
+    it waits for the shown photo's crop.
+  - _Crop_: the whole photo with the crop outline. Corners drag with pointer events (a circular
+    loupe at 2.8x, drawn from the canvas already on screen, shows the exact point above the finger) or move with arrow
+    keys. The handle in the middle of each side moves that whole side, its corners sliding along the neighbouring
+    sides so every angle is kept (`slideEdge` in `lib/capture/edges.ts`); a drag stops at the image border or where corners
+    would get too close, rather than freezing. Rotate turns in quarter turns; Auto crop puts the crop back on
+    the receipt we found and Full image on the whole photo; the frame glides there in 200 ms. While the outline is
+    being worked out the photo shows without a frame, with "Finding the receipt…" after 400 ms. Done, the back arrow and Escape
+    return to Preview; the corners stay on screen until the new preview is drawn.
+  - State (corners, rotation, filter) is kept per photo; a photo is decoded while it is shown. On a switch the stage shows
+    the selected photo at once: its finished upload file if there is one, else its small crop from the strip, else its
+    poster, until the photo is decoded. Escape or the back arrow goes from Crop to Preview, then asks to discard. The stage
+    is a fixed box, so no action moves the controls around it, and the thumbnails, errors and Upload are pinned below the
+    part that may scroll; on a 390 x 664 phone nothing needs to (the e2e suite measures both).
 - Photos over 16 MP are decoded straight to 16 MP (`createImageBitmap` resize, size read from the header first), and
   every canvas is released (`width = height = 0`) as soon as its pixels are used, to stay within iOS canvas memory.
 - Each photo's edit is rendered to a canvas (straightened at up to 6 MP, so the downscale to the upload size averages
@@ -167,7 +178,8 @@ flowchart LR
   [`upload-limits.ts`](../../../packages/core/src/upload-limits.ts)) is refused before upload.
 - **Upload.** One file uses instant mode and opens its receipt. Several upload two at a time in queued mode, each with
   its own progress, status and Retry. A `429` with a short `Retry-After` (the per-minute limit) pauses the queue and
-  resumes on its own; a long one (the daily limit) stops it and keeps the rest waiting.
+  resumes on its own; a long one (the daily limit) stops it and keeps the rest waiting. When a batch lands, the page stays
+  and says so above the drop zone.
 
 ## 2. Instant mode
 

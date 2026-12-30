@@ -166,9 +166,8 @@ export async function verifiedAdmin(page: Page, email: string) {
   return { key };
 }
 
-/** Review sheet: Next to the preview, then Upload (the sheet's primary button names the count). */
+/** Uploads what the review sheet shows; its primary button names the count. */
 export async function uploadFromReview(page: Page) {
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await review.getByRole("button", { name: "Next" }).click();
   await review.getByRole("button", { name: /^Upload( \d+ receipts)?$/ }).click();
 }

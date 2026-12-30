@@ -12,6 +12,7 @@ import { liveFromSteady, type LiveOutline } from "@/lib/capture/edit-state";
 import {
   containBox,
   createAnnouncer,
+  HINTS,
   holdHint,
   SURE_ANNOUNCEMENT,
   wantedHint,
@@ -63,6 +64,7 @@ export function useSteadyOutline(
     const check = checkRef.current;
     return check && liveFromSteady(check.steady, performance.now() - check.at);
   };
+  const quietRef = useRef(() => {});
   const [mounted, setMounted] = useState<Shown | null>(null);
   const [fade, setFade] = useState<Fade>({ visible: false, fadeMs: FADE_MS });
   const [stage, setStage] = useState<{ w: number; h: number } | null>(null);
@@ -101,6 +103,11 @@ export function useSteadyOutline(
     let stateSince = performance.now();
     let shown: ShownHint | null = null;
     let size = { w: 0, h: 0 };
+    quietRef.current = () => {
+      stateSince = performance.now();
+      shown = null;
+      setHint((prev) => (prev?.visible ? { ...prev, visible: false } : prev));
+    };
     const timers = new Set<number>();
     const later = (fn: () => void, ms: number) => {
       const id = window.setTimeout(() => {
@@ -227,8 +234,10 @@ export function useSteadyOutline(
       if (next !== state) {
         state = next;
         stateSince = now;
+        // About an outline that is gone; the other hints keep their minimum time.
+        if (shown?.text === HINTS.unsure) shown = null;
       }
-      const wanted = wantedHint(state, now - stateSince, steady.steadyMs);
+      const wanted = wantedHint(state, now - stateSince, steady.steadyMs, shown?.text);
       // A hint has no place over a sure outline, but still fades out.
       shown = state === "sure" ? null : holdHint(shown, wanted, now);
       setHint((prev) =>
@@ -257,6 +266,7 @@ export function useSteadyOutline(
       if (frame) cancelAnimationFrame(frame);
       release();
       checkRef.current = null;
+      quietRef.current = () => {};
       setMounted(null);
       setHint(null);
       setAnnouncement(null);
@@ -266,5 +276,7 @@ export function useSteadyOutline(
   const box = stage && video ? containBox(stage.w, stage.h, video.w, video.h) : null;
   const view: OutlineView | null =
     mounted && box ? { box, ...mounted, visible: fade.visible, fadeMs: fade.fadeMs } : null;
-  return { svgRef, readLive, view, hint, announcement };
+  /** Takes the hint away and starts its wait again: at the shutter it would read as a verdict. */
+  const quietHint = () => quietRef.current();
+  return { svgRef, readLive, box, view, hint, quietHint, announcement };
 }

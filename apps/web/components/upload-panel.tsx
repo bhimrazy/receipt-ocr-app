@@ -1069,6 +1069,7 @@ export function UploadPanel({
             cameraRef.current?.click();
           }}
           onShown={() => flowEvent("cameraShown")}
+          retaking={retaking !== null}
           room={retaking ? 1 : room}
         />
       ) : null}

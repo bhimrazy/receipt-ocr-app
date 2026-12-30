@@ -51,6 +51,14 @@ async function recordUploads(page: Page) {
     );
 }
 
+/** Opens the corners of the photo on screen from Preview. */
+async function openCrop(review: Locator) {
+  await review.getByRole("button", { name: /^Crop photo/ }).click();
+  await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
+    timeout: 15_000,
+  });
+}
+
 test("take two photos, edit one, and upload both", async ({ page }) => {
   await signUp(page, uniqueEmail("capture"));
   const uploaded = await recordUploads(page);
@@ -60,18 +68,24 @@ test("take two photos, edit one, and upload both", async ({ page }) => {
   const shutter = camera.getByRole("button", { name: "Take photo" });
   await expect(shutter).toBeEnabled({ timeout: 15_000 });
   await shutter.click();
-  await expect(camera.getByRole("list", { name: "Photos taken" }).getByRole("img")).toHaveCount(1);
+  await expect(camera.getByRole("img", { name: "Photo 1" })).toBeVisible();
   await shutter.click();
-  await expect(camera.getByRole("list", { name: "Photos taken" }).getByRole("img")).toHaveCount(2);
+  await expect(camera.getByRole("img", { name: "Photo 2" })).toBeVisible();
+  // Only the latest shows; removing it brings back the one before.
+  await expect(camera.getByRole("img", { name: "Photo 1" })).toHaveCount(0);
+  await camera.getByRole("button", { name: "Remove photo 2" }).click();
+  await expect(camera.getByRole("img", { name: "Photo 1" })).toBeVisible();
+  await shutter.click();
+  await expect(camera.getByRole("img", { name: "Photo 2" })).toBeVisible();
   await camera.getByRole("button", { name: /Done/ }).click();
   await expect(camera).toHaveCount(0);
 
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await expect(review.getByRole("heading", { name: "Adjust corners" })).toBeVisible({
-    timeout: 15_000,
-  });
+  // It opens on the receipt as it will upload; Crop is a button on it.
+  await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible({ timeout: 15_000 });
   await expect(review.getByText("Photo 1 of 2").filter({ visible: true })).toBeVisible();
-  // Step 1: rotate, then move a corner with the keyboard.
+  await openCrop(review);
+  await expect(review.getByRole("heading", { name: "Crop" })).toBeVisible();
   await review.getByRole("button", { name: "Rotate" }).click();
   const corner = review.getByRole("button", { name: /^Top-left corner/ });
   const before = await corner.getAttribute("aria-label");
@@ -80,8 +94,7 @@ test("take two photos, edit one, and upload both", async ({ page }) => {
   await page.keyboard.press("Shift+ArrowDown");
   await expect(corner).not.toHaveAttribute("aria-label", before!);
   await expect(review.getByRole("button", { name: "Use full image" })).toBeEnabled();
-  // Step 2: the flattened page, with filters and the planned size.
-  await review.getByRole("button", { name: "Next" }).click();
+  await review.getByRole("button", { name: "Done" }).click();
   await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible();
   await review.getByRole("button", { name: "Greyscale" }).click();
   await expect(review.getByRole("button", { name: "Greyscale" })).toHaveAttribute(
@@ -97,16 +110,17 @@ test("take two photos, edit one, and upload both", async ({ page }) => {
       .getByText("Tap the preview to see it at full size.")
       .or(review.getByTestId("photo-check")),
   ).toBeVisible();
-  // Escape goes back to the corners, not out of the sheet.
+  // Escape in Crop goes back to Preview, not out of the sheet.
+  await openCrop(review);
   await page.keyboard.press("Escape");
-  await expect(review.getByRole("heading", { name: "Adjust corners" })).toBeVisible();
-  await review.getByRole("button", { name: "Next" }).click();
+  await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible();
   // Photos switch in place; the filter is per photo.
   await review.getByRole("button", { name: "Photo 2" }).click();
   await expect(review.getByText("Photo 2 of 2").filter({ visible: true })).toBeVisible();
 
   await review.getByRole("button", { name: "Upload 2 receipts" }).click();
-  await expect(page.getByText("2 receipts uploaded.")).toBeVisible({ timeout: 30_000 });
+  // On screen without scrolling: above the drop zone, where the page already is.
+  await expect(page.getByText("2 receipts uploaded.")).toBeInViewport({ timeout: 30_000 });
   const files = await uploaded();
   expect(files).toHaveLength(2);
   for (const file of files) {
@@ -123,11 +137,10 @@ test("Done with half a batch never says the batch is full", async ({ page }) => 
   const camera = page.getByRole("dialog", { name: "Camera" });
   const shutter = camera.getByRole("button", { name: "Take photo" });
   await expect(shutter).toBeEnabled({ timeout: 15_000 });
-  const taken = camera.getByRole("list", { name: "Photos taken" }).getByRole("img");
   // Five of ten: counted once they fit, counted twice (here and in the review) they don't.
   for (let count = 1; count <= 5; count++) {
     await shutter.click();
-    await expect(taken).toHaveCount(count);
+    await expect(camera.getByRole("img", { name: `Photo ${count}` })).toBeVisible();
   }
   // The message would only be there while the review opens, so watch every change.
   await page.evaluate(() => {
@@ -140,9 +153,7 @@ test("Done with half a batch never says the batch is full", async ({ page }) => 
   });
   await camera.getByRole("button", { name: /Done/ }).click();
   await expect(
-    page
-      .getByRole("dialog", { name: "Review photos" })
-      .getByRole("heading", { name: "Adjust corners" }),
+    page.getByRole("dialog", { name: "Review photos" }).getByRole("heading", { name: "Preview" }),
   ).toBeVisible({ timeout: 15_000 });
   await expect(camera).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { saidFull: boolean }).saidFull)).toBe(
@@ -150,8 +161,11 @@ test("Done with half a batch never says the batch is full", async ({ page }) => 
   );
 });
 
+/** What the test below counts in the page, frame by frame. */
+type Handover = { uncovered: number; cameraBlank: number; frames: number; stop: boolean };
+
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
-  test(`the upload page never shows between Done and Adjust corners (${reducedMotion} motion)`, async ({
+  test(`the upload page never shows between Done and the review (${reducedMotion} motion)`, async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion });
@@ -161,14 +175,13 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     const shutter = camera.getByRole("button", { name: "Take photo" });
     await expect(shutter).toBeEnabled({ timeout: 15_000 });
     await shutter.click();
-    await expect(camera.getByRole("list", { name: "Photos taken" }).getByRole("img")).toHaveCount(
-      1,
-    );
+    await expect(camera.getByRole("img", { name: "Photo 1" })).toBeVisible();
 
     // Every frame, some full-screen sheet must be fully opaque: otherwise the page shows through.
     await page.evaluate(() => {
-      const w = window as unknown as { uncovered: number; frames: number; stop: boolean };
+      const w = window as unknown as Handover;
       w.uncovered = 0;
+      w.cameraBlank = 0;
       w.frames = 0;
       w.stop = false;
       const covered = () =>
@@ -183,13 +196,19 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       const tick = () => {
         w.frames++;
         if (!covered()) w.uncovered++;
+        // The camera is stopped at Done: its last photo stands in for it, whole and drawn.
+        const video = document.querySelector("video");
+        if (video && !video.srcObject) {
+          const last = document.querySelector<HTMLImageElement>('[data-testid="last-photo"]');
+          if (!last?.complete || last.naturalWidth === 0) w.cameraBlank++;
+        }
         if (!w.stop) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
     await camera.getByRole("button", { name: /Done/ }).click();
     const review = page.getByRole("dialog", { name: "Review photos" });
-    await expect(review.getByRole("heading", { name: "Adjust corners" })).toBeVisible({
+    await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible({
       timeout: 15_000,
     });
     await expect(camera).toHaveCount(0);
@@ -198,12 +217,13 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       .poll(() => review.evaluate((dialog) => dialog.contains(document.activeElement)))
       .toBe(true);
     const seen = await page.evaluate(() => {
-      const w = window as unknown as { uncovered: number; frames: number; stop: boolean };
+      const w = window as unknown as Handover;
       w.stop = true;
-      return { uncovered: w.uncovered, frames: w.frames };
+      return { uncovered: w.uncovered, cameraBlank: w.cameraBlank, frames: w.frames };
     });
     expect(seen.frames).toBeGreaterThan(0);
     expect(seen.uncovered).toBe(0);
+    expect(seen.cameraBlank).toBe(0);
   });
 }
 test("the corner model loads in the camera and draws the outline", async ({ page }) => {
@@ -222,11 +242,10 @@ test("a picked photo is reviewed, then read and opened", async ({ page }) => {
   await expect(page.locator("[data-ready]")).toBeAttached();
   await page.locator('input[type="file"][multiple]').setInputFiles(receipt);
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await expect(review.getByRole("heading", { name: "Adjust corners" })).toBeVisible({
-    timeout: 15_000,
-  });
+  await openCrop(review);
   // The frame starts on the receipt when the corner model found it, else on the whole photo.
   await expect(review.getByRole("button", { name: /^Bottom-right corner/ })).toBeVisible();
+  await review.getByRole("button", { name: "Done" }).click();
   await uploadFromReview(page);
   await expect(page).toHaveURL(/\/app\/receipts\//, { timeout: 30_000 });
 });
@@ -289,12 +308,10 @@ test("a large photo offers upload sizes, shows the real file and sends it", asyn
   await expect(page.locator("[data-ready]")).toBeAttached();
   await page.locator('input[type="file"][multiple]').setInputFiles(await largePhoto(page));
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
-    timeout: 15_000,
-  });
+  await openCrop(review);
   const fullImage = review.getByRole("button", { name: "Use full image" });
   if (await fullImage.isEnabled()) await fullImage.click();
-  await review.getByRole("button", { name: "Next" }).click();
+  await review.getByRole("button", { name: "Done" }).click();
 
   const change = review.getByTestId("size-change");
   await expect(change).toBeVisible({ timeout: 15_000 });
@@ -388,12 +405,10 @@ test("a long receipt goes at the model's full size, with no picker", async ({ pa
   await expect(page.locator("[data-ready]")).toBeAttached();
   await page.locator('input[type="file"][multiple]').setInputFiles(await longPhoto(page));
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
-    timeout: 15_000,
-  });
+  await openCrop(review);
   const fullImage = review.getByRole("button", { name: "Use full image" });
   if (await fullImage.isEnabled()) await fullImage.click();
-  await review.getByRole("button", { name: "Next" }).click();
+  await review.getByRole("button", { name: "Done" }).click();
   await expect(review.getByTestId("resolution")).toHaveText(/^ *644 × 2576 px · +\d+ KB$/, {
     timeout: 15_000,
   });
@@ -412,12 +427,10 @@ async function longOnPreview(page: Page) {
   await expect(page.locator("[data-ready]")).toBeAttached();
   await page.locator('input[type="file"][multiple]').setInputFiles(await longPhoto(page));
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
-    timeout: 15_000,
-  });
+  await openCrop(review);
   const fullImage = review.getByRole("button", { name: "Use full image" });
   if (await fullImage.isEnabled()) await fullImage.click();
-  await review.getByRole("button", { name: "Next" }).click();
+  await review.getByRole("button", { name: "Done" }).click();
   await expect(review.getByTestId("resolution")).toHaveText(/^ *644 × 2576 px · +\d+ KB$/, {
     timeout: 15_000,
   });
@@ -689,19 +702,17 @@ const steady = (moved: Record<string, number>) => {
   for (const [name, px] of Object.entries(moved)) expect(px, name).toBeLessThanOrEqual(1);
 };
 
-/** Two copies of the receipt fixture, opened in the review sheet on its corners step. */
+/** Two copies of the receipt fixture in the review sheet, with the first one's corners open. */
 async function pickTwo(page: Page) {
   await page.goto("/app");
   await expect(page.locator("[data-ready]")).toBeAttached();
   await page.locator('input[type="file"][multiple]').setInputFiles([receipt, receipt]);
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
-    timeout: 15_000,
-  });
+  await openCrop(review);
   return review;
 }
 
-test("Adjust corners draws no dashed line, and Full image then Auto crop keep focus on the tool", async ({
+test("Crop draws no dashed line, and Full image then Auto crop keep focus on the tool", async ({
   page,
 }) => {
   await signUp(page, uniqueEmail("auto-crop"));
@@ -740,7 +751,7 @@ test("the preview shows the chosen filter on the cropped image, swapped without 
 }) => {
   await signUp(page, uniqueEmail("preview-filter"));
   const review = await pickTwo(page);
-  await review.getByRole("button", { name: "Next" }).click();
+  await review.getByRole("button", { name: "Done" }).click();
   const preview = review.getByRole("img", { name: /^Receipt preview/ });
   await expect(preview).toBeVisible({ timeout: 15_000 });
   await review.getByRole("button", { name: "Original" }).click();
@@ -794,7 +805,7 @@ for (const viewport of [
     const review = await pickTwo(page);
     const spots = {
       stage: review.getByTestId("stage"),
-      primary: review.getByRole("button", { name: /^(Next|Upload)/ }),
+      primary: review.getByRole("button", { name: /^(Done|Upload)/ }),
       photos: review.getByRole("list", { name: "Photos to upload" }),
     };
     const rects = async (extra: Record<string, ReturnType<typeof review.locator>> = {}) => {
@@ -869,8 +880,8 @@ for (const viewport of [
     await settle();
     same(base, await rects(controls));
 
-    // Step 2: every filter, then a photo switch and back to step 1.
-    await review.getByRole("button", { name: "Next" }).click();
+    // Preview: every filter, then a photo switch and back to Crop.
+    await review.getByRole("button", { name: "Done" }).click();
     await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
       timeout: 15_000,
     });
@@ -942,7 +953,7 @@ for (const viewport of [
     await settle();
     same(preview, await rects(filters));
     const stageBefore = (await spots.stage.boundingBox())!;
-    await review.getByRole("button", { name: "Adjust corners", exact: true }).click();
+    await openCrop(review);
     await settle();
     const stageAfter = (await spots.stage.boundingBox())!;
     expect(stageAfter).toEqual(stageBefore);
@@ -1073,18 +1084,337 @@ test("after a turn every corner handle sits on the photo", async ({ page }) => {
   }
 });
 
-test("every control is reachable on a short phone", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 667 });
+/** A synthetic photo with nothing to crop to (no real data): paper to every edge, in one colour. */
+async function edgelessPhoto(page: Page, name: string, paper: string) {
+  const data = await page.evaluate((fill) => {
+    const c = document.createElement("canvas");
+    c.width = 1200;
+    c.height = 1600;
+    const x = c.getContext("2d")!;
+    x.fillStyle = fill;
+    x.fillRect(0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.9);
+  }, paper);
+  return { name, mimeType: "image/jpeg", buffer: Buffer.from(data.split(",")[1]!, "base64") };
+}
+
+/** The review sheet open on Preview with these files picked. */
+async function pickFiles(
+  page: Page,
+  files: { name: string; mimeType: string; buffer: Buffer }[],
+): Promise<Locator> {
+  await page.goto("/app");
+  await expect(page.locator("[data-ready]")).toBeAttached();
+  await page.locator('input[type="file"][multiple]').setInputFiles(files);
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible({ timeout: 15_000 });
+  return review;
+}
+
+test("on a short phone every tool is in view without scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
   await signUp(page, uniqueEmail("short-phone"));
-  const review = await pickTwo(page);
-  await review.getByRole("button", { name: "Next" }).click();
-  await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
-    timeout: 15_000,
+  const large = await largePhoto(page);
+  const review = await pickFiles(page, [large, { ...large, name: "two.jpg" }]);
+  await openCrop(review);
+  const body = review.getByTestId("panel-body");
+  const scrolls = () => body.evaluate((el) => el.scrollHeight - el.clientHeight);
+  const inView = async (names: (string | RegExp)[]) => {
+    for (const name of names) {
+      await expect(review.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    }
+    expect(await scrolls()).toBeLessThanOrEqual(0);
+  };
+  await inView(["Rotate", "Auto crop", "Use full image", "Done"]);
+  await review.getByRole("button", { name: "Done" }).click();
+  await inView([/^Crop photo/, "Original", "B&W", "Upload 2 receipts"]);
+
+  // The open size picker may scroll the panel, but never Upload, and Crop starts from the top.
+  await expect(review.getByTestId("size-change")).toBeVisible({ timeout: 15_000 });
+  await review.getByTestId("size-change").click();
+  await expect(review.getByRole("group", { name: "Upload size" })).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeInViewport({
+    ratio: 1,
   });
-  // Clicking scrolls the panel to the button, which only works if the panel scrolls.
-  await review.getByRole("button", { name: "Adjust corners", exact: true }).click();
-  await expect(review.getByRole("heading", { name: "Adjust corners" })).toBeVisible();
-  await expect(review.getByRole("button", { name: "Next" })).toBeInViewport({ ratio: 1 });
+  await openCrop(review);
+  await inView(["Rotate", "Auto crop", "Use full image", "Done"]);
+
+  // On a screen where even Crop has to scroll, another photo still starts at the picture.
+  await page.setViewportSize({ width: 390, height: 540 });
+  await expect
+    .poll(() =>
+      body.evaluate((el) => {
+        el.scrollTo({ top: el.scrollHeight });
+        return el.scrollTop;
+      }),
+    )
+    .toBeGreaterThan(0);
+  await review.getByRole("button", { name: /^Photo 2/ }).click();
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+test("a photo that wasn't cropped says so until its crop is looked at", async ({ page }) => {
+  await signUp(page, uniqueEmail("not-cropped"));
+  const review = await pickFiles(page, [
+    await edgelessPhoto(page, "one.jpg", "#d8d2c4"),
+    await edgelessPhoto(page, "two.jpg", "#c4ccd8"),
+  ]);
+  const chip = review.getByTestId("stage").getByText("Not cropped");
+  await expect(chip).toBeVisible({ timeout: 15_000 });
+  await expect(
+    review.getByText(
+      "We couldn't find the receipt's edges, so the whole photo uploads. Crop it, or upload it as it is.",
+    ),
+  ).toBeVisible();
+  // The second photo is marked before anyone opens it.
+  const strip = review.getByRole("list", { name: "Photos to upload" });
+  for (const n of [1, 2]) {
+    const item = strip.getByRole("button", { name: `Photo ${n}, not cropped` });
+    await expect(item).toBeVisible({ timeout: 15_000 });
+    await expect(item.getByTestId("uncropped-mark")).toBeVisible();
+  }
+
+  // Back keeps the flag; Done means the whole photo is meant.
+  await openCrop(review);
+  await review.getByRole("button", { name: "Back to preview" }).click();
+  await expect(chip).toBeVisible();
+  await openCrop(review);
+  await review.getByRole("button", { name: "Done" }).click();
+  await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible();
+  await expect(chip).toHaveCount(0);
+  await expect(strip.getByRole("button", { name: "Photo 1", exact: true })).toBeVisible();
+  await expect(strip.getByRole("button", { name: "Photo 2, not cropped" })).toBeVisible();
+  await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeEnabled();
+});
+
+type StageWatch = { blank: number; stale: number; rough: number; stop: boolean };
+
+/**
+ * Counts, frame by frame while `action` runs, how often the stage shows no picture (`blank`), the
+ * last photo's picture under the new number (`stale`) or only the small stand-in (`rough`).
+ */
+async function watchStage(page: Page, action: () => Promise<void>) {
+  await page.evaluate(() => {
+    const w = window as unknown as { stage: StageWatch };
+    const stage = document.querySelector('[data-testid="stage"]')!;
+    const picture = () => stage.querySelector<HTMLImageElement>("img");
+    const label = () => stage.getAttribute("aria-label");
+    const before = { src: picture()?.src, label: label() };
+    w.stage = { blank: 0, stale: 0, rough: 0, stop: false };
+    const read = () => {
+      const img = picture();
+      const canvas = stage.querySelector("canvas");
+      const drawn = (img?.complete && img.naturalWidth > 0) || (canvas?.clientWidth ?? 0) > 0;
+      if (!drawn) w.stage.blank++;
+      if (img && label() !== before.label && img.src === before.src) w.stage.stale++;
+      if (!canvas && img?.dataset.source === "stand-in") w.stage.rough++;
+      if (!w.stage.stop) requestAnimationFrame(read);
+    };
+    requestAnimationFrame(read);
+  });
+  await action();
+  await page.waitForTimeout(600);
+  return page.evaluate(() => {
+    const { stage } = window as unknown as { stage: StageWatch };
+    stage.stop = true;
+    return { blank: stage.blank, stale: stage.stale, rough: stage.rough };
+  });
+}
+
+test("the stage always shows the selected photo, in Preview, in Crop and between them", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("no-blank"));
+  const review = await pickFiles(page, [
+    { ...(await largePhoto(page)), name: "one.jpg" },
+    { name: "two.png", mimeType: "image/png", buffer: readFileSync(receipt) },
+    { ...(await largePhoto(page)), name: "three.jpg" },
+  ]);
+  // Every photo has its small picture before the first switch.
+  const strip = review.getByRole("list", { name: "Photos to upload" });
+  await expect(strip.locator("img")).toHaveCount(3, { timeout: 20_000 });
+  const none = { blank: 0, stale: 0 };
+  const photo = (n: number) => strip.getByRole("button", { name: new RegExp(`^Photo ${n}\\b`) });
+  for (const n of [2, 3, 1, 2]) {
+    expect(await watchStage(page, () => photo(n).click()), `Preview, photo ${n}`).toMatchObject(
+      none,
+    );
+  }
+  expect(await watchStage(page, () => openCrop(review)), "to Crop").toMatchObject(none);
+  for (const n of [3, 1]) {
+    expect(await watchStage(page, () => photo(n).click()), `Crop, photo ${n}`).toMatchObject(none);
+  }
+  await review.getByRole("button", { name: "Rotate" }).click();
+  expect(
+    await watchStage(page, () => review.getByRole("button", { name: "Done" }).click()),
+    "back to Preview: the crop editor stays until the new crop is drawn",
+  ).toEqual({ ...none, rough: 0 });
+});
+
+test("ten photos: the strip reaches the first and the last", async ({ page }) => {
+  await signUp(page, uniqueEmail("ten-photos"));
+  await page.goto("/app");
+  await expect(page.locator("[data-ready]")).toBeAttached();
+  await page
+    .locator('input[type="file"][multiple]')
+    .setInputFiles(Array.from({ length: 10 }, () => receipt));
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  const strip = review.getByRole("list", { name: "Photos to upload" });
+  await expect(strip.getByRole("listitem")).toHaveCount(10);
+  const first = strip.getByRole("button", { name: /^Photo 1\b(?!0)/ }).first();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  // Choosing a photo brings it into view with the next one's edge, so stepping along reaches the last.
+  for (let n = 2; n <= 10; n++) {
+    await strip.getByRole("button", { name: new RegExp(`^Photo ${n}\\b`) }).press("Enter");
+  }
+  await expect(strip.getByRole("button", { name: /^Photo 10\b/ })).toBeInViewport({ ratio: 1 });
+  await expect(first).not.toBeInViewport({ ratio: 1 });
+});
+
+test("focus moves into Crop and back to its button, and Escape closes the tooltip first", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("crop-focus"));
+  const review = await pickTwo(page);
+  // Entered with a tap by `pickTwo`: focus is on the stage, so Tab is the first corner.
+  await expect(review.getByRole("group", { name: "Crop photo 1 of 2" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeFocused();
+
+  const crop = review.getByRole("button", { name: "Crop photo 1" });
+  const tooltip = page.getByText("Adjust the corners or rotate");
+  await review.getByRole("button", { name: "Done" }).press("Enter");
+  await expect(crop).toBeFocused();
+  // Keyboard focus shows what the button does. The first Escape only closes that.
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(crop).toBeFocused();
+
+  await crop.press("Enter");
+  await expect(review.getByRole("heading", { name: "Crop" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(crop).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog", { name: "Discard 2 photos?" })).toBeVisible();
+});
+
+test.describe("with a mouse", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("Escape closes a tooltip opened by hovering, not the review", async ({ page }) => {
+    await signUp(page, uniqueEmail("crop-hover"));
+    const review = await pickFiles(page, [
+      await edgelessPhoto(page, "one.jpg", "#d8d2c4"),
+      await edgelessPhoto(page, "two.jpg", "#c4ccd8"),
+    ]);
+    await review.getByRole("button", { name: /^Photo 1/ }).focus();
+    await review.getByRole("button", { name: "Crop photo 1" }).hover();
+    const tooltip = page.getByText("Adjust the corners or rotate");
+    await expect(tooltip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  });
+});
+
+test("Retake puts the new photo straight back in the review, in the old one's place", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("retake"));
+  await dimmableCamera(page);
+  const { camera, shutter } = await openedCamera(page);
+  await dim(page, true);
+  for (const n of [1, 2]) {
+    await shutter.click();
+    await expect(camera.getByRole("img", { name: `Photo ${n}` })).toBeVisible();
+  }
+  // Every batch message the camera shows from here on, however briefly.
+  await page.evaluate(() => {
+    const w = window as unknown as { batchMessages: number };
+    w.batchMessages = 0;
+    new MutationObserver(() => {
+      if (/receipts at a time/.test(document.body.textContent ?? "")) w.batchMessages++;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await camera.getByRole("button", { name: /Done/ }).click();
+
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  const strip = review.getByRole("list", { name: "Photos to upload" });
+  await expect(strip.locator("img")).toHaveCount(2, { timeout: 20_000 });
+  await openCrop(review);
+  await review.getByRole("button", { name: "Retake" }).click({ timeout: 15_000 });
+
+  await expect(camera).toBeVisible();
+  await dim(page, false);
+  await expect(shutter).toHaveAttribute("aria-disabled", "false", { timeout: 15_000 });
+  await shutter.click();
+  // No Done: the review is back by itself, on the new photo's Preview.
+  await expect(camera).toHaveCount(0, { timeout: 15_000 });
+  await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible();
+  await expect(strip.getByRole("listitem")).toHaveCount(2);
+  await expect(strip.getByRole("button", { name: /^Photo 1/ })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect.poll(() => shades(strip)).toEqual(["lit", "dark"]);
+  await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeEnabled();
+  expect(
+    await page.evaluate(() => (window as unknown as { batchMessages: number }).batchMessages),
+  ).toBe(0);
+});
+
+test("closing the camera while a retake is being saved keeps the old photo", async ({ page }) => {
+  await signUp(page, uniqueEmail("retake-closed"));
+  await dimmableCamera(page);
+  const { camera, shutter } = await openedCamera(page);
+  await dim(page, true);
+  for (const n of [1, 2]) {
+    await shutter.click();
+    await expect(camera.getByRole("img", { name: `Photo ${n}` })).toBeVisible();
+  }
+  await camera.getByRole("button", { name: /Done/ }).click();
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  const strip = review.getByRole("list", { name: "Photos to upload" });
+  await review.getByRole("button", { name: "Retake" }).click({ timeout: 15_000 });
+  await dim(page, false);
+  await expect(shutter).toHaveAttribute("aria-disabled", "false", { timeout: 15_000 });
+  // The photo takes a second to encode, as on a phone.
+  await page.evaluate(() => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (...args) {
+      window.setTimeout(() => toBlob.apply(this, args), 1000);
+    };
+  });
+  await shutter.click();
+  await camera.getByRole("button", { name: "Close camera" }).click();
+  await expect(camera).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await expect.poll(() => shades(strip)).toEqual(["dark", "dark"]);
+});
+
+test("the viewfinder keeps its size when a photo is taken", async ({ page }) => {
+  await signUp(page, uniqueEmail("viewfinder"));
+  const { camera, shutter } = await openedCamera(page);
+  await expect(camera.getByRole("img")).toHaveCount(0);
+  steady(
+    await watchBoxes(page, { video: "video", shutter: '[aria-label="Take photo"]' }, async () => {
+      await shutter.click();
+      await expect(camera.getByRole("img", { name: "Photo 1" })).toBeVisible();
+    }),
+  );
+  // The flash covers the picture, not the bars beside it.
+  const shape = await camera
+    .locator("video")
+    .evaluate((video: HTMLVideoElement) => video.videoWidth / video.videoHeight);
+  const flash = async () => {
+    const box = (await camera.getByTestId("shutter-flash").boundingBox())!;
+    return box.width / box.height;
+  };
+  await expect.poll(flash).toBeCloseTo(shape, 1);
 });
 
 test("picking more than the batch limit keeps the first ones and says so", async ({ page }) => {
@@ -1350,7 +1680,6 @@ async function readBatch(page: Page, count: number) {
     .setInputFiles(Array.from({ length: count }, () => receipt));
   const review = page.getByRole("dialog", { name: "Review photos" });
   await expect(review).toBeVisible();
-  await review.getByRole("button", { name: "Next" }).click();
   await review.getByRole("button", { name: `Upload ${count} receipts` }).click();
 }
 
@@ -1479,9 +1808,7 @@ for (const viewport of [
         await darkPhoto(page),
       ]);
     const review = page.getByRole("dialog", { name: "Review photos" });
-    await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
-      timeout: 15_000,
-    });
+    await openCrop(review);
     const warning = review.getByTestId("photo-check");
     const hint = review.getByTestId("hint");
     await expect(warning).toHaveCount(0);
@@ -1515,13 +1842,13 @@ for (const viewport of [
     const base = await rects();
 
     // The batch dot marks the dark photo before it is opened (checked in the background).
-    const dark = review.getByRole("button", { name: "Photo 2, may be hard to read" });
+    const dark = review.getByRole("button", { name: /^Photo 2,.*may be hard to read$/ });
     await expect(dark).toBeVisible({ timeout: 15_000 });
-    await expect(review.getByRole("button", { name: "Photo 1", exact: true })).toBeVisible();
+    await expect(review.getByRole("button", { name: /^Photo 1.*hard to read/ })).toHaveCount(0);
 
     // The badge sits inside the strip's box, so the scrolling strip doesn't clip it.
     const list = (await spots.photos.boundingBox())!;
-    const badge = (await dark.locator("span").boundingBox())!;
+    const badge = (await dark.getByTestId("check-mark").boundingBox())!;
     expect(badge.y).toBeGreaterThanOrEqual(list.y - 0.5);
     expect(badge.x + badge.width).toBeLessThanOrEqual(list.x + list.width + 0.5);
     expect(badge.y + badge.height).toBeLessThanOrEqual(list.y + list.height + 0.5);
@@ -1534,7 +1861,7 @@ for (const viewport of [
     await expect(review.locator("[aria-live=polite].sr-only").last()).toHaveText(
       "Photo 2: Photo looks dark, so some text may not be read.",
     );
-    // Adjust step: the warning and the shortened crop hint show together.
+    // In Crop: the warning and the shortened crop hint show together.
     await expect(hint.getByText(/receipt/)).toBeVisible();
     await page.waitForTimeout(400);
     same(base, await rects(), "warning shown");
@@ -1559,8 +1886,8 @@ for (const viewport of [
     await expect(warning).toBeVisible();
     same(base, await rects(), "after rotate");
 
-    // Preview step: the warning stays, Upload stays enabled, nothing moves.
-    await review.getByRole("button", { name: "Next" }).click();
+    // Preview: the warning stays, Upload stays enabled, nothing moves.
+    await review.getByRole("button", { name: "Done" }).click();
     await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
       timeout: 15_000,
     });
@@ -1570,11 +1897,57 @@ for (const viewport of [
     await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeEnabled();
 
     // Back on the clean photo there is no warning and the layout is unchanged.
-    await review.getByRole("button", { name: "Photo 1", exact: true }).click();
+    await review.getByRole("button", { name: /^Photo 1/ }).click();
     await expect(warning).toHaveCount(0);
     await page.waitForTimeout(400);
     same(base, await rects(), "warning gone");
   });
+}
+
+/** A fake camera that shows a lit receipt, or a dark one after `dim(page, true)`. */
+async function dimmableCamera(page: Page) {
+  await page.addInitScript(() => {
+    const state = window as unknown as { dark: boolean };
+    state.dark = false;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1200;
+      canvas.height = 1600;
+      const ctx = canvas.getContext("2d")!;
+      const draw = () => {
+        ctx.fillStyle = state.dark ? "#3a3833" : "#efede6";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = state.dark ? "#141414" : "#222222";
+        ctx.font = "44px monospace";
+        for (let y = 120, i = 1; y < canvas.height - 100; y += 70, i++)
+          ctx.fillText(`Item ${i}  ${i}.99`, 160, y);
+      };
+      draw();
+      setInterval(draw, 100);
+      return canvas.captureStream(10);
+    };
+  });
+}
+
+/** Which of the two pictures above each photo in the strip shows. */
+function shades(strip: Locator) {
+  return strip.locator("img").evaluateAll((all) =>
+    all.map((el) => {
+      const img = el as HTMLImageElement;
+      if (!img.complete || img.naturalWidth === 0) return "loading";
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, 0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[0]! > 128 ? "lit" : "dark";
+    }),
+  );
+}
+
+async function dim(page: Page, dark: boolean) {
+  await page.evaluate((on) => ((window as unknown as { dark: boolean }).dark = on), dark);
+  // Long enough for the fake camera to draw and send the new picture.
+  await page.waitForTimeout(500);
 }
 
 // A warned camera photo shows Retake, which must not make the hint block taller.
@@ -1587,45 +1960,20 @@ for (const viewport of [
   }) => {
     await page.setViewportSize(viewport);
     await signUp(page, uniqueEmail("retake-layout"));
-    // A fake camera that shows a lit receipt, or a dark one once `dark` is set.
-    await page.addInitScript(() => {
-      const state = window as unknown as { dark: boolean };
-      state.dark = false;
-      navigator.mediaDevices.getUserMedia = async () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = 1200;
-        canvas.height = 1600;
-        const ctx = canvas.getContext("2d")!;
-        const draw = () => {
-          ctx.fillStyle = state.dark ? "#3a3833" : "#efede6";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.fillStyle = state.dark ? "#141414" : "#222222";
-          ctx.font = "44px monospace";
-          for (let y = 120, i = 1; y < canvas.height - 100; y += 70, i++)
-            ctx.fillText(`Item ${i}  ${i}.99`, 160, y);
-        };
-        draw();
-        setInterval(draw, 100);
-        return canvas.captureStream(10);
-      };
-    });
+    await dimmableCamera(page);
     await page.goto("/app/upload?capture=1");
     const camera = page.getByRole("dialog", { name: "Camera" });
     const shutter = camera.getByRole("button", { name: "Take photo" });
-    const taken = camera.getByRole("list", { name: "Photos taken" }).getByRole("img");
     await expect(shutter).toBeEnabled({ timeout: 15_000 });
     await shutter.click();
-    await expect(taken).toHaveCount(1);
-    await page.evaluate(() => ((window as unknown as { dark: boolean }).dark = true));
-    await page.waitForTimeout(500);
+    await expect(camera.getByRole("img", { name: "Photo 1" })).toBeVisible();
+    await dim(page, true);
     await shutter.click();
-    await expect(taken).toHaveCount(2);
+    await expect(camera.getByRole("img", { name: "Photo 2" })).toBeVisible();
     await camera.getByRole("button", { name: /Done/ }).click();
 
     const review = page.getByRole("dialog", { name: "Review photos" });
-    await expect(review.getByRole("button", { name: /^Top-left corner/ })).toBeVisible({
-      timeout: 15_000,
-    });
+    await openCrop(review);
     const spots = {
       stage: review.getByTestId("stage"),
       primary: review.getByTestId("primary"),
@@ -1668,7 +2016,7 @@ for (const viewport of [
     expect((await retake.boundingBox())!.height).toBeCloseTo(32, 0);
     expect((await warning.locator("..").boundingBox())!.height).toBeLessThanOrEqual(48);
 
-    await review.getByRole("button", { name: "Next" }).click();
+    await review.getByRole("button", { name: "Done" }).click();
     await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
       timeout: 15_000,
     });
@@ -1676,7 +2024,7 @@ for (const viewport of [
     await page.waitForTimeout(400);
     same(base, await rects(), "preview with Retake");
 
-    await review.getByRole("button", { name: "Photo 1", exact: true }).click();
+    await review.getByRole("button", { name: /^Photo 1/ }).click();
     await expect(warning).toHaveCount(0);
     await page.waitForTimeout(400);
     same(base, await rects(), "back on the clean photo");

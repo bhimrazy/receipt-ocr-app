@@ -75,7 +75,6 @@ async function holdUploads(page: Page, count: number) {
     .first()
     .setInputFiles(Array.from({ length: count }, () => receipt));
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await review.getByRole("button", { name: "Next" }).click();
   await review.getByRole("button", { name: `Upload ${count} receipts` }).click();
   await expect(page.getByRole("button", { name: "Uploading…" })).toBeVisible();
 }

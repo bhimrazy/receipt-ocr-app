@@ -2,7 +2,7 @@
 export const HINTS = {
   searching: "Fit the whole receipt in view",
   tracking: "Hold steady",
-  unsure: "Try a darker surface behind the receipt",
+  unsure: "Edges unclear. You can crop it after.",
 } as const;
 export const SURE_ANNOUNCEMENT = "Receipt found";
 
@@ -10,22 +10,35 @@ export const SURE_ANNOUNCEMENT = "Receipt found";
 export const SEARCHING_HINT_AFTER_MS = 1500;
 export const TRACKING_HINT_AFTER_MS = 1500;
 export const UNSURE_HINT_AFTER_MS = 4000;
-/** An outline this steady that is still not sure points at the surface, not at the user's hands. */
+/** An outline this steady that is still not sure won't become sure by holding the phone better. */
 export const UNSURE_STEADY_MS = 2000;
+/** "Hold steady" is only for an outline that moved within this time. */
+export const MOVING_MS = 500;
 /** A hint stays at least this long once shown. */
-export const HINT_MIN_SHOW_MS = 1500;
+export const HINT_MIN_SHOW_MS = 3000;
 /** A message is announced only after holding this long, and not again within the gap. */
 export const ANNOUNCE_AFTER_MS = 1000;
 export const ANNOUNCE_GAP_MS = 5000;
 
 export type OutlineState = "searching" | "tracking" | "sure";
 
-/** The hint the state has earned by now, or null. `stateMs` is how long the state has lasted. */
-export function wantedHint(state: OutlineState, stateMs: number, steadyMs: number): string | null {
+/**
+ * The hint the state has earned by now, or null. `stateMs` is how long the state has lasted,
+ * `steadyMs` how long the outline has held still. `shown` is the hint on screen: "Edges unclear"
+ * stays for as long as the outline does, rather than turning back into "Hold steady".
+ */
+export function wantedHint(
+  state: OutlineState,
+  stateMs: number,
+  steadyMs: number,
+  shown: string | null = null,
+): string | null {
   if (state === "searching") return stateMs >= SEARCHING_HINT_AFTER_MS ? HINTS.searching : null;
   if (state === "sure") return null;
-  if (stateMs >= UNSURE_HINT_AFTER_MS && steadyMs >= UNSURE_STEADY_MS) return HINTS.unsure;
-  return stateMs >= TRACKING_HINT_AFTER_MS ? HINTS.tracking : null;
+  if (shown === HINTS.unsure || (stateMs >= UNSURE_HINT_AFTER_MS && steadyMs >= UNSURE_STEADY_MS)) {
+    return HINTS.unsure;
+  }
+  return stateMs >= TRACKING_HINT_AFTER_MS && steadyMs < MOVING_MS ? HINTS.tracking : null;
 }
 
 export type ShownHint = { text: string; since: number };

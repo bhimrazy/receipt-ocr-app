@@ -24,10 +24,14 @@ async function upload(page: Page, { turned }: { turned: boolean }) {
   await page.goto("/app");
   await page.locator('[data-ready] input[type="file"][multiple]').first().setInputFiles(photo);
   const review = page.getByRole("dialog", { name: "Review photos" });
-  await expect(review.getByRole("heading", { name: "Adjust corners" })).toBeVisible({
+  await expect(review.getByRole("heading", { name: "Preview" })).toBeVisible({
     timeout: 15_000,
   });
-  if (turned) await review.getByRole("button", { name: "Rotate" }).click();
+  if (turned) {
+    await review.getByRole("button", { name: "Crop photo" }).click();
+    await review.getByRole("button", { name: "Rotate" }).click();
+    await review.getByRole("button", { name: "Done" }).click();
+  }
   await uploadFromReview(page);
   await expect(page).toHaveURL(/\/app\/receipts\/[0-9a-f-]{36}/, { timeout: 30_000 });
   return /receipts\/([0-9a-f-]{36})/.exec(page.url())![1]!;

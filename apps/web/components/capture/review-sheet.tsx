@@ -264,7 +264,7 @@ function adjustHint(state: Exclude<ReturnType<typeof adjustState>, "finding">) {
 /** Over the top of the stage, in the same spot whatever it says. */
 function StageChip({ children }: { children: ReactNode }) {
   return (
-    <p className="pointer-events-none absolute top-3 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full bg-background/90 px-3 py-1.5 text-sm text-foreground backdrop-blur-sm motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-0">
+    <p className="pointer-events-none absolute top-3 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-background/90 px-3 py-1.5 text-sm text-foreground backdrop-blur-sm motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-0">
       {children}
     </p>
   );
@@ -367,6 +367,9 @@ export default function ReviewSheet({
     setFailed(drop);
     setHeldBack(drop);
     setLoaded((l) => (l && ids.has(l.id) ? null : l));
+    setSettling(null);
+    setFullSize(false);
+    setStep("preview");
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [initial, images]);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -1071,7 +1074,7 @@ export default function ReviewSheet({
               : (photoLine ?? "Photo")
           }
           className={cn(
-            "relative shrink-0 bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset md:h-auto md:min-w-0 md:flex-1",
+            "relative shrink-0 bg-muted/40 outline-none md:h-auto md:min-w-0 md:flex-1",
             // On a phone the full-size view takes the whole screen; on desktop the stage. Otherwise
             // the stage takes what the rows around it (25.5rem) leave, so nothing needs scrolling.
             fullSize
@@ -1430,8 +1433,13 @@ export default function ReviewSheet({
                         type="button"
                       >
                         {picture ? (
+                          // Its top: the shop's name tells receipts apart, while their middles look alike.
                           // eslint-disable-next-line @next/next/no-img-element -- a local data: URL
-                          <img alt="" className="size-full rounded-sm object-cover" src={picture} />
+                          <img
+                            alt=""
+                            className="size-full rounded-sm object-cover object-top"
+                            src={picture}
+                          />
                         ) : null}
                         <span className="absolute bottom-0 left-0 rounded-tr-sm rounded-bl-sm bg-background/80 px-1 font-mono text-2xs text-foreground tabular-nums">
                           {i + 1}

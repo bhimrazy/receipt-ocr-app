@@ -185,7 +185,7 @@ test("a shared receipt waits for Keep, then for Upload in the review sheet, and 
 
   await page.getByRole("button", { name: "Keep" }).click();
   await expect(review(page)).toBeVisible();
-  await expect(review(page).getByRole("button", { name: "Next" })).toBeVisible();
+  await expect(review(page).getByRole("button", { name: "Upload", exact: true })).toBeVisible();
   await expect(sharedNotice(page)).toHaveCount(0);
   await page.waitForTimeout(500);
   expect(uploads.count).toBe(0);

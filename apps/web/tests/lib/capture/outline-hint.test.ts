@@ -5,6 +5,7 @@ import {
   HINT_MIN_SHOW_MS,
   HINTS,
   holdHint,
+  MOVING_MS,
   wantedHint,
 } from "@/lib/capture/outline-hint";
 
@@ -16,9 +17,21 @@ describe("wantedHint", () => {
     expect(wantedHint("tracking", 1600, 0)).toBe(HINTS.tracking);
   });
 
-  it("suggests another surface only for an outline that is steady yet still not sure", () => {
-    expect(wantedHint("tracking", 4500, 500)).toBe(HINTS.tracking);
+  it("asks to hold steady only while the outline moves", () => {
+    expect(wantedHint("tracking", 1600, MOVING_MS - 1)).toBe(HINTS.tracking);
+    expect(wantedHint("tracking", 1600, MOVING_MS)).toBeNull();
+    expect(wantedHint("tracking", 9000, 1000)).toBeNull();
+  });
+
+  it("says the edges are unclear for an outline that is steady yet still not sure", () => {
+    expect(wantedHint("tracking", 4500, 100)).toBe(HINTS.tracking);
     expect(wantedHint("tracking", 4500, 3000)).toBe(HINTS.unsure);
+  });
+
+  it("keeps the edges hint until the outline is sure or lost", () => {
+    expect(wantedHint("tracking", 6000, 100, HINTS.unsure)).toBe(HINTS.unsure);
+    expect(wantedHint("sure", 100, 100, HINTS.unsure)).toBeNull();
+    expect(wantedHint("searching", 100, 0, HINTS.unsure)).toBeNull();
   });
 
   it("is silent once sure", () => {

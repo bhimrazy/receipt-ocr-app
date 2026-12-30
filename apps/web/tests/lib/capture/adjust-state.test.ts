@@ -1,6 +1,11 @@
 import type { Quad } from "@receipt-ocr/vision";
 import { describe, expect, it } from "vitest";
-import { adjustState, adjustTools, foundAnnouncement } from "@/lib/capture/adjust-state";
+import {
+  adjustState,
+  adjustTools,
+  foundAnnouncement,
+  isUncropped,
+} from "@/lib/capture/adjust-state";
 import {
   editFromDetection,
   fullImage,
@@ -19,6 +24,24 @@ const unsure = editFromDetection({ quad, level: "suggest", detector: "classical"
   shown: true,
 });
 const nothing = editFromDetection({ quad: null, level: "none" }, null);
+
+describe("isUncropped", () => {
+  it("is true for a photo that starts whole, whether its edges were unsure or not found", () => {
+    expect(isUncropped(unsure, false)).toBe(true);
+    expect(isUncropped(nothing, false)).toBe(true);
+  });
+
+  it("is false once the user has settled the crop, or it is no longer the whole photo", () => {
+    expect(isUncropped(unsure, true)).toBe(false);
+    expect(isUncropped(resetToDetected(unsure), false)).toBe(false);
+    expect(isUncropped(moveCorner(nothing, 0, { x: 0.2, y: 0.2 }), false)).toBe(false);
+  });
+
+  it("is false for a cropped photo, and for one the user made whole", () => {
+    expect(isUncropped(onOutline, false)).toBe(false);
+    expect(isUncropped(fullImage(onOutline), false)).toBe(false);
+  });
+});
 
 describe("adjustState and adjustTools", () => {
   it("finding: nothing acts", () => {
