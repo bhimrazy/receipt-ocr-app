@@ -47,7 +47,7 @@ export default function PrivacyPage() {
             },
             {
               label: "Receipts",
-              text: "The photos and PDFs you upload, the data we read from them and your corrections. Files can carry hidden details, such as where a photo was taken. We remove these from most photos, but not from PDFs.",
+              text: "The photos and PDFs you upload, the data we read from them and your corrections. We remove hidden details, such as where a photo was taken, from most photos but not from PDFs.",
             },
             { label: "Workspaces", text: "The workspaces you use, their members and invitations." },
             {
@@ -103,7 +103,7 @@ export default function PrivacyPage() {
               ? [
                   {
                     label: "Monitoring and analytics",
-                    text: `${new Intl.ListFormat("en-GB").format(monitoring)}. They receive technical and usage data, never your name, email address or what's on your receipts.`,
+                    text: `${new Intl.ListFormat("en-GB").format(monitoring)}. This covers technical and usage data, never your name, email address or what's on your receipts.`,
                   },
                 ]
               : []),
@@ -134,7 +134,7 @@ export default function PrivacyPage() {
             },
             {
               label: "Support messages",
-              text: "For 12 months after they are closed or last updated. Email notices about them can stay in our inbox longer; ask us and we'll delete them.",
+              text: "For 12 months after they are closed or last updated. The email notices we get about them may stay longer; ask us to delete them.",
             },
             {
               label: "Sign-in and invitation records",
@@ -142,7 +142,7 @@ export default function PrivacyPage() {
             },
             {
               label: "Administrator actions",
-              text: "For 2 years, including the email address of the account they were about, even if it is deleted.",
+              text: "For 2 years, with the email address of the account they were about, even after it is deleted.",
             },
             {
               label: "Billing and usage records",
@@ -174,15 +174,14 @@ export default function PrivacyPage() {
                     label: ANALYTICS,
                     text: `${policyCopy.collected(consentFeatures)} ${policyCopy.choice(consentFeatures)}`,
                   },
-                  `You can change your choice in ${COOKIE_SETTINGS} at any time. ${policyCopy.signals}`,
+                  `You can change your choice in ${COOKIE_SETTINGS} at any time.`,
                 ]
               : []),
             ...(productAnalytics
               ? [
-                  "Inside the app, we record which features are used and your approximate location, linked to a random account ID. This uses no cookies and isn't covered by Cookie settings.",
+                  "Inside the app, we record which features you use and your approximate location, linked to a random account ID. This uses no cookies, and Cookie settings doesn't turn it off.",
                 ]
               : []),
-            "We don't use advertising cookies.",
           ],
           links: [{ label: "Cookie policy", href: "/cookies" }],
         },

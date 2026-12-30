@@ -14,7 +14,7 @@ export default function RefundsPage() {
     <LegalPage
       title="Refund policy"
       updated={formatLegalDate(LEGAL_UPDATED.refunds)}
-      intro="This policy covers payments for ReceiptOCR Pro. Paddle.com is our reseller and the merchant of record for every order, so Paddle makes refunds, to the payment method you used."
+      intro="This policy covers payments for ReceiptOCR Pro. Paddle.com is our reseller and the merchant of record for every order, so refunds come from Paddle, to the payment method you used."
       sections={[
         {
           heading: `${REFUND_DAYS} days on your first payment`,
