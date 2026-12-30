@@ -62,6 +62,7 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    | `auth.sign_in_locked`                 | An address reached 10 failed sign-ins in 15 minutes; 429 until the window ends or the password is reset    |
    | `auth.factor_proofs_forget_failed`    | A factor was removed but the user's other sessions still count as verified ([fix][credential-cleanup])     |
    | `auth.emailed_links_forget_failed`    | An email changed but links to the old address still work, up to 1 hour ([fix][credential-cleanup])         |
+   | `auth.trusted_devices_forget_failed`  | Trusted devices still skip the two-step code, up to 30 days ([fix][credential-cleanup])                    |
    | `user.delete_requested`               | A deletion link was emailed; `user.deleted` follows only if the link was used                              |
    | `auth.step_up_required`               | A delete or email change was refused until the user signs in again (`action`)                              |
    | `auth.notice_sent`, `delivered:false` | A "password changed" notice did not go out; the change itself went through                                 |
@@ -319,17 +320,26 @@ A manual **Vercel Production Deployment** run is red at `gate`, with "Production
 
 ### A clean-up after a credential change failed
 
-Symptoms: `auth.factor_proofs_forget_failed` or `auth.emailed_links_forget_failed`, with the `user_id`. The user's own
-change went through; only the clean-up after it didn't, usually because the database was briefly unavailable. It isn't
-retried.
+Symptoms: `auth.factor_proofs_forget_failed`, `auth.emailed_links_forget_failed` or
+`auth.trusted_devices_forget_failed`, with the `user_id`. The user's own change went through; only the clean-up after it
+didn't, usually because the database was briefly unavailable. It isn't retried.
 
-1. **Admin, Users**, the user, **Sign out everywhere**. Their sessions go, with what those had proved and any unused
-   emailed code.
+1. For the first two, **Admin, Users**, the user, **Sign out everywhere**. Their sessions go, with what those had
+   proved and any unused emailed code.
 2. For `auth.emailed_links_forget_failed`, also delete the links sent to the old address, or leave them to expire
-   within the hour:
+   within the hour. Stored links don't say which address they went to, so this removes all of the user's pending links,
+   ones sent to the new address included, and any two-step sign-in in progress. They can ask for a new link or sign in
+   again:
 
    ```sql
    delete from verification where value = '<user_id>' and identifier not like 'trust-device:%';
+   ```
+
+3. For `auth.trusted_devices_forget_failed`, delete the user's trusted devices, so each asks for a two-step code at the
+   next password sign-in:
+
+   ```sql
+   delete from verification where value = '<user_id>' and identifier like 'trust-device:%';
    ```
 
 ### Original photos: look one up, or delete them now
