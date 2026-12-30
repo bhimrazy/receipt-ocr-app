@@ -37,7 +37,6 @@ export const dialogCopy = {
       "Shows us how our site is used, so we can make it better.",
       features.googleAnalytics && "Includes Google Analytics.",
     ),
-  countingNow: "Until you choose, we count visits without cookies.",
   blocked: (signal: string) => `Your browser sends a ${signal} signal, so analytics is off.`,
   save: "Save",
   close: "Close",

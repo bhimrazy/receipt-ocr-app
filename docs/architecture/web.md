@@ -253,8 +253,8 @@ flowchart TD
   cookie from the server because Safari caps script-written cookies at 7 days. `currentConsent()` reads the cookie
   each time and passes a change on to React, so a withdrawal in one window stops the others and clears `ph_*` there.
 - **Card and switch.** Accept allows analytics and its cookie; Decline turns all of it off. The dialog has the same
-  choice as one Analytics switch and Save. Until someone answers, visits are counted without cookies, and the dialog and
-  policies say so. With GPC or DNT the dialog explains why and offers only Close. While the card is up,
+  choice as one Analytics switch and Save. Until someone answers, visits are counted without cookies, so the
+  switch starts on (off with GA); the cookie is kept only after Accept or Save. With GPC or DNT the dialog explains why and offers only Close. While the card is up,
   `--site-bottom-inset` pads the end of the page so the footer scrolls clear of it (`globals.css`). All the wording is in [`lib/consent/copy.ts`](../../apps/web/lib/consent/copy.ts), shared by the card, the dialog, `/cookies` and `/privacy`.
 - **PostHog.** Until someone accepts, the ID lives in memory and a reload counts as a new visitor. Accepting moves the
   same ID to PostHog's cookie (this host only) and browser storage, expiring with the consent. Withdrawing, a new GPC

@@ -352,8 +352,10 @@ test.describe("when the visitor objects", () => {
     await page.goto("/pricing");
     await started();
     const dialog = await openSettings(page);
-    await expect(dialog.getByRole("switch", { name: "Analytics" })).not.toBeChecked();
-    await expect(dialog).toContainText("Until you choose, we count visits without cookies.");
+    // On before an answer, as visits are being counted, but no cookie is kept yet.
+    await expect(dialog.getByRole("switch", { name: "Analytics" })).toBeChecked();
+    expect(await kept(page)).toEqual(nothingKept);
+    await dialog.getByRole("switch", { name: "Analytics" }).click();
     const before = requests.length;
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();

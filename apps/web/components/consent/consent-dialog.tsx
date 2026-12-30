@@ -67,9 +67,9 @@ function ConsentForm({
   const allowed = allowedTools(record, signals, features);
   const cookies = features.googleAnalytics || features.postHog;
   const optional = cookies || features.visitCounts;
-  const [analytics, setAnalytics] = useState(cookies ? allowed.analytics : allowed.visitCounts);
-  // The switch starts off, but visits are already counted without cookies.
-  const countingNow = cookies && allowed.visitCounts && !allowed.analytics;
+  // Before an answer it shows on where visits are already being counted. The cookie still waits
+  // for Accept or Save.
+  const [analytics, setAnalytics] = useState(allowed.analytics || allowed.visitCounts);
 
   return (
     <>
@@ -101,12 +101,7 @@ function ConsentForm({
           {optional && (
             <section className="p-4">
               <Row
-                description={
-                  <span id={`${id}-description`}>
-                    {dialogCopy.analytics(features)}
-                    {countingNow && ` ${dialogCopy.countingNow}`}
-                  </span>
-                }
+                description={<span id={`${id}-description`}>{dialogCopy.analytics(features)}</span>}
                 title={
                   <h3 className="text-sm font-medium" id={`${id}-name`}>
                     {ANALYTICS}
