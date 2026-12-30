@@ -61,12 +61,14 @@ import {
 } from "./auth-accounts";
 import { forgetEmailProofsOnChange, isStillEmailOf, noteEmailChange } from "./auth-email-change";
 import {
+  adminTargetId,
   authMethodOf,
   authMethodSessionField,
   FACTOR_REMOVED,
   factorChangedAfter,
   forgetDeviceTrust,
   forgetFactorProofsAfter,
+  forgetTrustOnAdminAction,
   forgetTrustOnPasswordChange,
   guardPasskeyName,
   hideSessionTokens,
@@ -269,10 +271,8 @@ async function endImpersonationsAfter(path: string, body: unknown, callerId: str
     if (callerId) await endImpersonations(callerId);
     return;
   }
-  const raw = (body as { userId?: unknown } | undefined)?.userId;
-  if (raw === undefined || raw === null) return;
-  // The endpoints coerce the id to a string (z.coerce.string), and hooks see the raw body.
-  const userId = String(raw);
+  const userId = adminTargetId(body);
+  if (userId === null) return;
   if (ENDS_IMPERSONATIONS.has(path)) await endImpersonations(userId);
   else if (MAY_END_IMPERSONATIONS.has(path)) await endImpersonations(userId, true);
 }
@@ -749,6 +749,7 @@ export const auth = betterAuth({
       await forgetFactorProofsAfter(ctx);
       await signOutOthersAfter(ctx);
       await forgetTrustOnPasswordChange(ctx);
+      await forgetTrustOnAdminAction(ctx);
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);

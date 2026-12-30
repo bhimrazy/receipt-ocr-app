@@ -569,7 +569,8 @@ plan's `workspaces` limit, read fresh from the database.
   change without "Sign out other devices" keeps them. If it fails, `auth.trusted_devices_forget_failed` is logged and
   the new password stands ([runbook](../../runbook.md#a-clean-up-after-a-credential-change-failed)). The password form
   says so when two-step sign-in is on; the reset page says "if", the same to everyone, because it doesn't look up the
-  account.
+  account. Admins signing a user out everywhere, banning them or setting their password do the same for that user
+  (`forgetTrustOnAdminAction`); ending one session doesn't.
 - **Who can ask:** reset and confirmation emails can be requested by typing an address, so each client IP has its own
   3 per hour for an address, under 10 per hour for the address from everyone (`allowRequestedEmail` in
   [`email-limits.ts`](../../../apps/web/lib/email-limits.ts)). The other kinds stay at 3 per hour per address

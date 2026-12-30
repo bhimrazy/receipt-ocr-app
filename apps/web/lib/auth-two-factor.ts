@@ -293,6 +293,26 @@ export async function forgetTrustOnPasswordChange(ctx: AfterContext) {
   if (revokeOtherSessions === true && current) await forgetDeviceTrust(current.user.id);
 }
 
+/** Whom an admin call is about. Hooks see the raw body; the endpoints coerce the id to a string. */
+export function adminTargetId(body: unknown): string | null {
+  const raw = (body as { userId?: unknown } | undefined)?.userId;
+  return raw === undefined || raw === null ? null : String(raw);
+}
+
+/** Admin calls that end all of a user's sessions, or replace their password. */
+const ADMIN_FORGETS_TRUST = new Set([
+  "/admin/ban-user",
+  "/admin/revoke-user-sessions",
+  "/admin/set-user-password",
+]);
+
+/** In `hooks.after`: forgets the trusted devices of the user the call is about, not the caller's. */
+export async function forgetTrustOnAdminAction(ctx: AfterContext) {
+  if (!ADMIN_FORGETS_TRUST.has(ctx.path) || isAPIError(ctx.context.returned)) return;
+  const userId = adminTargetId(ctx.body);
+  if (userId) await forgetDeviceTrust(userId);
+}
+
 /**
  * In `hooks.after` for /revoke-other-sessions. The endpoint works through a page of sessions, so
  * this ends all of them. An APIError thrown here replaces the endpoint's answer: nobody is told

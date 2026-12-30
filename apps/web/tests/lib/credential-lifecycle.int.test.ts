@@ -241,27 +241,31 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
   });
 
   describe("signing out other devices", () => {
-    /** Two browsers signed in, one of them trusted, and a pending link stored under the same id. */
-    async function twoBrowsers(name: string) {
-      const account = await newUser(name);
-      const elsewhere = await signIn(account.email);
+    /** Stores a trusted device and a pending link under the user's id. */
+    async function storeTrust(userId: string, name: string) {
       const expiresAt = new Date(Date.now() + 3_600_000);
       await db.insert(verification).values(
         ["trust-device:", ""].map((prefix) => ({
           id: `${prefix}${tag}-${name}`,
           identifier: `${prefix}${tag}-${name}`,
-          value: account.id,
+          value: userId,
           expiresAt,
         })),
       );
-      const stored = async () =>
+      return async () =>
         (
           await db
             .select({ id: verification.id })
             .from(verification)
-            .where(eq(verification.value, account.id))
+            .where(eq(verification.value, userId))
         ).map((row) => row.id);
-      return { ...account, elsewhere, stored };
+    }
+
+    /** Two browsers signed in, one of them trusted, and a pending link stored under the same id. */
+    async function twoBrowsers(name: string) {
+      const account = await newUser(name);
+      const elsewhere = await signIn(account.email);
+      return { ...account, elsewhere, stored: await storeTrust(account.id, name) };
     }
 
     const sessionsOf = async (userId: string) =>
@@ -440,6 +444,89 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
         expect(await account.stored()).toHaveLength(2);
         expect(await sessionOf(account.elsewhere)).toBeUndefined();
         expect(await signsInWith(account, newPassword)).toBe(200);
+      });
+    });
+
+    describe("by an admin", () => {
+      const actions: Record<string, (userId: string, headers: Headers) => Promise<unknown>> = {
+        "revoke-user-sessions": (userId, headers) =>
+          auth.api.revokeUserSessions({ body: { userId }, headers }),
+        "ban-user": (userId, headers) => auth.api.banUser({ body: { userId }, headers }),
+        "set-user-password": (userId, headers) =>
+          auth.api.setUserPassword({ body: { userId, newPassword: `${password}-2` }, headers }),
+      };
+      const names = Object.keys(actions);
+
+      async function setUp(name: string) {
+        const admin = await provedAdmin(`${name}-admin`);
+        return {
+          admin: { ...admin, stored: await storeTrust(admin.id, `${name}-admin`) },
+          target: await twoBrowsers(`${name}-target`),
+        };
+      }
+
+      it.each(names)("%s forgets the target's trusted devices only", async (action) => {
+        const { admin, target } = await setUp(action);
+        const bystander = await twoBrowsers(`${action}-bystander`);
+        await actions[action]!(target.id, admin.headers);
+        expect(await target.stored()).toEqual([`${tag}-${action}-target`]);
+        expect(await admin.stored()).toHaveLength(2);
+        expect(await bystander.stored()).toHaveLength(2);
+      });
+
+      it.each(names)("%s refused leaves everyone's trust alone", async (action) => {
+        const { admin, target } = await setUp(`${action}-refused`);
+        const member = await twoBrowsers(`${action}-refused-member`);
+        // Past the step-up check, so the endpoint itself refuses.
+        await db
+          .update(session)
+          .set({ stepUpAt: new Date(), stepUpMethod: "email" })
+          .where(eq(session.userId, member.id));
+        expect(await status(actions[action]!(target.id, member.headers))).toBe(403);
+        const overHttp = await auth.handler(
+          new Request(`${origin}/api/auth/admin/${action}`, {
+            method: "POST",
+            headers: {
+              cookie: admin.headers.get("cookie")!,
+              origin,
+              "content-type": "application/json",
+              "x-forwarded-for": newIp(),
+            },
+            body: JSON.stringify({ userId: target.id, newPassword: `${password}-2` }),
+          }),
+        );
+        expect(overHttp.status).toBe(403);
+        expect(await overHttp.json()).toMatchObject({ code: "ADMIN_PANEL_ONLY" });
+        expect(await sessionsOf(target.id)).toHaveLength(2);
+        for (const user of [admin, target, member]) expect(await user.stored()).toHaveLength(2);
+      });
+
+      it("ending one session keeps trust", async () => {
+        const { admin, target } = await setUp("one-session");
+        const { token: sessionToken } = (await sessionOf(target.elsewhere))!;
+        await auth.api.revokeUserSession({ body: { sessionToken }, headers: admin.headers });
+        expect(await sessionsOf(target.id)).toHaveLength(1);
+        expect(await target.stored()).toHaveLength(2);
+        expect(await admin.stored()).toHaveLength(2);
+      });
+
+      it.each(names)("%s stands when trust can't be cleared, and it is logged", async (action) => {
+        const { logger } = await import("@/lib/log");
+        const { admin, target } = await setUp(`${action}-cleanup`);
+        const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
+        cleanUps.fail = true;
+        try {
+          expect(await status(actions[action]!(target.id, admin.headers))).toBe(200);
+          expect(logged.mock.calls.map(([event]) => [event.event, event.user_id])).toEqual([
+            ["auth.trusted_devices_forget_failed", target.id],
+          ]);
+        } finally {
+          cleanUps.fail = false;
+          logged.mockRestore();
+        }
+        expect(await target.stored()).toHaveLength(2);
+        // Setting a password doesn't end sessions.
+        expect(await sessionsOf(target.id)).toHaveLength(action === "set-user-password" ? 2 : 0);
       });
     });
   });

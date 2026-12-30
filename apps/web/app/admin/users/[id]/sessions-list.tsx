@@ -74,10 +74,12 @@ export function SessionsList({
   sessions,
   userId,
   currentSessionId,
+  twoFactorEnabled,
 }: {
   sessions: AdminSession[];
   userId: string;
   currentSessionId: string | null;
+  twoFactorEnabled: boolean;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [open, setOpen] = useState(false);
@@ -167,9 +169,14 @@ export function SessionsList({
       <ConfirmDialog
         confirmLabel={pending?.kind === "all" ? "Sign out everywhere" : "Sign out device"}
         description={
-          includesCurrent
-            ? "This includes the session you're using now, so you'll be signed out."
-            : "They can sign in again right away unless they are banned."
+          <>
+            {includesCurrent
+              ? "This includes the session you're using now, so you'll be signed out."
+              : "They can sign in again right away unless they are banned."}
+            {pending?.kind === "all" && twoFactorEnabled
+              ? " Trusted devices will be asked for a two-step code again."
+              : null}
+          </>
         }
         destructive
         onConfirm={confirm}
