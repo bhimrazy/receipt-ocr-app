@@ -44,7 +44,7 @@ export function Breadcrumbs({ trail }: { trail: Array<{ name: string; path: stri
               ) : (
                 <>
                   <Link
-                    className={`inline-flex min-h-11 items-center rounded-sm transition-colors hover:text-foreground md:min-h-0 ${focusRing}`}
+                    className={`inline-flex min-h-11 items-center rounded-sm transition-colors hover:text-foreground lg:min-h-0 ${focusRing}`}
                     href={crumb.path}
                   >
                     {crumb.name}
@@ -72,9 +72,12 @@ function SignUpButton({ size }: { size?: "lg" }) {
 
 export function Shell({
   jsonLd,
+  hideSupportOver,
   children,
 }: {
   jsonLd: Record<string, unknown>;
+  /** Id of the element the support launcher stays off below `lg`, where it would cover its text. */
+  hideSupportOver?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -88,7 +91,7 @@ export function Shell({
       <SiteHeader />
       <main id="main-content">{children}</main>
       <SiteFooter />
-      <SupportWidget />
+      <SupportWidget hideOver={hideSupportOver} />
     </div>
   );
 }
@@ -309,7 +312,7 @@ export function ContentPageView({ page }: { page: UseCasePage }) {
               </div>
               <p className="mt-6 text-sm">
                 <Link
-                  className={`inline-flex min-h-11 items-center rounded-sm text-foreground underline underline-offset-4 md:min-h-0 ${focusRing}`}
+                  className={`inline-flex min-h-11 items-center rounded-sm text-foreground underline underline-offset-4 lg:min-h-0 ${focusRing}`}
                   href={collection.path}
                 >
                   All {collection.label.toLowerCase()}
