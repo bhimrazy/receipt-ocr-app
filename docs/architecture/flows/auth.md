@@ -12,6 +12,7 @@ their notices in [`lib/auth-accounts.ts`](../../../apps/web/lib/auth-accounts.ts
 
 - [What is configured](#what-is-configured)
 - [Email sign-up](#email-sign-up)
+- [Throwaway addresses](#throwaway-addresses)
 - [Email sign-in](#email-sign-in)
 - [Google or GitHub sign-in](#google-or-github-sign-in)
 - [Every request after sign-in](#every-request-after-sign-in)
@@ -53,6 +54,7 @@ sequenceDiagram
   participant M as Resend
 
   B->>BA: signUp.email(name, email, password)
+  BA->>H: hooks.before: refuse a throwaway domain (400 THROWAWAY_EMAIL)
   BA->>DB: insert user, account (hashed password)
   BA->>H: user.create.after
   H->>DB: ensurePersonalWorkspace: organization + owner member, one transaction
@@ -142,6 +144,36 @@ sequenceDiagram
   user-create hook when the account is already verified (Google, GitHub) or verification is off. Invited users take
   the same paths. Signing in again queues nothing, and the queue welcomes a user once.
 - Ticking "Send me occasional product updates" queues an `email.newsletter-opt-in` job in the user-create hook.
+
+## Throwaway addresses
+
+Email sign-up and email change refuse an address at a disposable-mailbox domain with `400 THROWAWAY_EMAIL`, shown next
+to the field. [`throwaway-email.ts`](../../../apps/web/lib/throwaway-email.ts) checks the domain and its parent domains,
+in any case and in either form of an internationalised name, against a list kept in the repo. Nothing is looked up over
+the network. The list (server only) is read on the first check, about 1 ms, and stays in memory.
+
+- **The check runs in `hooks.before`**, ahead of any account lookup, so the answer is the same whether or not the
+  address has an account. A refused sign-up creates nothing, sends nothing and sets no cookie. An email change is
+  refused after the step-up and before the per-address cap, so it doesn't count as an attempt.
+- **Existing accounts are untouched**: sign-in, password reset, confirmation links and accepting an invitation don't
+  check. Someone new who signs up from an invitation is checked like anyone else.
+- **Google and GitHub sign-ups aren't checked.** The provider has confirmed the address, and there is no form to correct
+  it in.
+- **Privacy relays are always accepted** (`RELAY_DOMAINS`: Hide My Email, Firefox Relay, DuckDuckGo, SimpleLogin, Proton
+  Pass, addy.io, IronVest), even if the list has one. They forward to a real inbox. A domain listed by mistake can be
+  added there too.
+- Each refusal logs `auth.throwaway_email_refused` with `kind` `sign-up` or `email-change`, and never the address or its
+  domain.
+
+**The list** is [`throwaway-domains.json`](../../../apps/web/lib/throwaway-domains.json), copied from the CC0 project
+[disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) with its source, commit,
+date and SHA-256. Refresh it about every three months:
+
+1. Pick a commit on the project's `main`, a few days old, and run `bun run throwaway:refresh <commit>`. It checks that
+   the commit is on `main`, that the licence is still CC0 and that every line is a plain domain name.
+2. Run `bunx vitest run --project unit apps/web/tests/lib/throwaway-email.test.ts`. It fails if the list was edited by
+   hand, or would block a privacy relay or a major mailbox provider.
+3. Read the added domains in the diff, and open a PR.
 
 ## Email sign-in
 
@@ -475,15 +507,15 @@ plan's `workspaces` limit, read fresh from the database.
 A stolen or unlocked session must not be enough to delete an account, take it over by changing its email, or change
 the password unnoticed.
 
-| Change          | What it needs                                                           | Mechanism                                                                                                                      |
-| --------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Delete account  | A step-up to ask; then the emailed link (1 hour, once)                  | Better Auth `user.deleteUser.sendDeleteAccountVerification`, `deleteTokenExpiresIn`; the shared step-up gate in `hooks.before` |
-| Change email    | A step-up and a confirmed address, which approves; the new one confirms | Better Auth `user.changeEmail.sendChangeEmailConfirmation`; the shared step-up gate                                            |
-| Change password | A step-up and the current password                                      | Better Auth `changePassword`; the shared step-up gate; a notice to the account address from our `hooks.after`                  |
-| Admin sets one  | The admin role and an admin step-up (a factor)                          | Admin plugin `setUserPassword`, in-process only (never over HTTP); the same notice from our `hooks.after`                      |
-| Reset password  | The emailed reset link                                                  | A notice from `emailAndPassword.onPasswordReset`                                                                               |
-| Set a password  | A step-up (Google/GitHub-only accounts)                                 | Server action → `auth.api.setPassword` after `requireStepUp`; a notice                                                         |
-| Disconnect      | A step-up; never the last way to sign in                                | The shared step-up gate, then `guardUnlink` in `hooks.before`; a notice from `account.delete.after`                            |
+| Change          | What it needs                                                           | Mechanism                                                                                                                         |
+| --------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Delete account  | A step-up to ask; then the emailed link (1 hour, once)                  | Better Auth `user.deleteUser.sendDeleteAccountVerification`, `deleteTokenExpiresIn`; the shared step-up gate in `hooks.before`    |
+| Change email    | A step-up and a confirmed address, which approves; the new one confirms | Better Auth `user.changeEmail.sendChangeEmailConfirmation`; the shared step-up gate; no [throwaway address](#throwaway-addresses) |
+| Change password | A step-up and the current password                                      | Better Auth `changePassword`; the shared step-up gate; a notice to the account address from our `hooks.after`                     |
+| Admin sets one  | The admin role and an admin step-up (a factor)                          | Admin plugin `setUserPassword`, in-process only (never over HTTP); the same notice from our `hooks.after`                         |
+| Reset password  | The emailed reset link                                                  | A notice from `emailAndPassword.onPasswordReset`                                                                                  |
+| Set a password  | A step-up (Google/GitHub-only accounts)                                 | Server action → `auth.api.setPassword` after `requireStepUp`; a notice                                                            |
+| Disconnect      | A step-up; never the last way to sign in                                | The shared step-up gate, then `guardUnlink` in `hooks.before`; a notice from `account.delete.after`                               |
 
 These use the same ["Confirm it's you"](#confirm-its-you-step-up) gate as every other important action: the
 `hooks.before` in [`lib/auth.ts`](../../../apps/web/lib/auth.ts) calls `stepUpGate` first, answering

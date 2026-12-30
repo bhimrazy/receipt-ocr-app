@@ -92,11 +92,12 @@ connections, per-statement times and the app's wide events. Details: [`packages/
 
 ## Scripts
 
-| Script                                                   | Does                                                                                                                                                                                         |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`scripts/test.sh`](../../scripts/test.sh)               | Unit tests, then compose Postgres and RustFS, a throwaway database, migrations, integration tests, build and Playwright e2e. `--unit` stops after unit tests; `--keep-db` keeps the database |
-| [`scripts/check-deps.ts`](../../scripts/check-deps.ts)   | `bun run check:deps`: one version per package across the workspace, exact pins only, `bun.lock` in sync                                                                                      |
-| [`scripts/screenshot.mjs`](../../scripts/screenshot.mjs) | Full-page screenshots of a running instance at desktop and phone widths, optionally signed in                                                                                                |
+| Script                                                                               | Does                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`scripts/test.sh`](../../scripts/test.sh)                                           | Unit tests, then compose Postgres and RustFS, a throwaway database, migrations, integration tests, build and Playwright e2e. `--unit` stops after unit tests; `--keep-db` keeps the database |
+| [`scripts/check-deps.ts`](../../scripts/check-deps.ts)                               | `bun run check:deps`: one version per package across the workspace, exact pins only, `bun.lock` in sync                                                                                      |
+| [`scripts/refresh-throwaway-domains.ts`](../../scripts/refresh-throwaway-domains.ts) | `bun run throwaway:refresh <commit>`: replaces the list of [throwaway email domains](flows/auth.md#throwaway-addresses)                                                                      |
+| [`scripts/screenshot.mjs`](../../scripts/screenshot.mjs)                             | Full-page screenshots of a running instance at desktop and phone widths, optionally signed in                                                                                                |
 
 ## Docker
 

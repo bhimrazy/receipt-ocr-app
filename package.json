@@ -42,7 +42,8 @@
     "bench:lighthouse": "bun packages/bench/lighthouse.ts",
     "email:generate": "bun packages/email/scripts/generate.ts",
     "email:check": "bun packages/email/scripts/generate.ts --check",
-    "email:preview": "bun scripts/email-preview.ts"
+    "email:preview": "bun scripts/email-preview.ts",
+    "throwaway:refresh": "bun scripts/refresh-throwaway-domains.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

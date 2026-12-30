@@ -34,6 +34,8 @@ export type AuthFieldProps = React.ComponentProps<"input"> & {
   label: string;
   hint?: React.ReactNode;
   aside?: React.ReactNode;
+  /** What is wrong with this field, shown under it. */
+  error?: string;
 };
 
 export function FieldShell({
@@ -64,15 +66,18 @@ export function FieldShell({
   );
 }
 
-export function AuthField({ id, label, hint, aside, className, ...props }: AuthFieldProps) {
+export function AuthField({ id, label, hint, aside, error, className, ...props }: AuthFieldProps) {
+  const describedBy = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ");
   return (
     <FieldShell aside={aside} hint={hint} id={id} label={label}>
       <Input
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={describedBy || undefined}
+        aria-invalid={error ? true : undefined}
         className={cn("h-11", className)}
         id={id}
         {...props}
       />
+      {error ? <AuthError id={`${id}-error`}>{error}</AuthError> : null}
     </FieldShell>
   );
 }
