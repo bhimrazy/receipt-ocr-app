@@ -401,6 +401,24 @@ describe("Settings with a saved row that can't be read", () => {
     }
   });
 
+  it("keeps original photos only while the saved row says so", async () => {
+    errorLines();
+    const rows: { current: unknown[] | Error } = { current: [] };
+    const get = changing(rows);
+    expect((await get()).originals).toEqual({ keep: "off" });
+    rows.current = [row("originals", { keep: "everyone" })];
+    expect((await get()).originals).toEqual({ keep: "everyone" });
+    // Unlike the other settings, the last value read is never carried over.
+    rows.current = [row("originals", { keep: "all" })];
+    const unreadable = await get();
+    expect(unreadable.originals).toEqual({ keep: "off" });
+    expect(unreadable.unreadable).toEqual({ originals: "defaults" });
+    rows.current = [row("originals", { keep: "everyone" })];
+    await get();
+    rows.current = new Error("down");
+    expect((await get()).originals).toEqual({ keep: "off" });
+  });
+
   it("reads rows as they are saved today: a new field needs a default, or every saved row breaks", () => {
     const plan = {
       workspaces: 1,
@@ -554,6 +572,14 @@ describe("Settings", () => {
       membersPerWorkspace: DEFAULT_PLANS.free.membersPerWorkspace,
       storageBytes: DEFAULT_PLANS.free.storageBytes,
     });
+  });
+
+  it("refuses an unknown audience for original photos without writing", async () => {
+    const exit = await settingsWith({})(
+      Effect.flatMap(Settings, (s) => s.save("originals", { keep: "some" }, actor)),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(JSON.stringify(exit)).toContain("Choose whose original photos to keep.");
   });
 
   it("refuses a batchMax over the cap without writing", async () => {

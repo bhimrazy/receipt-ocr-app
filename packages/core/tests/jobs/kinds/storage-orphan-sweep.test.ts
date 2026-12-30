@@ -1,4 +1,4 @@
-import { receiptObjectKey } from "@receipt-ocr/storage";
+import { originalObjectKey, receiptObjectKey } from "@receipt-ocr/storage";
 import { describe, expect, it } from "vitest";
 import {
   receiptIdOfKey,
@@ -13,6 +13,12 @@ describe("receiptIdOfKey", () => {
     expect(
       receiptIdOfKey(receiptObjectKey("user-1", id, "application/x-unknown", "ab12cd34")),
     ).toBe(id);
+  });
+
+  it("reads the receipt id from an original's key", () => {
+    expect(receiptIdOfKey(originalObjectKey(id, "ab12cd34"))).toBe(id);
+    expect(receiptIdOfKey(`originals/${id}.jpg`)).toBeUndefined();
+    expect(receiptIdOfKey(`originals/x/${id}-ab12cd34.jpg`)).toBeUndefined();
   });
 
   it("still reads a key made before uploads carried a nonce", () => {

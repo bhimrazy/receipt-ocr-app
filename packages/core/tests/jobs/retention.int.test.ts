@@ -438,7 +438,7 @@ describe.skipIf(!enabled)("maintenance.purge retention against Postgres", () => 
     await db((d) => d.delete(jobs).where(eq(jobs.id, queued.id)));
   });
 
-  it("queues the day's first orphan-sweep part once, however often the purge runs", async () => {
+  it("queues the day's first orphan-sweep part once per prefix, however often the purge runs", async () => {
     const sweepParts = () =>
       db((d) =>
         d
@@ -463,8 +463,16 @@ describe.skipIf(!enabled)("maintenance.purge retention against Postgres", () => 
       await db((d) => d.delete(jobs).where(eq(jobs.id, queued.id)));
     }
     const parts = await sweepParts();
-    expect(parts).toHaveLength(1);
-    expect(parts[0]!.payload).toMatchObject({ part: 0 });
-    await db((d) => d.delete(jobs).where(eq(jobs.id, parts[0]!.id)));
+    const swept = parts.map((p) => p.payload as { part: number; prefix: string });
+    expect(swept.map((p) => p.part)).toEqual([0, 0]);
+    expect(swept.map((p) => p.prefix).sort()).toEqual(["originals/", "users/"]);
+    await db((d) =>
+      d.delete(jobs).where(
+        inArray(
+          jobs.id,
+          parts.map((p) => p.id),
+        ),
+      ),
+    );
   });
 });

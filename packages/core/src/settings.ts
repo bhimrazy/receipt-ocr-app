@@ -20,7 +20,7 @@ import { emitEvent } from "./telemetry/logger";
 import { errorFields } from "./telemetry/redact";
 
 /**
- * Runtime settings an admin can change: plan limits and the OCR model chain.
+ * Runtime settings an admin can change: plan limits, the OCR model chain and whose original photos are kept.
  * Stored as JSON in `app_settings`, validated on write and on read. A missing
  * row means the code defaults; an unreadable one, see `UnreadableSource`.
  */
@@ -140,11 +140,28 @@ export type OcrStep = { model: ModelId; enabled: boolean; timeoutMs: number; eff
 /** Ordered: the first enabled step whose provider has a key is the active model; the rest are fallbacks. */
 export type OcrRouting = { chain: OcrStep[] };
 
-export type SettingKey = "plans" | "ocr";
+/** Whose full, uncropped photos are kept: nobody's, those of workspaces an administrator owns, or everyone's. */
+export const ORIGINALS_AUDIENCES = ["off", "admins", "everyone"] as const;
+export type OriginalsAudience = (typeof ORIGINALS_AUDIENCES)[number];
+export type OriginalsSetting = { keep: OriginalsAudience };
+
+const originalsSchema = z.object({
+  keep: z.enum(ORIGINALS_AUDIENCES, { error: "Choose whose original photos to keep." }),
+});
+/** Also used whenever the saved value can't be read: photos are kept only on a readable "yes". */
+const DEFAULT_ORIGINALS: OriginalsSetting = { keep: "off" };
+
+export type SettingKey = "plans" | "ocr" | "originals";
+
+const SETTING_LABELS: Record<SettingKey, string> = {
+  plans: "Plan limits",
+  ocr: "OCR models",
+  originals: "Original photos",
+};
 
 /**
  * What a key uses while its saved row can't be read, in order of preference:
- * - `last_read`: the last value this process read, which an admin chose.
+ * - `last_read`: the last value this process read, which an admin chose. Never for `originals`.
  * - `readable_steps` (`ocr` only): the saved steps that still parse, since each stands alone. Plan
  *   limits aren't mixed field by field: saved and default numbers can break the rules between them.
  * - `defaults`: the code defaults: finite limits, and the default models except any the row turns
@@ -155,6 +172,7 @@ export type UnreadableSource = "last_read" | "readable_steps" | "defaults";
 export type SettingsSnapshot = {
   plans: PlanTable;
   ocr: OcrRouting;
+  originals: OriginalsSetting;
   /** When each key was last saved, and by whom; absent while it still uses the defaults. */
   saved: Partial<Record<SettingKey, { updatedAt: Date; updatedBy: string | null }>>;
   /** Keys whose saved row can't be read, and what is used instead. */
@@ -242,6 +260,7 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
     readonly get: Effect.Effect<SettingsSnapshot>;
     readonly plans: Effect.Effect<PlanTable>;
     readonly ocr: Effect.Effect<OcrRouting>;
+    readonly originals: Effect.Effect<OriginalsSetting>;
     /**
      * Validates and stores a value with its audit row in one transaction, then
      * drops the cache. Returns the stored value it replaced.
@@ -271,8 +290,9 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
         const row = (key: SettingKey) => rows.find((r) => r.key === key);
         const plansRow = row("plans");
         const ocrRow = row("ocr");
+        const originalsRow = row("originals");
         const saved: SettingsSnapshot["saved"] = {};
-        for (const r of [plansRow, ocrRow]) {
+        for (const r of [plansRow, ocrRow, originalsRow]) {
           if (r) saved[r.key as SettingKey] = { updatedAt: r.updatedAt, updatedBy: r.updatedBy };
         }
         const unreadable: SettingsSnapshot["unreadable"] = {};
@@ -300,21 +320,28 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
         if (ocr.success) lastRead.ocr = ocr.data as OcrRouting;
         else yield* reject("ocr", ocr.error, lastRead.ocr ? "last_read" : recovered!.source);
 
+        const originals = originalsSchema.safeParse(
+          originalsRow ? originalsRow.value : DEFAULT_ORIGINALS,
+        );
+        if (!originals.success) yield* reject("originals", originals.error, "defaults");
+
         return {
           plans: lastRead.plans ?? DEFAULT_PLANS,
           ocr: lastRead.ocr ?? recovered?.routing ?? defaultOcr,
+          originals: originals.data ?? DEFAULT_ORIGINALS,
           saved,
           unreadable,
         } satisfies SettingsSnapshot;
       }).pipe(
         // A database blip must not lift the limits or change the models: keep the last values
-        // read, or the defaults, briefly.
+        // read, or the defaults, briefly. Keeping originals stops instead.
         Effect.catchAll((error) =>
           Effect.logError("settings.load_failed", { error: errorFields(error) }).pipe(
             Effect.zipRight(defaultOcrRouting),
             Effect.map((defaultOcr) => ({
               plans: lastRead.plans ?? DEFAULT_PLANS,
               ocr: lastRead.ocr ?? defaultOcr,
+              originals: DEFAULT_ORIGINALS,
               saved: {},
               unreadable: {},
             })),
@@ -328,6 +355,12 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
         Effect.gen(function* () {
           if (key === "plans") {
             const result = planTableSchema.safeParse(value);
+            if (!result.success)
+              return yield* new InvalidInput({ message: firstIssue(result.error) });
+            return result.data;
+          }
+          if (key === "originals") {
+            const result = originalsSchema.safeParse(value);
             if (!result.success)
               return yield* new InvalidInput({ message: firstIssue(result.error) });
             return result.data;
@@ -353,12 +386,20 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
         get: cached,
         plans: Effect.map(cached, (s) => s.plans),
         ocr: Effect.map(cached, (s) => s.ocr),
+        originals: Effect.map(cached, (s) => s.originals),
         save: (key, value, audit) =>
           Effect.gen(function* () {
             const next = yield* validate(key, value);
-            const fallback = key === "plans" ? DEFAULT_PLANS : yield* defaultOcrRouting;
-            const schema: z.ZodType<unknown> =
-              key === "plans" ? storedPlanTableSchema : storedOcrRoutingSchema;
+            const fallback: SettingsSnapshot[SettingKey] = {
+              plans: DEFAULT_PLANS,
+              ocr: yield* defaultOcrRouting,
+              originals: DEFAULT_ORIGINALS,
+            }[key];
+            const schema: z.ZodType<unknown> = {
+              plans: storedPlanTableSchema,
+              ocr: storedOcrRoutingSchema,
+              originals: originalsSchema,
+            }[key];
             const previous = yield* transact(async (tx) => {
               // Read under a row lock, not from the cache, so `previous` is what this save replaces.
               const [row] = await tx
@@ -381,7 +422,7 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
                 action: `settings.${key}`,
                 targetType: "settings",
                 targetId: key,
-                targetLabel: key === "plans" ? "Plan limits" : "OCR models",
+                targetLabel: SETTING_LABELS[key],
                 metadata: { from: previous, to: next },
               });
               return previous;
