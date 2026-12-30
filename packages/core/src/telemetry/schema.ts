@@ -206,6 +206,8 @@ export const EVENT_SCHEMA = {
       calls: "int",
       /** A fallback model was called. */
       fallback: "bool",
+      /** With `fallback`: why the chain's first model didn't answer (an `OcrFailureKind`). A closed set, no PII. */
+      primary_failure_kind: "token",
       /** The extraction prompt version (`v2`), from `@receipt-ocr/ai`'s `PROMPT_VERSION`. Our constant, no PII. */
       prompt_version: "token",
       tokens_in: "int",
@@ -359,10 +361,21 @@ export const EVENT_SCHEMA = {
   error: { group: ERROR_FIELDS },
   /** Names of problems logged while this unit ran (`receipt.calls_not_recorded`). */
   notices: "tokens",
+  /** The `notices` logged at error level: each becomes a Sentry issue, the warnings beside them don't. */
+  error_notices: "tokens",
 
   // Event-specific
   checks: "token_map",
   counts: "number_map",
+  /** `settings.invalid_row` (error level): a saved settings row that can't be read; `kind` is its key (`plans`, `ocr`). */
+  settings: {
+    group: {
+      /** What is used instead (`UnreadableSource`): `last_read`, `readable_steps` or `defaults`. */
+      source: "token",
+      /** The schema paths that failed (`pro.receiptsPerDay`, `chain.0.model`). Never a value; no PII. */
+      invalid_paths: "tokens",
+    },
+  },
   /** maintenance.purge: the tables whose purge failed this run (`sessions`, `verifications`). */
   failed_tables: "tokens",
   topic: "token",
@@ -377,7 +390,7 @@ export const EVENT_SCHEMA = {
   turnstile_errors: "tokens",
   /** Orphan sweep: a sample of stored-file keys no receipt row points at (`users/<user id>/receipts/<receipt id>.<ext>`). */
   storage_keys: "tokens",
-  /** Newsletter routes: the step and its result (`confirm_sent`, `confirmed`, `expired`). No address. */
+  /** Newsletter routes and the sign-up opt-in job: the step and its result (`confirm_sent`, `opted_out`, `rate_limited`). No address. */
   newsletter: "token",
   /** Newsletter routes: which list, `product_updates` or `on_device`. */
   newsletter_list: "token",

@@ -46,6 +46,18 @@ describe("migrationErrorSummary", () => {
     ).toMatchObject({ code: "55P03", message: "canceling statement due to lock timeout" });
   });
 
+  it("leaves out a message that can quote a row value or the connection's user", () => {
+    for (const [code, message] of [
+      ["22P02", 'invalid input syntax for type uuid: "secret"'],
+      ["28P01", 'password authentication failed for user "postgres.secret"'],
+      ["XX000", "(ENOTFOUND) tenant/user postgres.secret not found"],
+    ]) {
+      const summary = migrationErrorSummary(wrapped({ code, message, table: "receipts" }));
+      expect(summary).toMatchObject({ code, table: "receipts" });
+      expect(summary).not.toHaveProperty("message");
+    }
+  });
+
   it("keeps Node's code for a connection failure, never its message", () => {
     const error = Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:5432"), {
       code: "ECONNREFUSED",

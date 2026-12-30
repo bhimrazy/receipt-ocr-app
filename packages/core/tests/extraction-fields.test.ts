@@ -70,6 +70,23 @@ describe("storedExtraction", () => {
     expect(stored.reviewReasons).toEqual(["date_ambiguous"]);
   });
 
+  it("trusts the model's order when it is the currency's, and its reading of a date it can't parse", () => {
+    const stored = (text: string, currency: string) =>
+      storedExtraction(
+        reply({ dates: [printed(text, "Date")], receiptDate: "2026-06-05", currency }),
+        UPLOAD_DAY,
+      );
+    expect(stored("06/05/2026", "USD")).toMatchObject({
+      receiptDate: "2026-06-05",
+      reviewReasons: [],
+    });
+    expect(stored("5 czerwca 2026", "PLN")).toMatchObject({
+      receiptDate: "2026-06-05",
+      receiptDateCalendar: null,
+      reviewReasons: ["date_ambiguous"],
+    });
+  });
+
   it("ignores a due date and a fiscal-year token when deciding the date", () => {
     const dates = [
       printed("FY 2082/83"),

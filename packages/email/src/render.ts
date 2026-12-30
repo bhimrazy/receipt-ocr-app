@@ -36,6 +36,11 @@ export const SLOT_KINDS = {
   provider: "line",
   passkeyName: "line",
   planLine: "line",
+  modelName: "line",
+  scanCount: "line",
+  since: "line",
+  failure: "line",
+  whatToCheck: "line",
 } as const satisfies Record<string, SlotKind>;
 
 export type SlotName = keyof typeof SLOT_KINDS;

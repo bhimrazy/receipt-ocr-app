@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseRecipients, poolUrl } from "../../src/backups/cli";
 
@@ -30,5 +32,17 @@ describe("poolUrl", () => {
     expect(poolUrl("postgres://u:p@localhost:5433/db", undefined)).toBe(
       "postgres://u:p@localhost:5433/db",
     );
+  });
+});
+
+describe("a run with no database configured", () => {
+  it.each(["schedule", "manual"])("fails and says where the set-up steps are (%s)", (trigger) => {
+    const cli = join(import.meta.dirname, "../../src/backups/cli.ts");
+    const { status, stderr } = spawnSync("bun", [cli], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, BACKUP_TRIGGER: trigger, GITHUB_ACTIONS: "true" },
+    });
+    expect(status).toBe(1);
+    expect(stderr).toMatch(/^::error::backup: no backup exists for this run.*section 11\.\n$/);
   });
 });

@@ -88,6 +88,7 @@ describe("Anthropic 400s", () => {
     "output_config.effort: unsupported value for this model",
     "output_config.format.schema: maxItems is not supported",
     "model: claude-old is not available",
+    "Your credit balance is too low to access the Anthropic API.",
   ])("a rejected request moves to the next model: %s", (message) => {
     expect(classifyOcrError(anthropic400("invalid_request_error", message))).toBe("not-configured");
   });

@@ -1,60 +1,10 @@
 import "server-only";
-import { NewsletterGateway, type NewsletterList } from "@receipt-ocr/core";
-import {
-  newsletterConfirmEmail,
-  onDeviceConfirmEmail,
-  sendEmail,
-  subscribeContact,
-  unsubscribeContact,
-  type ContactResult,
-} from "@receipt-ocr/email";
-import { requestNewsletterSubscription } from "@receipt-ocr/core";
-import { Effect, Layer } from "effect";
-import { emailContext, emailEnv, newsletterEnabled, newsletterEnv, newsletterSecrets } from "./env";
+import { enqueueNewsletterOptIn } from "@receipt-ocr/core";
+import { newsletterEnabled } from "./env";
 import { errorFields, logger } from "./log";
-import { mailer } from "./mailer";
 import { runtime } from "./runtime";
 
-const contactList = (list: NewsletterList) => ({
-  apiKey: emailEnv.resendApiKey,
-  segmentId: list === "on_device" ? newsletterEnv.onDeviceSegmentId : newsletterEnv.segmentId,
-  // The on-device list must not flip the contact-wide flag that product updates rely on.
-  segmentOnly: list === "on_device",
-});
-
-const confirmEmail = { product_updates: newsletterConfirmEmail, on_device: onDeviceConfirmEmail };
-
-const outcome = (result: ContactResult) =>
-  result.ok ? ("ok" as const) : (result.reason as "not_configured" | "failed");
-
-/**
- * Wires the newsletter service to Resend: the confirmation mail goes through the shared mailer,
- * contacts through each list's segment. Secrets are read per call; without one the service
- * refuses to sign or verify.
- */
-export const NewsletterGatewayLive = Layer.succeed(NewsletterGateway, {
-  get secrets() {
-    return newsletterSecrets();
-  },
-  appUrl: emailContext.appUrl,
-  sendConfirmation: ({ list, to, confirmUrl, unsubscribeUrl, expiresInSeconds }) =>
-    Effect.promise(async () => {
-      const result = await sendEmail(mailer, {
-        to,
-        ...confirmEmail[list](emailContext, {
-          url: confirmUrl,
-          unsubscribeUrl,
-          expiresInSeconds,
-        }),
-      });
-      if (result.delivered) return "ok" as const;
-      return result.reason;
-    }),
-  subscribe: (email, list) =>
-    Effect.promise(async () => outcome(await subscribeContact(contactList(list), email))),
-  unsubscribe: (email, list) =>
-    Effect.promise(async () => outcome(await unsubscribeContact(contactList(list), email))),
-});
+export { NewsletterGatewayLive } from "./newsletter-gateway";
 
 /** Whether a Better Auth sign-up body carries the ticked "product updates" box. */
 export const wantsProductUpdates = (body: unknown) =>
@@ -63,24 +13,18 @@ export const wantsProductUpdates = (body: unknown) =>
   (body as { newsletter?: unknown }).newsletter === true;
 
 /**
- * Starts the double opt-in for an address that ticked the sign-up box. The account's own
- * verification does not count as consent to this list, so the same confirmation mail goes out.
- * Never throws: a failure here must not fail the sign-up.
+ * Queues the double opt-in for a new account that ticked the sign-up box (an
+ * `email.newsletter-opt-in` job). The account's own verification does not count as consent to this
+ * list, so the same confirmation mail goes out. Never throws: a failure here must not fail the
+ * sign-up.
  */
 export async function requestProductUpdates(email: string): Promise<void> {
   if (!newsletterEnabled) return;
   try {
-    const result = await runtime.runPromise(
-      requestNewsletterSubscription(email).pipe(Effect.provide(NewsletterGatewayLive)),
-    );
-    logger.info({
-      event: "newsletter.sign_up_opt_in",
-      unit: "log",
-      newsletter: result === "sent" ? "confirm_sent" : result,
-    });
+    await runtime.runPromise(enqueueNewsletterOptIn(email));
   } catch (error) {
     logger.error({
-      event: "newsletter.sign_up_opt_in_failed",
+      event: "newsletter.sign_up_enqueue_failed",
       unit: "log",
       error: errorFields(error),
     });

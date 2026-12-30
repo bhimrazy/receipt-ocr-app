@@ -41,7 +41,7 @@ test.describe("with Turnstile on and a passing secret", () => {
 
   test("the support form's message gets past the check", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Contact support" }).click();
+    await page.getByRole("button", { name: "Help and feedback" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByLabel("Name", { exact: true })).toBeFocused();
     await dialog.getByLabel("Name", { exact: true }).fill("E2E Visitor");
@@ -66,7 +66,13 @@ test.describe("with Turnstile on and a passing secret", () => {
   test("the product updates form passes the check and asks the visitor to check their inbox", async ({
     page,
   }) => {
-    await page.goto("/");
+    const checkRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("challenges.cloudflare.com")) checkRequests.push(request.url());
+    });
+    await page.goto("/", { waitUntil: "networkidle" });
+    // The form is far below the fold: the check loads when it's near, not with the page.
+    expect(checkRequests).toEqual([]);
     const section = page.getByRole("region", { name: "Hear when something new ships" });
     await section.getByLabel("Email address").fill(uniqueEmail("turnstile-updates"));
     await expect(section.locator('[data-turnstile="ready"]')).toBeAttached({ timeout: 30_000 });
@@ -169,7 +175,7 @@ test.describe("with Turnstile on and a rejecting secret", () => {
 
   test("the support form shows the same error", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Contact support" }).click();
+    await page.getByRole("button", { name: "Help and feedback" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name", { exact: true }).fill("E2E Visitor");
     await dialog.getByLabel("Email", { exact: true }).fill(uniqueEmail("turnstile-fail-contact"));

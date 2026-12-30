@@ -26,6 +26,7 @@ vi.mock("@/lib/runtime", () => ({
 }));
 vi.mock("@/lib/env", () => ({ isProduction: false }));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => jar.get(name),
     set: (name: string, value: string, options: Record<string, unknown>) =>

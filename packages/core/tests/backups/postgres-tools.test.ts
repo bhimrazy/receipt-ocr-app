@@ -43,6 +43,23 @@ describe("publicErrorLines", () => {
     expect(lines.join("\n")).not.toContain("secret-session-id");
   });
 
+  it("hides hosts, addresses, users and values inside an error line", () => {
+    const lines = publicErrorLines(
+      [
+        'pg_dump: error: connection to server at "db.example.com" (203.0.113.7), port 5432 failed: FATAL:  password authentication failed for user "postgres.secretref"',
+        'pg_dump: error: connection to server at "db.example.com" (2001:db8::7), port 5432 failed: timeout',
+        "psql: error: FATAL:  (ENOTFOUND) tenant/user postgres.secretref not found",
+        "pg_dump: error: SSL error: certificate for db.example.com is not valid",
+        'pg_restore: error: ERROR:  invalid input syntax for type uuid: "a "secret" value"',
+      ].join("\n"),
+    );
+    expect(lines).toHaveLength(5);
+    expect(lines.join("\n")).not.toMatch(/example|203\.0|2001|secret/);
+    expect(lines[0]).toContain("password authentication failed for user");
+    expect(lines[2]).toContain("not found");
+    expect(lines[4]).toContain("invalid input syntax for type uuid");
+  });
+
   it("cuts long lines and keeps at most five", () => {
     const lines = publicErrorLines(
       Array.from({ length: 9 }, () => `error: ${"x".repeat(300)}`).join("\n"),

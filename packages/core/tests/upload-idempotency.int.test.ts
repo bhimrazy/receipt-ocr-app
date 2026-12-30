@@ -235,7 +235,7 @@ describe.skipIf(!enabled)("idempotent uploads against Postgres + S3", () => {
     for (let waited = 0; !blocked && waited < 10_000; waited += 20) {
       const { rows } = await db((d) =>
         d.execute<{ waiting: number }>(
-          sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and query ilike 'insert into "receipts"%'`,
+          sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike 'insert into "receipts"%'`,
         ),
       );
       blocked = rows[0]!.waiting > 0;

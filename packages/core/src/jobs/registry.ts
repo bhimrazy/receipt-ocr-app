@@ -4,6 +4,9 @@ import { billingApply } from "./kinds/billing-apply";
 import { billingRefundCheck } from "./kinds/billing-refund-check";
 import { contactReply } from "./kinds/contact-reply";
 import { maintenancePurge } from "./kinds/maintenance-purge";
+import { newsletterOptIn } from "./kinds/newsletter-opt-in";
+import { ocrAlert } from "./kinds/ocr-alert";
+import { ocrModelCheck } from "./kinds/ocr-model-check";
 import { receiptExtract } from "./kinds/receipt-extract";
 import { receiptFileSizeBackfill } from "./kinds/receipt-file-size-backfill";
 import { receiptRecheck } from "./kinds/receipt-recheck";
@@ -24,6 +27,7 @@ export const JOB_REGISTRY: JobRegistry<
     | typeof receiptExtract
     | typeof welcomeEmail
     | typeof contactReply
+    | typeof newsletterOptIn
     | typeof billingApply
     | typeof billingRefundCheck
     | typeof storageDelete
@@ -33,11 +37,14 @@ export const JOB_REGISTRY: JobRegistry<
     | typeof receiptRecheck
     | typeof receiptFileSizeBackfill
     | typeof backupCheck
+    | typeof ocrModelCheck
+    | typeof ocrAlert
   >
 > = {
   [receiptExtract.kind]: receiptExtract,
   [welcomeEmail.kind]: welcomeEmail,
   [contactReply.kind]: contactReply,
+  [newsletterOptIn.kind]: newsletterOptIn,
   [billingApply.kind]: billingApply,
   [billingRefundCheck.kind]: billingRefundCheck,
   [storageDelete.kind]: storageDelete,
@@ -47,4 +54,6 @@ export const JOB_REGISTRY: JobRegistry<
   [receiptRecheck.kind]: receiptRecheck,
   [receiptFileSizeBackfill.kind]: receiptFileSizeBackfill,
   [backupCheck.kind]: backupCheck,
+  [ocrModelCheck.kind]: ocrModelCheck,
+  [ocrAlert.kind]: ocrAlert,
 };

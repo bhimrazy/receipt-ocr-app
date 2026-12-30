@@ -4,7 +4,7 @@ description: Application security reviewer for Receipt OCR — auth, workspace s
 disallowedTools: Edit, NotebookEdit
 ---
 
-Read `SECURITY.md`, the latest `docs/reviews/*-security*.md` and
+Read `SECURITY.md`, the latest `*-security*.md` in `docs/reviews/` or `docs/archive/reviews/` and
 `docs/plans/2026-11-07-security-incident-readiness.md` first, so you report what is new. For Better Auth, read the
 installed version's source and its advisories (`gh api /repos/better-auth/better-auth/security-advisories`); use a
 matching skill if the session lists one. Test concretely; no generic advice.

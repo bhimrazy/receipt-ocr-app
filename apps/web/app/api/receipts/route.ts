@@ -27,14 +27,22 @@ import { drainJobs, ROUTE_BUDGET_MS, runJobNow } from "@/lib/jobs";
 import type { WideEvent } from "@/lib/log";
 import { enforceUploadQuota } from "@/lib/quota";
 import { getActiveScope, getSession } from "@/lib/session";
+import { readOnlyRefusal } from "@/lib/read-only";
+import { refuseOverLimit } from "@/lib/user-rate-limit";
 import { imageFields, readUploadInfo } from "@/lib/upload-telemetry";
 
 /**
  * Long enough for `after()` to run the queue through a receipt's automatic
- * retries (about 10 s, 20 s, 40 s of backoff). Until a worker or drain route
- * exists, this request is what runs the job.
+ * retries (about 10 s, 20 s, 40 s of backoff); the cron drain is the backstop.
  */
 export const maxDuration = 300;
+
+/**
+ * Uploads per user per minute that get their body read, accepted or refused. The plan's scan
+ * limits only count accepted files; this also bounds the refused ones. Far above a full batch
+ * (20 files, 2 at a time), so only a loop reaches it.
+ */
+const UPLOAD_READS_PER_MINUTE = 120;
 
 const UPLOAD_WORKSPACE_CHANGED =
   "You switched workspace in another tab. Reload this page to upload to the workspace you're in now.";
@@ -65,6 +73,8 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
       jsonError(409, "No active workspace. Pick or create one before uploading."),
     );
   }
+  const refused = readOnlyRefusal(scope);
+  if (refused) return discardBody(request, refused);
   // Optional, here or in the form: older clients and the load test send none, and then the
   // session's workspace counts.
   const shownHeader = request.headers.get(WORKSPACE_HEADER);
@@ -88,6 +98,14 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
     );
     if (answer !== PROCEED) return discardBody(request, answer);
   }
+
+  const limited = await refuseOverLimit(
+    `upload:${scope.userId}`,
+    UPLOAD_READS_PER_MINUTE,
+    "Too many uploads at once. Wait a minute and try again.",
+    event,
+  );
+  if (limited) return discardBody(request, limited);
 
   const form = await readFormData(request, MAX_UPLOAD_BYTES);
   if (form instanceof Response) return form;

@@ -38,7 +38,7 @@ import { getReceiptCounts, getUsageSummary, listRecentReceipts } from "@/lib/rec
 import { logPageRender } from "@/lib/page-event";
 import { getSpendView } from "@/lib/spend";
 import { getUpgradeOffer } from "@/lib/upgrade-offer";
-import { getActiveScope } from "@/lib/session";
+import { getActiveScope, requireActiveScope } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -299,7 +299,11 @@ async function CheckSection() {
 }
 
 async function RecentSection() {
-  const [counts, recent] = await Promise.all([getReceiptCounts(), listRecentReceipts(RECENT)]);
+  const [counts, recent, viewer] = await Promise.all([
+    getReceiptCounts(),
+    listRecentReceipts(RECENT),
+    requireActiveScope(),
+  ]);
   if (counts.total === 0) return null;
 
   return (
@@ -317,7 +321,7 @@ async function RecentSection() {
         </Link>
       </div>
       <Card className="overflow-hidden">
-        <ReceiptList receipts={recent} />
+        <ReceiptList receipts={recent} viewer={{ userId: viewer.userId, role: viewer.role }} />
       </Card>
     </section>
   );

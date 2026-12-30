@@ -14,7 +14,7 @@ describe("contactEmail", () => {
   it("goes to the support inbox with the sender as reply-to and a fixed subject", () => {
     const mail = contactEmail(ctx, base);
     expect(mail).toMatchObject({ to: "help@example.com", replyTo: "me@example.com" });
-    expect(mail.subject).toBe("[ReceiptOCR support] Feature request");
+    expect(mail.subject).toBe("[ReceiptOCR support] Feedback");
     expect(mail.text).toContain("Message 0f8fad5b from Ada Lovelace");
   });
 

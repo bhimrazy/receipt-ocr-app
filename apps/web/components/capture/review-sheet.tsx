@@ -351,10 +351,10 @@ export default function ReviewSheet({
         const kept = editsRef.current[current.id];
         if (kept) return { edit: kept };
         const pending = uprightFor(current);
-        // Started together so the corner model and the upright check wait at the same time.
-        const starting = startingEdit(decoded, current.live);
-        const answer = pending && (await within(pending, UPRIGHT_WAIT_MS));
-        const start = await starting;
+        const [start, answer] = await Promise.all([
+          startingEdit(decoded, current.live),
+          pending && within(pending, UPRIGHT_WAIT_MS),
+        ]);
         if (cancelled) return null;
         const edit = openingEdit(current, start, answer);
         return { edit, late: answer ? undefined : pending };
@@ -655,9 +655,10 @@ export default function ReviewSheet({
               saved,
               async (bitmap) => {
                 const pending = uprightFor(image);
-                const starting = startingEdit(bitmap, image.live);
-                const answer = pending && (await waitForUpright(pending));
-                const start = await starting;
+                const [start, answer] = await Promise.all([
+                  startingEdit(bitmap, image.live),
+                  pending && waitForUpright(pending),
+                ]);
                 return pending ? openingEdit(image, start, answer) : start;
               },
               size,

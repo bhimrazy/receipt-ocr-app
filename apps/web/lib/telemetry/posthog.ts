@@ -1,13 +1,21 @@
 import "server-only";
 import { addEventSink, errorFields, logger } from "@receipt-ocr/core/telemetry";
 import { PostHog } from "posthog-node";
-import { checkEvent, fromRecord, setProductEventSender, type ProductEvent } from "./analytics";
+import {
+  checkEvent,
+  fromRecord,
+  setPersonSender,
+  setProductEventSender,
+  type ProductEvent,
+} from "./analytics";
 
 /**
  * Server-side PostHog: named product events only (`analytics.ts`). No
- * autocapture, no session recording, no browser SDK, no GeoIP, no person
- * properties. Loaded by `register()` only when POSTHOG_KEY is a project key;
- * importing this module is what loads the SDK.
+ * autocapture, no session recording, no browser SDK and no GeoIP lookup:
+ * PostHog never gets an IP address. The only person properties are the ones
+ * `noteCaller` builds: approximate location (country, region, city) from the
+ * host's geolocation headers (`geo.ts`) and the internal-user mark. Loaded by `register()` only when
+ * POSTHOG_KEY is a project key; importing this module is what loads the SDK.
  *
  * Events are queued in memory and sent by the event-sink flush, one `after()`
  * per request, so the response never waits. On Vercel the SDK's own timer is
@@ -48,8 +56,16 @@ export function startPostHog(
       event: event.name,
       properties: { ...event.props, $geoip_disable: true },
       ...(event.workspaceId ? { groups: { workspace: event.workspaceId } } : {}),
+      ...(event.at ? { timestamp: event.at } : {}),
     });
   };
+  setPersonSender((userId, properties) => {
+    client.capture({
+      distinctId: userId,
+      event: "$set",
+      properties: { $set: properties, $geoip_disable: true },
+    });
+  });
   // Every failed send, from a sink flush or the SDK's own timer.
   client.on("error", (error) => notePostHogFailure(error));
   setProductEventSender(send);

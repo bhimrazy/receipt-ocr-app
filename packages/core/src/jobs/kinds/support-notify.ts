@@ -11,6 +11,7 @@ import {
   type JobDefinition,
   type NewJob,
 } from "../definition";
+import type { OcrAlertPayload } from "./ocr-alert";
 
 export const SUPPORT_NOTIFY = "email.support-notify";
 const SUPPORT_NOTIFY_MAX_ATTEMPTS = 10;
@@ -30,20 +31,25 @@ export type SupportNotice = {
   jobId: string;
 };
 
+type NoticeOutcome = "delivered" | "not_configured" | "failed" | "rejected";
+
 /**
- * Mails a stored support message to the support inbox. The web app provides the real one (it owns
- * Resend and the templates); the default delivers nothing. Never log the notice's fields.
+ * Mails the support inbox: a stored support message, or a first OCR model that keeps failing. The web
+ * app provides the real one (it owns Resend and the templates); the default delivers nothing. Never
+ * log a support notice's fields.
  */
 export class SupportNotifyMailer extends Context.Tag("@receipt-ocr/core/SupportNotifyMailer")<
   SupportNotifyMailer,
   {
-    readonly send: (
-      notice: SupportNotice,
-    ) => Effect.Effect<"delivered" | "not_configured" | "failed" | "rejected">;
+    readonly send: (notice: SupportNotice) => Effect.Effect<NoticeOutcome>;
+    readonly sendOcrAlert: (
+      notice: OcrAlertPayload & { jobId: string },
+    ) => Effect.Effect<NoticeOutcome>;
   }
 >() {
   static readonly Disabled = Layer.succeed(SupportNotifyMailer, {
     send: () => Effect.succeed("not_configured" as const),
+    sendOcrAlert: () => Effect.succeed("not_configured" as const),
   });
 }
 

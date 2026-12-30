@@ -1,10 +1,12 @@
-import { ConfigProvider, Effect, Exit, Layer } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { OCR_MODELS } from "@receipt-ocr/ai";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeChain } from "../src/ocr";
 import { DEFAULT_PLANS, MAX_BATCH, MAX_STORAGE_BYTES, MB } from "../src/plans";
+import { DbError } from "../src/errors";
 import { Db } from "../src/services";
 import {
+  DEFAULT_OCR_MODELS,
   ocrRoutingSchema,
   planTableSchema,
   providerAvailability,
@@ -280,6 +282,139 @@ describe("providerAvailability", () => {
       openai: true,
       groq: false,
     });
+  });
+});
+
+describe("Settings with a saved row that can't be read", () => {
+  const badPlans = { free: { ...policy, receiptsPerDay: "5" }, pro: policy };
+  const row = (key: string, value: unknown) => ({
+    key,
+    value,
+    updatedAt: new Date("2026-12-01T00:00:00Z"),
+    updatedBy: "a",
+  });
+  /** Settings over rows a test can change between reads, past the 30 s cache. */
+  const changing = (rows: { current: unknown[] | Error }) => {
+    const db = Layer.succeed(Db, {
+      client: {} as never,
+      use: () =>
+        rows.current instanceof Error
+          ? Effect.fail(new DbError({ message: "down", cause: rows.current }))
+          : Effect.succeed(rows.current as never),
+    });
+    const runtime = ManagedRuntime.make(Settings.Live.pipe(Layer.provide(db)));
+    return async (laterMs = 31_000) => {
+      vi.setSystemTime(Date.now() + laterMs);
+      return runtime.runPromise(Effect.flatMap(Settings, (s) => s.get));
+    };
+  };
+  const errorLines = () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    return () => spy.mock.calls.map(([line]) => JSON.parse(String(line)));
+  };
+
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("uses the default limits in a new process, and says so at error level without the values", async () => {
+    const lines = errorLines();
+    const snapshot = await changing({ current: [row("plans", badPlans)] })();
+    expect(snapshot.plans).toEqual(DEFAULT_PLANS);
+    expect(snapshot.unreadable).toEqual({ plans: "defaults" });
+    expect(snapshot.saved.plans?.updatedBy).toBe("a");
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toMatchObject({
+      level: "error",
+      event: "settings.invalid_row",
+      kind: "plans",
+      settings: { source: "defaults", invalid_paths: ["free.receiptsPerDay"] },
+    });
+    expect(lines()[0]).not.toHaveProperty("dropped_fields");
+  });
+
+  it("is logged once per key and cache period, however many requests read the settings", async () => {
+    const lines = errorLines();
+    const get = changing({ current: [row("plans", badPlans), row("ocr", { chain: [] })] });
+    await Promise.all(Array.from({ length: 50 }, () => get(0)));
+    await get(29_000);
+    expect(lines().map((line) => line.kind)).toEqual(["plans", "ocr"]);
+    await get(1_001);
+    expect(lines()).toHaveLength(4);
+  });
+
+  it("keeps the last limits this process read, then reads a repaired row again", async () => {
+    errorLines();
+    const lowered = { free: { ...policy, receiptsPerDay: 12 }, pro: policy };
+    const rows = { current: [row("plans", lowered)] };
+    const get = changing(rows);
+    expect((await get()).unreadable).toEqual({});
+    rows.current = [row("plans", badPlans)];
+    const broken = await get();
+    expect(broken.plans.free.receiptsPerDay).toBe(12);
+    expect(broken.unreadable).toEqual({ plans: "last_read" });
+    rows.current = [row("plans", { ...lowered, free: { ...policy, receiptsPerDay: 11 } })];
+    const repaired = await get();
+    expect(repaired.plans.free.receiptsPerDay).toBe(11);
+    expect(repaired.unreadable).toEqual({});
+  });
+
+  it("keeps the last values read while the database can't be", async () => {
+    errorLines();
+    const off = { model: "anthropic:claude-haiku-5-5", enabled: false, timeoutMs: 30_000 };
+    const on = { model: "google:gemini-3.8-flash", enabled: true, timeoutMs: 30_000 };
+    const rows: { current: unknown[] | Error } = { current: [row("ocr", { chain: [off, on] })] };
+    const get = changing(rows);
+    await get();
+    rows.current = new Error("down");
+    expect((await get()).ocr.chain).toEqual([off, on]);
+  });
+
+  it("never turns a disabled model back on while another saved step can still be read", async () => {
+    const lines = errorLines();
+    const off = { model: "anthropic:claude-haiku-5-5", enabled: false, timeoutMs: 30_000 };
+    const on = { model: "google:gemini-3.8-flash", enabled: true, timeoutMs: 30_000 };
+    const retired = { model: "google:gemini-3.7-flash", enabled: true, timeoutMs: 30_000 };
+    const snapshot = await changing({ current: [row("ocr", { chain: [retired, off, on] })] })();
+    expect(snapshot.ocr.chain).toEqual([off, on]);
+    expect(snapshot.unreadable).toEqual({ ocr: "readable_steps" });
+    expect(lines()[0]).toMatchObject({
+      kind: "ocr",
+      settings: { source: "readable_steps", invalid_paths: ["chain.0.model"] },
+    });
+  });
+
+  it("uses the default models when no saved step that is on can be read, except those turned off", async () => {
+    errorLines();
+    // The step itself is unreadable (its timeout), but it still says the model is off.
+    const off = { model: DEFAULT_OCR_MODELS[0], enabled: false, timeoutMs: 1 };
+    for (const [value, on] of [
+      [null, DEFAULT_OCR_MODELS],
+      [{ chain: [] }, DEFAULT_OCR_MODELS],
+      [{ chain: [off, { model: "x", enabled: true }] }, DEFAULT_OCR_MODELS.slice(1)],
+    ] as const) {
+      const snapshot = await changing({ current: [row("ocr", value)] })();
+      expect(snapshot.ocr.chain.filter((s) => s.enabled).map((s) => s.model)).toEqual(on);
+      expect(snapshot.unreadable).toEqual({ ocr: "defaults" });
+    }
+  });
+
+  it("reads rows as they are saved today: a new field needs a default, or every saved row breaks", () => {
+    const plan = {
+      workspaces: 1,
+      membersPerWorkspace: 2,
+      receiptsPerDay: 5,
+      receiptsPerMonth: 50,
+      poolPerDay: 300,
+      receiptsPerMinute: 5,
+      batchMax: 10,
+      storageBytes: 100_000_000,
+    };
+    expect(storedPlanTableSchema.safeParse({ free: plan, pro: plan }).success).toBe(true);
+    const step = { model: "google:gemini-3.8-flash", enabled: true, timeoutMs: 30_000 };
+    expect(storedOcrRoutingSchema.safeParse({ chain: [step] }).success).toBe(true);
   });
 });
 

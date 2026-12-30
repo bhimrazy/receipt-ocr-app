@@ -2,7 +2,7 @@
 
 2026-12-06. Build spec for one PR that adds DocCornerNet LEAN (a 1.8 MB ONNX corner model) to the camera's outline
 worker and to the review sheet's starting crop. The classical detector (`detectQuad`, v2) stays, as the second
-opinion and as the fallback. Builds on the [steady outline](2026-12-06-steady-camera-outline-spec.md) (#345).
+opinion and as the fallback. Builds on the [steady outline](../archive/plans/2026-12-06-steady-camera-outline-spec.md) (#345).
 
 Evidence: the local evaluation of the stock model on 364 real photos (private research notes, decisions 56 to 61).
 The weights are MIT (decision 60).
@@ -65,8 +65,8 @@ Both detectors look at the same frame. The model gives the outline; v2 says whet
   of the photo: `apply` only where the two agree.
 - With the model on, v2 alone never gives `apply`. Today's v2 `apply` is rare (2% to 7% of real photos) and was
   right 13 of 13 times on these sets, but it is not needed: the model agreed on all 13 (IoU 0.978 or more).
-- A low score does not hide the outline: the lowest score on a real receipt photo was 0.53, so a frame just under
-  0.5 falls back to v2's dashed outline rather than to nothing.
+- A low score hides the outline (changed after the phone test). The lowest score on a real receipt photo was 0.53, so
+  this should be rare on receipts.
 
 ### The threshold: IoU 0.9 between the two quads
 

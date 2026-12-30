@@ -7,6 +7,7 @@ container images and GitHub workflows. Deployment as a flow is on [its own page]
 
 - [Monorepo tooling](#monorepo-tooling)
 - [OCR benchmark](#ocr-benchmark)
+- [Lighthouse](#lighthouse)
 - [Load test](#load-test)
 - [Scripts](#scripts)
 - [Docker](#docker)
@@ -15,15 +16,15 @@ container images and GitHub workflows. Deployment as a flow is on [its own page]
 
 ## Monorepo tooling
 
-| Tool       | Where                                                                                    | Notes                                                                                                                               |
-| ---------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Bun        | [`package.json`](../../package.json) `packageManager`                                    | Installs, runs scripts and tests; runs the production Docker image                                                                  |
-| Turborepo  | [`turbo.json`](../../turbo.json)                                                         | `build`, `dev`, `typecheck`, `test` across workspaces. Lists every env variable the build may read                                  |
-| Vitest     | [`vitest.config.mts`](../../vitest.config.mts)                                           | Two projects, `unit` and `int`, over one alias table that points packages at their `src`; `server-only` is aliased to an empty stub |
-| Playwright | [`apps/web/playwright.config.ts`](../../apps/web/playwright.config.ts)                   | Starts `next start` on 3004; one Chromium project; a random `x-forwarded-for` per worker                                            |
-| ESLint     | [`eslint.config.mjs`](../../eslint.config.mjs)                                           | `eslint-config-next`                                                                                                                |
-| bun fmt    | [`.prettierrc.json`](../../.prettierrc.json), [`.prettierignore`](../../.prettierignore) | Bun's built-in formatter, Prettier-compatible output; also formats Markdown                                                         |
-| knip       | [`knip.json`](../../knip.json)                                                           | Unused files and dependencies                                                                                                       |
+| Tool       | Where                                                                                    | Notes                                                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bun        | [`package.json`](../../package.json) `packageManager`                                    | Installs, runs scripts and tests; runs the production Docker image                                                                                 |
+| Turborepo  | [`turbo.json`](../../turbo.json)                                                         | `build`, `dev`, `typecheck`, `test` across workspaces. Lists every env variable the build may read                                                 |
+| Vitest     | [`vitest.config.mts`](../../vitest.config.mts)                                           | Three projects, `unit`, `int` and `int-alone`, over one alias table that points packages at their `src`; `server-only` is aliased to an empty stub |
+| Playwright | [`apps/web/playwright.config.ts`](../../apps/web/playwright.config.ts)                   | Starts `next start` on 3004; desktop Chromium and a phone with a fixed fake camera; a random `x-forwarded-for` per worker                          |
+| ESLint     | [`eslint.config.mjs`](../../eslint.config.mjs)                                           | `eslint-config-next`                                                                                                                               |
+| bun fmt    | [`.prettierrc.json`](../../.prettierrc.json), [`.prettierignore`](../../.prettierignore) | Bun's built-in formatter, Prettier-compatible output; also formats Markdown                                                                        |
+| knip       | [`knip.json`](../../knip.json)                                                           | Unused files and dependencies                                                                                                                      |
 
 Packages have no build output: each `build` script is `bun check`, and Next.js compiles their TypeScript source
 directly (`transpilePackages`).
@@ -58,7 +59,13 @@ flowchart LR
 - Details and flags: [`packages/bench/README.md`](../../packages/bench/README.md).
 
 **Planned:** a set of 20 to 30 real, PII-free receipts and more engines to compare
-([parsers landscape](../plans/2026-11-06-parsers-landscape.md)). No benchmark results are committed yet.
+([parsers landscape](../archive/plans/2026-11-06-parsers-landscape.md)). No benchmark results are committed yet.
+
+## Lighthouse
+
+[`packages/bench/lighthouse.ts`](../../packages/bench/lighthouse.ts), run with `bun run bench:lighthouse`, scores a list
+of pages on phone and desktop and prints the medians and the audits that cost points. Run by hand, not in CI. How to
+read the numbers: [`packages/bench/README.md`](../../packages/bench/README.md).
 
 ## Load test
 
@@ -113,34 +120,70 @@ starts only Postgres, RustFS and the bucket one-shot: `migrate` is in the `app` 
 
 ## CI workflows
 
-| Workflow                                                   | Trigger                                                  | Jobs                                                                                                                                                                                                                                                                                                                                                                                     |
-| ---------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`ci.yml`](../../.github/workflows/ci.yml)                 | Every PR, every push to `main`                           | `changes` (which files the PR touched), `static` (format, lint, deps, knip, audit), `checks` (typecheck, unit tests, build), `integration` (migrations and the integration suites, on Postgres 17 and 18), `e2e` (Postgres 17 and RustFS services, migrations, build, Playwright), `e2e-turnstile`, `docker` (builds and starts the production image whenever code changed), and `ci-ok` |
-| [`preview.yml`](../../.github/workflows/preview.yml)       | PR opened, pushed, ready for review or labelled          | Vercel preview deploy and a PR comment with its URL, only when the PR needs one (see below)                                                                                                                                                                                                                                                                                              |
-| [`production.yml`](../../.github/workflows/production.yml) | CI succeeded on a push to `main`, or by hand from `main` | Deploys the exact commit CI tested to Vercel production; the automatic run skips when migrations changed since the commit `/api/health` reports, or when the tested commit is not newer than it                                                                                                                                                                                          |
-| [`db-migrate.yml`](../../.github/workflows/db-migrate.yml) | By hand from `main` only                                 | `bun run db:migrate` against `staging-db` or `production-db` (GitHub environments holding `DIRECT_URL`) once CI passed on the commit, one run per database at a time                                                                                                                                                                                                                     |
-| [`load.yml`](../../.github/workflows/load.yml)             | By hand only (workflow_dispatch)                         | Builds the image, runs `scripts/load.sh` with the chosen scenarios and limits, uploads the report. No secrets                                                                                                                                                                                                                                                                            |
+| Workflow                                                   | Trigger                                                  | Jobs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ci.yml`](../../.github/workflows/ci.yml)                 | Every PR, every push to `main`                           | `changes` (which files the PR touched; on `main`, whether the merged PR already tested the same files), `static` (format, lint, deps, knip, audit), `checks` (typecheck, unit tests, build), `integration` (migrations and the integration suites, on Postgres 17 and 18), `e2e` (Postgres 17 and RustFS services, migrations, build, Playwright; four shards), `e2e-turnstile` (the Turnstile and analytics builds), `docker` (builds and starts the production image whenever code changed), and `ci-ok` |
+| [`preview.yml`](../../.github/workflows/preview.yml)       | PR opened, pushed, ready for review or labelled          | Vercel preview deploy and a PR comment with its URL, only when the PR needs one (see below)                                                                                                                                                                                                                                                                                                                                                                                                                |
+| [`production.yml`](../../.github/workflows/production.yml) | CI succeeded on a push to `main`, or by hand from `main` | Deploys the exact commit CI tested to Vercel production; the automatic run skips when migrations changed since the commit `/api/health` reports, or when the tested commit is not newer than it                                                                                                                                                                                                                                                                                                            |
+| [`db-migrate.yml`](../../.github/workflows/db-migrate.yml) | By hand from `main` only                                 | `bun run db:migrate` against `staging-db` or `production-db` (GitHub environments holding `DIRECT_URL`) once CI passed on the commit, one run per database at a time                                                                                                                                                                                                                                                                                                                                       |
+| [`load.yml`](../../.github/workflows/load.yml)             | By hand only (workflow_dispatch)                         | Builds the image, runs `scripts/load.sh` with the chosen scenarios and limits, uploads the report. No secrets                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ### CI speed
 
 - A new push to a PR cancels its running CI; runs on `main` are never cancelled, because production deploys the commit
   whose CI succeeded.
 - `changes` lists the PR's files (merge commit against its base). Docs and Markdown only: just `static`. Also
-  `packages/bench/` and unrelated workflows: `static` and `checks` but no e2e. Pushes to `main` run everything.
-- Skipped jobs report success. `ci-ok` is the one job to require: it fails if any job failed or was cancelled.
+  `packages/bench/` and unrelated workflows: `static` and `checks` but no e2e. Pushes to `main` run everything,
+  except what a PR run already proved ([below](#when-main-skips-the-slow-jobs)).
+- `ci-ok` is the one job to require: every job must succeed, and one may be skipped only when `changes` said the PR
+  doesn't need it, or on `main` when a PR run proved it. A failed or cancelled shard fails it. The rules are in
+  [`ci-gate.sh`](../../.github/scripts/ci-gate.sh), and a test fails if a new job isn't added to them.
+- The shard total comes from the matrix, so changing the number of shards can't drop tests.
+  [`shard-reporter.ts`](../../apps/web/e2e/shard-reporter.ts) picks each shard's tests through Playwright's reporter
+  API, dealing them out one at a time (a serial file stays whole), because Playwright's own split leaves the slow camera
+  tests together on the last machine. A unit test lists the real suite and checks that every test is in exactly one shard.
 - [`next-cache`](../../.github/actions/next-cache/action.yml) keeps `apps/web/.next/cache` (Turbopack's build cache) per
-  job, keyed by lockfile and source hash. [`playwright`](../../.github/actions/playwright/action.yml) caches the
+  job, keyed by lockfile. Only `main` saves it, once per lockfile; PRs restore it. The repository's caches share 10 GB,
+  and going over evicts the Chromium download too. [`playwright`](../../.github/actions/playwright/action.yml) caches the
   Chromium download by Playwright version; system libraries are installed every time.
 - `integration` is a matrix over Postgres 17 (Supabase's major) and 18 (self-hosted Docker); `ci-ok` fails if
-  either leg fails. The e2e jobs run on 17 only.
+  either leg fails. Both run every suite. The e2e jobs run on 17 only.
 - Running tests: `bun run test` is the `unit` project (everything except `*.int.test.ts`, no services). `bun run
-test:int` is the `int` project: every `*.int.test.ts` found by glob (no file list to keep in sync), one file at a
-  time, with `INTEGRATION=1`; it needs migrated Postgres and RustFS (`scripts/test.sh` sets them up). Browser tests are
+test:int` is every `*.int.test.ts` found by glob (no file list to keep in sync), with `INTEGRATION=1`; it needs Postgres
+  and RustFS (`scripts/test.sh` sets them up). Files run in parallel, four at a time in CI and two locally, and each
+  worker gets [its own migrated database](../../packages/db/tests/int-databases.ts), dropped at the end. A file that
+  changes the whole Postgres server goes in the `int-alone` project, which runs after the rest. Browser tests are
   `bun run test:e2e`. `scripts/test.sh` runs all three, as CI does.
 - Unit tests: one Vitest run takes about 13 s on a runner and is dominated by startup and one 8 s file
   (`pdf-pages.test.ts`), so pool settings are left at the defaults.
 - E2E auth forms set `data-ready` once hydrated and the helpers wait for it. Typing before hydration is lost and an early
   submit reloads the page, which showed up as sign-up staying on `/sign-up`.
+
+### When main skips the slow jobs
+
+A squash merge of an up-to-date PR puts the same files on `main` that the PR's CI just tested. `changes` then skips
+`checks`, `integration`, `e2e`, `e2e-turnstile` and `docker`; `static`, `audit`, `zizmor` and `ci-ok` always run.
+[`proved-by-pr.sh`](../../.github/scripts/proved-by-pr.sh) decides, and every one of these must hold:
+
+- It is the run's first attempt: "Re-run all jobs" always runs them all, so a job that failed on `main` can't turn into
+  a skipped one.
+- The push is one commit on top of the previous `main`, and it is the merge commit of exactly one merged PR.
+- `bun.lock` didn't change, because the jobs on `main` save the Next cache once per lockfile.
+- The head's newest `ci.yml` run is a `pull_request` run in this repository, not from a fork, and it succeeded.
+- Every job in it ran and succeeded. Only the workflow audit may have been skipped, since `main` runs it.
+- That run tested exactly the pushed commit's git tree. A PR's jobs test its merge with `main` at that moment, so
+  `ci-ok` records the tree in a step name (`Tested tree <hash>`) once every job has run, and the script reads it back.
+
+Anything else runs everything: an API error, an empty or cut-off answer, a direct push. The job summary of `CI OK` links
+the PR run it relied on, or says why there was none. The run's own result stays a success, which is what
+`production.yml` and `ci-passed.sh` read. [Tests](../../.github/scripts/tests) cover each case.
+
+What it can't see:
+
+- A result that depends on something outside the tree, such as a newer runner image or an outside service, is as old as
+  the PR's run. The audit, which depends on the day, always runs.
+- If GitHub evicts `main`'s Next cache, only the next full run on `main` saves it again.
+- A PR whose run finished before `main` last moved has no proof. Update the branch first to save the second run.
 
 ### Vercel previews
 
@@ -152,12 +195,15 @@ labels other than `preview` don't. Docs, Markdown, tests, `packages/bench/`, `sc
 count as shipping.
 
 All third-party actions are pinned to a commit SHA. [`.github/actions/setup-bun`](../../.github/actions/setup-bun/action.yml)
-installs the pinned Bun and runs `bun install --frozen-lockfile` with a cache. The Vercel CLI has its own pinned
-lockfile in [`.github/vercel-cli`](../../.github/vercel-cli).
+installs the pinned Bun and runs `bun install --frozen-lockfile` with a cache. The Vercel and Sentry CLIs have
+their own pinned lockfile in [`tools/deploy-cli`](../../tools/deploy-cli), outside `.github/` because Dependabot opens
+PRs there only for GitHub Actions.
 
 ## Dependency rules
 
 - Exact versions only, one version per package, checked by `check:deps`.
 - Releases must be at least 7 days old: `minimumReleaseAge = 604800` (seconds) in [`bunfig.toml`](../../bunfig.toml).
 - Installs use `--frozen-lockfile` in CI and Docker.
+- Dependabot groups minors and patches in one weekly PR and opens each major on its own; majors that need a planned
+  migration are ignored in [`dependabot.yml`](../../.github/dependabot.yml), with the reason beside each.
 - `bun audit --audit-level=high` fails CI on high or critical advisories.
