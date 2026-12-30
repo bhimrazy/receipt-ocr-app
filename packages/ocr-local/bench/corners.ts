@@ -301,10 +301,12 @@ if (values.margins) {
   console.log(
     "\nmargin: photos that lose any / over 1% / over 3% of the paper, background in the crop",
   );
-  for (const r of marginSweep(rows, [0, 0.01, 0.015, 0.02, 0.03])) {
-    console.log(
-      `  ${(100 * r.margin).toFixed(1)}%  ${r.losesAny} / ${r.loses1} / ${r.loses3} of ${r.n}, ${(100 * r.background).toFixed(1)}%`,
-    );
+  for (const by of ["model", "classical"] as const) {
+    for (const r of marginSweep(rows, [0, 0.01, 0.015, 0.02, 0.03], by)) {
+      console.log(
+        `  ${by} ${(100 * r.margin).toFixed(1)}%  ${r.losesAny} / ${r.loses1} / ${r.loses3} of ${r.n}, ${(100 * r.background).toFixed(1)}%`,
+      );
+    }
   }
 }
 if (values.out) writeFileSync(values.out, JSON.stringify(rows));

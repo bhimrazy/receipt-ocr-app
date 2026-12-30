@@ -50,6 +50,12 @@ describe("cropFit and marginSweep", () => {
     expect(none!.background).toBeCloseTo(0);
     expect(two).toMatchObject({ n: 1, losesAny: 0 });
     expect(two!.background).toBeGreaterThan(0);
+
+    // The classical detector alone, as on a desktop: only photos where it found something usable.
+    const scored: Scored = row(0.96, 0, 0, "none");
+    const detection = { ...scored.classical.detection, quad: rows[0]!.model.quad };
+    const alone = { ...scored, classical: { ...scored.classical, detection } };
+    expect(marginSweep([alone, ...rows], [0], "classical")[0]).toMatchObject({ n: 1, losesAny: 1 });
   });
 });
 

@@ -190,13 +190,21 @@ export function summarise(rows: readonly Scored[]): Summary {
 }
 
 /**
- * What a margin around the model's outline saves and adds, over the photos whose outline is usable
- * (IoU 0.7 or more): no margin rescues a wrong one.
+ * What a margin around one detector's outline saves and adds, over the photos whose outline is
+ * usable (IoU 0.7 or more): no margin rescues a wrong one.
  */
-export function marginSweep(rows: readonly Scored[], margins: readonly number[]) {
-  const usable = rows.filter((r) => r.gate.level !== "none" && r.model.iou >= HARMFUL);
+export function marginSweep(
+  rows: readonly Scored[],
+  margins: readonly number[],
+  by: "model" | "classical" = "model",
+) {
+  const usable = rows.flatMap((r) => {
+    const quad = by === "model" ? r.model.quad : r.classical.detection.quad;
+    const used = by === "classical" || r.gate.level !== "none";
+    return quad && used && r[by].iou >= HARMFUL ? [{ truth: r.truth, quad }] : [];
+  });
   return margins.map((margin) => {
-    const fits = usable.map((r) => cropFit(r.truth, growQuad(r.model.quad, margin)));
+    const fits = usable.map((r) => cropFit(r.truth, growQuad(r.quad, margin)));
     return {
       margin,
       n: usable.length,

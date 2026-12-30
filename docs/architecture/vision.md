@@ -96,10 +96,12 @@ included). Agreement does say the corners are right: at 0.9, 42% of those photos
 the hand-drawn paper and none under 0.7. Once the model is loaded, the outline only ever comes from it: when it is
 unsure (score under 0.5, a bad quad, or no answer) there is no outline, never `detectQuad`'s, which on a blurred
 hand-held frame is a huge quad over the hand and the background. `detectQuad` still feeds the agreement. The threshold and its
-evidence are in the [plan](../plans/2026-12-06-learned-corner-model.md); `bun run bench:corners` re-scores it.
+evidence are in the [plan](../plans/2026-12-06-learned-corner-model.md); `bun run bench:corners` re-scores it. Its `model` and
+`--sweep` lines score the edges as found, like these figures; its `gate` line scores the crop with the margin below.
 
 **Crop margin.** Both detectors draw slightly inside the paper, which cut characters at its edge. So the gate moves each
-side of the outline out by 2% of the receipt's size (`CROP_MARGIN`, `growQuad`), limited to the frame. It happens only
+side of the outline out by about 2% of the receipt's size (`CROP_MARGIN`, `growQuad`), limited to the frame. Where that
+would fold the outline or make it the whole photo, the edges stay as found. It happens only
 here, after the agreement is measured on the edges as found: the camera's outline, the crop frame and Auto crop all use
 this quad, so the crop is what was drawn and the margin is never added twice. Corners a user moves stay where they put
 them. Photos of the four labelled sets where the model's outline is usable (IoU 0.7 or more, 410 of 440), from
@@ -113,14 +115,20 @@ them. Photos of the four labelled sets where the model's outline is usable (IoU 
 | **2%** | **168**                           | **129** | **94**  | **1.6% to 7.0%**               |
 | 3%     | 144                               | 112     | 79      | 2.7% to 9.7%                   |
 
+Without the model (a desktop, or Save-Data) the outline is `detectQuad`'s, usable on 300 of the 440. The same benchmark
+gives 264 of those that lose receipt area at 0%, 199 at 1%, 175 at 1.5%, **155 at 2%** and 128 at 3%, with 2.8% to 9.4%
+background at 2%.
+
 Past 2% each step saves fewer photos and adds as much background. What is left is mostly outlines with a corner or side
-in the wrong place, which no small margin fixes. `/receipt-to-csv` crops with `detectQuad` alone, without the gate, and
-has no margin.
+in the wrong place, which no small margin fixes. `/receipt-to-csv` doesn't crop: it reads the whole photo.
+
+Enhance takes its black point and paper colour from the picture without 4% on each side, or a dark strip of table would
+set the black point and leave the print grey.
 
 ### Photo check
 
 `checkPhoto` reads the crop box at up to 1024 px on its long edge, inside the receipt's quad shrunk by 4% so the
-paper's edge and the table don't count. Sharpness is the p80 of 32 px tile Laplacian variances divided by the squared
+paper's edge and the table don't count (with the crop margin, that is about 2% inside the edges found). Sharpness is the p80 of 32 px tile Laplacian variances divided by the squared
 print contrast (so faded print in focus is not blur). Darkness is the paper's tone (luma p95), glare is the largest
 near-white, low-chroma blob brighter than the paper's median, and overexposure is clipped paper with little contrast.
 The thresholds are conservative starting values, not yet calibrated on real photos: a missed bad photo costs less

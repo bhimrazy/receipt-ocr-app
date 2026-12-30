@@ -8,7 +8,7 @@ import {
   quadFromCorners,
   type ModelCorners,
 } from "../../src/detect/gate";
-import { growQuad, type Quad } from "../../src/geometry";
+import { growQuad, isConvex, type Quad } from "../../src/geometry";
 import { quadIoU } from "../../src/stabilise/quad-iou";
 import { createStabiliser, HIDE_AFTER_MS } from "../../src/stabilise/stabiliser";
 
@@ -84,6 +84,25 @@ describe("gateDetections", () => {
       { x: expect.closeTo(0.918), y: 1 },
       { x: 0, y: 1 },
     ]);
+  });
+
+  it("keeps the edges as found where the margin would fold the outline at the photo's edge", () => {
+    const quad: Quad = [
+      { x: 0.3, y: 0.5 },
+      { x: 0.998, y: 0.2 },
+      { x: 1, y: 0.5 },
+      { x: 0.998, y: 0.8 },
+    ];
+    expect(isConvex(quad)).toBe(true);
+    expect(isConvex(growQuad(quad, CROP_MARGIN))).toBe(false);
+    expect(gateDetections(null, model(quad)).quad).toEqual(quad);
+    expect(gateDetections(classical(quad), null).quad).toEqual(quad);
+  });
+
+  it("never grows an outline to the whole photo", () => {
+    const nearlyAll = rect(0.01, 0.01, 0.99, 0.99);
+    expect(gateDetections(null, model(nearlyAll)).quad).toEqual(nearlyAll);
+    expect(gateDetections(classical(nearlyAll), null).quad).toEqual(nearlyAll);
   });
 
   it("draws the line at AGREE_IOU", () => {

@@ -35,6 +35,16 @@ const NONE: Detection = { quad: null, confidence: 0, level: "none" };
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 /**
+ * `quad` with the crop margin, or as it is where the photo's edge leaves no room for one: limited to
+ * the frame, the grown quad can fold (which `warpQuad` refuses) or become the whole photo (which
+ * reads as "nothing cropped").
+ */
+function withMargin(quad: Quad): Quad {
+  const grown = growQuad(quad, CROP_MARGIN);
+  return isConvex(grown) && quadArea(grown) < 1 - 1e-6 ? grown : quad;
+}
+
+/**
  * Eight numbers (x0, y0 ... x3, y3, normalised, any start corner and winding) as a quad inside
  * the frame, in this package's order: the corner nearest the top-left first, then clockwise.
  */
@@ -64,7 +74,7 @@ export function gateDetections(
   const unsure: GatedDetection = { ...NONE, detector: "model" };
   if (!model) {
     if (loaded) return unsure;
-    const quad = base.quad && growQuad(base.quad, CROP_MARGIN);
+    const quad = base.quad && withMargin(base.quad);
     return { ...base, quad, detector: "classical" };
   }
   const usable =
@@ -74,7 +84,7 @@ export function gateDetections(
   if (!usable) return unsure;
   const agreement = base.quad ? quadIoU(model.quad, base.quad) : 0;
   return {
-    quad: growQuad(model.quad, CROP_MARGIN),
+    quad: withMargin(model.quad),
     confidence: agreement,
     level: agreement >= AGREE_IOU ? "apply" : "suggest",
     detector: "model",

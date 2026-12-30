@@ -41,8 +41,8 @@ export function quadArea(quad: Quad): number {
 }
 
 /**
- * `quad` (normalised) grown about its middle, so each side moves outward by `margin` of the quad's
- * size across it, then limited to the frame.
+ * `quad` (normalised) grown about its middle, so each side moves outward by about `margin` of the
+ * quad's size across it, then limited to the frame, which can leave it non-convex.
  */
 export function growQuad(quad: Quad, margin: number): Quad {
   const cx = quad.reduce((sum, p) => sum + p.x, 0) / 4;
