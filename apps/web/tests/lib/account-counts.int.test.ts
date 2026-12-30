@@ -32,6 +32,10 @@ const newNetwork = () => {
 };
 
 type Jar = Record<string, string>;
+const cookieHeader = (jar: Jar) =>
+  Object.entries(jar)
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
 
 describe.skipIf(!enabled)("account counts on signed_up", () => {
   const db = createDb(process.env.DATABASE_URL ?? "");
@@ -40,8 +44,10 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
   const events: ProductEvent[] = [];
 
   beforeAll(async () => {
-    // Read once when lib/consent/env.ts loads.
+    // Read once when lib/consent/env.ts and lib/env.ts load.
     vi.stubEnv("VISITOR_POSTHOG_KEY", POSTHOG_KEY);
+    vi.stubEnv("GOOGLE_CLIENT_ID", "test-client");
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", "test-secret");
     ({ auth } = await import("@/lib/auth"));
     analytics = await import("@/lib/telemetry/analytics");
     analytics.setProductEventSender((event) => events.push(event));
@@ -77,9 +83,7 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
           origin,
           "sec-fetch-site": "same-origin",
           "x-forwarded-for": ip,
-          cookie: Object.entries(jar)
-            .map(([k, v]) => `${k}=${v}`)
-            .join("; "),
+          cookie: cookieHeader(jar),
         },
         body: JSON.stringify(body),
       }),
@@ -91,6 +95,7 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
       if (/max-age=0/i.test(line)) delete jar[pair.slice(0, at)];
       else jar[pair.slice(0, at)] = pair.slice(at + 1);
     }
+    return res;
   }
 
   async function signUp(name: string, jar: Jar, ip: string) {
@@ -122,15 +127,16 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
     expect((await signUp("kept-third", jar, ip())).counts).toEqual([3, 3]);
   });
 
+  const visits = (id: string, device: string) => ({
+    [`ph_${POSTHOG_KEY}_posthog`]: encodeURIComponent(
+      JSON.stringify({ distinct_id: id, $device_id: device }),
+    ),
+  });
+
   it("links a browser's visits to the first account only, and its id to every account", async () => {
     const device = crypto.randomUUID();
     const visitor = crypto.randomUUID();
-    const visits = (id: string) => ({
-      [`ph_${POSTHOG_KEY}_posthog`]: encodeURIComponent(
-        JSON.stringify({ distinct_id: id, $device_id: device }),
-      ),
-    });
-    const jar: Jar = visits(visitor);
+    const jar: Jar = visits(visitor, device);
     const ip = newNetwork();
     await signUp("visit-first", jar, ip());
     expect(events.at(-1)).toMatchObject({ visitorId: visitor, props: { $device_id: device } });
@@ -142,15 +148,66 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
     expect(events.at(-1)!.props).toMatchObject({ $device_id: device });
 
     const declined = {
-      ...visits(crypto.randomUUID()),
+      ...visits(crypto.randomUUID(), device),
       consent: encodeURIComponent(
-        `v=3&ts=${Math.floor(Date.now() / 1000)}&analytics=0&marketing=0&pagecounts=0`,
+        `v=2&ts=${Math.floor(Date.now() / 1000)}&analytics=0&marketing=0&pagecounts=0`,
       ),
     };
     await signUp("visit-declined", declined, newNetwork()());
     expect(events.at(-1)!.visitorId).toBeUndefined();
     expect(events.at(-1)!.props).not.toHaveProperty("$device_id");
     expect(declined).not.toHaveProperty("visits_linked");
+  });
+
+  it("links the visits before a Google sign-up", async () => {
+    const { socialProviders } = await auth.$context;
+    const google = socialProviders.find((provider) => provider.id === "google")!;
+    // Google's answer to the code exchange. Only that request is replaced: the callback is real.
+    google.validateAuthorizationCode = async ({ code }: { code: string }) => ({
+      idToken: `h.${code}.s`,
+    });
+    const device = crypto.randomUUID();
+    const visitor = crypto.randomUUID();
+    const jar: Jar = visits(visitor, device);
+    const body = { provider: "google", callbackURL: "/app", disableRedirect: true };
+    const started = await post("/sign-in/social", body, jar, newNetwork()());
+    const { url } = (await started.json()) as { url: string };
+    const email = `${tag}-visit-google@example.com`;
+    const profile = { sub: `${tag}-sub`, email, email_verified: true, name: "Owner" };
+    const code = Buffer.from(JSON.stringify(profile)).toString("base64url");
+    const state = encodeURIComponent(new URL(url).searchParams.get("state")!);
+    const res = await auth.handler(
+      new Request(`${origin}/api/auth/callback/google?code=${code}&state=${state}`, {
+        headers: { cookie: cookieHeader(jar) },
+      }),
+    );
+    expect(events.at(-1)).toMatchObject({
+      visitorId: visitor,
+      props: { method: "google", $device_id: device },
+    });
+    expect(res.headers.getSetCookie().join()).toContain("visits_linked=1");
+  });
+
+  it("gives an account an admin creates none of the admin's visits", async () => {
+    const jar: Jar = {};
+    const admin = await signUp("visit-admin", jar, newNetwork()());
+    await db.update(user).set({ role: "admin" }).where(eq(user.id, admin.id));
+    const session = Object.entries(jar).filter(([name]) => name.includes("session_token"));
+    const made = await auth.api.createUser({
+      body: { email: `${tag}-visit-made@example.com`, password, name: "Made" },
+      headers: new Headers({
+        cookie: cookieHeader({
+          ...Object.fromEntries(session),
+          ...visits(crypto.randomUUID(), crypto.randomUUID()),
+        }),
+      }),
+      returnHeaders: true,
+    });
+    const event = events.at(-1)!;
+    expect(event).toMatchObject({ userId: made.response.user.id, props: { method: "other" } });
+    expect(event.visitorId).toBeUndefined();
+    expect(event.props).not.toHaveProperty("$device_id");
+    expect(made.headers.getSetCookie().join()).not.toContain("visits_linked");
   });
 
   it("keeps browsers and networks apart", async () => {

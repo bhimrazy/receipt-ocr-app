@@ -122,7 +122,7 @@ import { queueWelcomeEmail, welcomeAtCreation } from "./welcome";
 import { runtime } from "./runtime";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
 import { noteCaller, signUpMethod, track } from "./telemetry/analytics";
-import { markVisitsLinked, visitorOf } from "./telemetry/visit-link";
+import { markVisitsLinked, signUpVisitor } from "./telemetry/visit-link";
 import {
   DELETE_TOKEN_SECONDS,
   WORKSPACE_HAS_SUBSCRIPTION,
@@ -808,7 +808,7 @@ export const auth = betterAuth({
           // First, so PostHog has the country when `signed_up` arrives.
           if (headers) noteCaller({ userId: user.id }, headers);
           const counts = await countSignUp(user.id, ctx);
-          const visitor = visitorOf(headers);
+          const visitor = signUpVisitor(ctx);
           track({
             name: "signed_up",
             userId: user.id,

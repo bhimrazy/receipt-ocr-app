@@ -242,16 +242,19 @@ sequenceDiagram
 ```
 
 - **Consent.** The same rule as in the browser (`allowedTools`): after a Decline, or with Global Privacy Control or Do
-  Not Track, the PostHog cookie isn't read and nothing is linked, even if an old one is still there.
+  Not Track, the PostHog cookie isn't read and nothing is linked, even if an old one is still there. Nor while server events are off.
 - **Two ids.** `$device_id` stays the same for the browser, so sign-ups can be grouped by it. The visitor id is one
-  person's visits: PostHog's standard `$identify` with `$anon_distinct_id` joins them to the user, first page, referrer
-  and campaign included.
+  person's visits: an `$identify` event with `$anon_distinct_id` joins them to the user. The joined page views carry the
+  first page, referrer and campaign; the person has no `$initial_*` properties, so break sign-ups down by the first page view.
 - **Several accounts in one browser never merge.** The server sets `visits_linked` with the sign-up, and the page then
   calls `posthog.reset()`, which makes a new visitor id and keeps the device id. While the mark is still there, another
   sign-up sends `$device_id` only. PostHog also refuses to merge a visitor id that belongs to an identified user.
-- **Sign-up only.** Nothing runs in `/app`, and signing in links nothing. Both ids must be UUIDs; anything else counts
+- **Sign-up only.** Nothing runs in `/app`, and signing in links nothing. An account an admin creates gets no visits. Both ids must be UUIDs; anything else counts
   as no cookie, and a failure never reaches the sign-up. Like the device cookie, the mark is set for every email sign-up
   that is answered, so the answer is the same for an address that already has an account.
+- **Reading the numbers.** The first account made in a browser gets the visits, even one made with a mistyped address that
+  is never confirmed; the next one has `$device_id` only. A sign-up attempt for an address that already has an account links
+  nothing but still starts a new visitor id.
 
 ### Visitor analytics in the browser
 

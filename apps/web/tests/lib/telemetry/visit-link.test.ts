@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCEPT_ALL, makeRecord, REJECT_ALL, serializeConsent } from "@/lib/consent/state";
 
 const env = vi.hoisted(() => ({
@@ -7,10 +7,11 @@ const env = vi.hoisted(() => ({
   consentFeatures: { googleAnalytics: false, postHog: true, visitCounts: true },
 }));
 vi.mock("@/lib/consent/env", () => env);
-vi.mock("@/lib/runtime", () => ({ runtime: { runPromise: vi.fn() } }));
+vi.mock("@/lib/runtime", () => ({ runtime: { runPromise: vi.fn(async () => ({ count: 1 })) } }));
 
 const { countSignUp } = await import("@/lib/account-counts");
-const { markVisitsLinked, visitorOf } = await import("@/lib/telemetry/visit-link");
+const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+const { markVisitsLinked, signUpVisitor, visitorOf } = await import("@/lib/telemetry/visit-link");
 
 const visitorId = "0199a0b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b";
 const deviceId = "0199a0b2-3c4d-7e5f-8a6b-000000000000";
@@ -24,7 +25,9 @@ const headers = (cookies: string[], extra: Record<string, string> = {}) =>
 
 beforeEach(() => {
   env.consentFeatures.googleAnalytics = false;
+  setProductEventSender(vi.fn());
 });
+afterEach(() => setProductEventSender(undefined));
 
 describe("visitorOf", () => {
   it("reads both ids once analytics is accepted, or before any answer", () => {
@@ -68,11 +71,12 @@ describe("visitorOf", () => {
   });
 });
 
-describe("markVisitsLinked", () => {
+describe("at a sign-up", () => {
   const context = (path: string, cookies: string[], returned: unknown = {}) => {
     const setCookie = vi.fn();
     const ctx = {
       path,
+      params: path === "/callback/:id" ? { id: "google" } : undefined,
       headers: headers(cookies),
       context: { returned, newSession: null },
       setCookie,
@@ -89,6 +93,25 @@ describe("markVisitsLinked", () => {
     await countSignUp("u_1", google.ctx);
     markVisitsLinked(google.ctx);
     expect(google.setCookie).toHaveBeenCalledOnce();
+  });
+
+  it("gives an account an admin creates none of the admin's visits, and leaves their browser alone", async () => {
+    const { ctx, setCookie } = context("/admin/create-user", [posthog(stored)]);
+    await countSignUp("u_2", ctx);
+    expect(signUpVisitor(ctx)).toBeNull();
+    markVisitsLinked(ctx);
+    expect(setCookie).not.toHaveBeenCalled();
+    expect(signUpVisitor(context("/sign-up/email", [posthog(stored)]).ctx)).toEqual({
+      deviceId,
+      visitorId,
+    });
+  });
+
+  it("sets nothing while server events are off", () => {
+    setProductEventSender(undefined);
+    const { ctx, setCookie } = context("/sign-up/email", [posthog(stored)]);
+    markVisitsLinked(ctx);
+    expect(setCookie).not.toHaveBeenCalled();
   });
 
   it("sets nothing for a sign-in, a failed sign-up or a visitor who declined", () => {

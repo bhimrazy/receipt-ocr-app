@@ -28,13 +28,11 @@ export function isAnalyticsPath(pathname: string): boolean {
 }
 
 /**
- * The version of the cookie notice an answer was given to. Version 2 added PostHog's visitor
- * cookie. Version 3 shows the notice once more, now that visits can be linked to an account. They
- * are linked before an answer too, like the rest of analytics. Bump it before analytics cookies
- * cover anything more, turning Google Analytics on included: older records then keep their
+ * What an "Accept" covers. Version 2 added PostHog's visitor cookie. Bump it before analytics
+ * cookies cover anything more, turning Google Analytics on included: older records then keep their
  * objection to visit counts, but the card asks about analytics cookies again (parseConsent).
  */
-export const CONSENT_VERSION = 3;
+export const CONSENT_VERSION = 2;
 export const CONSENT_COOKIE = "consent";
 export const CONSENT_MAX_AGE_SECONDS = 60 * 60 * 24 * 183;
 

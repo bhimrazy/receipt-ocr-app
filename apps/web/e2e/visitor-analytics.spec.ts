@@ -1,8 +1,17 @@
 import { gunzipSync } from "node:zlib";
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
+import { LINKED_VISITS_COOKIE } from "../lib/consent/config";
 import { entryCovers, storageEntries } from "../lib/consent/cookies";
 import { SENT_PROPERTIES, SENT_VITAL_PROPERTIES } from "../lib/consent/visitor-events";
-import { seedReceipts, signOut, signUp, uniqueEmail, waitForHydrated } from "./helpers";
+import {
+  PASSWORD,
+  seedReceipts,
+  signOut,
+  signUp,
+  uniqueEmail,
+  waitForAuthForm,
+  waitForHydrated,
+} from "./helpers";
 
 // Needs a build with a made-up POSTHOG_KEY and this POSTHOG_HOST, which doesn't exist (CI's e2e job
 // and scripts/test.sh). Every request to it is answered here.
@@ -260,23 +269,87 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   for (const id of [receipt!, another!]) expect(JSON.stringify(sent)).not.toContain(id);
 });
 
-test("a sign-up gets the visits before it; the next ones have a new visitor ID on the same device", async ({
+const isMarked = async (page: Page) =>
+  (await page.context().cookies()).some(({ name }) => name === LINKED_VISITS_COOKIE);
+/**
+ * What a sign-up's answer sets. This server runs without POSTHOG_KEY, so its own sign-ups link
+ * nothing and set no mark; tests/lib/account-counts.int.test.ts checks that part.
+ */
+const mark = (page: Page) =>
+  page
+    .context()
+    .addCookies([
+      { name: LINKED_VISITS_COOKIE, value: "1", url: test.info().project.use.baseURL! },
+    ]);
+
+test("nothing after an email sign-up goes out under the visitor ID the account took", async ({
+  page,
+}) => {
+  const { sent, named, paths, started } = await collect(page);
+  await page.goto("/sign-up");
+  await started();
+  const before = named("$pageview")[0]!.properties;
+
+  // As in production, where the address has to be confirmed: the page stays, for whoever is next.
+  await page.route("**/api/auth/sign-up/email", async (route) => {
+    await mark(page);
+    await route.fulfill({ json: { token: null, user: { id: "u_1" } } });
+  });
+  await waitForAuthForm(page);
+  await page.getByLabel("Name").fill("E2E User");
+  await page.getByLabel("Email").fill(uniqueEmail("visitor"));
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Confirm your email", exact: true }),
+  ).toBeVisible();
+  await settle(page);
+  const signedUp = sent.length;
+
+  await page.getByRole("link", { name: "ReceiptOCR home" }).first().click();
+  await expect.poll(() => paths().at(-1)).toBe("/");
+  await settle(page);
+  const later = sent.slice(signedUp);
+  expect(later.map((e) => e.properties.distinct_id)).not.toContain(before.distinct_id);
+  expect(new Set(later.map((e) => e.properties.$device_id))).toEqual(new Set([before.$device_id]));
+  expect(await isMarked(page)).toBe(false);
+});
+
+test("a sign-up that ends in the app, or comes back from Google, starts a new visitor ID too", async ({
   page,
 }) => {
   const { named, paths, started } = await collect(page);
+  const ids = () => {
+    const { distinct_id, $device_id } = named("$pageview").at(-1)!.properties;
+    return { visitor: distinct_id, device: $device_id };
+  };
   await page.goto("/pricing");
   await started();
-  await expect.poll(() => visitorCookie(page)).toBeDefined();
+  const first = ids();
   await signUp(page, uniqueEmail("visitor"));
+  expect(await isMarked(page)).toBe(false);
   await signOut(page);
   await expect.poll(() => paths().at(-1)).toBe("/");
+  expect(ids()).toEqual(first);
 
-  const before = named("$pageview")[0]!.properties;
-  const after = named("$pageview").at(-1)!.properties;
-  expect(after.distinct_id).not.toBe(before.distinct_id);
-  expect(after.$device_id).toBe(before.$device_id);
-  const cookies = await page.context().cookies();
-  expect(cookies.map((c) => c.name)).not.toContain("visits_linked");
+  // Google and GitHub return with a full load.
+  await mark(page);
+  await page.goto("/pricing");
+  await expect.poll(() => paths().at(-1)).toBe("/pricing");
+  const second = ids();
+  expect(second.visitor).not.toBe(first.visitor);
+  expect(second.device).toBe(first.device);
+  expect(await isMarked(page)).toBe(false);
+
+  // Back to a page the browser kept from before that, with the old ID still in memory.
+  await mark(page);
+  await page.evaluate(
+    () => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await page.getByRole("contentinfo").getByRole("link", { name: "Terms" }).click();
+  await expect.poll(() => paths().at(-1)).toBe("/terms");
+  expect(ids().visitor).not.toBe(second.visitor);
+  expect(ids().device).toBe(first.device);
 });
 
 test("never sends what people type, answer or write to support", async ({ page }) => {
@@ -449,14 +522,14 @@ test.describe("analytics cookies", () => {
     page,
   }) => {
     const { started } = await collect(page);
-    await savedChoice(page, 173, "v=3&analytics=1&marketing=0&pagecounts=1");
+    await savedChoice(page, 173, "v=2&analytics=1&marketing=0&pagecounts=1");
     await page.goto("/");
     await started();
     await expect.poll(() => visitorCookie(page)).toBeDefined();
     const cookie = await visitorCookie(page);
     expect((cookie!.expires * 1000 - Date.now()) / 86_400_000).toBeLessThanOrEqual(10);
 
-    await savedChoice(page, 184, "v=3&analytics=1&marketing=0&pagecounts=1");
+    await savedChoice(page, 184, "v=2&analytics=1&marketing=0&pagecounts=1");
     await page.goto("/pricing");
     await expect(card(page)).toBeVisible();
   });

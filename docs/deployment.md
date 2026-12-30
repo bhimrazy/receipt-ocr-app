@@ -142,7 +142,9 @@ or `/admin`, and page addresses are sent without their query string.
   - Leave Google signals and ads links off. Nothing in the app asks for advertising consent.
 
 When analytics cookies start covering something new, bump `CONSENT_VERSION` in
-`apps/web/lib/consent/config.ts`: the card asks again, and an earlier objection to visit counts still holds. New cookies or storage keys need an entry in `apps/web/lib/consent/cookies.ts`
+`apps/web/lib/consent/config.ts`: the card asks again, and an earlier objection to visit counts still holds.
+Don't bump it when the card's text and what waits for an answer stay the same: a new sentence in the privacy policy is enough,
+and with Google Analytics on a bump stops analytics for everyone who accepted until they answer again. New cookies or storage keys need an entry in `apps/web/lib/consent/cookies.ts`
 (a unit test fails otherwise); check that the summary on `/cookies` still holds.
 
 ### 5. Deploy

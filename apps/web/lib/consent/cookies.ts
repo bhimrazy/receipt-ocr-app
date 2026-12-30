@@ -326,7 +326,7 @@ export const storageEntries: StorageEntry[] = [
     setBy: "ReceiptOCR",
     category: "analytics",
     purpose:
-      "Set when you create an account, so later visits from this browser are counted separately. It holds only the value 1.",
+      "Set when you create an account, so later visits from this browser are counted separately.",
     duration: "About 6 months, or until your next visit to a public page or you decline",
   },
   {

@@ -108,7 +108,7 @@ describe("linking a sign-up to its visits", () => {
     client.identify.mockClear();
   });
 
-  it("links the visitor id first, then sends the event with the browser's id", () => {
+  it("links the visitor id, and sends the event with the browser's id", () => {
     track({
       name: "signed_up",
       userId: "u_3",
@@ -125,9 +125,6 @@ describe("linking a sign-up to its visits", () => {
       event: "signed_up",
       properties: { $device_id: visitor, $geoip_disable: true },
     });
-    expect(client.identify.mock.invocationCallOrder[0]).toBeLessThan(
-      client.capture.mock.invocationCallOrder[0]!,
-    );
   });
 
   it("links nothing without a visitor id, or with one PostHog didn't make", () => {

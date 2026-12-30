@@ -53,13 +53,21 @@ export const policyCopy = {
       features.postHog ? "clicks, " : ""
     }browser and approximate location, to see how the site is used and make it better. Your IP address isn't stored.`,
   choice: (features: ConsentFeatures) => {
-    if (features.googleAnalytics) return sentences("Analytics is off until you accept.", GOOGLE);
+    const linked =
+      features.postHog &&
+      "If you create an account, visits from the same browser may be linked to it.";
+    if (features.googleAnalytics) {
+      return sentences("Analytics is off until you accept.", GOOGLE, linked);
+    }
     return features.postHog
       ? // "About": the library renews its cookie while a page stays open, by as long as that is.
-        "It saves a cookie, for about 6 months at a time, to recognise a return visit. If you decline, analytics is turned off and the cookie is deleted."
+        sentences(
+          "It saves a cookie, for about 6 months at a time, to recognise a return visit.",
+          linked,
+          "If you decline, analytics is turned off and the cookie is deleted.",
+        )
       : `It uses no cookies, and you can turn it off in ${COOKIE_SETTINGS}.`;
   },
-  linked: "If you create an account, earlier visits from the same browser may be linked to it.",
   signals:
     "If your browser sends a Global Privacy Control or Do Not Track signal, analytics stays off and we don't ask.",
 };

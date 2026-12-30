@@ -1,4 +1,5 @@
 import "server-only";
+import type { GenericEndpointContext } from "better-auth";
 import { parseCookies } from "better-auth/cookies";
 import { signedUpHere } from "../account-counts";
 import { CONSENT_COOKIE, CONSENT_MAX_AGE_SECONDS, LINKED_VISITS_COOKIE } from "../consent/config";
@@ -6,7 +7,7 @@ import { consentFeatures, visitorPostHog } from "../consent/env";
 import { allowedTools, parseConsent } from "../consent/state";
 import { authEnv } from "../env";
 import { errorFields, logger } from "../log";
-import { VISITOR_ID } from "./analytics";
+import { productEventsOn, signUpMethod, VISITOR_ID } from "./analytics";
 
 export interface Visitor {
   /** The browser. Survives `posthog.reset()`, so it is the same for every account made in it. */
@@ -44,13 +45,24 @@ export function visitorOf(headers: Headers | undefined): Visitor | null {
 }
 
 /**
+ * The visitor whose request created an account: an email, Google or GitHub sign-up. Null for any
+ * other way, such as an admin creating a user, whose browser isn't the new user's.
+ */
+export function signUpVisitor(ctx: GenericEndpointContext | null | undefined): Visitor | null {
+  if (!ctx || signUpMethod(ctx.path, (ctx.params as { id?: string } | undefined)?.id) === "other") {
+    return null;
+  }
+  return visitorOf(ctx.headers ?? ctx.request?.headers);
+}
+
+/**
  * For `hooks.after`: tells the browser that its visits so far belong to an account, so it takes a
  * new visitor id for the next ones (`separateNextVisits`). Like the device cookie, set after every
- * email sign-up, for a new address or not.
+ * email sign-up, for a new address or not, and only while the server sends the link.
  */
 export function markVisitsLinked(ctx: Parameters<typeof signedUpHere>[0]): void {
   try {
-    if (!signedUpHere(ctx) || !visitorOf(ctx.headers)) return;
+    if (!productEventsOn() || !signedUpHere(ctx) || !signUpVisitor(ctx)) return;
     ctx.setCookie(LINKED_VISITS_COOKIE, "1", {
       // Read and deleted by the page.
       httpOnly: false,
