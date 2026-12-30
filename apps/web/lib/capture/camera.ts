@@ -2,6 +2,7 @@
  * Camera access for the in-app capture sheet. Frames stay in memory on the device until the
  * user uploads them.
  */
+import { hasFrame } from "./video-frame";
 
 export type CameraSupport = "ok" | "insecure" | "unsupported";
 
@@ -85,26 +86,58 @@ export function cameraProblemMessage(problem: CameraProblem, standalone: boolean
   }
 }
 
-/**
- * The back camera at the highest resolution it offers (ideal values never fail; the browser
- * picks the closest). Retries with any camera when the constraints can't be met.
- */
+/** The back camera at the highest resolution it offers; ideal values never fail. */
+const CAMERA_CONSTRAINTS: MediaTrackConstraints = {
+  facingMode: { ideal: "environment" },
+  width: { ideal: 4096 },
+  height: { ideal: 4096 },
+};
+
+/** Opens the camera; retries with any camera when the constraints can't be met. */
 export async function openCamera(): Promise<MediaStream> {
   try {
-    return await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: "environment" },
-        width: { ideal: 4096 },
-        height: { ideal: 4096 },
-      },
-    });
+    return await navigator.mediaDevices.getUserMedia({ audio: false, video: CAMERA_CONSTRAINTS });
   } catch (error) {
     if (error instanceof Error && error.name === "OverconstrainedError") {
       return navigator.mediaDevices.getUserMedia({ audio: false, video: true });
     }
     throw error;
   }
+}
+
+/** A camera interrupted for longer than this is reopened. */
+export const MUTED_RESTART_MS = 3000;
+
+/**
+ * Follows a camera that stops giving pictures while its stream stays open: the phone mutes the
+ * track when something else needs the camera or the system is short of memory, and the video goes
+ * black with no error. `lost` and `back` mark the start and end; `stuck` comes when it isn't back
+ * after MUTED_RESTART_MS. `ended` means the camera is gone. Returns a function that stops watching.
+ */
+export function watchTrack(
+  track: MediaStreamTrack,
+  on: { lost(): void; back(): void; stuck(): void; ended(): void },
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const mute = () => {
+    clearTimeout(timer);
+    timer = setTimeout(on.stuck, MUTED_RESTART_MS);
+    on.lost();
+  };
+  const unmute = () => {
+    clearTimeout(timer);
+    on.back();
+  };
+  track.addEventListener("mute", mute);
+  track.addEventListener("unmute", unmute);
+  track.addEventListener("ended", on.ended);
+  if (track.muted) mute();
+  return () => {
+    clearTimeout(timer);
+    track.removeEventListener("mute", mute);
+    track.removeEventListener("unmute", unmute);
+    track.removeEventListener("ended", on.ended);
+  };
 }
 
 export function stopStream(stream: MediaStream | null | undefined) {
@@ -129,24 +162,48 @@ export async function setTorch(track: MediaStreamTrack, on: boolean): Promise<bo
 
 export const CAPTURE_JPEG_QUALITY = 0.92;
 
-/** The current video frame at full sensor resolution, as a JPEG with no metadata. */
-export async function grabFrame(video: HTMLVideoElement): Promise<Blob> {
+/** The tray shows 48 x 64 CSS px; this is that at 3x. */
+export const THUMB = { width: 144, height: 192 };
+
+export type Photo = { blob: Blob; thumb: Blob };
+
+function jpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("capture failed"))),
+      "image/jpeg",
+      quality,
+    ),
+  );
+}
+
+/**
+ * Takes the photo: the current video frame at full resolution as a JPEG with no metadata, and a
+ * small copy for the tray, so showing it doesn't decode the full photo. The frame is read before
+ * this first waits, so it is the one on screen at the tap.
+ */
+export async function takePhoto(video: HTMLVideoElement): Promise<Photo> {
   const canvas = document.createElement("canvas");
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
+  const small = document.createElement("canvas");
   try {
+    if (!hasFrame(video)) throw new Error("camera not ready");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    small.width = THUMB.width;
+    small.height = THUMB.height;
     const ctx = canvas.getContext("2d");
-    if (!ctx || !canvas.width) throw new Error("camera not ready");
+    const smallCtx = small.getContext("2d");
+    if (!ctx || !smallCtx) throw new Error("camera not ready");
     ctx.drawImage(video, 0, 0);
-    return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new Error("capture failed"))),
-        "image/jpeg",
-        CAPTURE_JPEG_QUALITY,
-      ),
-    );
+    // Fills the thumbnail and crops the overflow evenly, like `object-cover`.
+    const scale = Math.max(small.width / canvas.width, small.height / canvas.height);
+    const [w, h] = [canvas.width * scale, canvas.height * scale];
+    smallCtx.drawImage(canvas, (small.width - w) / 2, (small.height - h) / 2, w, h);
+    const [blob, thumb] = await Promise.all([jpeg(canvas, CAPTURE_JPEG_QUALITY), jpeg(small, 0.8)]);
+    return { blob, thumb };
   } finally {
     // A 12 MP frame holds ~48 MB until garbage collection otherwise.
     canvas.width = canvas.height = 0;
+    small.width = small.height = 0;
   }
 }
