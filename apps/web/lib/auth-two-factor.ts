@@ -269,7 +269,7 @@ export async function forgetFactorProofsAfter(ctx: AfterContext) {
 }
 
 /** What the caller was doing has already happened, so a failure is logged. */
-async function forgetDeviceTrust(userId: string) {
+export async function forgetDeviceTrust(userId: string) {
   try {
     await runtime.runPromise(forgetTrustedDevices(userId));
   } catch (error) {
@@ -280,6 +280,17 @@ async function forgetDeviceTrust(userId: string) {
       error: errorFields(error),
     });
   }
+}
+
+/**
+ * In `hooks.after` for /change-password. When it signs out other devices, Better Auth has ended
+ * their sessions with the change; their trust goes too.
+ */
+export async function forgetTrustOnPasswordChange(ctx: AfterContext) {
+  if (ctx.path !== "/change-password" || isAPIError(ctx.context.returned)) return;
+  const { revokeOtherSessions } = (ctx.body ?? {}) as { revokeOtherSessions?: unknown };
+  const current = ctx.context.session;
+  if (revokeOtherSessions === true && current) await forgetDeviceTrust(current.user.id);
 }
 
 /**

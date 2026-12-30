@@ -65,7 +65,9 @@ import {
   authMethodSessionField,
   FACTOR_REMOVED,
   factorChangedAfter,
+  forgetDeviceTrust,
   forgetFactorProofsAfter,
+  forgetTrustOnPasswordChange,
   guardPasskeyName,
   hideSessionTokens,
   rememberRemovedPasskey,
@@ -497,6 +499,8 @@ export const auth = betterAuth({
     },
     // Changes through Settings are noticed by the after hook below.
     onPasswordReset: async ({ user }) => {
+      // First, because it never throws and what follows can.
+      await forgetDeviceTrust(user.id);
       await clearSignInAttempts(user.email);
       await endImpersonations(user.id);
       // A reset proves the inbox as a confirmation link does, so it confirms a never-confirmed
@@ -744,6 +748,7 @@ export const auth = betterAuth({
       await proveSignUpBrowser(db, ctx, { required: requireEmailVerification, hash: hashPassword });
       await forgetFactorProofsAfter(ctx);
       await signOutOthersAfter(ctx);
+      await forgetTrustOnPasswordChange(ctx);
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);

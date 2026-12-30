@@ -366,6 +366,82 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
       expect(await sessionOf(account.headers)).toBeTruthy();
       expect(await account.stored()).toHaveLength(2);
     });
+
+    describe("with a new password", () => {
+      type Account = Awaited<ReturnType<typeof twoBrowsers>>;
+      const newPassword = `${password}-2`;
+
+      const changePassword = async (account: Account, body: object = {}) => {
+        await db
+          .update(session)
+          .set({ stepUpAt: new Date(), stepUpMethod: "email" })
+          .where(eq(session.userId, account.id));
+        return status(
+          auth.api.changePassword({
+            headers: account.headers,
+            body: { currentPassword: password, newPassword, ...body },
+          }),
+        );
+      };
+      const reset = (token: string, chosen = newPassword) =>
+        status(auth.api.resetPassword({ body: { token, newPassword: chosen } }));
+
+      const ways: Record<string, (account: Account) => Promise<number>> = {
+        change: (account) => changePassword(account, { revokeOtherSessions: true }),
+        reset: async (account) => reset(await requestReset(account.email)),
+      };
+      const signsInWith = (account: Account, attempt: string) =>
+        status(auth.api.signInEmail({ body: { email: account.email, password: attempt } }));
+
+      it.each(Object.keys(ways))("a %s forgets that user's trusted devices only", async (way) => {
+        const account = await twoBrowsers(`password-${way}`);
+        const bystander = await twoBrowsers(`password-${way}-bystander`);
+        expect(await ways[way]!(account)).toBe(200);
+        expect(await account.stored()).toEqual([`${tag}-password-${way}`]);
+        expect(await sessionOf(account.elsewhere)).toBeUndefined();
+        expect(await bystander.stored()).toHaveLength(2);
+      });
+
+      it.each([{ revokeOtherSessions: false }, {}])(
+        "a change that keeps other devices signed in keeps their trust: %j",
+        async (body) => {
+          const account = await twoBrowsers(`password-keep-${Object.keys(body).length}`);
+          expect(await changePassword(account, body)).toBe(200);
+          expect(await sessionOf(account.elsewhere)).toBeTruthy();
+          expect(await account.stored()).toHaveLength(2);
+        },
+      );
+
+      it("a refused change or reset leaves trust and the password alone", async () => {
+        const account = await twoBrowsers("password-refused");
+        const wrong = { revokeOtherSessions: true, currentPassword: "wrong-one" };
+        expect(await changePassword(account, wrong)).toBe(400);
+        expect(await reset("made-up-token")).toBe(400);
+        expect(await reset(await requestReset(account.email), "short")).toBe(400);
+        expect(await account.stored()).toContain(`trust-device:${tag}-password-refused`);
+        expect(await sessionOf(account.elsewhere)).toBeTruthy();
+        expect(await signsInWith(account, password)).toBe(200);
+      });
+
+      it.each(Object.keys(ways))("trust a %s can't clear is logged, and it stands", async (way) => {
+        const { logger } = await import("@/lib/log");
+        const account = await twoBrowsers(`password-cleanup-${way}`);
+        const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
+        cleanUps.fail = true;
+        try {
+          expect(await ways[way]!(account)).toBe(200);
+          expect(logged.mock.calls.map(([event]) => [event.event, event.user_id])).toEqual([
+            ["auth.trusted_devices_forget_failed", account.id],
+          ]);
+        } finally {
+          cleanUps.fail = false;
+          logged.mockRestore();
+        }
+        expect(await account.stored()).toHaveLength(2);
+        expect(await sessionOf(account.elsewhere)).toBeUndefined();
+        expect(await signsInWith(account, newPassword)).toBe(200);
+      });
+    });
   });
 
   describe("changing the account's email", () => {
