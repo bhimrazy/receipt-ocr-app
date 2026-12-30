@@ -209,6 +209,8 @@ export default function CameraSheet({
         },
       ]);
     } catch {
+      // Close was asking about this photo alone, and there is nothing left to discard.
+      if (shots.length === 0) setConfirmDiscard(false);
       setNotReady(true);
       notReadyTimer.current = window.setTimeout(() => setNotReady(false), NOT_READY_MS);
     } finally {
@@ -230,8 +232,11 @@ export default function CameraSheet({
     onDone(shots.map(({ blob, live }) => ({ blob, live })));
   }
 
+  // The photo being saved counts too: closing would lose it.
+  const unsaved = shots.length + (capturing ? 1 : 0);
+
   function requestClose() {
-    if (shots.length > 0) setConfirmDiscard(true);
+    if (unsaved > 0) setConfirmDiscard(true);
     else {
       stop();
       onClose();
@@ -399,7 +404,7 @@ export default function CameraSheet({
           <span className="size-14 rounded-full bg-foreground transition-transform active:scale-90 motion-reduce:transition-none" />
         </button>
         <div className="flex justify-end">
-          <Button disabled={shots.length === 0} onClick={finish}>
+          <Button disabled={shots.length === 0 || capturing} onClick={finish}>
             <Check aria-hidden="true" />
             Done
             {shots.length > 0 ? (
@@ -412,7 +417,7 @@ export default function CameraSheet({
       <ConfirmDialog
         cancelLabel="Keep them"
         confirmLabel="Discard"
-        description={`The ${shots.length === 1 ? "photo you took isn't" : `${shots.length} photos you took aren't`} saved anywhere else.`}
+        description={`The ${unsaved === 1 ? "photo you took isn't" : `${unsaved} photos you took aren't`} saved anywhere else.`}
         destructive
         onConfirm={() => {
           setConfirmDiscard(false);
@@ -421,7 +426,7 @@ export default function CameraSheet({
         }}
         onOpenChange={setConfirmDiscard}
         open={confirmDiscard}
-        title={`Discard ${shots.length === 1 ? "this photo" : `${shots.length} photos`}?`}
+        title={`Discard ${unsaved === 1 ? "this photo" : `${unsaved} photos`}?`}
       />
     </FullScreen>
   );
