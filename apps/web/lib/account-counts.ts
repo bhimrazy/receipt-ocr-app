@@ -1,20 +1,21 @@
 import "server-only";
 import { createHmac, randomBytes } from "node:crypto";
-import { countNetworkAccounts } from "@receipt-ocr/core";
+import { hitRateLimit } from "@receipt-ocr/core";
 import type { GenericEndpointContext } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { parseCookies } from "better-auth/cookies";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { Effect } from "effect";
 import { clientIp } from "./http";
+import { ipLimiterKey } from "./ip-limiter-key";
 import { errorFields, logger } from "./log";
 import { runtime } from "./runtime";
 import type { SealKey } from "./signup-proof";
 import { productEventsOn } from "./telemetry/analytics";
 
 /**
- * How many accounts a browser and a network have, sent with `signed_up`. Only a measurement:
- * nothing here refuses or fails a request.
+ * How many accounts a browser has and how many sign-ups its network made today, sent with
+ * `signed_up`. Only a measurement: nothing here refuses or fails a request.
  *
  * The browser's accounts are in a sealed httpOnly cookie, as short hashes of the user ids keyed
  * with a salt of the cookie's own, so they survive a rotation of the auth secret. Signing out and
@@ -26,6 +27,7 @@ const DEVICE_ACCOUNTS_SECONDS = 400 * 24 * 60 * 60;
 /** The oldest is dropped past this, so a count of 10 means 10 or more. */
 export const MAX_DEVICE_ACCOUNTS = 10;
 const HASH_LENGTH = 12;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface DeviceAccounts {
   salt: string;
@@ -91,7 +93,7 @@ function countFailed(kind: "device" | "network", error: unknown) {
 export async function countSignUp(
   userId: string,
   ctx: GenericEndpointContext | null | undefined,
-): Promise<{ device_accounts?: number; network_accounts?: number }> {
+): Promise<{ device_accounts?: number; network_sign_ups_today?: number }> {
   if (ctx) createdBy.set(ctx.context, userId);
   const headers = ctx?.headers ?? ctx?.request?.headers;
   if (!ctx || !headers || !productEventsOn()) return {};
@@ -103,17 +105,17 @@ export async function countSignUp(
   const network = async () => {
     const ip = clientIp({ headers });
     if (!ip) return undefined;
-    return runtime.runPromise(
-      countNetworkAccounts({ ip, userId }).pipe(Effect.timeout("1 second")),
-    );
+    // The key changes at midnight UTC, so this counts one UTC day.
+    const hit = hitRateLimit(ipLimiterKey("sign-up-count", ip), DAY_MS, Infinity);
+    return (await runtime.runPromise(hit.pipe(Effect.timeout("300 millis")))).count;
   };
-  const [device_accounts, network_accounts] = await Promise.all([
+  const [device_accounts, network_sign_ups_today] = await Promise.all([
     device().catch((error) => countFailed("device", error)),
     network().catch((error) => countFailed("network", error)),
   ]);
   return {
     ...(device_accounts ? { device_accounts } : {}),
-    ...(network_accounts ? { network_accounts } : {}),
+    ...(network_sign_ups_today ? { network_sign_ups_today } : {}),
   };
 }
 
@@ -123,15 +125,19 @@ type AfterHookContext = GenericEndpointContext & {
 };
 
 /**
- * For `hooks.after`: adds the account a request created or gave a session to (a sign-up, any
- * sign-in, a confirmation link, the daily session renewal) to the browser's cookie. An admin's
- * impersonation session adds nothing. An email sign-up always sets the cookie, unchanged when the
- * address already had an account, so its response has the same headers either way.
+ * For `hooks.after`: adds the account a request created or gave a session to (a sign-up, a
+ * sign-in, a confirmation link, a session renewal whose response can set a cookie) to the
+ * browser's cookie. An admin's impersonation session adds nothing. An email sign-up always sets
+ * the cookie, unchanged when the address already had an account, so its response has the same
+ * headers either way.
  */
 export async function rememberDeviceAccount(ctx: AfterHookContext): Promise<void> {
   try {
     const current = ctx.context.newSession;
-    if (!ctx.headers || current?.session.impersonatedBy) return;
+    if (!ctx.headers || !productEventsOn() || current?.session.impersonatedBy) return;
+    // The two-factor plugin's hook runs after this one and may take this session back until the
+    // code is checked. `/two-factor/verify-*` records the account.
+    if (ctx.path === "/sign-in/email" && current?.user.twoFactorEnabled) return;
     const userId = createdBy.get(ctx.context) ?? current?.user.id;
     const signedUp = ctx.path === "/sign-up/email" && !isAPIError(ctx.context.returned);
     if (!userId && !signedUp) return;

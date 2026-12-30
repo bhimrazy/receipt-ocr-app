@@ -9,10 +9,14 @@ vi.mock("@/lib/log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/log")>()),
   logger: { error: logError, info: vi.fn(), emit: vi.fn() },
 }));
-const countNetworkAccounts = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http", async (importOriginal) => {
+  const http = await importOriginal<typeof import("@/lib/http")>();
+  return { ...http, clientIp: vi.fn(http.clientIp) };
+});
+const hitRateLimit = vi.hoisted(() => vi.fn());
 vi.mock("@receipt-ocr/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@receipt-ocr/core")>()),
-  countNetworkAccounts,
+  hitRateLimit,
 }));
 
 const {
@@ -48,6 +52,7 @@ function context(input: {
   header?: string;
   user?: string;
   impersonatedBy?: string;
+  twoFactorEnabled?: boolean;
   returned?: unknown;
 }) {
   const setCookie = vi.fn();
@@ -58,7 +63,10 @@ function context(input: {
       secretConfig: key,
       returned: input.returned,
       newSession: input.user
-        ? { user: { id: input.user }, session: { impersonatedBy: input.impersonatedBy ?? null } }
+        ? {
+            user: { id: input.user, twoFactorEnabled: input.twoFactorEnabled ?? false },
+            session: { impersonatedBy: input.impersonatedBy ?? null },
+          }
         : null,
     },
     setCookie,
@@ -69,8 +77,8 @@ function context(input: {
 
 beforeEach(() => {
   setProductEventSender(vi.fn());
-  runPromise.mockResolvedValue(1);
-  countNetworkAccounts.mockReturnValue(Effect.succeed(1));
+  runPromise.mockImplementation(Effect.runPromise);
+  hitRateLimit.mockReturnValue(Effect.succeed({ count: 1 }));
 });
 afterEach(() => {
   setProductEventSender(undefined);
@@ -155,6 +163,25 @@ describe("rememberDeviceAccount", () => {
     }
   });
 
+  it("adds an account with a second factor once the code is checked, not at the password", async () => {
+    const mfa = { user: "a", twoFactorEnabled: true, returned: {} };
+    const password = context({ path: "/sign-in/email", ...mfa });
+    await rememberDeviceAccount(password.ctx);
+    expect(password.setCookie).not.toHaveBeenCalled();
+    const code = context({ path: "/two-factor/verify-totp", ...mfa });
+    await rememberDeviceAccount(code.ctx);
+    expect(await count(cookie(code.written()!), "b")).toBe(2);
+  });
+
+  it("sets no cookie without analytics", async () => {
+    setProductEventSender(undefined);
+    for (const path of ["/sign-up/email", "/sign-in/email"]) {
+      const { ctx, setCookie } = context({ path, user: "a", returned: {} });
+      await rememberDeviceAccount(ctx);
+      expect(setCookie, path).not.toHaveBeenCalled();
+    }
+  });
+
   it("logs a failure instead of throwing", async () => {
     const { ctx, setCookie } = context({ path: "/sign-in/email", user: "a", returned: {} });
     setCookie.mockImplementation(() => {
@@ -169,13 +196,16 @@ describe("rememberDeviceAccount", () => {
 
 describe("countSignUp", () => {
   it("reports both counts", async () => {
-    runPromise.mockResolvedValue(4);
+    hitRateLimit.mockReturnValue(Effect.succeed({ count: 4 }));
     const { ctx } = context({ path: "/sign-up/email", header: await browser(["a", "b"]) });
-    expect(await countSignUp("c", ctx)).toEqual({ device_accounts: 3, network_accounts: 4 });
+    expect(await countSignUp("c", ctx)).toEqual({ device_accounts: 3, network_sign_ups_today: 4 });
   });
 
-  it("still reports the device when the network can't be counted", async () => {
-    runPromise.mockRejectedValue(new Error("timeout"));
+  it.each([
+    ["fails", Effect.fail(new Error("no database"))],
+    ["is slow", Effect.never],
+  ])("still reports the device when the network count %s", async (_, result) => {
+    hitRateLimit.mockReturnValue(result);
     const { ctx } = context({ path: "/sign-up/email" });
     expect(await countSignUp("a", ctx)).toEqual({ device_accounts: 1 });
     expect(logError).toHaveBeenCalledWith(
@@ -190,20 +220,26 @@ describe("countSignUp", () => {
     expect(runPromise).not.toHaveBeenCalled();
   });
 
-  it("looks up one network per IPv4 address and per IPv6 /64", async () => {
-    const lookedUp = async (ip: string) => {
+  it("counts one network per IPv4 address and per IPv6 /64, under a key without the address", async () => {
+    const counted = async (ip: string) => {
       const { ctx } = context({ path: "/sign-up/email" });
       ctx.headers!.set("x-forwarded-for", ip);
       await countSignUp("a", ctx);
-      const input = countNetworkAccounts.mock.lastCall![0] as { ip: string; userId: string };
-      // What Better Auth writes to session.ip_address for the same request.
-      expect(input).toEqual({ ip: clientIp({ headers: ctx.headers! }), userId: "a" });
-      return input.ip;
+      const [key, windowMs, max] = hitRateLimit.mock.lastCall!;
+      expect(key).toMatch(/^sign-up-count:[0-9a-f]{64}$/);
+      expect([windowMs, max]).toEqual([24 * 60 * 60 * 1000, Infinity]);
+      return key as string;
     };
-    const home = await lookedUp("2001:db8:1:2::1");
-    expect(await lookedUp("2001:db8:1:2:ffff:aaaa:bbbb:cccc")).toBe(home);
-    expect(await lookedUp("2001:db8:1:3::1")).not.toBe(home);
-    expect(await lookedUp("192.0.2.1")).toBe("192.0.2.1");
-    expect(await lookedUp("::ffff:192.0.2.1")).toBe("192.0.2.1");
+    const home = await counted("2001:db8:1:2::1");
+    expect(await counted("2001:db8:1:2:ffff:aaaa:bbbb:cccc")).toBe(home);
+    expect(await counted("2001:db8:1:3::1")).not.toBe(home);
+    expect(await counted("::ffff:192.0.2.1")).toBe(await counted("192.0.2.1"));
+  });
+
+  it("leaves the network out when the address is unknown", async () => {
+    vi.mocked(clientIp).mockReturnValueOnce(null);
+    const { ctx } = context({ path: "/sign-up/email" });
+    expect(await countSignUp("a", ctx)).toEqual({ device_accounts: 1 });
+    expect(hitRateLimit).not.toHaveBeenCalled();
   });
 });

@@ -1,8 +1,8 @@
 /**
- * `signed_up` carries how many accounts the browser and the network have, through the HTTP handler
+ * `signed_up` carries how many accounts the browser has and how many sign-ups its network made today, through the HTTP handler
  * against real Postgres. Skipped unless INTEGRATION=1.
  */
-import { createDb, eq, session, sql, user } from "@receipt-ocr/db";
+import { createDb, eq, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProductEvent } from "@/lib/telemetry/analytics";
@@ -21,8 +21,7 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
 const tag = `int-counts-${Date.now()}`;
 const password = "int-password-123";
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
-const DAY = 24 * 60 * 60 * 1000;
-// A new /64 per run and test: earlier runs may have left sessions behind.
+// A new /64 per run and test: earlier runs may have left counters behind.
 const run = Date.now().toString(16).slice(-8);
 let nets = 0;
 const newNetwork = () => {
@@ -94,8 +93,8 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
     await post("/sign-up/email", { email: `${tag}-${name}@example.com`, password, name }, jar, ip);
     const event = events.at(-1);
     expect(event?.name).toBe("signed_up");
-    const { device_accounts, network_accounts } = event!.props!;
-    return { id: event!.userId, counts: [device_accounts, network_accounts] };
+    const { device_accounts, network_sign_ups_today } = event!.props!;
+    return { id: event!.userId, counts: [device_accounts, network_sign_ups_today] };
   }
 
   it("counts a second sign-up from one browser and one network", async () => {
@@ -106,28 +105,24 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
     expect(JSON.stringify(events)).not.toContain("2001:");
   });
 
-  it("keeps the browser's count through sign-out, a second sign-in and account deletion", async () => {
+  it("keeps both counts through sign-out, a second sign-in and account deletion", async () => {
     const jar: Jar = {};
     const ip = newNetwork();
     const first = await signUp("kept-first", jar, ip());
     await post("/sign-out", {}, jar, ip());
-    expect((await signUp("kept-second", jar, ip())).counts[0]).toBe(2);
+    expect((await signUp("kept-second", jar, ip())).counts).toEqual([2, 2]);
     await post("/sign-out", {}, jar, ip());
     const email = `${tag}-kept-first@example.com`;
     await post("/sign-in/email", { email, password }, jar, ip());
     await remove(first.id);
-    expect((await signUp("kept-third", jar, newNetwork()())).counts).toEqual([3, 1]);
+    expect((await signUp("kept-third", jar, ip())).counts).toEqual([3, 3]);
   });
 
-  it("keeps browsers apart, and leaves out old accounts and impersonation on the network", async () => {
+  it("keeps browsers and networks apart", async () => {
+    const jar: Jar = {};
     const ip = newNetwork();
-    const old = await signUp("net-old", {}, ip());
-    const helped = await signUp("net-helped", {}, ip());
-    await db
-      .update(user)
-      .set({ createdAt: new Date(Date.now() - 31 * DAY) })
-      .where(eq(user.id, old.id));
-    await db.update(session).set({ impersonatedBy: old.id }).where(eq(session.userId, helped.id));
-    expect((await signUp("net-new", {}, ip())).counts).toEqual([1, 1]);
+    await signUp("apart-first", jar, ip());
+    expect((await signUp("apart-browser", {}, ip())).counts).toEqual([1, 2]);
+    expect((await signUp("apart-network", jar, newNetwork()())).counts).toEqual([2, 1]);
   });
 });

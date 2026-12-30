@@ -19,7 +19,7 @@ import {
 } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { hotp, base32Decode, totpStep } from "@/lib/totp";
 
 const enabled = process.env.INTEGRATION === "1";
@@ -140,11 +140,17 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
     expect(stored?.backupCodes).not.toContain(backupCodes[0]);
     expect(sent.at(-1)?.subject).toContain("Two-step sign-in is on");
 
-    // The password step answers with a challenge and no session.
+    const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+    setProductEventSender(() => {});
+    onTestFinished(() => setProductEventSender(undefined));
+
+    // The password step answers with a challenge and no session, and isn't an account used here yet.
     const signIn = await auth.api.signInEmail({
       body: { email: account.email, password },
+      headers: new Headers(),
       returnHeaders: true,
     });
+    expect(cookieFrom(signIn.headers, "device-accounts")).toBe("");
     expect(signIn.response).toMatchObject({ twoFactorRedirect: true });
     expect(cookieFrom(signIn.headers, "session_token")).toBe("");
     const challenge = new Headers({ cookie: cookieFrom(signIn.headers, "two_factor") });
@@ -157,6 +163,7 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
       headers: challenge,
       returnHeaders: true,
     });
+    expect(cookieFrom(done.headers, "device-accounts")).not.toBe("");
     const [created] = await db
       .select({ authMethod: session.authMethod })
       .from(session)

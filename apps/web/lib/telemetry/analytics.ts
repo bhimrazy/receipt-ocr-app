@@ -19,7 +19,7 @@ const EVENTS = {
     standalone: "bool",
     entry: "token",
     device_accounts: "int",
-    network_accounts: "int",
+    network_sign_ups_today: "int",
   },
   receipt_uploaded: { mode: "token", plan: "token", size_choice: "token" },
   receipt_scanned: {

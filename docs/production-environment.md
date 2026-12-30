@@ -610,7 +610,7 @@ Previews and Docker builds emit no maps. Docker: pass `--build-arg SENTRY_DSN=..
 5. Check: sign up or upload a receipt, then **Activity** in PostHog shows `signed_up` or `receipt_uploaded` with the
    user's id as the person and no email or name.
 
-Server events (`lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`, `device_accounts`, `network_accounts`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
+Server events (`lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`, `device_accounts`, `network_sign_ups_today`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
 `receipt_scanned` (`trigger`, `model`, `fallback`, `calls`, `reading_ms`, `primary_failure_kind`: why the first model didn't answer, when
 `fallback`), `receipt_scan_failed` (`trigger`, `error_kind`), `receipt_edited` (`fields`: how many, and `true` for each field
 corrected), `csv_exported` (`count`, `source`: `list` or `receipt`), `app_opened` (`standalone`: installed app or browser tab; the
@@ -618,8 +618,9 @@ first time each UTC day, not with Global Privacy Control or Do Not Track), `plan
 `install_offer` (`action`, `surface`, `platform`: the in-app install card, menu rows and Settings),
 `upgrade_cta` (`action`: opened or dismissed, `surface`, `level`) and `checkout_started` (`interval`, `via`, `level`;
 see [billing](architecture/flows/billing.md#upgrade-offer)). `signed_up` also
-carries `standalone` (signed up from the installed app) and `entry` (the tool page that linked to sign-up, from an allowlist in `lib/sign-up-entry.ts`, sent with the sign-up request and through the OAuth state). Its `device_accounts` and `network_accounts` are how many
-accounts the browser and the network have, the new one included ([how they are counted](architecture/flows/auth.md)). Each
+carries `standalone` (signed up from the installed app) and `entry` (the tool page that linked to sign-up, from an allowlist in `lib/sign-up-entry.ts`, sent with the sign-up request and through the OAuth state). Its `device_accounts` is how many
+accounts the browser has and `network_sign_ups_today` how many were created from its network since midnight UTC, the new one included in
+both ([how they are counted](architecture/flows/auth.md)). Each
 carries the user id, `workspace_id` as a plain prop (PostHog's `groups` need the paid group-analytics add-on) and the
 `workspace` group. Nothing is sent for what an admin does while impersonating a user,
 including the scans of receipts they upload. Platform admins carry the person property `$internal_or_test_user`, so keep the

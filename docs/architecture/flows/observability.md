@@ -210,7 +210,7 @@ from the server, described here, and [visits to the public pages](#visitor-analy
   own names, so its location breakdowns and map work. Sent only when something changed since that server instance last
   sent it, and never while impersonating. Never in the logs: the wide event has no city field. The `user.create.after`
   hook sends the location before `signed_up`; `install_offer` doesn't send it.
-- **Account counts:** `signed_up` carries `device_accounts` and `network_accounts`, two integers counted on our server
+- **Account counts:** `signed_up` carries `device_accounts` and `network_sign_ups_today`, two integers counted on our server
   ([how](auth.md)). No IP address, hash or cookie value is sent or logged.
 - **Off the request path:** captures are queued in memory and sent by the same `after()` flush as OTLP. On Vercel the
   SDK's timer is off (`flushInterval: 0`); Docker keeps a 10 s timer and shuts down on `SIGTERM`. Exception
