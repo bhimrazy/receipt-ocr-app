@@ -301,7 +301,7 @@ export function PasskeysCard({
       </CardContent>
       <ConfirmDialog
         confirmLabel="Remove passkey"
-        description="It stops working right away. Also remove it from your device or password manager."
+        description="It stops working right away. Also remove it from your device or password manager. This doesn't sign out any device. To do that, use Other devices on this page."
         destructive
         focusAfterConfirm={noticeRef}
         onConfirm={remove}

@@ -31,7 +31,7 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
 }));
 
 /** Makes a clean-up fail while it is on. */
-const cleanUps = vi.hoisted(() => ({ fail: false }));
+const cleanUps = vi.hoisted(() => ({ fail: false, failSessions: false }));
 vi.mock("@receipt-ocr/core", async (importOriginal) => {
   const core = await importOriginal<typeof import("@receipt-ocr/core")>();
   const orFail = <A extends unknown[], R>(run: (...args: A) => R) =>
@@ -40,6 +40,9 @@ vi.mock("@receipt-ocr/core", async (importOriginal) => {
     ...core,
     forgetFactorProofs: orFail(core.forgetFactorProofs),
     forgetEmailProofs: orFail(core.forgetEmailProofs),
+    forgetTrustedDevices: orFail(core.forgetTrustedDevices),
+    endOtherSessions: (...args: Parameters<typeof core.endOtherSessions>) =>
+      cleanUps.failSessions ? Effect.fail(new Error("down")) : core.endOtherSessions(...args),
   };
 });
 
@@ -234,6 +237,134 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
         ),
       ).toBe(400);
       expect(await loadAdminAccess(other.id)).toBe("ok");
+    });
+  });
+
+  describe("signing out other devices", () => {
+    /** Two browsers signed in, one of them trusted, and a pending link stored under the same id. */
+    async function twoBrowsers(name: string) {
+      const account = await newUser(name);
+      const elsewhere = await signIn(account.email);
+      const expiresAt = new Date(Date.now() + 3_600_000);
+      await db.insert(verification).values(
+        ["trust-device:", ""].map((prefix) => ({
+          id: `${prefix}${tag}-${name}`,
+          identifier: `${prefix}${tag}-${name}`,
+          value: account.id,
+          expiresAt,
+        })),
+      );
+      const stored = async () =>
+        (
+          await db
+            .select({ id: verification.id })
+            .from(verification)
+            .where(eq(verification.value, account.id))
+        ).map((row) => row.id);
+      return { ...account, elsewhere, stored };
+    }
+
+    const sessionsOf = async (userId: string) =>
+      (await db.select({ id: session.id }).from(session).where(eq(session.userId, userId))).map(
+        (row) => row.id,
+      );
+
+    /** As the browser calls it. */
+    const revokeOthers = async (headers: Headers) =>
+      (
+        await auth.handler(
+          new Request(`${origin}/api/auth/revoke-other-sessions`, {
+            method: "POST",
+            headers: {
+              cookie: headers.get("cookie")!,
+              origin,
+              "content-type": "application/json",
+              "x-forwarded-for": newIp(),
+            },
+            body: "{}",
+          }),
+        )
+      ).status;
+
+    it("ends every other session and all device trust, and nothing else", async () => {
+      const account = await twoBrowsers("others");
+      const bystander = await twoBrowsers("others-bystander");
+      const current = (await sessionOf(account.headers))!.id;
+      await db.insert(session).values(
+        Array.from({ length: 150 }, (_, i) => ({
+          id: `${tag}-others-${i}`,
+          token: `${tag}-others-${i}`,
+          userId: account.id,
+          expiresAt: new Date(Date.now() + 3_600_000),
+        })),
+      );
+      expect(await revokeOthers(account.headers)).toBe(200);
+      expect(await sessionsOf(account.id)).toEqual([current]);
+      expect(await sessionOf(account.headers)).toBeTruthy();
+      expect(await account.stored()).toEqual([`${tag}-others`]);
+      expect(await sessionsOf(bystander.id)).toHaveLength(2);
+      expect(await bystander.stored()).toHaveLength(2);
+    });
+
+    it("sessions that can't be ended fail the request, and trying again works", async () => {
+      const { logger } = await import("@/lib/log");
+      const account = await twoBrowsers("others-stuck");
+      const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
+      cleanUps.failSessions = true;
+      try {
+        expect(await revokeOthers(account.headers)).toBe(500);
+        expect(logged.mock.calls.map(([event]) => [event.event, event.user_id])).toEqual([
+          ["auth.other_sessions_end_failed", account.id],
+        ]);
+      } finally {
+        cleanUps.failSessions = false;
+        logged.mockRestore();
+      }
+      expect(await account.stored()).toHaveLength(2);
+      expect(await revokeOthers(account.headers)).toBe(200);
+      expect(await account.stored()).toHaveLength(1);
+      expect(await sessionsOf(account.id)).toHaveLength(1);
+    });
+
+    // Better Auth runs `hooks.after` for an APIError and skips it for anything else.
+    it.each([
+      ["a refusal", new APIError("INTERNAL_SERVER_ERROR")],
+      ["a database error", new Error("connection lost")],
+    ])("%s from the endpoint leaves device trust alone", async (kind, failure) => {
+      const account = await twoBrowsers(`others-${kind.replaceAll(" ", "-")}`);
+      const { internalAdapter } = await auth.$context;
+      const deleting = vi.spyOn(internalAdapter, "deleteSession").mockRejectedValue(failure);
+      const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(await revokeOthers(account.headers)).toBe(500);
+        expect(deleting).toHaveBeenCalledOnce();
+      } finally {
+        deleting.mockRestore();
+        printed.mockRestore();
+      }
+      expect(await sessionOf(account.elsewhere)).toBeTruthy();
+      expect(await account.stored()).toHaveLength(2);
+    });
+
+    it("device trust that can't be cleared is logged, and the sign-out stands", async () => {
+      const { logger } = await import("@/lib/log");
+      const account = await twoBrowsers("others-cleanup");
+      const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
+      cleanUps.fail = true;
+      try {
+        expect(await auth.api.revokeOtherSessions({ headers: account.headers })).toEqual({
+          status: true,
+        });
+        expect(logged.mock.calls.map(([event]) => [event.event, event.user_id])).toEqual([
+          ["auth.trusted_devices_forget_failed", account.id],
+        ]);
+      } finally {
+        cleanUps.fail = false;
+        logged.mockRestore();
+      }
+      expect(await sessionOf(account.elsewhere)).toBeUndefined();
+      expect(await sessionOf(account.headers)).toBeTruthy();
+      expect(await account.stored()).toHaveLength(2);
     });
   });
 

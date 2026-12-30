@@ -1,6 +1,7 @@
 import "server-only";
 import {
   adoptPasskeySession,
+  endOtherSessions,
   findPasskey,
   forgetFactorProofs,
   forgetTrustedDevices,
@@ -267,6 +268,47 @@ export async function forgetFactorProofsAfter(ctx: AfterContext) {
   }
 }
 
+/** What the caller was doing has already happened, so a failure is logged. */
+async function forgetDeviceTrust(userId: string) {
+  try {
+    await runtime.runPromise(forgetTrustedDevices(userId));
+  } catch (error) {
+    logger.error({
+      event: "auth.trusted_devices_forget_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
+  }
+}
+
+/**
+ * In `hooks.after` for /revoke-other-sessions. The endpoint works through a page of sessions, so
+ * this ends all of them. An APIError thrown here replaces the endpoint's answer: nobody is told
+ * their devices are signed out when that failed, and trying again is safe.
+ *
+ * Device trust goes too, so a lost device needs a two-step code again. A trust row doesn't say
+ * which device it is for, so this browser's goes with the rest.
+ */
+export async function signOutOthersAfter(ctx: AfterContext) {
+  if (ctx.path !== "/revoke-other-sessions" || isAPIError(ctx.context.returned)) return;
+  const current = ctx.context.session;
+  if (!current) return;
+  const userId = current.user.id;
+  try {
+    await runtime.runPromise(endOtherSessions(userId, current.session.id));
+  } catch (error) {
+    logger.error({
+      event: "auth.other_sessions_end_failed",
+      unit: "log",
+      user_id: userId,
+      error: errorFields(error),
+    });
+    throw new APIError("INTERNAL_SERVER_ERROR");
+  }
+  await forgetDeviceTrust(userId);
+}
+
 const AFTER_PATHS = new Set([
   "/two-factor/generate-backup-codes",
   "/passkey/verify-authentication",
@@ -399,14 +441,7 @@ export const twoFactorUserUpdated =
     }
     if (ctx?.path === "/two-factor/disable" && !user.twoFactorEnabled) {
       // Better Auth forgets only this device's trust; drop the others and any pending challenge.
-      await runtime.runPromise(forgetTrustedDevices(user.id)).catch((error: unknown) =>
-        logger.error({
-          event: "auth.trusted_devices_forget_failed",
-          unit: "log",
-          user_id: user.id,
-          error: errorFields(error),
-        }),
-      );
+      await forgetDeviceTrust(user.id);
       logger.info({ event: "auth.two_factor_disabled", unit: "log", user_id: user.id });
       await notify(
         deliver,

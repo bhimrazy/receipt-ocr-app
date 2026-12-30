@@ -1,7 +1,14 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { PASSWORD, seedReceipts, signUp, uniqueEmail, waitForAuthForm } from "./helpers";
+import {
+  PASSWORD,
+  seedReceipts,
+  signUp,
+  uniqueEmail,
+  waitForAuthForm,
+  waitForHydrated,
+} from "./helpers";
 
 const OFFLINE = "Couldn't reach the server. Check your connection and try again.";
 const receipt = path.join(import.meta.dirname, "../../../packages/bench/fixtures/npr-lakh.png");
@@ -60,6 +67,18 @@ test("a delete link survives a request that never reaches the server", async ({ 
   const remove = page.getByRole("button", { name: "Delete my account" });
   await remove.click();
   await expect(page.getByText(OFFLINE)).toBeVisible();
+  await expect(remove).toBeEnabled();
+  await expect(page.getByRole("link", { name: "Request a new link" })).toHaveCount(0);
+});
+
+test("a delete link isn't used up when the session has ended", async ({ page }) => {
+  await signUp(page, uniqueEmail("signed-out-delete"));
+  await page.goto(`/app/settings/delete-account?token=${"a".repeat(32)}`);
+  const remove = page.getByRole("button", { name: "Delete my account" });
+  await waitForHydrated(remove);
+  await page.context().clearCookies();
+  await remove.click();
+  await expect(page.getByText("You're signed out in this browser.")).toBeVisible();
   await expect(remove).toBeEnabled();
   await expect(page.getByRole("link", { name: "Request a new link" })).toHaveCount(0);
 });

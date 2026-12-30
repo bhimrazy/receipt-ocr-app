@@ -30,6 +30,15 @@ describe("authErrorMessage", () => {
     );
   });
 
+  it("says a session that ended needs a new sign-in, but not for a wrong password", () => {
+    expect(authErrorMessage({ code: "UNAUTHORIZED", message: "Unauthorized", status: 401 })).toBe(
+      "You're signed out in this browser. Reload the page and sign in again.",
+    );
+    expect(authErrorMessage({ code: "INVALID_EMAIL_OR_PASSWORD", status: 401 })).not.toMatch(
+      /signed out/,
+    );
+  });
+
   it("falls back to the server message, then to a generic line", () => {
     expect(authErrorMessage({ code: "SOMETHING_NEW", message: "Server said no" })).toBe(
       "Server said no",

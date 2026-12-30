@@ -70,6 +70,7 @@ import {
   hideSessionTokens,
   rememberRemovedPasskey,
   replaceSessionOnSignIn,
+  signOutOthersAfter,
   trustDeviceIdentifier,
   passkeyPlugin,
   stepUpGate,
@@ -742,6 +743,7 @@ export const auth = betterAuth({
     after: createAuthMiddleware(async (ctx) => {
       await proveSignUpBrowser(db, ctx, { required: requireEmailVerification, hash: hashPassword });
       await forgetFactorProofsAfter(ctx);
+      await signOutOthersAfter(ctx);
       await factorChangedAfter(ctx, deliver);
       await replaceSessionOnSignIn(ctx);
       hideSessionTokens(ctx);

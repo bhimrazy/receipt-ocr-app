@@ -51,6 +51,8 @@ const messages: Record<string, string> = {
     "Too many wrong codes. Sign-in with a code is paused for 15 minutes; try again later.",
   TOTP_ALREADY_ENABLED: "Two-step sign-in is already on.",
   STEP_UP_REQUIRED: "Confirm it's you to continue.",
+  // The session ended (expired, or signed out from another device) while the page stayed open.
+  UNAUTHORIZED: "You're signed out in this browser. Reload the page and sign in again.",
   IMPERSONATING: "You can't do this while signed in as another user.",
   // Turnstile (Better Auth's captcha plugin).
   MISSING_RESPONSE: "Finish the security check, then try again.",
