@@ -1,5 +1,5 @@
 {
-  "id": "e386cfcd-9328-4879-b60f-319a1a38c316",
+  "id": "13533b68-344c-4aa2-9386-1ea4a54677c0",
   "prevId": "4487d9ab-480a-433e-a0e1-784b38538014",
   "version": "7",
   "dialect": "postgresql",
@@ -2229,6 +2229,18 @@
         "filter": {
           "name": "filter",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "crop_source": {
+          "name": "crop_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen": {
+          "name": "seen",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true
         },

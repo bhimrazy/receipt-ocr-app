@@ -17,7 +17,7 @@ import {
 } from "@receipt-ocr/db";
 import { originalObjectKey } from "@receipt-ocr/storage";
 import { Effect, Either, Exit, ManagedRuntime } from "effect";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteWorkspace, prepareUserDeletion } from "../src/admin";
 import { AppLayer, type AppServices } from "../src/index";
 import { enqueueJob, JOB_REGISTRY, MAINTENANCE_PURGE, STORAGE_DELETE, tick } from "../src/jobs";
@@ -35,6 +35,7 @@ import {
 } from "../src/originals";
 import { deleteReceipt, deleteReceipts, ingestUpload, purgeReceiptFiles } from "../src/pipeline";
 import { MAX_BULK_DELETE, type ReceiptScope } from "../src/repository";
+import { StorageError } from "../src/errors";
 import { Db, Storage } from "../src/services";
 import { Settings, type OriginalsAudience } from "../src/settings";
 import { sumStorage } from "../src/storage-quota";
@@ -47,13 +48,18 @@ const run = <A, E>(effect: Effect.Effect<A, E, AppServices>) => runtime.runPromi
 const db = <A>(f: (d: Parameters<Parameters<typeof Db.Service.use>[0]>[0]) => Promise<A>) =>
   run(Effect.flatMap(Db, ({ use }) => use(f)));
 
+type Storages = typeof Storage.Service;
+
 const tag = `orig-${Date.now()}`;
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new TextEncoder().encode(tag)]);
-/** A JPEG header saying 1200 x 1600, with `padding` bytes after it. */
-const photo = (padding = 100) =>
+/** A JPEG saying it is 1200 x 1600, with `padding` bytes of image data and, before it, `segments`. */
+const photo = (padding = 100, segments: number[] = []) =>
   new Uint8Array([
-    ...[0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x06, 0x40, 0x04, 0xb0, 0x03],
+    ...[0xff, 0xd8, ...segments],
+    ...[0xff, 0xc0, 0x00, 0x0b, 0x08, 0x06, 0x40, 0x04, 0xb0, 0x01, 0x01, 0x11, 0x00],
+    ...[0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00],
     ...new Uint8Array(padding),
+    ...[0xff, 0xd9],
   ]);
 const edit: OriginalEdit = {
   corners: [
@@ -64,6 +70,8 @@ const edit: OriginalEdit = {
   ],
   rotation: 90,
   filter: "enhance",
+  cropSource: "adjusted",
+  seen: true,
 };
 
 async function createUser(name: string, role?: string) {
@@ -249,6 +257,85 @@ describe.skipIf(!enabled)("original photos against Postgres + S3", () => {
       expect(await originalOf(receipt.id)).toBeUndefined();
     });
 
+    it("stores none of the photo's metadata, which can hold where it was taken", async () => {
+      const receipt = await upload(owner);
+      const exif = [...new TextEncoder().encode("Exif\0\0GPSLatitude 27.7172")];
+      const tagged = photo(100, [0xff, 0xe1, 0, exif.length + 2, ...exif]);
+      expect(await keep(receipt.id, owner, tagged)).toBe("kept");
+      const row = await originalOf(receipt.id);
+      expect(row).toMatchObject({ bytes: photo().length, width: 1200, height: 1600 });
+      const file = await run(Effect.flatMap(Storage, (s) => s.get(row!.objectKey)));
+      expect(new Uint8Array(file)).toEqual(photo());
+    });
+
+    it("leaves no file behind when storing it fails, or its row can't be added", async () => {
+      const receipt = await upload(owner);
+      const attempt = async (change: (real: Storages) => Partial<Storages>) => {
+        const keys: string[] = [];
+        const real = await run(Storage);
+        const spied = {
+          ...real,
+          put: (...input: Parameters<Storages["put"]>) => {
+            keys.push(input[0]);
+            return real.put(...input);
+          },
+        };
+        const failed = await failure(
+          keepOriginal({ receiptId: receipt.id, scope: owner, body: photo(), edit }).pipe(
+            Effect.provideService(Storage, { ...spied, ...change(spied) }),
+          ),
+        );
+        expect(keys).toHaveLength(1);
+        return { failed, left: await stored(keys[0]!) };
+      };
+      // The store took the file, but its answer was lost.
+      const lost = new StorageError({ message: "socket hang up" });
+      expect(
+        await attempt((s) => ({
+          put: (...input) => Effect.zipRight(s.put(...input), Effect.fail(lost)),
+        })),
+      ).toEqual({ failed: "StorageError", left: false });
+      // The receipt is deleted while the file is being stored.
+      expect(
+        await attempt((s) => ({
+          put: (...input) =>
+            Effect.zipRight(
+              s.put(...input),
+              Effect.promise(() => run(deleteReceipt({ receiptId: receipt.id, scope: owner }))),
+            ),
+        })),
+      ).toEqual({ failed: "NotFound", left: false });
+      expect(await originalOf(receipt.id)).toBeUndefined();
+    });
+
+    it("after a lost database answer, keeps the file only if its row was committed", async () => {
+      const real = await run(Db);
+      const attempt = async (committed: boolean) => {
+        const receipt = await upload(owner);
+        const client = new Proxy(real.client, {
+          get: (target, name, self) =>
+            name === "transaction"
+              ? async (body: Parameters<typeof target.transaction>[0]) => {
+                  if (committed) await target.transaction(body);
+                  throw new Error("Connection terminated unexpectedly");
+                }
+              : Reflect.get(target, name, self),
+        });
+        const failed = await failure(
+          keepOriginal({ receiptId: receipt.id, scope: owner, body: photo(), edit }).pipe(
+            Effect.provideService(Db, { ...real, client }),
+          ),
+        );
+        const page = await run(
+          Effect.flatMap(Storage, (s) => s.list({ prefix: `originals/${receipt.id}` })),
+        );
+        const row = await originalOf(receipt.id);
+        return { failed, files: page.objects.length, row: row !== undefined };
+      };
+      expect(await attempt(true)).toEqual({ failed: "DbError", files: 1, row: true });
+      expect(await attempt(false)).toEqual({ failed: "DbError", files: 0, row: false });
+    });
+
     it("follows the setting: nobody, then only workspaces an administrator owns", async () => {
       const theirs = await upload(owner);
       const admins = await upload(admin);
@@ -293,8 +380,8 @@ describe.skipIf(!enabled)("original photos against Postgres + S3", () => {
             select ${owner.organizationId}, ${owner.userId}, 'completed', ${q} || n || '.jpg', ${`${tag}/many/`} || n || '.jpg'
             from generate_series(1, ${MAX_BULK_DELETE}) n
             returning id)
-          insert into receipt_originals (receipt_id, object_key, bytes, width, height, corners, rotation, filter)
-          select id, 'originals/' || id || '-00000000.jpg', 10, 1, 1, '[]', 0, 'grey' from made`),
+          insert into receipt_originals (receipt_id, object_key, bytes, width, height, corners, rotation, filter, crop_source, seen)
+          select id, 'originals/' || id || '-00000000.jpg', 10, 1, 1, '[]', 0, 'grey', 'none', false from made`),
       );
       const result = await run(
         deleteReceipts({
@@ -357,6 +444,79 @@ describe.skipIf(!enabled)("original photos against Postgres + S3", () => {
           shared.file,
         ]);
       }
+    });
+
+    it("an account's final step takes an original that arrived after the batches", async () => {
+      const gone = await createUser("late");
+      const scope = { ...gone, organizationId: owner.organizationId, role: "member" };
+      await join(gone.userId, owner.organizationId);
+      const shared = await kept(scope);
+      const late = await upload(scope);
+      // The first empty batch ends the loop; this one lands right after it.
+      const real = await run(Db);
+      let landed = false;
+      const use: typeof real.use = (query) =>
+        real.use(query).pipe(
+          Effect.tap((result) => {
+            if (landed || result !== 0) return Effect.void;
+            landed = true;
+            return Effect.promise(() => keep(late.id, scope));
+          }),
+        );
+      const result = await run(
+        prepareUserDeletion(gone.userId).pipe(Effect.provideService(Db, { ...real, use })),
+      );
+      expect(landed).toBe(true);
+      expect(result.files).toBe(2);
+      expect(await originalOf(shared.id)).toBeUndefined();
+      expect(await originalOf(late.id)).toBeUndefined();
+      await db((d) => d.delete(user).where(eq(user.id, gone.userId)));
+    });
+
+    it("a delete waits for an original being added, then takes it too", async () => {
+      const receipt = await upload(owner);
+      let release = () => {};
+      let locked = () => {};
+      const inserted = new Promise<void>((resolve) => (locked = resolve));
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const real = await run(Db);
+      // keepOriginal's own transaction, kept open between its insert and its commit.
+      const client = new Proxy(real.client, {
+        get: (target, name, self) =>
+          name === "transaction"
+            ? (body: Parameters<typeof target.transaction>[0]) =>
+                target.transaction(async (tx) => {
+                  const result = await body(tx);
+                  locked();
+                  await held;
+                  return result;
+                })
+            : Reflect.get(target, name, self),
+      });
+      const keeping = run(
+        keepOriginal({ receiptId: receipt.id, scope: owner, body: photo(), edit }).pipe(
+          Effect.provideService(Db, { ...real, client }),
+        ),
+      );
+      await inserted;
+      const deleting = run(deleteReceipt({ receiptId: receipt.id, scope: owner }));
+      await vi.waitFor(async () => {
+        const { rows } = await db((d) =>
+          d.execute(
+            sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+          ),
+        );
+        expect(rows.length).toBeGreaterThan(0);
+      });
+      release();
+      expect(await keeping).toBe("kept");
+      await deleting;
+      expect(await originalOf(receipt.id)).toBeUndefined();
+      const page = await run(
+        Effect.flatMap(Storage, (s) => s.list({ prefix: `originals/${receipt.id}` })),
+      );
+      expect(page.objects).toHaveLength(1);
+      expect(await filesLeft([page.objects[0]!.key])).toEqual([]);
     });
 
     it("purging a workspace's files includes its originals", async () => {

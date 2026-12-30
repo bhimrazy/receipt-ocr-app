@@ -13,6 +13,8 @@ CREATE TABLE "receipt_originals" (
 	"corners" jsonb NOT NULL,
 	"rotation" smallint NOT NULL,
 	"filter" text NOT NULL,
+	"crop_source" text NOT NULL,
+	"seen" boolean NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "receipt_originals_size_check" CHECK (bytes > 0 and width > 0 and height > 0),
 	CONSTRAINT "receipt_originals_rotation_check" CHECK (rotation in (0, 90, 180, 270))

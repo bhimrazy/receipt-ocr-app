@@ -17,6 +17,7 @@ import { Conflict, NotFound } from "./errors";
 import { clearGroupCreator } from "./groups";
 import {
   deleteLockedReceipts,
+  deleteOriginalBatchOfUser,
   deleteOriginalsOfUser,
   enqueueFileDeletes,
   takeOriginals,
@@ -380,7 +381,11 @@ const finishUserDeletion = (
 ) =>
   transact(async (tx) => {
     const solo = await soloWorkspacesToDelete(tx, userId, decided);
-    const files = batched + (solo.length > 0 ? await queueFileDeletes(tx, solo) : 0);
+    const files =
+      batched +
+      (solo.length > 0 ? await queueFileDeletes(tx, solo) : 0) +
+      // Again, for one that arrived since the batches: once the user is gone, nothing links it to them.
+      (await deleteOriginalBatchOfUser(tx, userId));
     if (solo.length > 0) await tx.delete(organization).where(inArray(organization.id, solo));
     const [target] = await tx
       .select({ email: user.email })

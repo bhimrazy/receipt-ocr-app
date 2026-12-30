@@ -239,6 +239,13 @@ export const receiptOriginals = pgTable(
     rotation: smallint("rotation").notNull(),
     /** The look filter's id: `original` (none), `enhance`, `grey` or `bw`. */
     filter: text("filter").notNull(),
+    /**
+     * Who placed the corners: `automatic`, `adjusted`, `manual` or `none` (`originalEditSchema` in
+     * core, which checks it). No check here, so another way to crop needs no migration.
+     */
+    cropSource: text("crop_source").notNull(),
+    /** The photo was open in review before it was sent, so a person let these corners stand. */
+    seen: boolean("seen").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

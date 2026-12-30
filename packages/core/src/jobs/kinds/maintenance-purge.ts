@@ -116,6 +116,8 @@ const inBatches = <R>(
 
 /** In run order; the keys name the tables in the run's `counts` and `failed_tables`. */
 const PURGES = {
+  // First: full photos have a deadline the settings page states, and must not wait on a backlog below.
+  originals: purgeOriginals,
   support_messages: purgeSupportMessages,
   step_up_codes: purgeStepUpCodes,
   jobs_succeeded: (n: number) => purgeFinishedJobs("succeeded", n),
@@ -127,7 +129,6 @@ const PURGES = {
   admin_audit_log: purgeAdminAuditLog,
   rate_limits: purgeRateLimits,
   provider_tokens: clearProviderTokens,
-  originals: purgeOriginals,
 } satisfies Record<string, (limit: number) => Effect.Effect<number, DbError, Db>>;
 
 type PurgeTable = keyof typeof PURGES;
