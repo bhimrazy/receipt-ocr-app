@@ -349,7 +349,7 @@ has been deleted.
    from numbered group by part;
    ```
 
-3. The next queue drain deletes the files. Check that **Admin, Operations** shows the `storage.delete` jobs as succeeded.
+3. The next queue drain deletes the files. Check that **Admin, Jobs** shows the `storage.delete` jobs as succeeded.
 4. To delete everything, also empty `originals/` in the bucket: a file whose upload was cut off has no row.
 
 ### Disable the service worker
