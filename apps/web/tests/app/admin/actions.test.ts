@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import { Exit } from "effect";
+import { Cause, Exit } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const NOT_FOUND = "NEXT_HTTP_ERROR_FALLBACK;404";
@@ -195,6 +195,19 @@ describe("admin server actions for an admin", () => {
       action: "user.role_failed",
       metadata: { from: "user", to: "admin", error: "Error 23505" },
     });
+    // The same query failing inside a core effect.
+    const { logger } = await import("@/lib/log");
+    runPromiseExit.mockResolvedValue(
+      Exit.failCause(
+        Cause.fail({ _tag: "DbError", message: "params: a@example.com", cause: query }),
+      ),
+    );
+    await actions.setRoleAction({ userId: "u", role: "admin" });
+    expect(vi.mocked(logger.error).mock.lastCall![0]).toMatchObject({
+      event: "admin.action_failed",
+      error: { code: "23505" },
+    });
+    runPromiseExit.mockResolvedValue(Exit.succeed({ ...adminTarget, role: "user" }));
     const refused = new APIError("BAD_REQUEST", { message: "This user can't be changed." });
     expect(await failedWith(refused)).toMatchObject({
       metadata: { error: "This user can't be changed." },

@@ -273,7 +273,7 @@ export const workspaceCreationCheck = (userId: string) =>
  * inserts after the hook, outside our transaction): invites sent at the same
  * moment can leave extra pending invitations, but the accept check stops
  * those at the limit. Only accepts in the same instant can overshoot it,
- * by one for each after the first.
+ * by at most one for each after the first.
  */
 export const memberLimitCheck = (
   organizationId: string,

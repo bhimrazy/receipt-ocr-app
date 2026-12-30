@@ -92,7 +92,8 @@ async function core<A, E>(effect: Effect.Effect<A, E, AppServices>): Promise<A> 
       throw new ActionError(error.message);
     }
   }
-  throw new Error(Cause.pretty(exit.cause));
+  // As the cause, so errorFields finds the driver's code.
+  throw new Error(Cause.pretty(exit.cause), { cause: Cause.squash(exit.cause) });
 }
 
 type Entry = Omit<AuditEntryInput, "actor" | "ip">;
@@ -113,7 +114,9 @@ async function audited(ctx: Context, entry: Entry, call: () => Promise<unknown>)
 
 /** Only a message written for people is kept; any other can carry query values. */
 function failureText(error: unknown): string {
-  if (error instanceof ActionError || error instanceof APIError) return error.message.slice(0, 300);
+  if ((error instanceof ActionError || error instanceof APIError) && error.message) {
+    return error.message.slice(0, 300);
+  }
   const { type, class: name, code } = errorFields(error);
   return [type ?? name, code].filter(Boolean).join(" ");
 }
