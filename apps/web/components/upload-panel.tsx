@@ -1043,7 +1043,6 @@ export function UploadPanel({
             setCameraOpen(false);
             cameraRef.current?.click();
           }}
-          open
           room={retaking ? 1 : room}
         />
       ) : null}

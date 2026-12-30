@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createOutlineDetector, type WorkerLike } from "@/lib/capture/outline-detector";
+import { FRAME_TIMEOUT_MS } from "@/lib/capture/video-frame";
 
 class FakeWorker extends EventTarget implements WorkerLike {
   posted: unknown[] = [];
@@ -75,5 +76,43 @@ describe("createOutlineDetector", () => {
     worker.dispatchEvent(new Event("error"));
     await pending;
     expect(worker.terminated).toBe(true);
+  });
+
+  it("misses one check, and keeps the worker, when the video cannot give a frame", async () => {
+    const make = stubBitmaps();
+    make.mockRejectedValueOnce(new DOMException("no frame", "InvalidStateError"));
+    const worker = new FakeWorker();
+    const detector = createOutlineDetector({ createWorker: () => worker });
+    await expect(detector.detect(video)).resolves.toBeNull();
+    expect(worker.terminated).toBe(false);
+    void detector.detect(video);
+    await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
+  });
+
+  it("carries on after a frame that never comes, and closes one that comes too late", async () => {
+    vi.useFakeTimers();
+    const make = stubBitmaps();
+    let arrive!: (b: ReturnType<typeof bitmap>) => void;
+    make.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+    const worker = new FakeWorker();
+    const detector = createOutlineDetector({ createWorker: () => worker });
+    const stuck = detector.detect(video);
+    await vi.advanceTimersByTimeAsync(FRAME_TIMEOUT_MS);
+    await expect(stuck).resolves.toBeNull();
+    expect(worker.terminated).toBe(false);
+    void detector.detect(video);
+    await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
+    const late = bitmap();
+    arrive(late);
+    await vi.waitFor(() => expect(late.close).toHaveBeenCalled());
+    expect(worker.posted).toHaveLength(1);
+  });
+
+  it("reads nothing while the video has no picture", async () => {
+    const make = stubBitmaps();
+    const detector = createOutlineDetector({ createWorker: () => new FakeWorker() });
+    const black = { ...video, readyState: 1 } as HTMLVideoElement;
+    await expect(detector.detect(black)).resolves.toBeNull();
+    expect(make).not.toHaveBeenCalled();
   });
 });

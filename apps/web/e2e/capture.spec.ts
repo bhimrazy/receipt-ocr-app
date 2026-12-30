@@ -1021,6 +1021,102 @@ test("closing the camera stops it", async ({ page }) => {
   ).toBe("ended");
 });
 
+/** The camera, open and ready to take a photo. */
+async function openedCamera(page: Page) {
+  await page.goto("/app/upload?capture=1");
+  const camera = page.getByRole("dialog", { name: "Camera" });
+  const shutter = camera.getByRole("button", { name: "Take photo" });
+  await expect(shutter).toBeEnabled({ timeout: 15_000 });
+  return { camera, shutter };
+}
+
+test("an interrupted camera says so, then comes back or is reopened", async ({ page }) => {
+  await signUp(page, uniqueEmail("camera-muted"));
+  const { camera, shutter } = await openedCamera(page);
+  const track = (event?: "mute" | "unmute") =>
+    page.evaluate((type) => {
+      const stream = document.querySelector("video")!.srcObject as MediaStream;
+      const current = stream.getVideoTracks()[0]!;
+      if (type) current.dispatchEvent(new Event(type));
+      return current.id;
+    }, event);
+  const starting = camera.getByRole("status").filter({ hasText: "Starting the camera…" });
+
+  const first = await track("mute");
+  await expect(starting).toBeVisible();
+  await expect(shutter).toBeDisabled();
+  await track("unmute");
+  await expect(shutter).toBeEnabled();
+  await expect(starting).toHaveCount(0);
+  expect(await track()).toBe(first);
+
+  // Not back after three seconds: the camera is opened again.
+  await track("mute");
+  await expect(shutter).toBeDisabled();
+  await expect(shutter).toBeEnabled({ timeout: 15_000 });
+  expect(await track()).not.toBe(first);
+});
+
+test("the shutter answers at the tap and keeps focus while the photo is saved", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("shutter"));
+  // Holds every encode until released, as a slow phone would, and counts frames read for checks.
+  await page.addInitScript(() => {
+    const w = window as unknown as { reads: number; release: () => void };
+    w.reads = 0;
+    const read = window.createImageBitmap.bind(window) as (...args: unknown[]) => unknown;
+    window.createImageBitmap = ((...args: unknown[]) => {
+      if (args[0] instanceof HTMLVideoElement) w.reads++;
+      return read(...args);
+    }) as typeof window.createImageBitmap;
+    const released = new Promise<void>((resolve) => (w.release = resolve));
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+      toBlob.call(this, (blob) => void released.then(() => done(blob)), type, quality);
+    };
+  });
+  const { camera, shutter } = await openedCamera(page);
+  const reads = () => page.evaluate(() => (window as unknown as { reads: number }).reads);
+  await expect.poll(reads).toBeGreaterThan(0);
+  await camera.getByTestId("shutter-flash").evaluate((el) => {
+    new MutationObserver(() => {
+      if (el.classList.contains("opacity-60")) el.dataset.flashed = "";
+    }).observe(el, { attributeFilter: ["class"] });
+  });
+
+  await shutter.focus();
+  await page.keyboard.press("Enter");
+  await expect(camera.locator("[data-flashed]")).toBeAttached();
+  await expect(shutter).toBeDisabled();
+  await expect(shutter).toBeFocused();
+  // No frames are read for the outline while the photo is being saved.
+  const before = await reads();
+  await page.waitForTimeout(1000);
+  expect(await reads()).toBe(before);
+
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  const photo = camera.getByRole("img", { name: "Photo 1" });
+  await expect(photo).toBeVisible();
+  // The tray shows a small copy, not the full photo.
+  await expect.poll(() => photo.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(144);
+  await expect(shutter).toBeEnabled();
+  await expect.poll(reads).toBeGreaterThan(before);
+});
+
+test("a tap while the camera has no picture says so and saves nothing", async ({ page }) => {
+  await signUp(page, uniqueEmail("camera-black"));
+  const { camera, shutter } = await openedCamera(page);
+  await camera
+    .locator("video")
+    .evaluate((video) => Object.defineProperty(video, "readyState", { value: 1 }));
+  await shutter.click();
+  await expect(
+    camera.getByRole("status").filter({ hasText: "Camera not ready, try again" }),
+  ).toBeAttached();
+  await expect(camera.getByText("0 photos")).toBeVisible();
+});
+
 test("the camera link opens once: Back from the receipt doesn't reopen it", async ({ page }) => {
   await signUp(page, uniqueEmail("capture-back"));
   await page.goto("/app/upload?capture=1");
