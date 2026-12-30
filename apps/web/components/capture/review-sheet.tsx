@@ -93,6 +93,7 @@ import {
   foundAnnouncement,
   FULL_IMAGE_ANNOUNCEMENT,
   isUncropped,
+  isUnsureCrop,
 } from "@/lib/capture/adjust-state";
 import { CropEditor } from "./crop-editor";
 import { FullScreen } from "./full-screen";
@@ -921,7 +922,12 @@ export default function ReviewSheet({
     const own = edits[id];
     return own ? isUncropped(own, chose[id] === true) : checks[id]?.uncropped === true;
   };
+  const unsureCropOf = (id: string) => {
+    const own = edits[id];
+    return own !== undefined && isUnsureCrop(own, chose[id] === true);
+  };
   const uncropped = edit !== undefined && current !== undefined && uncroppedOf(current.id);
+  const unsureCrop = current !== undefined && unsureCropOf(current.id);
   const choosable = plan !== null && plan.options.length > 1;
   // The last check of a photo stays on screen while its crop is dragged, so the text doesn't flicker
   // and swap with the hint; upload still sends only a check made for the crop it sends.
@@ -1142,10 +1148,10 @@ export default function ReviewSheet({
                     />
                     Finding the receipt…
                   </StageChip>
-                ) : uncropped && !cropping ? (
+                ) : (uncropped || unsureCrop) && !cropping ? (
                   <StageChip>
                     <Crop aria-hidden="true" className="size-4 text-warning" />
-                    Not cropped
+                    {uncropped ? "Not cropped" : "Check the crop"}
                   </StageChip>
                 ) : null}
                 {!cropping && !fullSize ? (
@@ -1348,6 +1354,10 @@ export default function ReviewSheet({
                         : "We couldn't find the receipt's edges, so the whole photo uploads."}{" "}
                       Crop it, or upload it as it is.
                     </p>
+                  ) : unsureCrop ? (
+                    <p className="min-h-12">
+                      We&apos;re less sure of these edges. Check them before you upload.
+                    </p>
                   ) : (
                     <p className="h-12">
                       {plan?.long
@@ -1408,6 +1418,7 @@ export default function ReviewSheet({
                   const picture = pictureOf(image.id) ?? posterOf(image);
                   const notSent = heldBack[image.id] !== undefined;
                   const whole = !failed[image.id] && uncroppedOf(image.id);
+                  const unsure = !failed[image.id] && unsureCropOf(image.id);
                   const hard = warnedOf(image.id).length > 0;
                   return (
                     <li key={image.id}>
@@ -1417,7 +1428,11 @@ export default function ReviewSheet({
                           `Photo ${i + 1}`,
                           ...(notSent
                             ? ["not sent"]
-                            : [whole && "not cropped", hard && "may be hard to read"]),
+                            : [
+                                whole && "not cropped",
+                                unsure && "check the crop",
+                                hard && "may be hard to read",
+                              ]),
                         ]
                           .filter(Boolean)
                           .join(", ")}
@@ -1444,11 +1459,11 @@ export default function ReviewSheet({
                         <span className="absolute bottom-0 left-0 rounded-tr-sm rounded-bl-sm bg-background/80 px-1 font-mono text-2xs text-foreground tabular-nums">
                           {i + 1}
                         </span>
-                        {whole ? (
+                        {whole || unsure ? (
                           <span
                             aria-hidden="true"
                             className="absolute right-0 bottom-0 flex size-4 items-center justify-center rounded-full bg-background"
-                            data-testid="uncropped-mark"
+                            data-testid="crop-mark"
                           >
                             <Crop className="size-3 text-warning" />
                           </span>

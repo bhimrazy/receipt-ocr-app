@@ -1172,7 +1172,7 @@ test("a photo that wasn't cropped says so until its crop is looked at", async ({
   for (const n of [1, 2]) {
     const item = strip.getByRole("button", { name: `Photo ${n}, not cropped` });
     await expect(item).toBeVisible({ timeout: 15_000 });
-    await expect(item.getByTestId("uncropped-mark")).toBeVisible();
+    await expect(item.getByTestId("crop-mark")).toBeVisible();
   }
 
   // Back keeps the flag; Done means the whole photo is meant.
@@ -1186,6 +1186,64 @@ test("a photo that wasn't cropped says so until its crop is looked at", async ({
   await expect(strip.getByRole("button", { name: "Photo 1", exact: true })).toBeVisible();
   await expect(strip.getByRole("button", { name: "Photo 2, not cropped" })).toBeVisible();
   await expect(review.getByRole("button", { name: "Upload 2 receipts" })).toBeEnabled();
+});
+
+/** A pale receipt on a pale table: the corner model finds it, the classical check does not agree. */
+async function paleReceipt(page: Page) {
+  const data = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 1200;
+    c.height = 1600;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#efede6";
+    x.fillRect(0, 0, c.width, c.height);
+    x.translate(600, 800);
+    x.fillStyle = "#f1efe8";
+    x.fillRect(-360, -640, 720, 1280);
+    x.fillStyle = "#222222";
+    x.font = "40px monospace";
+    for (let i = 0; i < 15; i++) {
+      x.textAlign = "left";
+      x.fillText(`Item ${i + 1}`, -310, -500 + i * 78);
+      x.textAlign = "right";
+      x.fillText(`${i + 1}.99`, 310, -500 + i * 78);
+    }
+    return c.toDataURL("image/jpeg", 0.9);
+  });
+  return {
+    name: "pale.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from(data.split(",")[1]!, "base64"),
+  };
+}
+
+test("a crop on unsure edges says so until it is looked at", async ({ page }) => {
+  await signUp(page, uniqueEmail("unsure-crop"));
+  // The open camera loads the corner model, so it is ready for the photos below.
+  const { camera } = await openedCamera(page);
+  await expect(camera.locator('svg[data-detector="model"]')).toBeAttached({ timeout: 30_000 });
+  await camera.getByRole("button", { name: "Close camera" }).click();
+  await expect(camera).toHaveCount(0);
+  await page
+    .locator('input[type="file"][multiple]')
+    .setInputFiles([
+      await paleReceipt(page),
+      { name: "sure.png", mimeType: "image/png", buffer: readFileSync(receipt) },
+    ]);
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  const strip = review.getByRole("list", { name: "Photos to upload" });
+  const chip = review.getByTestId("stage").getByText("Check the crop");
+  const line = review.getByText("We're less sure of these edges. Check them before you upload.");
+  await expect(chip).toBeVisible({ timeout: 15_000 });
+  await expect(line).toBeVisible();
+  const marked = strip.getByRole("button", { name: "Photo 1, check the crop" });
+  await expect(marked.getByTestId("crop-mark")).toBeVisible();
+
+  await openCrop(review);
+  await review.getByRole("button", { name: "Done" }).click();
+  await expect(strip.getByRole("button", { name: "Photo 1", exact: true })).toBeVisible();
+  await expect(chip).toHaveCount(0);
+  await expect(line).toHaveCount(0);
 });
 
 type StageWatch = { blank: number; stale: number; rough: number; stop: boolean };

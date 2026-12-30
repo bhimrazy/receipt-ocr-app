@@ -28,6 +28,13 @@ export function adjustState(edit: EditState | null, chose = false): AdjustState 
 export const isUncropped = (edit: EditState, chose: boolean) =>
   isFullFrame(edit.quad) && edit.start === "full" && !chose;
 
+/**
+ * The photo is cropped to an outline the two detectors disagree on, and nobody has settled it. Such
+ * an outline is often wrong, so it must never look like a sure crop.
+ */
+export const isUnsureCrop = (edit: EditState, chose: boolean) =>
+  edit.start === "outline" && edit.level === "suggest" && isDetected(edit) && !chose;
+
 /** Which tools act now. An unavailable one is `aria-disabled`, not `disabled`, so focus stays. */
 export function adjustTools(edit: EditState | null) {
   return {

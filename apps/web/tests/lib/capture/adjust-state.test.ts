@@ -5,12 +5,14 @@ import {
   adjustTools,
   foundAnnouncement,
   isUncropped,
+  isUnsureCrop,
 } from "@/lib/capture/adjust-state";
 import {
   editFromDetection,
   fullImage,
   moveCorner,
   resetToDetected,
+  rotateClockwise,
 } from "@/lib/capture/edit-state";
 
 const quad: Quad = [
@@ -40,6 +42,27 @@ describe("isUncropped", () => {
   it("is false for a cropped photo, and for one the user made whole", () => {
     expect(isUncropped(onOutline, false)).toBe(false);
     expect(isUncropped(fullImage(onOutline), false)).toBe(false);
+  });
+});
+
+describe("isUnsureCrop", () => {
+  const suggested = editFromDetection({ quad, level: "suggest", detector: "model" }, null, {
+    shown: true,
+  });
+
+  it("is true for a crop on an outline detection only suggested, turned or not", () => {
+    expect(isUnsureCrop(suggested, false)).toBe(true);
+    expect(isUnsureCrop(rotateClockwise(suggested), false)).toBe(true);
+  });
+
+  it("is false for a sure crop, and for a photo that starts whole", () => {
+    expect(isUnsureCrop(onOutline, false)).toBe(false);
+    expect(isUnsureCrop(unsure, false)).toBe(false);
+  });
+
+  it("is false once the user has settled or moved the crop", () => {
+    expect(isUnsureCrop(suggested, true)).toBe(false);
+    expect(isUnsureCrop(moveCorner(suggested, 0, { x: 0.2, y: 0.2 }), false)).toBe(false);
   });
 });
 

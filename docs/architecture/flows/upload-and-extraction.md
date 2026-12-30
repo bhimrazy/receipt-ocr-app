@@ -109,6 +109,8 @@ flowchart LR
     line under the size and a mark on its thumbnail (`isUncropped`). Cropping it clears that, and so does Done in Crop,
     which means the whole photo is wanted. Upload is never blocked. Photos nobody has opened are marked by the background
     check, from the same edit Upload would use.
+  - _Check the crop_: a photo cropped to an outline that was only suggested (`isUnsureCrop`) has the same chip, line and
+    mark with its own words, so an unsure crop never looks like a sure one. Done in Crop or moving a corner clears it.
   - _Preview_: the crop warped straight (`packages/vision` solves the homography and warps the pixels) at up to
     1.5 MP, with the four filters (Original, Enhance, Greyscale, B&W; Enhance is the default when a receipt was found,
     and the last choice is remembered for the session) applied after the warp. The filter thumbnails are of the same
