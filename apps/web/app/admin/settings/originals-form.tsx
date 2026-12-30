@@ -10,7 +10,7 @@ import { settleAction } from "@/lib/api-request";
 import { saveOriginalsAction } from "../actions";
 
 const OPTIONS: { value: OriginalsAudience; label: string; hint: string }[] = [
-  { value: "off", label: "Off", hint: "No new originals. Those already kept stay until deleted." },
+  { value: "off", label: "Off", hint: "Nothing new is kept. Originals already here still expire." },
   {
     value: "admins",
     label: "Admin workspaces only",
@@ -58,7 +58,7 @@ export function OriginalsForm({
         <legend className="sr-only">Keep original photos for</legend>
         {OPTIONS.map((option) => (
           <label
-            className="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset"
+            className="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors first-of-type:rounded-t-lg last:rounded-b-lg has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset"
             key={option.value}
           >
             <input

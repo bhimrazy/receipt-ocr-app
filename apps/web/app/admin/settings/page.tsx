@@ -107,7 +107,7 @@ export default async function AdminSettingsPage() {
       </SettingsSection>
 
       <SettingsSection
-        description={`Keeps the full photo next to the cropped receipt, to check bad crops and run benchmarks. Each one is deleted after ${ORIGINAL_RETENTION_DAYS} days, or with its receipt. ${await savedLine(snapshot.saved.originals)}`}
+        description={`Keeps the full photo of a receipt that was cropped, turned or filtered, to check bad crops and run benchmarks. Each one is deleted after ${ORIGINAL_RETENTION_DAYS} days, or with its receipt. ${await savedLine(snapshot.saved.originals)}`}
         id="original-photos"
         title="Original photos"
       >
@@ -120,11 +120,11 @@ export default async function AdminSettingsPage() {
           {originals ? (
             <>
               Kept now:{" "}
-              <span className="font-mono text-foreground tabular-nums">
+              <span className="font-medium text-foreground tabular-nums">
                 {originals.count.toLocaleString("en-US")}
               </span>{" "}
               {originals.count === 1 ? "original" : "originals"},{" "}
-              <span className="font-mono text-foreground tabular-nums">
+              <span className="font-medium text-foreground tabular-nums">
                 {formatStorage(originals.bytes)}
               </span>
               . They don&apos;t count towards a workspace&apos;s storage.
