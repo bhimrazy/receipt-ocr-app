@@ -12,4 +12,6 @@ export const LOCK_NAMESPACES = {
   stepUp: 7_306,
   /** `complete` in one workspace, so two copies read at once see each other. */
   duplicates: 7_307,
+  /** One owner's Free allowance, by `ocr_rounds.allowance_key`. */
+  allowance: 7_308,
 } as const;

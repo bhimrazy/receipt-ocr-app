@@ -357,9 +357,10 @@ export const newsletterEnv = {
 };
 
 /**
- * Newsletter token secrets, current first: the versioned `BETTER_AUTH_SECRETS` list, then the
- * single `BETTER_AUTH_SECRET`. Unsubscribe links never expire, so every secret still configured
- * must keep verifying them after a rotation; confirm links verify with the current one only.
+ * Auth secrets that sign newsletter tokens and key each owner's Free allowance, current first: the
+ * versioned `BETTER_AUTH_SECRETS` list, then the single `BETTER_AUTH_SECRET`. Every secret still
+ * configured stays in use after a rotation: unsubscribe links never expire, and scans keyed under
+ * an old one still count. Confirm links verify with the current one only.
  */
 export const newsletterSecrets = (): string[] => [
   ...new Set(

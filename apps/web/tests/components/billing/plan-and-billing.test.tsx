@@ -81,6 +81,13 @@ describe("PlanAndBilling storage", () => {
 });
 
 describe("PlanAndBilling on Free", () => {
+  it("says the owner's other workspaces count, only when some of the scans were made there", () => {
+    const shared = "Free scans from the owner&#x27;s other workspaces and accounts count too.";
+    const here: Usage = { ...usage(), scope: "workspace" };
+    expect(render(null, { usage: { ...here, elsewhere: true } })).toContain(shared);
+    expect(render(null, { usage: here })).not.toContain(shared);
+  });
+
   it("offers the checkout when no subscription can charge", () => {
     expect(render(null)).toContain("Upgrade to Pro");
     expect(render({ status: "canceled" })).toContain("Upgrade to Pro");

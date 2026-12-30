@@ -62,12 +62,19 @@ describe("crop telemetry", () => {
     const form = new FormData();
     setUploadInfo(form, {
       ...encoded,
-      crop: { outcome: "adjusted", level: "apply", seen: true, source: "library" },
+      crop: {
+        outcome: "adjusted",
+        level: "apply",
+        seen: true,
+        start: "outline",
+        source: "library",
+      },
     });
     expect(readUploadInfo(form).crop).toEqual({
       outcome: "adjusted",
       level: "apply",
       seen: true,
+      start: "outline",
       source: "library",
     });
   });
@@ -113,7 +120,7 @@ describe("crop telemetry", () => {
     const form = new FormData();
     setUploadInfo(form, {
       ...encoded,
-      crop: { outcome: "kept", level: "apply", seen: false, detector: "model" },
+      crop: { outcome: "kept", level: "apply", seen: false, start: "outline", detector: "model" },
     });
     expect(readUploadInfo(form).crop?.detector).toBe("model");
     expect(readUploadInfo(formWith({ ...full, crop_detector: "classical" })).crop?.detector).toBe(
@@ -124,6 +131,15 @@ describe("crop telemetry", () => {
     expect(odd).not.toHaveProperty("detector");
   });
 
+  it("carries where the crop started, from a fixed list only", () => {
+    for (const start of ["outline", "full"]) {
+      expect(readUploadInfo(formWith({ ...full, crop_start: start })).crop?.start).toBe(start);
+    }
+    expect(readUploadInfo(formWith({ ...full, crop_start: "0.2,0.1" })).crop).not.toHaveProperty(
+      "start",
+    );
+  });
+
   it("carries why the model had no part, from a fixed list only", () => {
     const form = new FormData();
     setUploadInfo(form, {
@@ -132,6 +148,7 @@ describe("crop telemetry", () => {
         outcome: "kept",
         level: "suggest",
         seen: true,
+        start: "full",
         detector: "classical",
         fallback: "desktop",
       },

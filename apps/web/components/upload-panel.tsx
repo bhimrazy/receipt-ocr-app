@@ -22,8 +22,8 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { FREE_FAILED_ROUNDS, formatStorage } from "@receipt-ocr/core/plans";
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { FREE_FAILED_ROUNDS, formatStorage, SHARED_FREE_SCANS } from "@receipt-ocr/core/plans";
 import type { ReviewImage } from "@/components/capture/review-sheet";
 import type { CapturedShot } from "@/components/capture/camera-sheet";
 import type { CropSource } from "@/lib/capture/crop-outcome";
@@ -40,6 +40,7 @@ import { meterAction, storageAction, usageAction } from "@/lib/meter-action";
 import { storageIsFull, storageStripNote } from "@/lib/storage-usage";
 import { fitBatch } from "@/lib/capture/batch-limit";
 import { createBatchQueue, type QueueItem } from "@/lib/capture/batch-queue";
+import { cameraFlow, cameraMounted, reviewHidden } from "@/lib/capture/camera-flow";
 import { browserCameraSupport, wantsCamera, type CameraSupport } from "@/lib/capture/camera";
 import { originalQueue } from "@/lib/capture/original-queue";
 import { receiptUpload, uploadReceipt, type ReceiptUpload } from "@/lib/capture/upload-receipt";
@@ -60,8 +61,11 @@ import {
 
 // Loaded on first use, so the camera and editor don't weigh on the upload page.
 const loadCamera = () => import("@/components/capture/camera-sheet");
+const loadReview = () => import("@/components/capture/review-sheet");
 const CameraSheet = dynamic(loadCamera, { ssr: false });
-const ReviewSheet = dynamic(() => import("@/components/capture/review-sheet"), { ssr: false });
+const ReviewSheet = dynamic(loadReview, { ssr: false });
+/** Longest the camera stays under a review that never reports it is on screen. */
+const HANDOVER_GUARD_MS = 5000;
 
 // A batch keeps its own count and outcome, so new shots wait until the running one settles.
 const BUSY_NOTICE = "Wait for the current upload to finish before scanning more receipts.";
@@ -196,6 +200,7 @@ function limitCopy(
   resetsIn: string,
 ): { title: string; body: string; scope?: string } {
   const keep = "Your receipts are still here to check and export.";
+  const reopens = `Uploads open again on ${resetDay(usage.opensAt)}, ${resetsIn}.`;
   switch (usage.blocked) {
     case "global":
       return {
@@ -208,14 +213,19 @@ function limitCopy(
         body: `The Free plan's shared daily capacity is used up for today. Uploads open again at ${opens}, ${resetsIn}. ${keep}`,
       };
     case "month":
+      if (usage.elsewhere)
+        return {
+          title: `This month's ${plural(usage.limit, "free scan")} are used`,
+          body: `${SHARED_FREE_SCANS} ${reopens}`,
+        };
       return usage.scope === "workspace"
         ? {
             title: "This workspace has reached its monthly limit",
-            body: `Its ${plural(usage.limit, "scan")} for this month are used. Uploads open again on ${resetDay(usage.opensAt)}, ${resetsIn}. ${keep}`,
+            body: `Its ${plural(usage.limit, "scan")} for this month are used. ${reopens} ${keep}`,
           }
         : {
             title: `You've used this month's ${usage.limit} free scans`,
-            body: `Uploads open again on ${resetDay(usage.opensAt)}, ${resetsIn}. ${keep}`,
+            body: `${reopens} ${keep}`,
             scope: "Free scans are counted per person, across every Free workspace you use.",
           };
     default: {
@@ -225,7 +235,7 @@ function limitCopy(
       if (usage.scope === "workspace") {
         return {
           title: "Daily limit reached",
-          body: `This workspace has used its ${plural(perDay, "scan")} for today. Uploads open again at ${opens}, ${resetsIn}.${left}`,
+          body: `${(usage.day ?? usage).elsewhere ? `Today's ${plural(perDay, "free scan")} are used. ${SHARED_FREE_SCANS}` : `This workspace has used its ${plural(perDay, "scan")} for today.`} Uploads open again at ${opens}, ${resetsIn}.${left}`,
         };
       }
       return {
@@ -457,7 +467,14 @@ export function UploadPanel({
   // adds in quick succession both see the other and can't overfill the batch.
   const reviewingRef = useRef<ReviewImage[]>([]);
   const pendingRef = useRef(0);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [flow, flowEvent] = useReducer(cameraFlow, "closed");
+  const cameraOpen = cameraMounted(flow);
+  // A review that never reports it is shown must not leave the camera mounted for good.
+  useEffect(() => {
+    if (flow !== "leaving") return;
+    const timer = window.setTimeout(() => flowEvent("reviewShown"), HANDOVER_GUARD_MS);
+    return () => window.clearTimeout(timer);
+  }, [flow]);
   // The reviewed photo the camera is replacing; it stays until a new shot arrives.
   const [retaking, setRetaking] = useState<string | null>(null);
   // Cancelling the phone's camera app fires no change event; the replacement is off.
@@ -518,7 +535,7 @@ export function UploadPanel({
     // Deferred: this re-renders with `captureRequested` false, which must not cancel it.
     queueMicrotask(() => {
       if (queue.getSnapshot().running) setNotice(BUSY_NOTICE);
-      else setCameraOpen(true);
+      else flowEvent("open");
     });
   }, [captureRequested, queue]);
 
@@ -642,11 +659,12 @@ export function UploadPanel({
   }
 
   function addShots(shots: CapturedShot[]) {
-    setCameraOpen(false);
     const replaced = retaking;
     setRetaking(null);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
     const fit = fitBatch(shots, inBatchNow() - (replaced ? 1 : 0), batchMax);
+    // The camera stays under the review until the review has faded in over it.
+    flowEvent(fit.kept.length > 0 ? "done" : "close");
     setNotice(fit.notice);
     setSuccess(null);
     setReviewing((all) =>
@@ -684,7 +702,7 @@ export function UploadPanel({
 
   function retake(id: string) {
     setRetaking(id);
-    setCameraOpen(true);
+    flowEvent("retake");
   }
 
   /** One file reads in the request and opens; more upload two at a time and read in the background. */
@@ -711,7 +729,7 @@ export function UploadPanel({
       setNotice(fitBatch([null], inBatch, batchMax).notice);
       return;
     }
-    if (support === "ok") setCameraOpen(true);
+    if (support === "ok") flowEvent("open");
     else cameraRef.current?.click();
   }
 
@@ -743,7 +761,10 @@ export function UploadPanel({
     : items.length > 0 && items.every((i) => i.status === "done")
       ? "Done"
       : "Ready to scan";
-  const prefetchCamera = () => void loadCamera();
+  const prefetchCamera = () => {
+    void loadCamera();
+    void loadReview();
+  };
 
   return (
     <div className="flex flex-col gap-4" data-ready={hydrated ? "" : undefined}>
@@ -1034,27 +1055,30 @@ export function UploadPanel({
       {cameraOpen ? (
         <CameraSheet
           batchMax={batchMax}
+          leaving={flow === "leaving"}
           onClose={() => {
-            setCameraOpen(false);
+            flowEvent("close");
             setRetaking(null);
           }}
           onDone={addShots}
           onFallback={() => {
-            setCameraOpen(false);
+            flowEvent("close");
             cameraRef.current?.click();
           }}
+          onShown={() => flowEvent("cameraShown")}
           room={retaking ? 1 : room}
         />
       ) : null}
       {reviewing.length > 0 ? (
         <ReviewSheet
-          hidden={cameraOpen}
+          hidden={reviewHidden(flow)}
           images={reviewing}
           alsoReading={items.filter((i) => i.status !== "done").map((i) => i.payload.file.name)}
           key={reviewing.map((r) => r.id).join()}
           preparing={preparing}
           onCancel={() => setReviewing(() => [])}
           onRetake={retake}
+          onShown={() => flowEvent("reviewShown")}
           onUpload={reviewed}
         />
       ) : null}

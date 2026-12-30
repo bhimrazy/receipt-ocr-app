@@ -344,7 +344,7 @@ function DangerCard({
         cancelLabel="Keep my account"
         confirmLabel="Email me the link"
         confirmText={email}
-        description={`We'll email a link to ${email}. Open it within 1 hour and confirm there to permanently remove your account, your workspaces and every receipt in them.`}
+        description={`We'll email a link to ${email}. Open it within 1 hour and confirm there to permanently remove your account, your workspaces and every receipt in them. Free scans used this month still count if you sign up again.`}
         destructive
         onConfirm={request}
         onOpenChange={setOpen}

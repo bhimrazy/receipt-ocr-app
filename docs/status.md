@@ -194,7 +194,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
    | Storage per workspace         | 100 MB                               | 5 GB      |
    | Pool                          | 300 a day across all Free workspaces | none      |
 
-   Scans in a deleted workspace still count against whoever made them. Members already over the new caps stay. The
+   Free scans in a deleted workspace still count for its owner. Members already over the new caps stay. The
    storage cap is enforced at upload from `receipts.file_bytes` (`feat/storage-cap`, migration `0013`), and listed on
    the plan cards from the same release.
 

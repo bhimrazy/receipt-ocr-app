@@ -1,5 +1,5 @@
 import type { Detection, Detector } from "@receipt-ocr/vision";
-import { isDetected, isFullFrame, type EditState } from "./edit-state";
+import { isDetected, isFullFrame, type CropStart, type EditState } from "./edit-state";
 import { MODEL_FALLBACKS, type ModelFallback } from "./outline-protocol";
 
 export const CROP_OUTCOMES = ["kept", "adjusted", "full_image", "manual", "none"] as const;
@@ -15,12 +15,15 @@ export const CROP_SOURCES = ["camera", "camera_app", "library"] as const;
 export const CROP_DETECTORS = ["model", "classical"] as const satisfies readonly Detector[];
 export const CROP_FALLBACKS = MODEL_FALLBACKS;
 export type CropSource = (typeof CROP_SOURCES)[number];
+/** The quad the photo started on: the receipt's outline or the whole photo. */
+export const CROP_STARTS = ["outline", "full"] as const satisfies readonly CropStart[];
 
 export type CropInfo = {
   outcome: CropOutcome;
   level: Detection["level"];
   /** The photo was open in the review sheet; false means the starting edit went unseen. */
   seen: boolean;
+  start: CropStart;
   source?: CropSource;
   detector?: Detector;
   fallback?: ModelFallback;
@@ -40,6 +43,7 @@ export function cropInfo(
   const base = {
     level,
     seen,
+    start: edit.start,
     ...(source ? { source } : {}),
     ...(edit.detector ? { detector: edit.detector } : {}),
     ...(edit.fallback ? { fallback: edit.fallback } : {}),

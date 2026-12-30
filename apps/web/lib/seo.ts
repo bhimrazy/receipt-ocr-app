@@ -93,7 +93,7 @@ export const LEGAL_UPDATED = {
   privacy: "2026-12-30",
   terms: "2026-12-30",
   refunds: "2026-12-30",
-  pricing: "2026-11-17",
+  pricing: "2026-12-30",
   cookies: "2026-12-30",
 } as const;
 

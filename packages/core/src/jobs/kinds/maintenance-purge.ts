@@ -3,6 +3,7 @@ import { Clock, Effect, Either } from "effect";
 import { z } from "zod";
 import { clearProviderTokens } from "../../account-security";
 import {
+  clearAllowanceKeys,
   purgeAdminAuditLog,
   purgeExpiredSessions,
   purgeInvitations,
@@ -129,6 +130,7 @@ const PURGES = {
   admin_audit_log: purgeAdminAuditLog,
   rate_limits: purgeRateLimits,
   provider_tokens: clearProviderTokens,
+  allowance_keys: clearAllowanceKeys,
 } satisfies Record<string, (limit: number) => Effect.Effect<number, DbError, Db>>;
 
 type PurgeTable = keyof typeof PURGES;
