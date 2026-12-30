@@ -168,7 +168,8 @@ password could slow those tables, never read or change their rows ([`scripts/db-
   logged only if the schema names it; unknown keys are dropped. Errors are described with `errorFields(error)`,
   never a message string. A new field is added to the schema with a note on whether it can carry personal data.
 - **Sentry** events are rebuilt from an allowlist: no user, headers, cookies, request bodies or frame variables.
-- **PostHog** is server-side, named events only, with no person properties and no GeoIP.
+- **PostHog** gets named events from the server, and filtered page views and clicks from the browser on public pages
+  only ([what is sent](../flows/observability.md#visitor-analytics-in-the-browser)). The two are never linked.
 - **Job records** hold ids, states and short error codes, never free text.
 - **Third parties** hold what they deliver: the email provider the messages it sent, Paddle the billing identity,
   the model providers each uploaded file for their stated retention. The privacy policy lists them.

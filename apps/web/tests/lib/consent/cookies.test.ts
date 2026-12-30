@@ -75,7 +75,7 @@ describe("cookie and storage registry", () => {
         (f) => f.name === null || !storageEntries.some((entry) => entryCovers(entry, f.name!)),
       )
       .map((f) => `${f.file}: ${f.name ?? `unresolved ${f.raw}`}`);
-    // Add an entry to lib/consent/cookies.ts (it feeds /cookies), or make the name a string constant.
+    // Add an entry to lib/consent/cookies.ts, or make the name a string constant.
     expect(missing).toEqual([]);
   });
 

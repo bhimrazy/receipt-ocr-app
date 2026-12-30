@@ -3,13 +3,14 @@
 import { useEffect, useSyncExternalStore, type RefObject } from "react";
 
 /**
- * The site's one bottom slot. The cookie banner outranks the install sheet, so the sheet waits
- * while the banner (or the open support panel) holds it. Whoever holds the slot with an element
- * writes its height to `--site-bottom-inset`, which lifts the support launcher above it.
+ * The site's one bottom slot. The consent card outranks the install sheet, so the sheet waits
+ * while the card (or the open support panel) holds it. Whoever holds the slot with an element
+ * writes its height to `--site-bottom-inset`, which lifts the support launcher above it below `md`,
+ * where both span the screen, and lets the end of the page scroll clear of it (globals.css).
  * The header's phone menu (`site-menu`) sits at the top; it registers here so the support nudge
  * stays away while it is open.
  */
-export type BottomOccupant = "cookie-banner" | "install-sheet" | "support" | "site-menu";
+export type BottomOccupant = "consent-card" | "install-sheet" | "support" | "site-menu";
 
 const held = new Set<BottomOccupant>();
 const listeners = new Set<() => void>();

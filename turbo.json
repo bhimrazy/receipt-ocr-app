@@ -25,6 +25,7 @@
         "OPENAI_*",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+        "POSTHOG_HOST",
         "POSTHOG_KEY",
         "RECEIPT_TO_CSV_PAGE",
         "RESEND_API_KEY",

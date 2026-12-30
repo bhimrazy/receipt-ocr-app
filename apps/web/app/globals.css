@@ -15,6 +15,15 @@
    sign-in/sign-up switch fit without scrolling. */
 @custom-variant short (@media (width < 40rem) and (height < 44rem));
 
+/* A bar held at the bottom of the public pages (lib/bottom-slot.ts): the end of the page scrolls clear
+   of it, and so does a link focused from the keyboard. */
+:root {
+  scroll-padding-bottom: var(--site-bottom-inset, 0px);
+}
+body {
+  padding-bottom: var(--site-bottom-inset, 0px);
+}
+
 .grid-mask {
   mask-image: radial-gradient(ellipse 60% 50% at 50% 40%, black 20%, transparent 72%);
 }
