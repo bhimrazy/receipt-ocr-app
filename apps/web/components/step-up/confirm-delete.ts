@@ -8,7 +8,7 @@ function reason(n: number) {
     return `We check it's you before deleting ${n.toLocaleString("en")} receipts. They're deleted as soon as you confirm.`;
   }
   const these = n === 1 ? "This receipt is" : `These ${n} receipts are`;
-  return `We check it's you when more than ${CONFIRM_DELETES_PER_DAY} receipts are deleted in a day. ${these} deleted as soon as you confirm.`;
+  return `You're about to pass ${CONFIRM_DELETES_PER_DAY} deleted receipts in a day, so we check it's you. ${these} deleted as soon as you confirm.`;
 }
 
 /** Sends a delete of `n` receipts, showing "Confirm it's you" when the server asks for it. */

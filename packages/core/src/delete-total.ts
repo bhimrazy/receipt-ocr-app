@@ -9,7 +9,7 @@ const keyOf = (userId: string) => `receipt-delete:${userId}`;
 /**
  * Adds receipts just deleted in `tx` to the person's total, across all their workspaces. False,
  * adding nothing, when that would pass CONFIRM_DELETES_PER_DAY: the caller rolls back and asks
- * them to confirm it's them. The day starts at the first delete counted and is not a rolling one.
+ * them to confirm it's them. The day starts at the first delete counted and lasts 24 hours.
  *
  * Call it last in the transaction. Its row lock makes a person's parallel deletes take turns, so
  * together they can't pass the total, and it is held only until the commit.

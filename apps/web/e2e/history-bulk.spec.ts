@@ -141,7 +141,7 @@ test("past 100 receipts in a day, deleting from the receipt page asks once", asy
 
   const stepUp = page.getByRole("dialog", { name: "Confirm it's you" });
   await expect(stepUp).toContainText(
-    "We check it's you when more than 100 receipts are deleted in a day. This receipt is deleted as soon as you confirm.",
+    "You're about to pass 100 deleted receipts in a day, so we check it's you. This receipt is deleted as soon as you confirm.",
   );
   await page.keyboard.press("Escape");
   await expect(confirm.getByRole("alert")).toHaveText(

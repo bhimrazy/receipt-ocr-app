@@ -377,8 +377,7 @@ once, or when smaller deletes add up to more than 100 in a day (both limits are 
   the delete fails and rolls back too.
 - **After a check.** Only a delete that goes over reads the check. One that passes it deletes the total, so the next
   100 don't ask.
-- **The day** starts at the first delete counted and lasts 24 hours. It isn't a rolling day, so up to 200 can go
-  without a check around the moment it ends.
+- **The day** starts at the first delete counted and lasts 24 hours.
 - **Not counted.** Deleting a group keeps its receipts. Trying a receipt again and a failed upload's clean-up delete no
   receipt. Deleting an account or a workspace has its own check.
 
