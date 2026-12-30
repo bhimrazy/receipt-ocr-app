@@ -6,6 +6,7 @@ import { createDb, eq, session, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { THROWAWAY_EMAIL } from "@/lib/auth-errors";
+import { AUTH_EMAILS_PER_HOUR } from "@/lib/email-limits";
 import { logger } from "@/lib/log";
 
 const enabled = process.env.INTEGRATION === "1";
@@ -121,18 +122,30 @@ describe.skipIf(!enabled)("throwaway email addresses", () => {
     expect(cookies(await signUp(`${tag}-kept@example.com`))).toContain("visits_linked=1");
   });
 
-  it("refuses an email change to a throwaway address, and still allows a permanent one", async () => {
+  it("refuses an email change after the step-up, using up none of the address's hourly emails", async () => {
     const { id, cookie } = await existing("change");
+    const toThrowaway = () => post("/change-email", { newEmail: `${tag}@yopmail.com` }, cookie);
+    const unproven = await toThrowaway();
+    expect([unproven.status, (await unproven.json()).code]).toEqual([403, "STEP_UP_REQUIRED"]);
+    expect(refusals()).toEqual([]);
+
     await db
       .update(session)
       .set({ stepUpAt: new Date(), stepUpMethod: "email" })
       .where(eq(session.userId, id));
-    const refused = await post("/change-email", { newEmail: `${tag}@yopmail.com` }, cookie);
-    expect([refused.status, await refused.json()]).toEqual([400, THROWAWAY_EMAIL]);
+    const tries = AUTH_EMAILS_PER_HOUR + 1;
+    for (let i = 0; i < tries; i++) {
+      const refused = await toThrowaway();
+      expect([refused.status, await refused.json()]).toEqual([400, THROWAWAY_EMAIL]);
+    }
     expect(sent).toEqual([]);
-    expect(refusals()).toEqual([
-      { event: "auth.throwaway_email_refused", unit: "log", kind: "email-change" },
-    ]);
+    expect(refusals()).toEqual(
+      Array(tries).fill({
+        event: "auth.throwaway_email_refused",
+        unit: "log",
+        kind: "email-change",
+      }),
+    );
     const allowed = await post("/change-email", { newEmail: `${tag}-moved@example.com` }, cookie);
     expect(allowed.status).toBe(200);
   });

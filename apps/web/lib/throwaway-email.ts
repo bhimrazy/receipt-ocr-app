@@ -2,7 +2,7 @@ import "server-only";
 import { domainToASCII } from "node:url";
 import { APIError } from "better-auth/api";
 import { THROWAWAY_EMAIL } from "./auth-errors";
-import { logger } from "./log";
+import { errorFields, logger } from "./log";
 
 /**
  * Services that forward to a person's real inbox. Never refused, even if a refresh lists one:
@@ -48,13 +48,20 @@ const relays: ReadonlySet<string> = new Set(RELAY_DOMAINS);
 /** Read on the first check, not with lib/auth.ts, which nearly every route loads. */
 let listed: Promise<ReadonlySet<string>> | undefined;
 const loadListed = () =>
-  (listed ??= import("./throwaway-domains.json").then(
-    ({ default: list }) => new Set(list.domains),
-  ));
+  (listed ??= import("./throwaway-domains.json")
+    .then(({ default: list }) => new Set(list.domains))
+    .catch((error: unknown) => {
+      listed = undefined;
+      throw error;
+    }));
+
+const MAX_DOMAIN_LENGTH = 253;
 
 /** `a.b.example` as itself, `b.example` and `example`, in the form the list uses. */
 function domainAndParents(email: string): string[] {
   const domain = email.slice(email.lastIndexOf("@") + 1).trim();
+  // Better Auth hasn't validated the address yet. Ignore names longer than a domain can be.
+  if (domain.length > MAX_DOMAIN_LENGTH) return [];
   // "" for a name it can't convert, which the sign-up may still accept.
   const ascii = domainToASCII(domain) || domain.toLowerCase();
   const labels = ascii.split(".").filter(Boolean);
@@ -63,23 +70,34 @@ function domainAndParents(email: string): string[] {
 
 export async function isThrowawayEmail(
   email: string,
-  list: ReadonlySet<string> | Promise<ReadonlySet<string>> = loadListed(),
+  list?: ReadonlySet<string>,
 ): Promise<boolean> {
   const names = domainAndParents(email);
-  if (names.some((name) => relays.has(name))) return false;
-  const domains = await list;
+  if (names.length === 0 || names.some((name) => relays.has(name))) return false;
+  const domains = list ?? (await loadListed());
   return names.some((name) => domains.has(name));
 }
 
 /**
  * For `hooks.before`, ahead of any account lookup, so the answer depends on the domain alone and
  * says nothing about who has an account. Anything but a string is left to the endpoint to refuse.
+ * If the list can't be read the address goes through: this check must never be why sign-ups stop.
  */
 export async function refuseThrowawayEmail(
   email: unknown,
   kind: "sign-up" | "email-change",
 ): Promise<void> {
-  if (typeof email !== "string" || !(await isThrowawayEmail(email))) return;
+  if (typeof email !== "string") return;
+  const refused = await isThrowawayEmail(email).catch((error: unknown) => {
+    logger.error({
+      event: "auth.throwaway_list_failed",
+      unit: "log",
+      kind,
+      error: errorFields(error),
+    });
+    return false;
+  });
+  if (!refused) return;
   logger.info({ event: "auth.throwaway_email_refused", unit: "log", kind });
   throw new APIError("BAD_REQUEST", THROWAWAY_EMAIL);
 }
