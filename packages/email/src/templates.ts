@@ -88,8 +88,19 @@ const link = ({ url, expiresInSeconds }: LinkEmailInput) => ({
   expiry: formatDuration(expiresInSeconds),
 });
 
+/** The link that confirms a new address on an existing account (an email change). */
 export function verificationEmail(ctx: EmailContext, input: LinkEmailInput): EmailContent {
-  return build("verification", `Confirm your ${BRAND} email`, ctx, link(input));
+  return build("verification", `Confirm your new ${BRAND} email`, ctx, link(input));
+}
+
+/** The link that confirms the address of a new account. */
+export function signUpConfirmationEmail(ctx: EmailContext, input: LinkEmailInput): EmailContent {
+  return build("signUpConfirmation", `Confirm your ${BRAND} email`, ctx, link(input));
+}
+
+/** To an address that already has an account when someone signs up with it again. */
+export function accountExistsEmail(ctx: EmailContext, input: { url: string }): EmailContent {
+  return build("accountExists", `You already have a ${BRAND} account`, ctx, { url: input.url });
 }
 
 export function passwordResetEmail(ctx: EmailContext, input: LinkEmailInput): EmailContent {

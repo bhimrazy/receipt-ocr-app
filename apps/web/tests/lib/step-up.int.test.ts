@@ -23,7 +23,7 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
 const tag = `int-stepup-${Date.now()}`;
 // Read when lib/auth is first imported (in beforeAll).
 const movedAdmin = `${tag}-boss-moved@example.com`;
-process.env.ADMIN_EMAILS = `${movedAdmin},${tag}-boss@example.com`;
+process.env.ADMIN_EMAILS = `${movedAdmin},${tag}-boss@example.com,${tag}-boss-direct@example.com`;
 const password = "int-password-123";
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
@@ -372,6 +372,18 @@ describe.skipIf(!enabled)(
         .from(user)
         .where(eq(user.id, boss.id));
       expect(bootstrapped?.role).toBe("admin");
+    });
+
+    it("confirming a listed address grants no admin when the link can't be read", async () => {
+      // A call without a request, so the hook sees no link.
+      const boss = await newUser("boss-direct");
+      const token = new URL(lastLinkTo(boss.email)!).searchParams.get("token")!;
+      await auth.api.verifyEmail({ query: { token } });
+      const [confirmed] = await db
+        .select({ emailVerified: user.emailVerified, role: user.role })
+        .from(user)
+        .where(eq(user.id, boss.id));
+      expect(confirmed).toEqual({ emailVerified: true, role: "user" });
     });
 
     it("a deletion link's token can't be paired with a password to test it", async () => {

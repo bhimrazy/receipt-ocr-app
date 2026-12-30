@@ -160,6 +160,7 @@ function writeRoutes() {
 const ACTION_FILES_EXEMPT: Record<string, string> = {
   "app/admin/actions.ts": "requireAdmin",
   "app/admin/jobs/actions.ts": "requireAdmin",
+  "app/confirm-email/actions.ts": "a token from the email, no session",
   "app/newsletter/actions.ts": "a token from the email, no session",
 };
 const ACTIONS: Record<string, string> = {

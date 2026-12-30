@@ -15,6 +15,7 @@ import { WideEventLoggerLive } from "./telemetry/logger";
 
 export { RECEIPT_CATEGORIES, type ReceiptCategory } from "@receipt-ocr/ai/categories";
 export * from "./account-security";
+export * from "./account-takeover";
 export * from "./analytics/index";
 export * from "./backups/index";
 export * from "./billing/index";
