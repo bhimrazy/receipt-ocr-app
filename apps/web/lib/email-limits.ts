@@ -94,7 +94,7 @@ export const PASSWORD_CHANGES_PER_WINDOW = 10;
 /** Passwords one address's confirmation links may submit on /confirm-email per window. */
 export const PASSWORD_CHOICES_PER_WINDOW = 10;
 
-const digestOf = (value: string) =>
+export const digestOf = (value: string) =>
   createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
 const signInKey = (email: string) => `signin-fail:${digestOf(email)}`;
 

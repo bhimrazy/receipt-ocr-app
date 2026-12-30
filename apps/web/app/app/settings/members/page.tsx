@@ -12,6 +12,7 @@ import { auth } from "@/lib/auth";
 import { errorFields, logger } from "@/lib/log";
 import { getCurrentPlan } from "@/lib/plan-limits";
 import { requireActiveScope } from "@/lib/session";
+import { canInviteAs } from "@receipt-ocr/core";
 import { Alert } from "@receipt-ocr/ui/components/alert";
 import { headers } from "next/headers";
 import { ChevronRight } from "lucide-react";
@@ -29,6 +30,7 @@ async function loadWorkspace(organizationId: string) {
       query: { organizationId },
     });
     if (!org) return null;
+    const roles = new Map(org.members.map((m) => [m.userId, m.role]));
     return {
       name: org.name,
       members: org.members.map((m) => ({
@@ -40,7 +42,13 @@ async function loadWorkspace(organizationId: string) {
       })),
       invitations: org.invitations
         .filter((i) => i.status === "pending")
-        .map((i) => ({ id: i.id, email: i.email, role: toRole(i.role), expiresAt: i.expiresAt })),
+        .map((i) => ({
+          id: i.id,
+          email: i.email,
+          role: toRole(i.role),
+          expiresAt: i.expiresAt,
+          usable: canInviteAs(roles.get(i.inviterId) ?? null, i.role),
+        })),
     };
   } catch (error) {
     logger.error({ event: "members.load_failed", unit: "log", error: errorFields(error) });

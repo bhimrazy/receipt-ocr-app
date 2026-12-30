@@ -160,8 +160,8 @@ export const listGroups = (scope: ReceiptScope) =>
 /**
  * A member leaves a workspace: its groups stay, but they no longer name the
  * member as creator (in this workspace only). Call inside the removal's
- * transaction where there is one; Better Auth's own removal calls
- * `releaseMemberGroups` from its `afterRemoveMember` hook.
+ * transaction where there is one; the web app calls `releaseMemberGroups`
+ * after Better Auth's own removal and leave.
  */
 export const clearGroupCreator = (tx: Tx, organizationId: string, userId: string) =>
   tx

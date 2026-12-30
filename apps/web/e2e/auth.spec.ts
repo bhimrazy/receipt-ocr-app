@@ -135,12 +135,24 @@ test("an invited person signs up, confirms their email and joins the workspace",
   const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
   try {
     await sql`update "user" set email_verified = true where email = ${invitee}`;
+    // Sign in again so the session reflects the confirmed address.
+    await guest.context().clearCookies();
+    await signIn(guest, invitee);
+
+    // While the inviter can't invite, joining explains it and moves focus there.
+    await guest.goto(`/accept-invitation/${id}`);
+    await expect(guest.getByText(invitee)).toBeVisible();
+    const setInviter = (role: string) =>
+      sql`update member set role = ${role} where organization_id = ${orgs[0]!.id}`;
+    await setInviter("member");
+    await guest.getByRole("button", { name: /^Join / }).click();
+    const refused = guest.getByRole("heading", { name: "This invitation can't be used" });
+    await expect(refused).toBeFocused();
+    await expect(guest.getByText("Ask an owner or manager there for a new one.")).toBeVisible();
+    await setInviter("owner");
   } finally {
     await sql.end();
   }
-  // Sign in again so the session reflects the confirmed address.
-  await guest.context().clearCookies();
-  await signIn(guest, invitee);
 
   await guest.goto(`/accept-invitation/${id}`);
   await expect(guest.getByText(invitee)).toBeVisible();

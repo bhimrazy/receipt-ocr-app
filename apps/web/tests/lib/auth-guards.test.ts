@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hits = new Map<string, number>();
 const buyers = new Set<string>();
+const inviter = { role: null as string | null };
 const room = { allowed: true, message: null as string | null };
 vi.mock("@/lib/runtime", () => ({
   runtime: { runPromise: async (result: unknown) => result },
@@ -10,6 +11,7 @@ vi.mock("@/lib/runtime", () => ({
 vi.mock("@receipt-ocr/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@receipt-ocr/core")>()),
   memberLimitCheck: () => room,
+  memberRole: () => inviter.role,
   userPaysForWorkspace: (organizationId: string, userId: string) =>
     buyers.has(`${organizationId}:${userId}`),
   // In-memory stand-in for the app_rate_limits table.
@@ -21,8 +23,10 @@ vi.mock("@receipt-ocr/core", async (importOriginal) => ({
 }));
 
 const {
+  INVITES_PER_ADDRESS_PER_HOUR,
   INVITES_PER_HOUR,
   assertBuyerStays,
+  assertInviterCanInvite,
   assertMemberRoom,
   assertWorkspaceRole,
   limitInvitations,
@@ -70,10 +74,35 @@ describe("validateWorkspaceName (P1-1)", () => {
 describe("limitInvitations (P1-1)", () => {
   it("caps invitations per inviter and answers 429", async () => {
     for (let i = 0; i < INVITES_PER_HOUR; i++)
-      expect(await status(limitInvitations("u1"))).toBe("ok");
-    expect(await status(limitInvitations("u1"))).toBe("TOO_MANY_REQUESTS");
+      expect(await status(limitInvitations("u1", `${i}@example.com`))).toBe("ok");
+    expect(await status(limitInvitations("u1", "new@example.com"))).toBe("TOO_MANY_REQUESTS");
     // Another inviter has their own budget.
-    expect(await status(limitInvitations("u2"))).toBe("ok");
+    expect(await status(limitInvitations("u2", "new@example.com"))).toBe("ok");
+  });
+
+  it("caps one inviter's invitations to one address, however it is written", async () => {
+    const invite = (inviterId: string, email: string) => status(limitInvitations(inviterId, email));
+    for (let i = 0; i < INVITES_PER_ADDRESS_PER_HOUR; i++)
+      expect(await invite("u1", "pat@example.com")).toBe("ok");
+    expect(await invite("u1", "Pat@Example.com")).toBe("TOO_MANY_REQUESTS");
+    expect(await invite("u1", "sam@example.com")).toBe("ok");
+    expect(await invite("u2", "pat@example.com")).toBe("ok");
+    expect([...hits.keys()].join()).not.toContain("@");
+  });
+});
+
+describe("assertInviterCanInvite", () => {
+  it("needs an owner or manager, and an owner for an owner", async () => {
+    const accept = (inviterRole: string | null, role: string) => {
+      inviter.role = inviterRole;
+      return status(assertInviterCanInvite({ organizationId: "o1", inviterId: "u1", role }));
+    };
+    for (const role of ["owner", "admin", "member"]) {
+      expect(await accept("owner", role), role).toBe("ok");
+      expect(await accept("admin", role), role).toBe(role === "owner" ? "FORBIDDEN" : "ok");
+      expect(await accept("member", role), role).toBe("FORBIDDEN");
+      expect(await accept(null, role), role).toBe("FORBIDDEN");
+    }
   });
 });
 

@@ -53,22 +53,32 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
                   <p className="truncate text-sm font-medium">{inv.email}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {roleLabel(inv.role)}
-                    {expires ? ` · Expires ${expires}` : null}
+                    {expires && inv.usable ? ` · Expires ${expires}` : null}
                   </p>
+                  {inv.usable ? null : (
+                    <p className="text-xs text-muted-foreground">
+                      The person who sent this can&apos;t invite people any more. Invite{" "}
+                      <span className="break-all">{inv.email}</span> again to replace it.
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button
-                    onClick={() => copy(inv.id, inviteUrl(inv.id))}
-                    size="sm"
-                    variant="outline"
-                  >
-                    {copiedKey === inv.id ? (
-                      <Check aria-hidden="true" />
-                    ) : (
-                      <Copy aria-hidden="true" />
-                    )}
-                    <span aria-live="polite">{copiedKey === inv.id ? "Copied" : "Copy link"}</span>
-                  </Button>
+                  {inv.usable ? (
+                    <Button
+                      onClick={() => copy(inv.id, inviteUrl(inv.id))}
+                      size="sm"
+                      variant="outline"
+                    >
+                      {copiedKey === inv.id ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <Copy aria-hidden="true" />
+                      )}
+                      <span aria-live="polite">
+                        {copiedKey === inv.id ? "Copied" : "Copy link"}
+                      </span>
+                    </Button>
+                  ) : null}
                   <Button
                     onClick={() => {
                       setCancelling(inv);

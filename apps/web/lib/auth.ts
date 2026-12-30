@@ -91,6 +91,7 @@ import { ADMIN_ROLES } from "./step-up-paths";
 import {
   assertCanCreateWorkspace,
   assertBuyerStays,
+  assertInviterCanInvite,
   assertNoLiveSubscription,
   assertMemberRoom,
   assertWorkspaceRole,
@@ -287,6 +288,21 @@ async function notify(input: SendEmailInput, userId: string, kind: string) {
     kind,
     delivered: result.delivered,
   });
+}
+
+/** The membership is already gone when this runs, so a failure is logged and never reported. */
+async function releaseGroups(organizationId: string, userId: string) {
+  try {
+    await runtime.runPromise(releaseMemberGroups(organizationId, userId));
+  } catch (error) {
+    logger.error({
+      event: "groups.release_member_failed",
+      unit: "log",
+      organization_id: organizationId,
+      user_id: userId,
+      error: errorFields(error),
+    });
+  }
 }
 
 /** Password reset page for "if this wasn't you" in notices. */
@@ -662,6 +678,17 @@ export const auth = betterAuth({
         if (refusal) throw refusal;
         return;
       }
+      if (ctx.path === "/organization/invite-member") {
+        const current = await getSessionFromCtx(ctx);
+        if (!current) return;
+        await limitInvitations(
+          current.user.id,
+          (ctx.body as { email?: unknown } | undefined)?.email,
+        );
+        // Without Better Auth's flag a resend is a normal invite: the same checks, a new link, and
+        // whoever sends it now as the inviter.
+        return { context: { body: { ...ctx.body, resend: false } } };
+      }
       if (ctx.path === "/organization/leave") {
         // Better Auth's leave route runs no organization hook.
         const current = await getSessionFromCtx(ctx);
@@ -716,6 +743,12 @@ export const auth = betterAuth({
       if (!returned || isAPIError(returned)) return;
       // The endpoint's middleware left the caller here; their session row may be gone by now.
       await endImpersonationsAfter(ctx.path, ctx.body, ctx.context.session?.user.id);
+      if (ctx.path === "/organization/leave") {
+        const left = returned as { organizationId?: string; userId?: string };
+        if (left.organizationId && left.userId)
+          await releaseGroups(left.organizationId, left.userId);
+        return;
+      }
       if (ctx.path === "/delete-user" && returned.message === "User deleted") {
         // The token path deletes inside a nested call whose cookie changes never reach the
         // response, so the browser would keep a dead session cookie.
@@ -912,19 +945,19 @@ export const auth = betterAuth({
         },
         beforeUpdateOrganization: ({ organization }) =>
           validateWorkspaceName(organization, { required: false }),
-        beforeCreateInvitation: async ({ invitation, inviter }) => {
+        beforeCreateInvitation: async ({ invitation }) => {
           assertWorkspaceRole(invitation.role);
           await assertMemberRoom(invitation.organizationId, {
             kind: "invite",
             email: invitation.email,
           });
-          return limitInvitations(inviter.id);
         },
         // Accepting copies the stored role to a member row without beforeAddMember,
         // so invitations stored before this check are re-checked here. The member
         // limit is re-checked too: the plan may have changed since the invite.
         beforeAcceptInvitation: async ({ invitation }) => {
           assertWorkspaceRole(invitation.role);
+          await assertInviterCanInvite(invitation);
           await assertMemberRoom(invitation.organizationId, { kind: "accept" });
         },
         beforeAddMember: async ({ member }) => assertWorkspaceRole(member.role),
@@ -937,19 +970,8 @@ export const auth = betterAuth({
         beforeRemoveMember: async ({ member, user, organization }) =>
           assertBuyerStays(organization.id, member.userId, user.name, "remove"),
         // Workspace owners remove members through Better Auth, not the admin path.
-        afterRemoveMember: async ({ member: removed, organization }) => {
-          try {
-            await runtime.runPromise(releaseMemberGroups(organization.id, removed.userId));
-          } catch (error) {
-            logger.error({
-              event: "groups.release_member_failed",
-              unit: "log",
-              organization_id: organization.id,
-              user_id: removed.userId,
-              error: errorFields(error),
-            });
-          }
-        },
+        afterRemoveMember: ({ member: removed, organization }) =>
+          releaseGroups(organization.id, removed.userId),
         beforeDeleteOrganization: async ({ organization }) => {
           await assertNoLiveSubscription(organization.id);
           await deleteOwnWorkspace(organization.id);

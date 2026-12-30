@@ -58,6 +58,19 @@ export const listMemberships = (userId: string) =>
     }),
   );
 
+/** The user's role in this workspace, or null when they aren't a member. */
+export const memberRole = (organizationId: string, userId: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use(async (db) => {
+      const [row] = await db
+        .select({ role: member.role })
+        .from(member)
+        .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)))
+        .limit(1);
+      return row?.role ?? null;
+    }),
+  );
+
 /** The preferred workspace if the user is still in it, else their oldest; null when in none. */
 export const pickMembership = (
   memberships: readonly Membership[],
