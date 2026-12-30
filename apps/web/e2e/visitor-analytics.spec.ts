@@ -233,12 +233,16 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   const back = Object.keys(named("$pageview").at(-1)!.properties);
   expect(back.filter((key) => key.startsWith("$prev_pageview_"))).toEqual([]);
 
-  // A full load whose referrer is an app page.
+  // A full load whose referrer is an app page, as a new visitor: a known one keeps an earlier
+  // referrer, which would hide this one.
   const second = uniqueEmail("visitor");
   await signUp(page, second);
   const [another] = await seedReceipts(second, ["Cafe Merchant"]);
   await page.goto(`/app/receipts/${another}`);
+  await page.context().clearCookies({ name: /^ph_/ });
   await page.evaluate(() => {
+    for (const storage of [localStorage, sessionStorage])
+      for (const key of Object.keys(storage)) if (key.startsWith("ph_")) storage.removeItem(key);
     const link = document.body.appendChild(document.createElement("a"));
     link.href = "/pricing";
     link.click();
@@ -248,6 +252,10 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   await settle(page);
 
   expect(named("$pageview").at(-1)!.properties).not.toHaveProperty("$referrer");
+  // The library now remembers that referrer; it must not go out with a later page either.
+  await page.getByRole("contentinfo").getByRole("link", { name: "Terms" }).click();
+  await expect.poll(() => paths().at(-1)).toBe("/terms");
+  await settle(page);
   expect(JSON.stringify(sent)).not.toMatch(/Merchant|\/app\/|@example\.com/);
   for (const id of [receipt!, another!]) expect(JSON.stringify(sent)).not.toContain(id);
 });
