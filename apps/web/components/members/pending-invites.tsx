@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@receipt-ocr/ui/components/card";
 import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
+import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Check, Copy } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -49,16 +50,16 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
             const expires = formatDate(inv.expiresAt);
             return (
               <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5" key={inv.id}>
-                <div className="min-w-48 flex-1">
+                <div className={cn("min-w-48 flex-1", inv.usable ? null : "max-sm:basis-full")}>
                   <p className="truncate text-sm font-medium">{inv.email}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {roleLabel(inv.role)}
                     {expires && inv.usable ? ` · Expires ${expires}` : null}
                   </p>
                   {inv.usable ? null : (
-                    <p className="text-xs text-muted-foreground">
-                      The person who sent this can&apos;t invite people any more. Invite{" "}
-                      <span className="break-all">{inv.email}</span> again to replace it.
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      This invite no longer works because the person who sent it has left or has a
+                      different role. Send a new one to replace it.
                     </p>
                   )}
                 </div>
@@ -85,7 +86,7 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
                       setConfirmOpen(true);
                     }}
                     size="sm"
-                    variant="ghost"
+                    variant={inv.usable ? "ghost" : "outline"}
                   >
                     Cancel invite
                   </Button>

@@ -22,9 +22,9 @@ describe("PendingInvites", () => {
 
   it("offers the link only while it can be accepted, and says what to do otherwise", () => {
     expect(render(true)).toContain("Copy link");
-    expect(render(true)).not.toContain("again to replace it");
+    expect(render(true)).not.toContain("Send a new one to replace it");
     expect(render(false)).not.toContain("Copy link");
-    expect(render(false)).toContain("again to replace it");
+    expect(render(false)).toContain("Send a new one to replace it");
     expect(render(false)).toContain("Cancel invite");
   });
 });

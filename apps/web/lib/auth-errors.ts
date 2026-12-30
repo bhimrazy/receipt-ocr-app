@@ -20,7 +20,7 @@ export const THROWAWAY_EMAIL = {
 export const INVITER_CANNOT_INVITE = {
   code: "INVITER_CANNOT_INVITE",
   message:
-    "The person who sent this invitation can't invite people to this workspace any more. Ask an owner or manager there for a new one.",
+    "The person who sent this invitation can no longer invite you to this workspace. Ask an owner or manager there for a new one.",
 };
 
 const FALLBACK = "Something went wrong. Try again.";
