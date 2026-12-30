@@ -1173,6 +1173,51 @@ test("the shutter answers at the tap and keeps focus while the photo is saved", 
   await expect.poll(reads).toBeGreaterThan(before);
 });
 
+test("Done waits for the photo being taken, and Close asks before dropping it", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("done-waits"));
+  // Holds every encode while `held`, as a slow phone would.
+  await page.addInitScript(() => {
+    const w = window as unknown as { hold: () => void; release: () => void };
+    let released = Promise.resolve();
+    w.hold = () => {
+      released = new Promise((resolve) => (w.release = resolve));
+    };
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+      toBlob.call(this, (blob) => void released.then(() => done(blob)), type, quality);
+    };
+  });
+  const { camera, shutter } = await openedCamera(page);
+  const encodes = (call: "hold" | "release") =>
+    page.evaluate((name) => (window as unknown as Record<string, () => void>)[name]!(), call);
+  const done = camera.getByRole("button", { name: /Done/ });
+
+  await encodes("hold");
+  await shutter.click();
+  await camera.getByRole("button", { name: "Close camera" }).click();
+  const discard = page.getByRole("alertdialog", { name: "Discard this photo?" });
+  await expect(discard).toBeVisible();
+  await discard.getByRole("button", { name: "Keep them" }).click();
+  await encodes("release");
+  await expect(camera.getByText("1 photo", { exact: true })).toBeVisible();
+  await expect(done).toBeEnabled();
+
+  await encodes("hold");
+  await shutter.click();
+  await expect(done).toBeDisabled();
+  await encodes("release");
+  await expect(done).toBeEnabled();
+  await done.click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Review photos" })
+      .getByRole("list", { name: "Photos to upload" })
+      .getByRole("listitem"),
+  ).toHaveCount(2, { timeout: 15_000 });
+});
+
 test("a tap while the camera has no picture says so and saves nothing", async ({ page }) => {
   await signUp(page, uniqueEmail("camera-black"));
   const { camera, shutter } = await openedCamera(page);
@@ -1184,6 +1229,56 @@ test("a tap while the camera has no picture says so and saves nothing", async ({
     camera.getByRole("status").filter({ hasText: "Camera not ready, try again" }),
   ).toBeAttached();
   await expect(camera.getByText("0 photos")).toBeVisible();
+});
+
+test("a black frame is read again, and never saved as a photo", async ({ page }) => {
+  await signUp(page, uniqueEmail("camera-blank"));
+  // The video plays, but the next `blank` reads of its full frame come out black.
+  await page.addInitScript(() => {
+    const w = window as unknown as { blank: number };
+    w.blank = 0;
+    const draw = CanvasRenderingContext2D.prototype.drawImage as (...args: unknown[]) => void;
+    CanvasRenderingContext2D.prototype.drawImage = function (
+      this: CanvasRenderingContext2D,
+      ...args: unknown[]
+    ) {
+      const [source] = args;
+      const fullFrame =
+        source instanceof HTMLVideoElement && this.canvas.width === source.videoWidth;
+      if (!fullFrame || w.blank === 0) return draw.apply(this, args);
+      w.blank--;
+      this.fillStyle = "#000";
+      this.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    } as typeof CanvasRenderingContext2D.prototype.drawImage;
+  });
+  const { camera, shutter } = await openedCamera(page);
+  const blank = (reads: number) =>
+    page.evaluate((n) => void ((window as unknown as { blank: number }).blank = n), reads);
+
+  await blank(3);
+  await shutter.click();
+  await expect(
+    camera.getByRole("status").filter({ hasText: "Camera not ready, try again" }),
+  ).toBeAttached();
+  await expect(camera.getByText("0 photos")).toBeVisible();
+
+  await blank(2);
+  await shutter.click();
+  const photo = camera.getByRole("img", { name: "Photo 1" });
+  await expect(photo).toBeVisible();
+  // The fixture is a well-lit receipt, so the saved copy is bright.
+  const brightest = await photo.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    return Math.max(
+      ...ctx.getImageData(0, 0, canvas.width, canvas.height).data.filter((_, i) => i % 4 !== 3),
+    );
+  });
+  expect(brightest).toBeGreaterThan(100);
 });
 
 test("the camera link opens once: Back from the receipt doesn't reopen it", async ({ page }) => {
