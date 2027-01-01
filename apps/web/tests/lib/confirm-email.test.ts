@@ -55,7 +55,8 @@ describe("inspectConfirmationLink", () => {
       state: "expired",
     });
     const otherKey = await signJWT(claims, `${secret}-other`, 3600);
-    for (const token of [otherKey, "damaged", "", null, undefined]) {
+    const otherKeyAndPast = await signJWT(claims, `${secret}-other`, -60);
+    for (const token of [otherKey, otherKeyAndPast, "damaged", "", null, undefined]) {
       expect(await inspectConfirmationLink(token)).toEqual({ state: "broken" });
     }
     expect(mocks.find).not.toHaveBeenCalled();

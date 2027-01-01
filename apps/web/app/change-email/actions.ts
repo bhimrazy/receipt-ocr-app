@@ -60,23 +60,28 @@ export async function changeEmailAction(shown: {
       ),
     );
   } catch (error) {
-    // Finished in another tab, or the address was taken, between the check and the write.
     const now = await inspectEmailChange(token, session.user);
-    if (now.state !== "ready" && now.state !== "sign-in") return { ok: false, link: now };
-    if (!isAPIError(error)) {
+    const moved = now.state !== "ready" && now.state !== "sign-in";
+    const fields = errorFields(error);
+    // Finished in another tab, or the address was taken, between the check and the write: Better
+    // Auth refuses the link or the unique index does.
+    const expected = moved && (isAPIError(error) || fields.code === "23505");
+    if (!expected) {
       logger.error({
         event: "auth.email_change_failed",
         unit: "log",
         user_id: session.user.id,
-        error: errorFields(error),
+        error: fields,
       });
     }
+    if (moved) return { ok: false, link: now };
     return { ok: false, error: "Something went wrong. Try again." };
   }
   if (mail.suppressed) {
     return {
       ok: false,
-      error: "We've sent this email several times in the last hour. Try again later.",
+      error:
+        "We've already sent this link several times. Open the newest email at your new address, or start again in Settings in an hour.",
     };
   }
   const approved = link.step === "approve";

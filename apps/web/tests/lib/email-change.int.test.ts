@@ -5,7 +5,7 @@
  */
 import { createDb, eq, session, sql, user, verification } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
-import { createEmailVerificationToken } from "better-auth/api";
+import { APIError, createEmailVerificationToken } from "better-auth/api";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const enabled = process.env.INTEGRATION === "1";
@@ -172,10 +172,16 @@ const press = async (jar: Jar, step: Step, newEmail: string) => {
 const approved = "/app/settings?change=approved#email-heading";
 const done = "/app/settings?change=done#email-heading";
 
+const spyOnErrors = async () => {
+  const { logger } = await import("@/lib/log");
+  return vi.spyOn(logger, "error").mockImplementation(() => {});
+};
+
 beforeEach(() => {
   sent.length = 0;
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   browser.jar = new Map();
 });
 
@@ -316,9 +322,16 @@ describe.skipIf(!enabled)("email-change links, with confirmation required", () =
 
     const good = await linkFor(owner, "confirm");
     const forged = await linkFor(owner, "confirm", { secret: "someone-elses-secret-0123456789" });
-    await open(good, jar);
-    await open(forged, jar);
-    expect(jar.has(LINK)).toBe(false);
+    const forgedAndPast = await linkFor(owner, "confirm", {
+      secret: "someone-elses-secret-0123456789",
+      seconds: -60,
+    });
+    for (const link of [forged, forgedAndPast]) {
+      await open(good, jar);
+      expect(jar.has(LINK)).toBe(true);
+      await open(link, jar);
+      expect(jar.has(LINK)).toBe(false);
+    }
     // Planted in the cookie directly.
     const planted = new URL(forged).searchParams.get("token")!;
     for (const value of [planted, "garbage", undefined]) {
@@ -364,6 +377,47 @@ describe.skipIf(!enabled)("email-change links, with confirmation required", () =
     expect((await row(owner.id)).email).toBe(owner.email);
   });
 
+  it("shows what the link became when the address is taken between the check and the write", async () => {
+    const owner = await account("raced");
+    const winner = await account("raced-winner");
+    const jar = await signIn(owner.email);
+    await open(await linkFor(owner, "confirm"), jar);
+    const logged = await spyOnErrors();
+    const apply = auth.api.verifyEmail;
+    vi.spyOn(auth.api, "verifyEmail").mockImplementationOnce((async (
+      input: Parameters<typeof apply>[0],
+    ) => {
+      await db.update(user).set({ email: owner.newEmail }).where(eq(user.id, winner.id));
+      return apply(input);
+    }) as typeof apply);
+    expect(await press(jar, "confirm", owner.newEmail)).toEqual({
+      ok: false,
+      link: { state: "taken", newEmail: owner.newEmail },
+    });
+    expect((await row(owner.id)).email).toBe(owner.email);
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("logs a failure while the link still works, and keeps the link", async () => {
+    const owner = await account("failing");
+    const jar = await signIn(owner.email);
+    await open(await linkFor(owner, "confirm"), jar);
+    const logged = await spyOnErrors();
+    const apply = vi.spyOn(auth.api, "verifyEmail");
+    for (const failure of [new APIError("INTERNAL_SERVER_ERROR"), new Error("down")]) {
+      logged.mockClear();
+      apply.mockRejectedValueOnce(failure);
+      expect(await press(jar, "confirm", owner.newEmail)).toEqual({
+        ok: false,
+        error: "Something went wrong. Try again.",
+      });
+      expect(logged).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: "auth.email_change_failed", user_id: owner.id }),
+      );
+    }
+    expect(await press(jar, "confirm", owner.newEmail)).toEqual({ ok: true, redirectTo: done });
+  });
+
   it("an approval whose email can't be sent says so and keeps the link", async () => {
     const owner = await account("undelivered");
     const jar = await signIn(owner.email);
@@ -391,7 +445,8 @@ describe.skipIf(!enabled)("email-change links, with confirmation required", () =
     await open(link, jar);
     expect(await press(jar, "approve", owner.newEmail)).toEqual({
       ok: false,
-      error: "We've sent this email several times in the last hour. Try again later.",
+      error:
+        "We've already sent this link several times. Open the newest email at your new address, or start again in Settings in an hour.",
     });
     expect(sent.filter((mail) => mail.to === owner.newEmail)).toHaveLength(3);
     expect(jar.has(LINK)).toBe(true);

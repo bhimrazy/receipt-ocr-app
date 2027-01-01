@@ -235,7 +235,9 @@ export function confirmedLink(request: Request | undefined): "sign-up" | "email-
 
 /**
  * In `hooks.before` for /verify-email: an email-change link goes into a cookie and on to
- * /change-email, where the account's own session confirms it. A link we didn't sign clears the cookie, so the page never shows an earlier one.
+ * /change-email, where the account's own session confirms it; an expired one too, so the page can say
+ * so. One that can't be used (not signed by us, or of no known type) clears the cookie instead, so
+ * the page never shows an earlier link.
  */
 export async function holdEmailChangeLink(ctx: GenericEndpointContext): Promise<void> {
   const token = (ctx.query as { token?: unknown } | undefined)?.token;

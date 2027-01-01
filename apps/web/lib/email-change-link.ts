@@ -1,7 +1,6 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { verifyJWT } from "better-auth/crypto";
-import { unverifiedClaims } from "./link-claims";
+import { readLinkClaims } from "./link-claims";
 
 /**
  * An opened email-change link, kept in the browser until the account it belongs to is signed in and
@@ -45,12 +44,8 @@ export async function readEmailChangeToken(
   token: string,
   secret: string,
 ): Promise<EmailChangeClaims | "expired" | "broken"> {
-  const claims = await verifyJWT<Record<string, unknown>>(token, secret);
-  if (!claims) {
-    // A bad signature with a past expiry reads as expired; that reveals nothing either way.
-    const exp = unverifiedClaims(token)?.exp;
-    return typeof exp === "number" && exp * 1000 < Date.now() ? "expired" : "broken";
-  }
+  const claims = await readLinkClaims(token, secret);
+  if (typeof claims === "string") return claims;
   const { email, updateTo, userId, requestType } = claims;
   const step = typeof requestType === "string" ? STEPS[requestType] : undefined;
   if (!step || typeof userId !== "string") return "broken";
