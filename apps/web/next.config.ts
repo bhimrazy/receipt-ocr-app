@@ -158,6 +158,9 @@ const nextConfig: NextConfig = {
   },
 };
 
+// `telemetry: false` below doesn't cover the Sentry CLI, which sends its own.
+process.env.SENTRY_CLI_NO_TELEMETRY = "1";
+
 // With SENTRY_AUTH_TOKEN (only Vercel's production builds have it), makes source maps, sends them to
 // Sentry and deletes the browser ones, so none is public. A failed upload doesn't stop the build.
 export default withSentryConfig(nextConfig, {
