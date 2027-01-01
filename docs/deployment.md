@@ -149,39 +149,36 @@ and with Google Analytics on a bump stops analytics for everyone who accepted un
 
 ### 5. Deploy
 
-**Vercel.** `.github/workflows/production.yml` deploys `main` automatically after CI passes on a push, unless the
-release changes migrations (see [Migrations](#migrations)). Pull requests get a preview deploy from
-`.github/workflows/preview.yml`. To deploy by hand, run the **Vercel Production Deployment** workflow from the
-Actions tab on `main`; a manual run deploys once CI passed on that commit and production has its migrations.
+**Vercel.** After CI passes on `main`, `.github/workflows/production.yml` checks the release and then waits for your
+approval to deploy it. Vercel does the build. Pull requests get a preview from `.github/workflows/preview.yml`. To deploy
+by hand, run **Vercel Production Deployment** from the Actions tab on `main`.
 
 The Vercel workflows use two GitHub environments (Settings → Environments):
 
-| Environment         | Used by                                  | Branch policy                       | Secrets                                                                   | Variables                      |
-| ------------------- | ---------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- | ------------------------------ |
-| `vercel-preview`    | `preview.yml`                            | None: previews run from PR branches | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`                                      | None                           |
-| `vercel-production` | `production.yml` (deploy job), from main | Selected branches → `main` only     | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SENTRY_AUTH_TOKEN` | `SENTRY_ORG`, `SENTRY_PROJECT` |
+| Environment         | Used by                                  | Branch policy                          | Secrets                              | Variables |
+| ------------------- | ---------------------------------------- | -------------------------------------- | ------------------------------------ | --------- |
+| `vercel-preview`    | `preview.yml`                            | None: previews run from PR branches    | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | None      |
+| `vercel-production` | `production.yml` (deploy job), from main | `main` only; required reviewer (owner) | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | None      |
 
 Don't add a branch policy to `vercel-preview`, or previews stop, and put nothing there that only production may
-read: a PR branch can change `preview.yml` and print what that environment holds. Create `vercel-production` with
-its branch policy **before** adding secrets to it (an environment without one lets any branch's workflow read them);
-if either environment is missing, GitHub creates it empty on the next run and that workflow fails at `vercel pull`.
-The Sentry values are the organization and project slugs; neither is secret, and the Sentry URL comes from the
-organization token itself. Without the project or the token, the deploy warns and goes on
-without uploading source maps.
+read: a PR branch can change `preview.yml` and print what that environment holds.
 
-**Every production secret is stored as Vercel _Sensitive_.** Sensitive values can't be read back, so `vercel pull` in
-CI gets empty or placeholder values for them and the build must not depend on them: `lib/env.ts` treats a malformed
-runtime-only secret as unset during `next build` and refuses it only when the server starts. Mark any new production
-secret Sensitive when you add it.
-
-**Vercel access for previews (OIDC).** `preview.yml` stores no Vercel token. GitHub gives the job a signed identity, and
+**Vercel access (OIDC).** GitHub stores no Vercel token. It gives each deploy job a signed identity, and
 [`vercel/authenticate-cli-action`](https://github.com/vercel/authenticate-cli-action) swaps it for a Vercel token that
-lasts 10 minutes ([how it works](https://vercel.com/docs/cli/oidc)). The policy `github-actions-preview` in Vercel (team
-**Settings → Build and Deployment → OIDC Policies**, or `vercel oidc-policies list`) accepts only this repository's
-`vercel-preview` environment, and allows only deploys of this project. Vercel does the build, so the job runs no app code.
+lasts 10 minutes ([how it works](https://vercel.com/docs/cli/oidc)). Two policies in Vercel (team **Settings → Build and
+Deployment → OIDC Policies**, or `vercel oidc-policies list`) decide who gets one, and both allow only deploys of this
+project:
 
-Anyone who can push a branch here can use that access, and it covers production deploys too, because Vercel has no
-preview-only permission. Fork and Dependabot runs can't. Production still uses the stored `VERCEL_TOKEN`.
+- `github-actions-preview`: this repository's `vercel-preview` environment.
+- `github-actions-production`: its `vercel-production` environment, from `main`.
+
+Anyone who can push a branch here can use the preview access, and it covers production deploys too, because Vercel has
+no preview-only permission. Fork and Dependabot runs can't.
+
+**Build settings** are in `apps/web/vercel.json`. Vercel's own default is `turbo run build`, which hides every variable
+not listed in `turbo.json`, so keep `buildCommand`. The build sees the real production values, secrets included: never
+print them there. `lib/env.ts` still treats a malformed runtime-only secret as unset during `next build` and refuses it
+when the server starts. Mark new production secrets Sensitive.
 
 **Docker.** Build `docker/Dockerfile.prod`, run migrations once with the `builder` stage
 (`bun run db:migrate`, as the `migrate` service in `docker-compose.yml` does), then start the image with the
@@ -194,22 +191,20 @@ Migrations run **only by hand**, through [`db-migrate.yml`](../.github/workflows
 `bun run db:migrate` with that environment's `DIRECT_URL` (the session pooler URL, port 5432). No other workflow runs
 it, and previews never do.
 
-`production.yml` never deploys code whose migrations may not be applied. On its automatic path it compares
-`apps/web/drizzle/` between the commit CI tested and the commit production runs
-(`.github/scripts/last-deployed-sha.sh`: the commit the live site reports at `/api/health`; if that can't be read the
-gate skips). If anything changed there, it skips the deploy and the run summary says what to do. It also skips a
-commit that is not newer than production (a CI re-run on an older commit). `deploy-production` repeats that check
-on every run, re-runs included, so no path deploys an older commit; a rollback is a promote in Vercel.
-After deploying, the job fails if `/api/health` doesn't report the new commit within about three minutes, or if
-`/api/health/ready` then doesn't report the database and storage working (see runbook.md, Production did not move and
-Production is not ready). A manual run instead checks that CI passed on the commit and that the newest successful
-**Database Migration** run for `production-db` had the same `apps/web/drizzle/`; otherwise it refuses: "main has
-migrations production hasn't run: run Database Migration for production-db first."
+`production.yml` has two jobs:
+
+1. `check`, before the approval: does anything that ships differ from the live commit, and has `production-db` run this
+   release's migrations? A manual run also needs CI to have passed on the commit.
+2. `deploy`, after it: is the commit newer than production, then deploy, then wait until `/api/health/ready` reports the
+   new commit with the database and storage working.
+
+The live commit is the one `/api/health` reports (`.github/scripts/last-deployed-sha.sh`). No run deploys an older
+commit; a rollback is a promote in Vercel.
 
 ```text
-push to main → CI → production.yml: newer than production, no migration changes → deploy
-                                    migration changes                         → skip ("run Database Migration ...")
-                                    older than production                     → skip
+push to main → CI → check → nothing ships          → stop (green)
+                            migrations not applied → stop (red: "run Database Migration ...")
+                            otherwise              → approval → deploy
 ```
 
 How the migration job behaves:
@@ -256,9 +251,8 @@ then fails at "Check the secret is set".
   is ready to look at: `gh pr edit <number> --add-label preview`. The deploy starts at once, and the PR shows its link
   (**View deployment**). Later pushes don't redeploy; to refresh it, remove and re-add the label. Each deploy counts toward Vercel's
   100 a day, which production shares.
-- **Production skips merges that ship nothing:** when everything since the last production deploy is docs, Markdown,
-  tests, benchmarks, repo scripts or CI config (`.github/scripts/shipped-files.sh`), the gate skips the deploy; the next
-  merge that changes the app deploys it all.
+- **Production skips merges that ship nothing:** docs, tests, benchmarks, repo scripts and CI config. The next merge that
+  changes the app deploys it all.
 - **Staging database:** Supabase project `receipt-ocr-staging` (us-east-1, same region as production and the `iad1`
   functions). Migrate it before production on every release with migrations, and check it there first.
 - **Previews:** set the Vercel project's **Preview** variables to staging: `DATABASE_URL` (staging transaction
@@ -360,8 +354,8 @@ A release without migration changes needs nothing else. For one with migrations:
 
 4. **Add new environment variables** in Vercel or the container before the deploy that needs them.
 
-5. **Merge the PR to `main`.** After CI, **Vercel Production Deployment** skips the deploy; its summary says the
-   release adds migrations.
+5. **Merge the PR to `main`.** After CI, **Vercel Production Deployment** stops, red, at "Check production has the
+   migrations".
 
 6. **Migrate staging:** Actions → **Database Migration** → Run workflow on `main`, environment `staging-db`. Check
    staging (sign in on a preview, open the pages the migration touches).
@@ -369,7 +363,7 @@ A release without migration changes needs nothing else. For one with migrations:
 7. **Migrate production:** run **Database Migration** again with `production-db` and approve it in GitHub (required
    reviewer). If either run fails, see [the runbook](runbook.md#migration-failed).
 
-8. **Deploy:** run **Vercel Production Deployment** by hand on `main`. On Docker, run `bun run db:migrate` with the
+8. **Deploy:** run **Vercel Production Deployment** by hand on `main` and approve it. On Docker, run `bun run db:migrate` with the
    production `DIRECT_URL`, then roll out the new image.
 
 9. **Smoke test.** Run the checks from [step 7](#7-check-it-works).
@@ -390,9 +384,9 @@ A release without migration changes needs nothing else. For one with migrations:
 
 Every deployment keeps its own copy of the functions, and Hobby counts them all towards Functions Storage (10 GB).
 
-- **Retention policy (automatic):** the project deletes previews, canceled and errored deployments after 1 week and
-  production deployments after 1 month. Vercel always keeps the one production's domain points at and the last 3
-  ready production deployments. Set on 2026-11-09 through the API (`PATCH /v9/projects/{id}/deployment-expiration`);
+- **Retention policy (automatic):** the project deletes previews after 1 week, canceled and errored deployments after 1 day and
+  production ones after 1 week too. Vercel always keeps the one production's domain points at and the last 3
+  ready production deployments. Set through the API (`PATCH /v9/projects/{id}/deployment-expiration`);
   see it in project Settings → Build and Deployment → Deployment Retention Policy.
 - **Clearing a backlog now:** delete them in the project's **Deployments** tab, or with `vercel remove <url>`. Keep the
   live one and the last few production ones for rollback.

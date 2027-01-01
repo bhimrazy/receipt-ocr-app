@@ -25,9 +25,8 @@ export const PADDLE_ENV_KEYS = [
 
 /**
  * The settings a page may read at build or prerender time (/pricing, the CSP).
- * Production builds in CI after `vercel pull`, which returns Sensitive values
- * empty, so `PADDLE_API_KEY` and `PADDLE_WEBHOOK_SECRET` (Sensitive) are read
- * only at request time: server actions, the webhook route, the billing page.
+ * The secrets, `PADDLE_API_KEY` and `PADDLE_WEBHOOK_SECRET`, are read only at
+ * request time: server actions, the webhook route, the billing page.
  */
 export const PADDLE_PUBLIC_KEYS = [
   "PADDLE_ENV",

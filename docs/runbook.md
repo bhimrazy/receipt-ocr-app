@@ -255,54 +255,36 @@ while the first waits for approval cancels the waiting one; re-run it if that ha
 
 Don't run `db:migrate` from a laptop against production unless Actions is down.
 
-### Deploy skipped after a merge
+### Production didn't deploy after a merge
 
-The **Vercel Production Deployment** run is green but `deploy-production` was skipped, and the summary says why:
+Open the newest **Vercel Production Deployment** run:
 
-- **"This release adds migrations"**: expected. Follow deployment.md, Every release, steps 6 to 8.
-- **"Can't tell which commit production runs"**: `/api/health` didn't answer, or its commit isn't in `main`'s
-  history. Run **Database Migration** for `staging-db`, then `production-db` (a no-op when up to date), then run the
-  workflow by hand on `main`.
-- **"is not newer than production"**: a CI re-run on an older commit, or a late event. Nothing to do; the automatic
-  deploy only moves production forward. To go back on purpose, see [Rollback](#rollback).
-- **"Nothing that ships changed"**: docs, tests, CI or Docker only. The next real change deploys them too.
+- **Waiting**: it needs your approval (**Review deployments**). Approve only the newest run and reject older waiting ones.
+- **Green, `deploy` skipped**: nothing that ships changed (docs, tests, CI or Docker only). The next real change deploys it.
+- **Red at "Check production has the migrations"**: run **Database Migration** for `staging-db`, then `production-db`
+  (a no-op when up to date), then this workflow by hand on `main`. See deployment.md, Every release.
+- **Red at "Check CI passed"** (manual runs): wait for CI on that commit, or fix it.
+- **Red at "Check this is newer than production"**: an old run was re-run, so start a new one from `main`. If the log says
+  it couldn't read the live commit, `/api/health` is down: run the workflow by hand, which deploys anyway. To go back on
+  purpose, see [Rollback](#rollback).
+- **Red at "Deploy"**: the Vercel build failed. Open the deployment the log links.
 
 ### Production did not move
 
-`deploy-production` is red at **Check production serves this commit**: the deploy succeeded, but `/api/health` still
-reports the old commit after about three minutes. Usually production was rolled back in Vercel, which stops new deploys from
-taking the production domain. Promote the new deployment (below), and check `/api/health` reports it.
+`deploy` is red at **Check production serves it**, and the answer it prints still has the old commit. Usually production was
+rolled back in Vercel, which stops new deploys from taking the production domain. Promote the new deployment
+([Rollback](#rollback)), and check `/api/health` reports it.
 
 ### Production is not ready
 
-`deploy-production` is red at **Check production is ready**: the new commit is live, but `/api/health/ready` didn't
-report the database and storage as working for about two minutes. The message names the failing check. Any other part
-that is down, such as the queue, only adds a warning to the run's summary.
+`deploy` is red at **Check production serves it**, and the answer it prints has the new commit with the database or storage
+not `ok`. A stopped queue alone doesn't fail the run.
 
 1. A variable changed in Vercel since the last deploy takes effect with this one, so check that first
    (`DATABASE_URL`, `S3_*`). Fix it and run **Vercel Production Deployment** by hand.
 2. If users are affected meanwhile, [roll back](#rollback): an older deployment keeps the variables it was built with.
 3. With no variable changed, it is the provider: see [Database down or paused](#database-down-or-paused) or
    [Storage down](#storage-down).
-
-### Manual deploy refused
-
-A manual **Vercel Production Deployment** run is red at `gate`, with "Production deploy refused" in the summary:
-
-- **"CI hasn't passed"**: wait for CI on that `main` commit, or fix it. Manual deploys and migrations only ship
-  commits CI passed.
-- **"main has migrations production hasn't run"** or **"Can't find a successful production-db migration"**: run
-  **Database Migration** for `staging-db`, then `production-db` on the current `main`, then deploy again.
-- **"Can't check CI"** or **"Can't compare"**: the GitHub API or the history lookup failed; nothing deployed. Re-run.
-
-`deploy-production` itself can also refuse, at **Refuse to roll production back**, on any run including re-runs:
-
-- **"is not newer than production"**: the run would deploy an older commit than the live one, for example a re-run
-  of an old run. Start a new run from `main` instead. The workflow never rolls back: to do it on purpose, promote an
-  older deployment in Vercel ([Rollback](#rollback)).
-- **"Can't tell whether … is newer"** or **"Can't tell which commit production runs"**: the history or `/api/health`
-  lookup failed; nothing deployed. Re-run, or start the workflow by hand from `main`, which deploys even when
-  `/api/health` is down.
 
 ### Leaked secret
 
@@ -635,22 +617,21 @@ Names only; values live in Vercel (Production environment), the container enviro
 After any rotation, redeploy and run the smoke test from [deployment.md](deployment.md#7-check-it-works). Rotate all of
 them once a year, and at once when someone with access leaves.
 
-| Secret                                                                                                                   | Where it lives                                                                                    | How to rotate                                                                                                                                                    | What breaks                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS`                                                                              | Vercel / container                                                                                | Versioned: see [Rotating the auth secret](deployment.md#rotating-the-auth-secret)                                                                                | Nothing if versioned; changing the current version signs everyone out                          |
-| `DATABASE_URL`, `DIRECT_URL`                                                                                             | Vercel / container; `DIRECT_URL` also in the `staging-db` and `production-db` GitHub environments | Supabase, Database settings, reset the database password; update both URLs, in Vercel and the GitHub environment                                                 | Every instance until redeployed with the new URL                                               |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                                                                               | Vercel / container                                                                                | Cloudflare R2, Manage API tokens: create a new token for the bucket, deploy it, then delete the old one                                                          | Uploads and images until redeployed; signed image URLs already issued expire within 10 minutes |
-| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`                                                                 | Vercel (`backup-app` token); `db-backup` GitHub environment (`backup-runner` token)               | Cloudflare R2, Manage API tokens: a new token for the backup bucket, update where it lives, then delete the old one                                              | Download and delete on the page, or the next backup run, until updated                         |
-| `BACKUP_DATABASE_URL`                                                                                                    | `db-backup` GitHub environment                                                                    | Rerun `scripts/db-backup-role.sql` with a new password and update the URL                                                                                        | The next backup run until updated                                                              |
-| `BACKUP_GITHUB_TOKEN`                                                                                                    | Vercel                                                                                            | GitHub, Fine-grained tokens: regenerate (Actions: read and write, this repository only), deploy                                                                  | Back up now until redeployed; scheduled runs keep working                                      |
-| `GOOGLE_GENERATIVE_AI_API_KEY`                                                                                           | Vercel / container                                                                                | Google AI Studio or Cloud Console, API keys: create a key in the paid project, deploy, delete the old key                                                        | OCR until redeployed                                                                           |
-| `ANTHROPIC_API_KEY`                                                                                                      | Vercel / container                                                                                | Anthropic Console, API keys: create a key in the same workspace (keep its spend limit), deploy, delete the old key                                               | Claude steps in the OCR chain until redeployed                                                 |
-| `RESEND_API_KEY`                                                                                                         | Vercel / container                                                                                | Resend, API Keys: create a sending key, deploy, revoke the old one                                                                                               | Account emails until redeployed                                                                |
-| `GOOGLE_CLIENT_SECRET`                                                                                                   | Vercel / container                                                                                | Google Cloud Console, Credentials, the OAuth client: add a secret, deploy, disable the old one                                                                   | Google sign-ins in progress during the switch                                                  |
-| `GITHUB_CLIENT_SECRET`                                                                                                   | Vercel / container                                                                                | GitHub, Developer settings, OAuth Apps: generate a new secret, deploy, delete the old one                                                                        | GitHub sign-ins in progress during the switch                                                  |
-| `VERCEL_TOKEN`                                                                                                           | GitHub environments `vercel-preview` and `vercel-production`                                      | Vercel, Account settings, Tokens: create a token, update both environment secrets, delete the old token                                                          | Deploys from Actions until updated                                                             |
-| `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`                                                                                     | GitHub environments `vercel-preview` and `vercel-production`                                      | Identifiers, not credentials; change only when the project moves                                                                                                 | Nothing                                                                                        |
-| `SENTRY_AUTH_TOKEN`                                                                                                      | GitHub environment `vercel-production`                                                            | Sentry, Organization Tokens: create a token, update the environment secret, revoke the old one ([secrets.md](secrets.md#operator-tokens-how-to-create-each-one)) | Source-map uploads until updated; deploys go on                                                |
-| `TURNSTILE_SECRET_KEY` (site key `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is inlined at build time: changing it needs a rebuild) | Vercel / container                                                                                | Cloudflare, Turnstile, the widget: rotate the secret key, deploy; rebuild if the site key changed                                                                | Protected forms until redeployed                                                               |
+| Secret                                                                                                                   | Where it lives                                                                                    | How to rotate                                                                                                                                    | What breaks                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS`                                                                              | Vercel / container                                                                                | Versioned: see [Rotating the auth secret](deployment.md#rotating-the-auth-secret)                                                                | Nothing if versioned; changing the current version signs everyone out                          |
+| `DATABASE_URL`, `DIRECT_URL`                                                                                             | Vercel / container; `DIRECT_URL` also in the `staging-db` and `production-db` GitHub environments | Supabase, Database settings, reset the database password; update both URLs, in Vercel and the GitHub environment                                 | Every instance until redeployed with the new URL                                               |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                                                                               | Vercel / container                                                                                | Cloudflare R2, Manage API tokens: create a new token for the bucket, deploy it, then delete the old one                                          | Uploads and images until redeployed; signed image URLs already issued expire within 10 minutes |
+| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`                                                                 | Vercel (`backup-app` token); `db-backup` GitHub environment (`backup-runner` token)               | Cloudflare R2, Manage API tokens: a new token for the backup bucket, update where it lives, then delete the old one                              | Download and delete on the page, or the next backup run, until updated                         |
+| `BACKUP_DATABASE_URL`                                                                                                    | `db-backup` GitHub environment                                                                    | Rerun `scripts/db-backup-role.sql` with a new password and update the URL                                                                        | The next backup run until updated                                                              |
+| `BACKUP_GITHUB_TOKEN`                                                                                                    | Vercel                                                                                            | GitHub, Fine-grained tokens: regenerate (Actions: read and write, this repository only), deploy                                                  | Back up now until redeployed; scheduled runs keep working                                      |
+| `GOOGLE_GENERATIVE_AI_API_KEY`                                                                                           | Vercel / container                                                                                | Google AI Studio or Cloud Console, API keys: create a key in the paid project, deploy, delete the old key                                        | OCR until redeployed                                                                           |
+| `ANTHROPIC_API_KEY`                                                                                                      | Vercel / container                                                                                | Anthropic Console, API keys: create a key in the same workspace (keep its spend limit), deploy, delete the old key                               | Claude steps in the OCR chain until redeployed                                                 |
+| `RESEND_API_KEY`                                                                                                         | Vercel / container                                                                                | Resend, API Keys: create a sending key, deploy, revoke the old one                                                                               | Account emails until redeployed                                                                |
+| `GOOGLE_CLIENT_SECRET`                                                                                                   | Vercel / container                                                                                | Google Cloud Console, Credentials, the OAuth client: add a secret, deploy, disable the old one                                                   | Google sign-ins in progress during the switch                                                  |
+| `GITHUB_CLIENT_SECRET`                                                                                                   | Vercel / container                                                                                | GitHub, Developer settings, OAuth Apps: generate a new secret, deploy, delete the old one                                                        | GitHub sign-ins in progress during the switch                                                  |
+| `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`                                                                                     | GitHub environments `vercel-preview` and `vercel-production`                                      | Identifiers, not credentials; change only when the project moves                                                                                 | Nothing                                                                                        |
+| `SENTRY_AUTH_TOKEN`                                                                                                      | Vercel, Production                                                                                | Sentry, Organization Tokens: create a token, update Vercel, revoke the old one ([secrets.md](secrets.md#operator-tokens-how-to-create-each-one)) | Source-map uploads until updated; deploys go on                                                |
+| `TURNSTILE_SECRET_KEY` (site key `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is inlined at build time: changing it needs a rebuild) | Vercel / container                                                                                | Cloudflare, Turnstile, the widget: rotate the secret key, deploy; rebuild if the site key changed                                                | Protected forms until redeployed                                                               |
 
 Not secrets, but worth checking after a leak: `ADMIN_EMAILS` (who becomes admin on sign-up) and `SUPPORT_EMAIL`.

@@ -36,11 +36,9 @@ The database, auth secret and site URL are already set; see [Already set](#alrea
 - **Config**: a setting that isn't secret (a bucket name, an email address). Leave Sensitive off so you can see it
   later.
 
-**Never mark a variable that is read at build Sensitive.** Production is built in GitHub Actions (`vercel pull`, then
-`vercel build`), and `vercel pull` returns Sensitive values empty, so the build sees them as unset while the running
-site still gets them. Read at build: every `NEXT_PUBLIC_*`, `SENTRY_DSN`, `POSTHOG_KEY` and
-`OTEL_EXPORTER_OTLP_ENDPOINT` (they decide what the browser bundle, CSP and privacy page include). None of them is a
-secret.
+**Read at build:** every `NEXT_PUBLIC_*`, `SENTRY_DSN`, `POSTHOG_KEY`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `PADDLE_ENV` and the
+`PADDLE_PRICE_*` ids. They decide what the browser bundle, CSP, privacy and pricing pages include, so a change needs a
+new deploy. None of them is a secret: leave Sensitive off so you can check them.
 
 Keep the master copy of every value in Infisical ([secrets.md](secrets.md)), not only in Vercel.
 
@@ -575,19 +573,14 @@ issue per event name and the action or check that failed, at most one event each
 rejections, dead jobs, and browser errors outside or inside error boundaries. Errors only: no tracing, Replay,
 Feedback or Logs. Each event is rebuilt from an allowlist (see [observability](architecture/flows/observability.md#sentry)).
 
-Source maps (security plan M11): `production.yml` builds with `UPLOAD_SOURCE_MAPS=1`, so Next emits browser and server
-maps. The next step runs the pinned Sentry CLI (`tools/deploy-cli`), `sentry sourcemap upload`, on the two directories that deploy:
-`apps/web/.next/server` and `.vercel/output/static/_next` (not `public/`: `sw.js` must not change). It adds a debug ID
-to each bundle and its map and uploads them under the 7-character commit, the release the app reports. Sentry matches
-frames by debug ID (`scrubEvent` keeps the IDs). `*-manifest.*` files are left out: `server-reference-manifest.js`
-holds the Server Actions encryption key. Every `*.map` is then deleted before `vercel deploy`, and the job fails if
-one is left, so none is public. Only the upload step holds the token: not the build (it runs repository code), and
-never Vercel.
+Source maps (security plan M11): add `SENTRY_AUTH_TOKEN` (Sensitive), `SENTRY_ORG` and `SENTRY_PROJECT` in Vercel, for
+**Production** only. With the token set, the build makes browser and server maps, sends them to Sentry with the Sentry CLI
+and deletes them, so none is public ([`source-maps.ts`](../apps/web/lib/telemetry/source-maps.ts)). Each bundle gets a debug
+ID that matches it to its map, and the release is the 7-character commit. `*-manifest.*` files are never sent:
+`server-reference-manifest.js` holds the Server Actions encryption key.
 
-The upload is best effort: if the token or `SENTRY_PROJECT` is missing, a directory or its maps are missing, or the upload
-fails or takes over 5 minutes, the run shows a warning and deploys anyway, with minified stack traces for that
-release. Where they live and the token's scope and rotation:
-[deployment.md](deployment.md#5-deploy) and [secrets.md](secrets.md#operator-tokens-how-to-create-each-one).
+If the upload fails, the build log shows a warning and the deploy goes on, with minified stack traces for that release. The
+token can only upload; its scope and rotation are in [secrets.md](secrets.md#operator-tokens-how-to-create-each-one).
 Previews and Docker builds emit no maps. Docker: pass `--build-arg SENTRY_DSN=...` and
 `--build-arg GIT_COMMIT_SHA=$(git rev-parse HEAD)` to `docker/Dockerfile.prod` for browser reporting and the release;
 `SENTRY_DSN` in the container's environment alone turns on server reporting only.
@@ -707,11 +700,9 @@ it works is in [Billing](architecture/flows/billing.md).
 | `PADDLE_WEBHOOK_SECRET`           | Secret | The webhook destination's secret key (Notifications)                                      |
 | `PADDLE_PRICE_PRO_LEGACY`         | Config | Optional. Comma-separated old Pro price ids that existing subscriptions still pay         |
 
-**Keep the four Config values Config (not Sensitive).** They are read at build time: the pricing page decides whether
-to show the checkout, and the client token adds Paddle's origins to the Content Security Policy. Production builds in
-GitHub Actions after `vercel pull`, which returns Sensitive values empty, so a Sensitive one would turn the checkout
-off on the built pages. The two Secrets are read only when a request runs (checkout, portal, webhook), so they can and
-should be Sensitive. **Redeploy after changing a Config value.**
+**Keep the four Config values Config (not Sensitive)**, so you can check them. They are read at build time: the pricing page
+decides whether to show the checkout, and the client token adds Paddle's origins to the Content Security Policy. The two
+Secrets are read only when a request runs (checkout, portal, webhook). **Redeploy after changing a Config value.**
 
 **`PADDLE_ENV` must match the account the secrets come from.** Set the sandbox and live values in separate
 environments (Preview and Production). A sandbox key never works on the live API, but the webhook check only proves the

@@ -247,7 +247,7 @@ describe("app URL and trusted origins", () => {
 });
 
 describe("build with Vercel Sensitive placeholders", () => {
-  // `vercel pull` can't read Sensitive values back, so the build sees placeholders or nothing.
+  // CI and Docker builds see placeholders or nothing.
   const placeholder = "[sensitive]";
   const build = {
     NODE_ENV: "production",
