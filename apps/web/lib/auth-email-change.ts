@@ -1,5 +1,6 @@
 import "server-only";
-import { forgetEmailProofs, isEmailOf } from "@receipt-ocr/core";
+import { billingCustomerEmailJob, forgetEmailProofs, isEmailOf, JobQueue } from "@receipt-ocr/core";
+import { Effect } from "effect";
 import { errorFields, logger } from "./log";
 import { runtime } from "./runtime";
 
@@ -26,6 +27,26 @@ export async function forgetEmailProofsOnChange(user: { id: string }, ctx: objec
   } catch (error) {
     logger.error({
       event: "auth.emailed_links_forget_failed",
+      unit: "log",
+      user_id: user.id,
+      error: errorFields(error),
+    });
+  }
+}
+
+/**
+ * For `databaseHooks.user.update.after`, so every way of changing the email is covered. The email
+ * has already changed, so a failure is logged; the user's next checkout or portal visit queues it again.
+ */
+export async function queueBillingEmailOnChange(user: { id: string }, ctx: object | null) {
+  if (!ctx || !emailChanges.has(ctx)) return;
+  try {
+    await runtime.runPromise(
+      Effect.flatMap(JobQueue, (queue) => queue.enqueue(billingCustomerEmailJob(user.id))),
+    );
+  } catch (error) {
+    logger.error({
+      event: "billing.customer_email_enqueue_failed",
       unit: "log",
       user_id: user.id,
       error: errorFields(error),

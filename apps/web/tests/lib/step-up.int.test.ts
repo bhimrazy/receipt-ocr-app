@@ -260,6 +260,12 @@ describe.skipIf(!enabled)(
       expect(body.message).toMatch(
         /^You own .+, which has other members\. Make one of them an owner/,
       );
+      // The last check, under lock, says the same when the earlier ones let a request through.
+      const { deleteOwnData } = await import("@/lib/auth");
+      await expect(deleteOwnData(a.id)).rejects.toMatchObject({
+        statusCode: 400,
+        body: { code: "WORKSPACE_NEEDS_OWNER" },
+      });
       expect(await exists(a.id)).toBe(true);
 
       // Once the workspace is theirs alone again, the same link still deletes.

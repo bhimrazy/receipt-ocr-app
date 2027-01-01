@@ -36,14 +36,21 @@ export function BrandMark({ small = false, className }: { small?: boolean; class
 
 export function Brand({
   compact = false,
+  glow = true,
   wordmarkClassName,
 }: {
   compact?: boolean;
+  glow?: boolean;
   wordmarkClassName?: string;
 }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_0_24px_color-mix(in_oklab,var(--primary)_30%,transparent)]">
+      <div
+        className={cn(
+          "flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground",
+          glow && "shadow-[0_0_24px_color-mix(in_oklab,var(--primary)_30%,transparent)]",
+        )}
+      >
         <BrandMark small className="size-[22px]" />
       </div>
       {!compact && (

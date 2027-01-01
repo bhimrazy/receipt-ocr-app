@@ -31,8 +31,8 @@ const JOB: Job = {
   waitMs: 42,
 };
 
-/** A queue holding `jobs` once each; every write succeeds. */
-const fakeQueue = (jobs: Job[]) => {
+/** A queue holding `jobs` once each; every write succeeds unless `overrides` says otherwise. */
+const fakeQueue = (jobs: Job[], overrides: Partial<JobQueue["Type"]> = {}) => {
   const pending = [...jobs];
   return Layer.succeed(JobQueue, {
     claim: () => Effect.succeed(pending.splice(0, 1)),
@@ -41,6 +41,7 @@ const fakeQueue = (jobs: Job[]) => {
     reap: () => Effect.succeed([]),
     markTick: () => Effect.void,
     nextRunIn: () => Effect.succeed(null),
+    ...overrides,
   } as unknown as JobQueue["Type"]);
 };
 
@@ -163,6 +164,91 @@ describe("job.attempt events", () => {
       error: { type: "Defect", class: "TypeError", kind: "internal" },
     });
     expect(JSON.stringify(lines)).not.toContain("Jane");
+  });
+});
+
+describe("a lost lease", () => {
+  const lostId = JOB.id;
+  const nextId = "00000000-0000-4000-8000-0000000000a2";
+
+  /** Two jobs, where the first loses its lease at its first heartbeat. `log` is the order things happened. */
+  const runLost = async () => {
+    const log: string[] = [];
+    const pending = [JOB, { ...JOB, id: nextId }];
+    const queue = fakeQueue([], {
+      claim: () =>
+        Effect.sync(() => {
+          const claimed = pending.splice(0, 1);
+          for (const job of claimed) log.push(`claim ${job.id === lostId ? "lost" : "next"}`);
+          return claimed;
+        }),
+      heartbeat: (job) => Effect.succeed(job.id !== lostId),
+      settle: (job) =>
+        Effect.sync(() => {
+          log.push(`settle ${job.id === lostId ? "lost" : "next"}`);
+          return true;
+        }),
+    });
+    const slow: JobDefinition<unknown, never> = {
+      ...definition(() => Effect.void),
+      leaseSeconds: 0.03,
+      run: (_payload, { job }) =>
+        job.id !== lostId
+          ? Effect.succeed("done")
+          : Effect.tryPromise({
+              try: (signal) =>
+                new Promise<never>(() => {
+                  signal.addEventListener("abort", () => log.push("abort"));
+                }),
+              catch: () => new RetryableJobError({ kind: "internal" }),
+            }).pipe(
+              // A handler on its way out: work that takes a moment, then what it tells the event.
+              Effect.ensuring(
+                Effect.sleep("30 millis").pipe(
+                  Effect.zipRight(annotateEvent({ timings_ms: { "ai.extract": 12 } })),
+                  Effect.zipRight(Effect.sync(() => log.push("handler stopped"))),
+                ),
+              ),
+            ),
+    };
+    const stats = await Effect.runPromise(
+      tick({
+        worker: "web:1:test",
+        registry: { "test.kind": slow },
+        budgetMs: 10_000,
+        stopClaimingBeforeMs: 0,
+        waitForRetries: false,
+        onRun: (run) => log.push(`recorded ${run.outcome}`),
+      }).pipe(Effect.provide(Layer.merge(queue, WideEventLoggerLive))),
+    );
+    return { log, stats };
+  };
+
+  it("claims the next job only once the handler that lost it has stopped", async () => {
+    const { log, stats } = await runLost();
+    expect(log).toEqual([
+      "claim lost",
+      "abort",
+      "handler stopped",
+      "recorded lost",
+      "claim next",
+      "settle next",
+      "recorded succeeded",
+    ]);
+    expect(stats.runs.map((run) => run.outcome)).toEqual(["lost", "succeeded"]);
+  });
+
+  it("writes the attempt at error level, with what the handler annotated on its way out", async () => {
+    await runLost();
+    const [attempt] = lines.filter((line) => line.event === "job.attempt");
+    expect(attempt).toMatchObject({
+      level: "error",
+      job_id: lostId,
+      outcome: "lost",
+      error: { kind: "lease-lost" },
+      queue: { outcome: "lost", error_kind: "lease-lost" },
+      timings_ms: { "ai.extract": 12 },
+    });
   });
 });
 

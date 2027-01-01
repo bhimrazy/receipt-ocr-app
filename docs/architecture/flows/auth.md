@@ -663,6 +663,8 @@ sequenceDiagram
   in another browser, so the session that asked for it isn't known, and asking it again costs one code sent to the new
   address. Trusted devices and step-ups with a factor stay, and a write of the address the user already has changes
   nothing. A reset link, deletion link or code is sent only if the address is still the user's (`isStillEmailOf`).
+  The same hook queues `billing.customer_email`, so the Paddle customer follows
+  ([billing](billing.md#one-paddle-customer-per-account)).
   Neither link ever grants the admin role. With the new address already taken, Better Auth answers the same and sends
   nothing, so the 3-per-hour cap per account address is counted in `hooks.before` on every attempt, not per email sent:
   otherwise a free address would hit 429 while a taken one kept answering 200.

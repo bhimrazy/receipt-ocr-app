@@ -46,3 +46,21 @@ describe("a run with no database configured", () => {
     expect(stderr).toMatch(/^::error::backup: no backup exists for this run.*section 11\.\n$/);
   });
 });
+
+it("stops on a blank bucket endpoint, as an unset Actions secret leaves it", () => {
+  const cli = join(import.meta.dirname, "../../src/backups/cli.ts");
+  const { status, stderr } = spawnSync("bun", [cli], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      BACKUP_DATABASE_URL: "postgres://u:p@localhost:1/none",
+      BACKUP_ENCRYPTION_PUBLIC_KEYS: "age1abc",
+      BACKUP_S3_BUCKET: "backups",
+      BACKUP_S3_ACCESS_KEY_ID: "id",
+      BACKUP_S3_SECRET_ACCESS_KEY: "secret",
+      BACKUP_S3_ENDPOINT: "",
+    },
+  });
+  expect(status).toBe(1);
+  expect(stderr).toBe("backup: The backup bucket is not configured (BACKUP_S3_*).\n");
+});

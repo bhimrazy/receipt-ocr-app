@@ -14,7 +14,7 @@ export class BackupDispatchError extends Data.TaggedError("BackupDispatchError")
 
 const dispatchConfig = Config.all({
   // A fine-grained token with Actions: write on this repository only.
-  token: Config.redacted(Config.nonEmptyString("BACKUP_GITHUB_TOKEN")),
+  token: Config.map(Config.nonEmptyString("BACKUP_GITHUB_TOKEN"), Redacted.make),
   repository: Config.nonEmptyString("BACKUP_GITHUB_REPOSITORY").pipe(
     Config.validate({
       message: "BACKUP_GITHUB_REPOSITORY must be owner/name",

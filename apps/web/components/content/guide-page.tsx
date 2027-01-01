@@ -28,7 +28,7 @@ import type { ContentCollection, ContentPage, GuidePage } from "@/lib/content/ty
 import { formatLegalDate, OWNER } from "@/lib/seo";
 
 const h2Class =
-  "scroll-mt-24 text-2xl leading-8 font-semibold tracking-tight md:text-3xl md:leading-9";
+  "scroll-mt-4 text-2xl leading-8 font-semibold tracking-tight md:text-3xl md:leading-9";
 const metaClass = "font-mono text-xs text-muted-foreground tabular-nums";
 
 /**

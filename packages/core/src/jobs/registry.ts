@@ -1,6 +1,7 @@
 import type { JobRegistry } from "./definition";
 import { backupCheck } from "./kinds/backup-check";
 import { billingApply } from "./kinds/billing-apply";
+import { billingCustomerEmail } from "./kinds/billing-customer-email";
 import { billingRefundCheck } from "./kinds/billing-refund-check";
 import { contactReply } from "./kinds/contact-reply";
 import { maintenancePurge } from "./kinds/maintenance-purge";
@@ -29,6 +30,7 @@ export const JOB_REGISTRY: JobRegistry<
     | typeof contactReply
     | typeof newsletterOptIn
     | typeof billingApply
+    | typeof billingCustomerEmail
     | typeof billingRefundCheck
     | typeof storageDelete
     | typeof supportNotify
@@ -46,6 +48,7 @@ export const JOB_REGISTRY: JobRegistry<
   [contactReply.kind]: contactReply,
   [newsletterOptIn.kind]: newsletterOptIn,
   [billingApply.kind]: billingApply,
+  [billingCustomerEmail.kind]: billingCustomerEmail,
   [billingRefundCheck.kind]: billingRefundCheck,
   [storageDelete.kind]: storageDelete,
   [supportNotify.kind]: supportNotify,

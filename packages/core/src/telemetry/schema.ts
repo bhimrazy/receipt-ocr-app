@@ -324,6 +324,13 @@ export const EVENT_SCHEMA = {
        * `other`. Our own list, never free text from the provider; no personal data.
        */
       provider_error_code: "token",
+      /**
+       * Why a checkout or portal was refused a provider customer (`CustomerRefusal`, logged as
+       * `billing.customer_refused` at warn level). Our own closed set; no personal data.
+       */
+      customer_refused: "token",
+      /** The provider's customer id (`ctm_…`) that was refused. An opaque id; no personal data. */
+      customer_id: "id",
     },
   },
 

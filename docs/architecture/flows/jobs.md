@@ -220,6 +220,15 @@ enqueued in the same transaction that stores the event, with the idempotency key
 `after()` right after the webhook response. Up to 8 attempts (30 s lease, backoff 5 s doubling to 30 min). A database
 error retries; the outcome (`applied`, `stale`, `ignored`, `unmatched`) is logged. See [Billing](billing.md).
 
+`billing.customer_email` ([`kinds/billing-customer-email.ts`](../../../packages/core/src/jobs/kinds/billing-customer-email.ts))
+gives a user's Paddle customers the account's current email. Queued after every email change, when its buyer opens the
+portal, and by a checkout that reuses a customer. The payload is the user id only: the verified email is read when the job runs, so late and repeated
+runs are right, and there is no idempotency key, which would drop a change made while an earlier job runs. Done without
+a call when billing is off or the user has no customer. Up to 8 attempts (60 s lease, backoff 30 s doubling to 1 h): a
+database or Paddle error retries, and so does `provider-conflict`, another customer holding the address, which may be
+about to move too. A refused key (`provider-auth`) or request (`provider-refused`) is dead at once. See
+[one Paddle customer per account](billing.md#one-paddle-customer-per-account).
+
 `billing.refund_wait_check` ([`kinds/billing-refund-check.ts`](../../../packages/core/src/jobs/kinds/billing-refund-check.ts))
 is enqueued by `billing.apply_event` when it keeps a full refund waiting for its transaction, keyed
 `billing:refund-wait:<adjustment id>` (one check per refund, however many events report it) and due three days later (`REFUND_WAIT_ALERT_MS`, past Paddle's two-day redelivery
