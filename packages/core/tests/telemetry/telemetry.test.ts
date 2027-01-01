@@ -1,4 +1,4 @@
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Fiber, Layer, ManagedRuntime } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DbError, OcrError } from "../../src/errors";
 import { annotateEvent, withWideEvent } from "../../src/telemetry/current";
@@ -356,15 +356,15 @@ describe("errorFields of a rejected runPromise", () => {
       (error: unknown) => errorFields(error),
     );
 
-  it("names only Effect's wrapper, never the message", async () => {
+  it("names the error that was thrown, never its message", async () => {
     const driver = Object.assign(new Error("params: jane@example.com"), { code: "23505" });
     expect(
       await rejected(
         Effect.fail(new DbError({ message: "Database request failed", cause: driver })),
       ),
-    ).toEqual({ class: "FiberFailureImpl", code: undefined });
+    ).toEqual({ type: "DbError", kind: undefined, class: "Error", code: "23505" });
     expect(await rejected(Effect.die(new TypeError("TOTAL 9.50")))).toEqual({
-      class: "FiberFailureImpl",
+      class: "TypeError",
       code: undefined,
     });
   });
@@ -474,7 +474,7 @@ describe("annotateEvent and the Effect logger", () => {
     const event: WideEvent = { event: "receipt.upload", ocr: { model: "m" } };
     const deep = Effect.gen(function* () {
       yield* annotateEvent({ ocr: { tokens_in: 10 }, timings_ms: { "db.insert": 3 } });
-      yield* Effect.fork(annotateEvent({ round: 2 })).pipe(Effect.flatMap((f) => f.await));
+      yield* Effect.forkChild(annotateEvent({ round: 2 })).pipe(Effect.flatMap(Fiber.await));
       yield* Effect.logError("receipt.calls_not_recorded", { error: "Jane Doe" });
     });
     await runtime.runPromise(deep.pipe(withWideEvent(event)));
@@ -498,7 +498,7 @@ describe("annotateEvent and the Effect logger", () => {
     const failed: WideEvent = { event: "job.attempt" };
     await runtime.runPromise(
       Effect.logError("billing.orphan_charging").pipe(
-        Effect.zipRight(Effect.logWarning("billing.unmatched")),
+        Effect.andThen(Effect.logWarning("billing.unmatched")),
         withWideEvent(failed),
       ),
     );
@@ -515,7 +515,7 @@ describe("annotateEvent and the Effect logger", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await runtime.runPromise(
       annotateEvent({ round: 1 }).pipe(
-        Effect.zipRight(
+        Effect.andThen(
           Effect.logError("settings.load_failed", { error: { type: "DbError" }, message: "Jane" }),
         ),
       ),

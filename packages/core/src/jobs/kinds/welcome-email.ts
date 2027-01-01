@@ -28,7 +28,7 @@ export type WelcomeEmailPayload = z.infer<typeof welcomeEmailPayload>;
  * How the welcome mail leaves the building. The web app provides the real one (it owns the Resend
  * config and the app origin); the default delivers nothing. `to` is the user's address: never log it.
  */
-export class WelcomeMailer extends Context.Tag("@receipt-ocr/core/WelcomeMailer")<
+export class WelcomeMailer extends Context.Service<
   WelcomeMailer,
   {
     readonly send: (input: {
@@ -40,7 +40,7 @@ export class WelcomeMailer extends Context.Tag("@receipt-ocr/core/WelcomeMailer"
       idempotencyKey: string;
     }) => Effect.Effect<"delivered" | "not_configured" | "failed" | "rejected" | "conflict">;
   }
->() {
+>()("@receipt-ocr/core/WelcomeMailer") {
   static readonly Disabled = Layer.succeed(WelcomeMailer, {
     send: () => Effect.succeed("not_configured" as const),
   });
@@ -120,10 +120,10 @@ export const welcomeEmail: JobDefinition<WelcomeEmailPayload, Db | Settings | We
       return { kind: "sent", delivered: outcome === "delivered" } satisfies WelcomeEmailResult;
     }).pipe(
       // A database or settings failure is worth another attempt; the typed job failures pass through.
-      Effect.catchAll((error) =>
+      Effect.catch((error) =>
         error instanceof RetryableJobError || error instanceof NonRetryableJobError
           ? Effect.fail(error)
-          : Effect.zipRight(
+          : Effect.andThen(
               annotateEvent({ error: errorFields(error) }),
               Effect.fail(new RetryableJobError({ kind: "welcome-error" })),
             ),

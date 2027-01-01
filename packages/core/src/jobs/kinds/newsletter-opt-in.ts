@@ -124,10 +124,10 @@ export const newsletterOptIn: JobDefinition<NewsletterOptInPayload, Db | Newslet
         return { kind: "sent", delivered: outcome === "sent" } satisfies NewsletterOptInResult;
       return { kind: "skipped", reason: outcome } satisfies NewsletterOptInResult;
     }).pipe(
-      Effect.catchAll((error) =>
+      Effect.catch((error) =>
         error instanceof RetryableJobError || error instanceof NonRetryableJobError
           ? Effect.fail(error)
-          : Effect.zipRight(
+          : Effect.andThen(
               annotateEvent({ error: errorFields(error) }),
               Effect.fail(new RetryableJobError({ kind: "newsletter-opt-in-error" })),
             ),

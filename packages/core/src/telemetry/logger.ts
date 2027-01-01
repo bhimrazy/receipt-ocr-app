@@ -1,4 +1,4 @@
-import { Effect, FiberRefs, Logger, LogLevel } from "effect";
+import { Effect, Logger, LogLevel, References } from "effect";
 import { CurrentWideEvent } from "./current";
 import { sanitize } from "./redact";
 import { sampleDecision, samplingFromEnv } from "./sampling";
@@ -243,15 +243,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * writes one line. Outside one it becomes a standalone `unit: "log"` event,
  * with its fields put through the same allowlist.
  */
-export const wideEventLogger = Logger.make(({ logLevel, message, context, annotations }) => {
+export const wideEventLogger = Logger.make(({ logLevel, message, fiber }) => {
   const parts = Array.isArray(message) ? message : [message];
   const name = typeof parts[0] === "string" ? parts[0] : "effect.log";
-  const level: LogLevelName = LogLevel.greaterThanEqual(logLevel, LogLevel.Error)
+  const level: LogLevelName = LogLevel.isGreaterThanOrEqualTo(logLevel, "Error")
     ? "error"
-    : LogLevel.greaterThanEqual(logLevel, LogLevel.Warning)
+    : LogLevel.isGreaterThanOrEqualTo(logLevel, "Warn")
       ? "warn"
       : "info";
-  const current = FiberRefs.getOrDefault(context, CurrentWideEvent);
+  const current = fiber.getRef(CurrentWideEvent);
   if (current) {
     current.notices = [...(current.notices ?? []), name];
     if (level === "error") current.error_notices = [...(current.error_notices ?? []), name];
@@ -260,11 +260,10 @@ export const wideEventLogger = Logger.make(({ logLevel, message, context, annota
     }
     return;
   }
-  const fields: Record<string, unknown> = {};
-  for (const [key, value] of annotations) fields[key] = value;
+  const fields: Record<string, unknown> = { ...fiber.getRef(References.CurrentLogAnnotations) };
   for (const part of parts.slice(1)) if (isRecord(part)) Object.assign(fields, part);
   emit({ ...fields, event: name, unit: "log" }, { level });
 });
 
 /** Replaces Effect's default (logfmt) logger with `wideEventLogger`. */
-export const WideEventLoggerLive = Logger.replace(Logger.defaultLogger, wideEventLogger);
+export const WideEventLoggerLive = Logger.layer([wideEventLogger]);

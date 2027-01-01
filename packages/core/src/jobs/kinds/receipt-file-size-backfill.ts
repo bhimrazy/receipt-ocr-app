@@ -70,7 +70,7 @@ export const scheduleFileSizeBackfill = () =>
           scheduled = true;
         }),
       ).pipe(
-        Effect.catchAll((error) =>
+        Effect.catch((error) =>
           Effect.sync(() =>
             logger.error({ event: "jobs.schedule_failed", unit: "log", error: errorFields(error) }),
           ),

@@ -15,7 +15,11 @@ const buildEnv = {
 
 const withEnv = <A>(effect: Effect.Effect<A>, env: Record<string, string>) =>
   Effect.runPromise(
-    Effect.withConfigProvider(effect, ConfigProvider.fromMap(new Map(Object.entries(env)))),
+    Effect.provideService(
+      effect,
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true }),
+    ),
   );
 
 describe("Paddle config at build time", () => {

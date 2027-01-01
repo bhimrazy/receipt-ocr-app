@@ -132,7 +132,7 @@ export const runChain = (
       const stepStart = yield* Clock.currentTimeMillis;
       const remaining = deadlineMs - (stepStart - startedAt);
       if (remaining < MIN_STEP_MS) break;
-      const outcome = yield* Effect.either(
+      const outcome = yield* Effect.result(
         call({
           model: step.model,
           timeoutMs:
@@ -144,17 +144,17 @@ export const runChain = (
         }),
       );
       const ms = (yield* Clock.currentTimeMillis) - stepStart;
-      if (outcome._tag === "Right") {
+      if (outcome._tag === "Success") {
         attempts.push({
           model: step.model,
           step: index,
           kind: "ok",
           ms,
-          usage: outcome.right.usage,
+          usage: outcome.success.usage,
         });
-        return { ...outcome.right, attempts } satisfies OcrResult;
+        return { ...outcome.success, attempts } satisfies OcrResult;
       }
-      last = outcome.left;
+      last = outcome.failure;
       attempts.push({
         model: step.model,
         step: index,
@@ -179,7 +179,7 @@ export const runChain = (
 export const providerKeys: Effect.Effect<ProviderKeys> = Effect.forEach(
   OCR_PROVIDERS.flatMap((p) => (p.keyEnv ? [{ id: p.id, env: p.keyEnv }] : [])),
   ({ id, env }) =>
-    Config.option(Config.string(env)).pipe(
+    Config.option(Config.String(env)).pipe(
       // Trimmed like providerAvailability reads them: a pasted newline isn't part of the key.
       Config.map((value) => [id, Option.getOrUndefined(value)?.trim() || undefined] as const),
       Effect.orElseSucceed(() => [id, undefined] as const),
@@ -214,17 +214,14 @@ export const extractCall =
               retryAfterMs: retryAfterMs(cause),
             },
     }).pipe(
-      Effect.timeoutFail({
+      Effect.timeoutOrElse({
         duration: timeoutMs + ABORT_GRACE_MS,
-        onTimeout: (): StepFailure => ({
-          kind: "timeout",
-          usage: null,
-          cause: "OCR step deadline",
-        }),
+        orElse: () =>
+          Effect.fail<StepFailure>({ kind: "timeout", usage: null, cause: "OCR step deadline" }),
       }),
     );
 
-export class Ocr extends Context.Tag("@receipt-ocr/core/Ocr")<
+export class Ocr extends Context.Service<
   Ocr,
   {
     readonly extract: (
@@ -234,7 +231,7 @@ export class Ocr extends Context.Tag("@receipt-ocr/core/Ocr")<
     /** Fails with NotConfigured when no model can run, so a route can refuse before storing. */
     readonly ready: Effect.Effect<void, NotConfigured>;
   }
->() {
+>()("@receipt-ocr/core/Ocr") {
   static readonly Live = Layer.effect(
     Ocr,
     Effect.gen(function* () {

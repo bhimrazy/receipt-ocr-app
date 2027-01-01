@@ -53,7 +53,7 @@ async function billingCaller(action: "portal" | "checkout") {
 
 /** The tagged failure in a cause, or the defect. */
 const failureOf = <E extends { _tag: string }>(cause: Cause.Cause<E>) => {
-  const failure = Cause.failureOption(cause);
+  const failure = Cause.findErrorOption(cause);
   return Option.isSome(failure)
     ? { tag: failure.value._tag, error: failure.value as unknown }
     : { tag: "Defect", error: Cause.squash(cause) };

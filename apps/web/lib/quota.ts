@@ -24,7 +24,7 @@ export const enforceUploadQuota = (subject: UsageSubject) =>
   Effect.flatMap(uploadPlan(subject.organizationId), ({ plan, limits }) =>
     // Before the check, so a refusal's event names the plan whose limit was hit.
     annotateEvent({ plan }).pipe(
-      Effect.zipRight(enforceQuota(subject, limits)),
+      Effect.andThen(enforceQuota(subject, limits)),
       Effect.as({ plan, limits }),
     ),
   );

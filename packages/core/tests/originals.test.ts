@@ -1,4 +1,5 @@
-import { Effect, Exit, Fiber, Layer, TestClock, TestContext } from "effect";
+import { Effect, Exit, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { StorageError } from "../src/errors";
 import { keepOriginal, type OriginalEdit } from "../src/originals";
@@ -38,10 +39,10 @@ describe("an original the store takes too long over", () => {
         }),
       remove: (keys: readonly string[]) =>
         Effect.sync(() => void log.push(`remove ${keys.length}`)),
-    } as unknown as Storage["Type"]);
+    } as unknown as Storage["Service"]);
     const settings = Layer.succeed(Settings, {
       originals: Effect.succeed({ keep: "everyone" }),
-    } as unknown as Settings["Type"]);
+    } as unknown as Settings["Service"]);
     // Only the lookup before the upload may run: the receipt is there, without an original.
     const db = Layer.succeed(Db, {
       client: {},
@@ -50,11 +51,11 @@ describe("an original the store takes too long over", () => {
           queries += 1;
           return [{ original: null }];
         }),
-    } as unknown as Db["Type"]);
+    } as unknown as Db["Service"]);
 
     const exit = await Effect.runPromise(
       Effect.gen(function* () {
-        const fiber = yield* Effect.fork(
+        const fiber = yield* Effect.forkChild(
           keepOriginal({
             receiptId: "00000000-0000-4000-8000-0000000000b1",
             scope: { userId: "u", organizationId: "o", role: "owner" },
@@ -66,7 +67,7 @@ describe("an original the store takes too long over", () => {
         return yield* Fiber.await(fiber);
       }).pipe(
         Effect.provide(Layer.mergeAll(storage, settings, db)),
-        Effect.provide(TestContext.TestContext),
+        Effect.provide(TestClock.layer()),
       ),
     );
     expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("StorageError");

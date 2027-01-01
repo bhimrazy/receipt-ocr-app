@@ -234,7 +234,7 @@ export default async function AdminOperationsPage({
     runtime.runPromise(backupStatus().pipe(Effect.orElseSucceed(() => null))),
     runtime.runPromise(
       currentFirstModelFailure.pipe(
-        Effect.catchAll((error) =>
+        Effect.catch((error) =>
           Effect.sync(() => {
             logger.error({
               event: "ocr.model_check_failed",

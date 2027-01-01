@@ -109,7 +109,7 @@ export const runWorkerLoop = <R>(options: WorkerLoopOptions<R>) =>
   });
 
 const sleepUnlessAborted = (signal: AbortSignal, ms: number) =>
-  Effect.async<void>((resume) => {
+  Effect.callback<void>((resume) => {
     const done = () => resume(Effect.void);
     const timer = setTimeout(done, ms);
     signal.addEventListener("abort", done, { once: true });

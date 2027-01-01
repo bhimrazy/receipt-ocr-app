@@ -1,5 +1,5 @@
 import { sql } from "@receipt-ocr/db";
-import { Clock, Effect, Either } from "effect";
+import { Clock, Effect, Result } from "effect";
 import { z } from "zod";
 import { clearProviderTokens } from "../../account-security";
 import {
@@ -73,7 +73,7 @@ export const scheduleMaintenance = () =>
     }),
   ).pipe(
     Effect.asVoid,
-    Effect.catchAll((error) =>
+    Effect.catch((error) =>
       Effect.sync(() =>
         logger.error({ event: "jobs.schedule_failed", unit: "log", error: errorFields(error) }),
       ),
@@ -107,10 +107,10 @@ const inBatches = <R>(
     let deleted = 0;
     for (let batch = 0; batch < PURGE_MAX_BATCHES; batch++) {
       if ((yield* Clock.currentTimeMillis) >= deadline) break;
-      const result = yield* Effect.either(purge(PURGE_BATCH));
-      if (Either.isLeft(result)) return { deleted, error: result.left };
-      deleted += result.right;
-      if (result.right < PURGE_BATCH) break;
+      const result = yield* Effect.result(purge(PURGE_BATCH));
+      if (Result.isFailure(result)) return { deleted, error: result.failure };
+      deleted += result.success;
+      if (result.success < PURGE_BATCH) break;
     }
     return { deleted, error: undefined };
   });
@@ -178,7 +178,7 @@ export const maintenancePurge: JobDefinition<MaintenancePurgePayload, Db> = {
       return deleted;
     }).pipe(
       Effect.catchTag("DbError", (error) =>
-        Effect.zipRight(
+        Effect.andThen(
           annotateEvent({ error: errorFields(error) }),
           Effect.fail(new RetryableJobError({ kind: "db-error" })),
         ),

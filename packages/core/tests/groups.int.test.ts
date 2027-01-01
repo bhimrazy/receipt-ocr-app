@@ -46,7 +46,7 @@ async function outcome<A, E extends { _tag: string; message?: string }>(
 ) {
   const exit = await runtime.runPromiseExit(effect);
   if (Exit.isSuccess(exit)) return { tag: "ok" as const };
-  const failure = Cause.failureOption(exit.cause);
+  const failure = Cause.findErrorOption(exit.cause);
   if (Option.isNone(failure)) throw Cause.squash(exit.cause);
   return { tag: failure.value._tag, message: failure.value.message };
 }

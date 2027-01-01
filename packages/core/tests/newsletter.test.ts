@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
-import { Effect, Fiber, Layer, Option, TestClock, TestContext } from "effect";
+import { Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import {
   CONFIRM_TTL_SECONDS,
@@ -148,23 +149,23 @@ function setup(
   const run = <A>(effect: Effect.Effect<A, unknown, NewsletterGateway | Db>) =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const fiber = yield* Effect.fork(provided(effect));
+        const fiber = yield* Effect.forkChild(provided(effect));
         yield* TestClock.adjust(REQUEST_FLOOR_MS);
         return yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(TestContext.TestContext)),
+      }).pipe(Effect.provide(TestClock.layer())),
     );
   /** Whether the request has answered just before the floor, and at it. */
   const answeredAround = (effect: Effect.Effect<unknown, unknown, NewsletterGateway | Db>) =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const fiber = yield* Effect.fork(provided(effect));
+        const fiber = yield* Effect.forkChild(provided(effect));
         const settle = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 5)));
-        const answered = settle.pipe(Effect.zipRight(Fiber.poll(fiber)), Effect.map(Option.isSome));
+        const answered = Effect.map(settle, () => fiber.pollUnsafe() !== undefined);
         yield* TestClock.adjust(REQUEST_FLOOR_MS - 1);
         const before = yield* answered;
         yield* TestClock.adjust(1);
         return [before, yield* answered];
-      }).pipe(Effect.provide(TestContext.TestContext)),
+      }).pipe(Effect.provide(TestClock.layer())),
     );
   return { calls, run, answeredAround, optedOut };
 }

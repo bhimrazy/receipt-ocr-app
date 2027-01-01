@@ -28,14 +28,14 @@ function logPoolErrors(client: DbClient) {
   );
 }
 
-export class Db extends Context.Tag("@receipt-ocr/core/Db")<
+export class Db extends Context.Service<
   Db,
   {
     readonly client: DbClient;
     /** Runs a Drizzle query, turning a rejection into a typed DbError. */
     readonly use: <A>(query: (db: DbClient) => Promise<A>) => Effect.Effect<A, DbError>;
   }
->() {
+>()("@receipt-ocr/core/Db") {
   static readonly Live = Layer.effect(
     Db,
     DatabaseUrl.pipe(
@@ -64,7 +64,7 @@ export class Db extends Context.Tag("@receipt-ocr/core/Db")<
 
 type StorageFailure = StorageError | NotConfigured;
 
-export class Storage extends Context.Tag("@receipt-ocr/core/Storage")<
+export class Storage extends Context.Service<
   Storage,
   {
     readonly put: (
@@ -84,7 +84,7 @@ export class Storage extends Context.Tag("@receipt-ocr/core/Storage")<
       maxKeys?: number;
     }) => Effect.Effect<{ objects: ListedObject[]; next?: string }, StorageFailure>;
   }
->() {
+>()("@receipt-ocr/core/Storage") {
   static readonly Live = Layer.succeed(Storage, {
     put: (key, body, contentType) =>
       call("Failed to store the receipt file", (config, signal) =>
@@ -112,7 +112,7 @@ export class Storage extends Context.Tag("@receipt-ocr/core/Storage")<
 /** Config is read per call so a missing bucket only fails storage operations. */
 const call = <A>(
   message: string,
-  run: (config: Effect.Effect.Success<typeof loadStorageConfig>, signal: AbortSignal) => Promise<A>,
+  run: (config: Effect.Success<typeof loadStorageConfig>, signal: AbortSignal) => Promise<A>,
 ) =>
   Effect.flatMap(loadStorageConfig, (config) =>
     Effect.tryPromise({

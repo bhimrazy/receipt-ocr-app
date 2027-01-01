@@ -16,6 +16,7 @@
  */
 import { createDb, type DbClient } from "@receipt-ocr/db";
 import { Cause, Effect, Exit } from "effect";
+import { EnvConfigLive } from "../config";
 import { isUuidV4 } from "../ids";
 import { logger } from "../telemetry/logger";
 import { errorFields } from "../telemetry/redact";
@@ -100,7 +101,9 @@ async function main() {
   } catch (error) {
     await refuse("bad_recipients", (error as Error).message);
   }
-  const bucketExit = await Effect.runPromiseExit(loadBackupBucketConfig);
+  const bucketExit = await Effect.runPromiseExit(
+    loadBackupBucketConfig.pipe(Effect.provide(EnvConfigLive)),
+  );
   if (Exit.isFailure(bucketExit)) {
     return refuse("bucket_not_configured", "The backup bucket is not configured (BACKUP_S3_*).");
   }
@@ -130,7 +133,7 @@ async function main() {
     }),
   );
   // A defect skips the runner's own failure record.
-  if (Exit.isFailure(exit) && Cause.failureOption(exit.cause)._tag === "None" && heldRunId) {
+  if (Exit.isFailure(exit) && Cause.findErrorOption(exit.cause)._tag === "None" && heldRunId) {
     await closeRun(db, heldRunId, "runner", "crashed");
   }
   await db.$client.end().catch(() => {});
@@ -149,7 +152,7 @@ async function main() {
     );
     return;
   }
-  const failure = Cause.failureOption(exit.cause);
+  const failure = Cause.findErrorOption(exit.cause);
   if (failure._tag === "Some") {
     fail(`failed at ${failure.value.stage} (${failure.value.code}).`);
   }

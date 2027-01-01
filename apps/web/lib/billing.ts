@@ -1,6 +1,8 @@
 import "server-only";
 import {
+  EnvConfigLive,
   loadCheckoutConfig,
+  loadPaddleConfig,
   sandboxOnProduction,
   workspaceBilling,
   workspaceCheckoutBlocked,
@@ -15,7 +17,13 @@ import { runtime } from "./runtime";
  * Paddle's public checkout settings, or null while billing is off (any
  * PADDLE_* setting missing). Env only, so marketing pages can read it.
  */
-export const getCheckoutConfig = cache(() => Effect.runPromise(loadCheckoutConfig));
+export const getCheckoutConfig = cache(() =>
+  Effect.runPromise(loadCheckoutConfig.pipe(Effect.provide(EnvConfigLive))),
+);
+
+/** The server's Paddle settings, which the portal needs; none while billing is off. Env only too. */
+export const getPaddleConfig = () =>
+  Effect.runPromise(loadPaddleConfig.pipe(Effect.provide(EnvConfigLive)));
 
 /**
  * Sandbox keys on the live site: a checkout would take no real money, so only

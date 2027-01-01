@@ -244,7 +244,10 @@ const settingsWith = (env: Record<string, string>, rows: unknown[] = []) => {
     Effect.runPromiseExit(
       program.pipe(
         Effect.provide(Settings.Live.pipe(Layer.provide(db))),
-        Effect.withConfigProvider(ConfigProvider.fromMap(new Map(Object.entries(env)))),
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true }),
+        ),
       ),
     );
 };
@@ -255,7 +258,10 @@ describe("providerAvailability", () => {
   const availability = (env: Record<string, string>) =>
     Effect.runPromise(
       providerAvailability.pipe(
-        Effect.withConfigProvider(ConfigProvider.fromMap(new Map(Object.entries(env)))),
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true }),
+        ),
       ),
     );
 
@@ -537,7 +543,7 @@ describe("Settings", () => {
     const exit = await Effect.runPromiseExit(
       Effect.flatMap(Settings, (s) => s.save("plans", table, actor)).pipe(
         Effect.provide(Settings.Live.pipe(Layer.provide(db))),
-        Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnvRecord({})),
       ),
     );
     expect(Exit.isSuccess(exit) && exit.value.next.free.batchMax).toBe(20);

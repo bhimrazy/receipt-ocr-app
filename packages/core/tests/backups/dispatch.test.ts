@@ -1,13 +1,13 @@
-import { ConfigProvider, Effect, Either, Layer } from "effect";
+import { ConfigProvider, Effect, Result } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BackupDispatcher } from "../../src/backups/dispatch";
 
 const config = (entries: Record<string, string>) =>
-  Layer.setConfigProvider(ConfigProvider.fromMap(new Map(Object.entries(entries))));
+  ConfigProvider.layer(ConfigProvider.fromEnvRecord(entries, { preserveEmptyStrings: true }));
 
 const dispatch = (entries: Record<string, string>) =>
   Effect.runPromise(
-    Effect.either(
+    Effect.result(
       Effect.flatMap(BackupDispatcher, (d) => d.dispatch("run-1")).pipe(
         Effect.provide(BackupDispatcher.Live),
         Effect.provide(config(entries)),
@@ -30,7 +30,7 @@ describe("BackupDispatcher.Live", () => {
     vi.stubGlobal("fetch", fetchMock);
     const result = await dispatch(configured);
     expect(result).toEqual(
-      Either.right({ runnerUrl: "https://github.com/owner/repo/actions/runs/1" }),
+      Result.succeed({ runnerUrl: "https://github.com/owner/repo/actions/runs/1" }),
     );
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(
@@ -48,7 +48,7 @@ describe("BackupDispatcher.Live", () => {
       "fetch",
       vi.fn(async () => new Response(null, { status: 204 })),
     );
-    expect(await dispatch(configured)).toEqual(Either.right({ runnerUrl: null }));
+    expect(await dispatch(configured)).toEqual(Result.succeed({ runnerUrl: null }));
   });
 
   it("fails with the status when GitHub refuses", async () => {
@@ -57,7 +57,7 @@ describe("BackupDispatcher.Live", () => {
       vi.fn(async () => new Response("{}", { status: 403 })),
     );
     const result = await dispatch(configured);
-    expect(Either.isLeft(result) && result.left).toMatchObject({
+    expect(Result.isFailure(result) && result.failure).toMatchObject({
       _tag: "BackupDispatchError",
       kind: "http-403",
     });
@@ -65,6 +65,6 @@ describe("BackupDispatcher.Live", () => {
 
   it("is not configured without a valid repository", async () => {
     const result = await dispatch({ ...configured, BACKUP_GITHUB_REPOSITORY: "not a repo" });
-    expect(Either.isLeft(result) && result.left._tag).toBe("NotConfigured");
+    expect(Result.isFailure(result) && result.failure._tag).toBe("NotConfigured");
   });
 });
