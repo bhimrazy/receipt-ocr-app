@@ -24,7 +24,7 @@ export function confirmedDelete<A>(
   count: number,
   remove: (checked: boolean) => Effect.Effect<A, AppError, AppServices>,
 ): Effect.Effect<A, AppError, AppServices> {
-  const afterCheck = Effect.zipRight(
+  const afterCheck = Effect.andThen(
     check(session),
     Effect.suspend(() => remove(true)),
   );

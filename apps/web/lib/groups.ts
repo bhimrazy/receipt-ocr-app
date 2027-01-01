@@ -17,7 +17,7 @@ export async function getReceiptGroups(receiptId: string) {
   const exit = await runtime.runPromiseExit(groupsOfReceipt(scope, receiptId));
   if (Exit.isSuccess(exit)) return exit.value;
   // A missing receipt is the page's 404 to raise; anything else is a real error.
-  const failure = Cause.failureOption(exit.cause);
+  const failure = Cause.findErrorOption(exit.cause);
   if (Option.isSome(failure) && failure.value._tag === "NotFound") return [];
   throw Cause.squash(exit.cause);
 }

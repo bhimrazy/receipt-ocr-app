@@ -47,7 +47,7 @@ async function retry(
 
   return runRoute(
     enforceUploadQuota(scope).pipe(
-      Effect.tap(({ plan }) => void (event.plan = plan)),
+      Effect.tap(({ plan }) => Effect.sync(() => void (event.plan = plan))),
       Effect.tap(() => Effect.flatMap(Ocr, (ocr) => ocr.ready)),
       Effect.flatMap(({ limits }) => claimRetry({ receiptId: id, scope, limits })),
     ),
