@@ -3,7 +3,7 @@
   "private": true,
   "description": "Pinned Vercel CLI for the deploy workflows. Kept out of the app lockfile so `bun audit` covers what ships.",
   "devDependencies": {
-    "vercel": "69.7.0"
+    "vercel": "69.10.0"
   },
   "trustedDependencies": []
 }
