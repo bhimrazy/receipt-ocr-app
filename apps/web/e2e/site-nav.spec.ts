@@ -101,12 +101,16 @@ test("a page that loads already scrolled shows the docked bar without animating 
   const ran = () =>
     page.evaluate(() => (window as unknown as { headerTransitions: string[] }).headerTransitions);
 
-  await page.goto("/#faq");
+  // A reload comes back where it was. An #anchor wouldn't do: the page glides there from the top,
+  // and the bar rightly animates on the way.
+  await page.goto("/");
+  await scrollTo(page, 2000);
+  await page.reload();
   await expect(siteHeader(page)).toHaveAttribute("data-docked");
   await expect(siteHeader(page)).toHaveAttribute("data-animate");
   expect(await ran()).toEqual([]);
 
-  // Retried: sections still being laid out above the anchor can move the page after one scroll.
+  // Retried: sections still being laid out above can move the page after one scroll.
   await expect
     .poll(async () => {
       await scrollTo(page, 0);
