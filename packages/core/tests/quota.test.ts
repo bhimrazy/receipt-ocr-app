@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Logger, LogLevel } from "effect";
+import { Cause, Effect, Exit, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PLANS } from "../src/plans";
 import {
@@ -286,12 +286,12 @@ describe("refuseQuota", () => {
   const warningsFrom = async (verdict: QuotaVerdict, at: Date) => {
     const logged: unknown[] = [];
     const logger = Logger.make(({ logLevel, message }) => {
-      if (logLevel === LogLevel.Warning) logged.push([message].flat()[0]);
+      if (logLevel === "Warn") logged.push([message].flat()[0]);
     });
     const exit = await Effect.runPromiseExit(
-      refuseQuota(verdict, at).pipe(Effect.provide(Logger.replace(Logger.defaultLogger, logger))),
+      refuseQuota(verdict, at).pipe(Effect.provide(Logger.layer([logger]))),
     );
-    expect(Exit.isFailure(exit) && Cause.failureOption(exit.cause)).toMatchObject({
+    expect(Exit.isFailure(exit) && Cause.findErrorOption(exit.cause)).toMatchObject({
       value: { _tag: "QuotaExceeded", kind: verdict.window },
     });
     return logged;

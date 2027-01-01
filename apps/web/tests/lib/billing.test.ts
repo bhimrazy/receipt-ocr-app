@@ -1,4 +1,5 @@
 import type { CheckoutConfig } from "@receipt-ocr/core";
+import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -8,17 +9,14 @@ vi.mock("@/lib/runtime", () => ({ runtime: { runPromise: vi.fn() } }));
 
 let loaded: CheckoutConfig | null = null;
 vi.mock("@receipt-ocr/core", async () => ({
-  loadCheckoutConfig: "load",
+  EnvConfigLive: Layer.empty,
+  loadCheckoutConfig: Effect.sync(() => loaded),
   sandboxOnProduction: (
     await vi.importActual<typeof import("../../../../packages/core/src/billing/config")>(
       "../../../../packages/core/src/billing/config",
     )
   ).sandboxOnProduction,
   workspaceBilling: vi.fn(),
-}));
-vi.mock("effect", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("effect")>()),
-  Effect: { runPromise: async () => loaded },
 }));
 
 const { checkoutOpenToEveryone, getCheckoutFor, isTestModeOnProduction } =

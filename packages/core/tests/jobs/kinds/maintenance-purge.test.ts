@@ -1,4 +1,5 @@
-import { Effect, Exit, Layer, TestClock, TestContext } from "effect";
+import { Effect, Exit, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { DbError } from "../../../src/errors";
 import type { Job } from "../../../src/jobs/definition";
@@ -61,7 +62,7 @@ const run = async (answers: Answer[], attempt = 1) => {
   const exit = await Effect.runPromiseExit(
     maintenancePurge
       .run({}, { job: { id: "j", maxAttempts: LAST_ATTEMPT } as Job, attempt, worker: "w" })
-      .pipe(withWideEvent(wide), Effect.provide(db.layer), Effect.provide(TestContext.TestContext)),
+      .pipe(withWideEvent(wide), Effect.provide(db.layer), Effect.provide(TestClock.layer())),
   );
   return { exit, wide, calls: db.calls() };
 };

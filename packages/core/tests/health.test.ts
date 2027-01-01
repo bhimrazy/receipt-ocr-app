@@ -1,4 +1,5 @@
-import { ConfigProvider, Effect, Fiber, Layer, TestClock, TestContext } from "effect";
+import { ConfigProvider, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DbError } from "../src/errors";
 import { checkReadiness } from "../src/health";
@@ -10,26 +11,24 @@ vi.mock("@receipt-ocr/storage", () => ({ probeBucket }));
 const dbWith = (use: () => Effect.Effect<unknown, DbError>) =>
   Layer.succeed(Db, { client: {} as never, use: use as never });
 
-const noStorage = ConfigProvider.fromMap(new Map());
-const withStorage = ConfigProvider.fromMap(
-  new Map([
-    ["S3_BUCKET", "receipts"],
-    ["S3_ACCESS_KEY_ID", "id"],
-    ["S3_SECRET_ACCESS_KEY", "secret"],
-  ]),
-);
+const noStorage = ConfigProvider.fromEnvRecord({});
+const withStorage = ConfigProvider.fromEnvRecord({
+  S3_BUCKET: "receipts",
+  S3_ACCESS_KEY_ID: "id",
+  S3_SECRET_ACCESS_KEY: "secret",
+});
 
 /** Runs the check on the test clock, moving it past the timeout. */
 const run = (db: Layer.Layer<Db>, config = noStorage) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const fiber = yield* Effect.fork(checkReadiness);
+      const fiber = yield* Effect.forkChild(checkReadiness);
       yield* TestClock.adjust("3 seconds");
       return yield* Fiber.join(fiber);
     }).pipe(
       Effect.provide(db),
-      Effect.withConfigProvider(config),
-      Effect.provide(TestContext.TestContext),
+      Effect.provideService(ConfigProvider.ConfigProvider, config),
+      Effect.provide(TestClock.layer()),
     ),
   );
 

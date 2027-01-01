@@ -116,7 +116,7 @@ function createBucket() {
 
 const runner = (input: { trigger: "schedule" | "manual"; requestedRunId?: string }) =>
   Effect.runPromise(
-    Effect.either(
+    Effect.result(
       runBackup({
         db: createDb(runnerUrl(), { max: 2, queryTimeoutMs: 10 * 60_000 }),
         sourceUrl: runnerUrl(),
@@ -188,8 +188,8 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
 
   it("does nothing on schedule while scheduled backups are off", async () => {
     const result = await runner({ trigger: "schedule" });
-    if (result._tag === "Left") throw result.left;
-    expect(result.right).toEqual({
+    if (result._tag === "Failure") throw result.failure;
+    expect(result.success).toEqual({
       outcome: "skipped",
       reason: "schedule_off",
     });
@@ -199,8 +199,8 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
   it("backs up on schedule once turned on, and restore-checks the copy", async () => {
     await run(setBackupSchedule(true, audit));
     const result = await runner({ trigger: "schedule" });
-    if (result._tag === "Left") throw result.left;
-    expect(result.right.outcome).toBe("succeeded");
+    if (result._tag === "Failure") throw result.failure;
+    expect(result.success.outcome).toBe("succeeded");
 
     const [row] = await appDb().select().from(backupRuns);
     expect(row).toMatchObject({
@@ -224,9 +224,9 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
     await expect(run(requestBackupNow(audit))).rejects.toThrow(/already running/);
 
     const result = await runner({ trigger: "manual", requestedRunId: runId });
-    if (result._tag === "Left") throw result.left;
-    if (result.right.outcome !== "succeeded") throw new Error("expected a backup");
-    const manifest = result.right.manifest;
+    if (result._tag === "Failure") throw result.failure;
+    if (result.success.outcome !== "succeeded") throw new Error("expected a backup");
+    const manifest = result.success.manifest;
     expect(manifest.tier).toBe("manual");
     expect(manifest.tables["public.user"]).toBeGreaterThan(0);
     expect(manifest.tables).not.toHaveProperty("public.session");
@@ -317,7 +317,7 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
       const result = await runner({ trigger: "schedule" });
       expect(result._tag).toBe("Left");
       // Every app table has RLS on and no policies, so reads would come back empty, not fail.
-      expect(result._tag === "Left" && result.left).toMatchObject({
+      expect(result._tag === "Failure" && result.failure).toMatchObject({
         stage: "claim",
         code: "role_without_bypassrls",
       });

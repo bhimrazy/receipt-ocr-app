@@ -47,7 +47,7 @@ const existing = async (ids: string[]) =>
 const failureTag = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit)
     ? (
-        Cause.failureOption(exit.cause).pipe((o) => (o._tag === "Some" ? o.value : null)) as {
+        Cause.findErrorOption(exit.cause).pipe((o) => (o._tag === "Some" ? o.value : null)) as {
           _tag: string;
         } | null
       )?._tag

@@ -47,7 +47,7 @@ const cancelWith = (
   );
 
 const failure = (exit: Exit.Exit<void, unknown>) =>
-  Exit.isFailure(exit) ? Option.getOrNull(Cause.failureOption(exit.cause)) : null;
+  Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
 
 describe("cancelRevoked", () => {
   it("retries while Paddle has the subscription locked", async () => {

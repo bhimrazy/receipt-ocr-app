@@ -31,7 +31,7 @@ const refusedWith = (status: number, code: PaddleErrorCode | null = null) =>
   runWith(() => Effect.fail(providerFailure("m", new PaddleApiError(status, "status", code))));
 
 const failure = (exit: Exit.Exit<unknown, unknown>) =>
-  Exit.isFailure(exit) ? Option.getOrNull(Cause.failureOption(exit.cause)) : null;
+  Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
 
 describe("billing customer email job", () => {
   it("is registered, and carries the user's id but no address", () => {

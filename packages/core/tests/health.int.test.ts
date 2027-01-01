@@ -40,7 +40,7 @@ const readiness = (tx: Tx) =>
           use: (query) => Effect.promise(() => query(tx as never)),
         }),
       ),
-      Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
+      Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnvRecord({})),
     ),
   );
 
@@ -140,7 +140,7 @@ describe.skipIf(!enabled)("readiness timeout check", () => {
               client,
               use: (query) => Effect.promise(() => query(tx as never)),
             }),
-            Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
+            Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnvRecord({})),
           ),
         );
       });
