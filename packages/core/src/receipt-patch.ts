@@ -39,7 +39,8 @@ export type ReceiptSave = {
 
 function text(input: unknown, max: number): Parsed<string | null> {
   if (input === null || input === undefined) return { value: null };
-  if (typeof input !== "string") return { error: "invalid" };
+  // Postgres text can't hold a NUL character.
+  if (typeof input !== "string" || input.includes("\0")) return { error: "invalid" };
   const trimmed = input.trim();
   if (trimmed.length > max) return { error: "too long" };
   return { value: trimmed === "" ? null : trimmed };

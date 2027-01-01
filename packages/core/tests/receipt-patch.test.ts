@@ -128,6 +128,10 @@ describe("parseReceiptPatch", () => {
     [{ merchant: "x".repeat(201) }, "Merchant can be at most 200 characters."],
     [{ invoiceNumber: "x".repeat(65) }, "Bill number can be at most 64 characters."],
     [{ merchantTaxId: 123456789 }, "Tax ID must be text."],
+    // Postgres refuses a NUL in text, which would be a server error.
+    [{ merchant: "Test\0Shop" }, "Merchant must be text."],
+    [{ invoiceNumber: "SI-1\0" }, "Bill number must be text."],
+    [{ merchantTaxId: "\0" }, "Tax ID must be text."],
     [{ status: "completed" }, "Unknown field: status"],
     [[1], "Send the changes as a JSON object."],
   ])("refuses %j: %s", (body, error) => {
