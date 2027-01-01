@@ -41,8 +41,8 @@ export function SiteHeaderBar({
   // Server and first client render show the signed-out buttons; a cookie hint then swaps the CTA.
   const session = useSyncExternalStore(noopSubscribe, hasSignedInHint, () => false);
   const [docked, setDocked] = useState(false);
-  const [animate, setAnimate] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const install = useSiteInstall();
   const pathname = usePathname();
@@ -59,8 +59,9 @@ export function SiteHeaderBar({
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     // Two frames on, so a page that loads already scrolled is painted docked before anything animates.
+    // Not state: a render here re-reads the sign-in hint and can swap a button as it's being pressed.
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setAnimate(true));
+      frame = requestAnimationFrame(() => headerRef.current?.setAttribute("data-animate", ""));
     });
     return () => {
       window.removeEventListener("scroll", onScroll);
@@ -88,13 +89,13 @@ export function SiteHeaderBar({
 
   return (
     <header
+      ref={headerRef}
       // A short window scrolls the header away, but not from under an open menu: that would leave
       // only the blurred page.
       className={join(
         "fixed inset-x-0 top-0 z-50",
         menuOpen ? "" : "[@media(height<28rem)]:absolute",
       )}
-      data-animate={animate || undefined}
       data-docked={docked || menuOpen || undefined}
       data-slot="site-header"
       onBlur={(event) => {
