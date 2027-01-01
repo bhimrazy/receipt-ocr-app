@@ -207,14 +207,9 @@ function Confirm({
           { label: "Current email", value: link.email },
           { label: "New email", value: link.newEmail },
         ].map(({ label, value }) => (
-          <div
-            className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-baseline sm:gap-4"
-            key={label}
-          >
+          <div className="grid gap-0.5 px-4 py-2.5" key={label}>
             <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="font-mono text-sm wrap-anywhere text-foreground sm:text-right">
-              {value}
-            </dd>
+            <dd className="font-mono text-sm wrap-anywhere text-foreground">{value}</dd>
           </div>
         ))}
       </dl>
