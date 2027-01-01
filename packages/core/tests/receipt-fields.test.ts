@@ -4,6 +4,7 @@ import {
   latestReceiptDate,
   MAX_ITEM_QUANTITY,
   parseCurrency,
+  parseQuantity,
   parseReceiptDate,
   storableAmount,
   storableQuantity,
@@ -26,17 +27,58 @@ describe("storableAmount", () => {
 });
 
 describe("storableQuantity", () => {
-  it("rounds to whole units, at least 1", () => {
-    expect(storableQuantity(2.4)).toBe(2);
-    expect(storableQuantity(0.25)).toBe(1);
-    expect(storableQuantity(0)).toBe(1);
-    expect(storableQuantity(-4)).toBe(1);
+  it("keeps a weight to 3 decimals, and whole units whole", () => {
+    expect(storableQuantity(0.75)).toBe(0.75);
+    expect(storableQuantity(1.2345)).toBe(1.235);
+    expect(storableQuantity(0.001)).toBe(0.001);
+    expect(storableQuantity(3)).toBe(3);
     expect(storableQuantity(MAX_ITEM_QUANTITY)).toBe(MAX_ITEM_QUANTITY);
   });
 
-  it("reads an implausible or missing quantity as 1, so it always fits int4", () => {
-    for (const value of [MAX_ITEM_QUANTITY + 1, 1e12, NaN, null]) {
+  it("reads an implausible or missing quantity as 1", () => {
+    for (const value of [0, 0.0004, -4, MAX_ITEM_QUANTITY + 1, 1e12, NaN, Infinity, null]) {
       expect(storableQuantity(value)).toBe(1);
+    }
+  });
+});
+
+describe("parseQuantity", () => {
+  it("reads counts and weights, with a dot or an unambiguous decimal comma", () => {
+    for (const [input, value] of [
+      ["2", 2],
+      ["1.25", 1.25],
+      [" 0.750 ", 0.75],
+      ["1.250", 1.25],
+      ["0,75", 0.75],
+      ["0,750", 0.75],
+      ["1,25", 1.25],
+      ["१.५", 1.5],
+      [0.5, 0.5],
+      ["1000000", MAX_ITEM_QUANTITY],
+    ] as const) {
+      expect(parseQuantity(input)).toEqual({ value });
+    }
+  });
+
+  it("reads an empty field as 1", () => {
+    for (const input of ["", "  ", null, undefined])
+      expect(parseQuantity(input)).toEqual({ value: 1 });
+  });
+
+  it("refuses a comma that could be a thousands mark", () => {
+    for (const input of ["1,250", "12,500", "1,234,567", "1,250.5", "0,7505"]) {
+      expect(parseQuantity(input)).toEqual({ error: "Use a dot for decimals, like 1.25." });
+    }
+  });
+
+  it("says why anything else can't be stored", () => {
+    for (const input of ["0", "0,000", "-1", "-0.5", -2]) {
+      expect(parseQuantity(input)).toEqual({ error: "Quantity must be more than 0." });
+    }
+    expect(parseQuantity("1.2345")).toEqual({ error: "Quantity can have at most 3 decimals." });
+    expect(parseQuantity("1000000.5")).toEqual({ error: "Quantity is too large." });
+    for (const input of ["2 kg", "1e3", "1.2.3", "abc", ",", NaN, true, {}]) {
+      expect(parseQuantity(input)).toEqual({ error: "Quantity must be a number, like 2 or 1.25." });
     }
   });
 });

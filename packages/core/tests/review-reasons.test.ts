@@ -302,8 +302,9 @@ describe("lineNeedsCheck", () => {
 
   it("allows rounding of a printed unit price and fractional quantities", () => {
     expect(lineNeedsCheck(line(3, "3.33", "10.00"), "USD")).toBe(false);
-    expect(lineNeedsCheck(line(1, "4.99", "3.74"), "USD", 0.75)).toBe(false);
-    expect(lineNeedsCheck(line(1, "4.99", "4.20"), "USD", 0.75)).toBe(true);
+    expect(lineNeedsCheck(line(0.75, "4.99", "3.74"), "USD")).toBe(false);
+    expect(lineNeedsCheck(line(0.75, "4.99", "4.20"), "USD")).toBe(true);
+    expect(lineNeedsCheck(line(1, "120.00", "90.00"), "USD")).toBe(true);
   });
 
   it("uses the currency's minor unit", () => {
@@ -323,36 +324,20 @@ describe("lineNeedsCheck", () => {
     expect(lineNeedsCheck(line(1, "-5.00", "5.00"), "USD")).toBe(true);
   });
 
-  it("uses the printed quantity when the extraction has one", () => {
-    expect(lineNeedsCheck(line(1, "120.00", "90.00"), "USD", 0.75)).toBe(false);
-    expect(lineNeedsCheck(line(1, "120.00", "100.00"), "USD", 0.75)).toBe(true);
-    expect(lineNeedsCheck(line(2, "5.00", "15.00"), "USD", 2)).toBe(true);
-  });
-
-  it("doesn't mark a weighed line stored as quantity 1 when only the rounded quantity is known", () => {
-    expect(lineNeedsCheck(line(1, "120.00", "90.00"), "USD")).toBe(false);
-    expect(lineNeedsCheck(line(1, "7.99", "2.40"), "USD")).toBe(false);
-    expect(lineNeedsCheck(line(1, "10.00", "20.00"), "USD")).toBe(true);
+  it("allows for a quantity rounded to 3 decimals, only when it has that many", () => {
+    expect(lineNeedsCheck(line(0.333, "30.00", "10.00"), "USD")).toBe(false);
+    expect(lineNeedsCheck(line(0.333, "30.00", "10.03"), "USD")).toBe(true);
+    expect(lineNeedsCheck(line(0.5, "30.00", "15.01"), "USD")).toBe(true);
   });
 });
 
 describe("withLineChecks", () => {
-  const items = [
-    { quantity: 1, unitPrice: "120.00", totalPrice: "90.00" },
-    { quantity: 1, unitPrice: "10.00", totalPrice: "20.00" },
-    { quantity: 2, unitPrice: "4.50", totalPrice: "9.00" },
-  ];
-  const marks = (rawJson: unknown) =>
-    withLineChecks(items, "USD", rawJson).map((i) => i.needsCheck);
-
-  it("matches printed quantities to lines by order", () => {
-    const raw = { items: [{ quantity: 0.75 }, { quantity: 1 }, { quantity: 2 }] };
-    expect(marks(raw)).toEqual([false, true, false]);
-  });
-
-  it("falls back to stored quantities without a usable raw extraction", () => {
-    expect(marks(null)).toEqual([false, true, false]);
-    expect(marks({ items: "bad" })).toEqual([false, true, false]);
+  it("marks each line from its own numbers", () => {
+    const items = [
+      { quantity: 0.75, unitPrice: "120.00", totalPrice: "90.00" },
+      { quantity: 1, unitPrice: "10.00", totalPrice: "20.00" },
+    ];
+    expect(withLineChecks(items, "USD").map((i) => i.needsCheck)).toEqual([false, true]);
   });
 });
 

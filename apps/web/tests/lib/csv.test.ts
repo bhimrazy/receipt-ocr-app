@@ -248,6 +248,13 @@ describe("receiptItemsToCsv", () => {
     }
   });
 
+  it("writes a weight as a decimal and a count as a whole number", () => {
+    const item = receipt().items[0]!;
+    const csv = receiptItemsToCsv(receipt({ items: [{ ...item, quantity: 1.25 }, item] }));
+    expect(csv).toContain(",Milk,1.25,");
+    expect(csv).toContain(",Milk,2,");
+  });
+
   it("carries the BS date on every row of a BS receipt", () => {
     const lines = receiptItemsToCsv(
       receipt({ receiptDate: "2023-07-25", receiptDateCalendar: "bikram-sambat" }),
