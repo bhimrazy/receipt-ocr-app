@@ -158,7 +158,7 @@ The Vercel workflows use two GitHub environments (Settings → Environments):
 
 | Environment         | Used by                                                                                  | Branch policy                       | Secrets                                                                   | Variables                                           |
 | ------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------- |
-| `vercel-preview`    | `preview.yml`                                                                            | None: previews run from PR branches | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`                      | None                                                |
+| `vercel-preview`    | `preview.yml`                                                                            | None: previews run from PR branches | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`                                      | None                                                |
 | `vercel-production` | `production.yml` (deploy job) and `vercel-cleanup.yml` (`plan`, `delete`), all from main | Selected branches → `main` only     | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SENTRY_AUTH_TOKEN` | `PRODUCTION_DOMAIN`, `SENTRY_ORG`, `SENTRY_PROJECT` |
 
 Don't add a branch policy to `vercel-preview`, or previews stop, and put nothing there that only production may
@@ -174,13 +174,14 @@ CI gets empty or placeholder values for them and the build must not depend on th
 runtime-only secret as unset during `next build` and refuses it only when the server starts. Mark any new production
 secret Sensitive when you add it.
 
-**The Vercel token reaches PR runs.** `vercel-preview`'s `VERCEL_TOKEN` is available to same-repository PR runs
-of `preview.yml`. Both environments hold team-scoped Vercel tokens for now, and a team-scoped token can deploy to
-production, so a PR branch could do so with the preview one. The split keeps `SENTRY_AUTH_TOKEN` and the production
-variables away from PR runs, but not this. What limits it today: production
-secrets are Sensitive, so the token can't read them back, and the repository has no outside collaborators (fork PRs
-get no secrets). The full fix is a separate Vercel project for previews with its own token. Treat the token as a
-production credential and rotate it if a PR workflow might have leaked it.
+**Vercel access for previews (OIDC).** `preview.yml` stores no Vercel token. GitHub gives the job a signed identity, and
+[`vercel/authenticate-cli-action`](https://github.com/vercel/authenticate-cli-action) swaps it for a Vercel token that
+lasts 10 minutes ([how it works](https://vercel.com/docs/cli/oidc)). The policy `github-actions-preview` in Vercel (team
+**Settings → Build and Deployment → OIDC Policies**, or `vercel oidc-policies list`) accepts only this repository's
+`vercel-preview` environment, and allows only deploys of this project. Vercel does the build, so the job runs no app code.
+
+Anyone who can push a branch here can use that access, and it covers production deploys too, because Vercel has no
+preview-only permission. Fork and Dependabot runs can't. Production still uses the stored `VERCEL_TOKEN`.
 
 **Docker.** Build `docker/Dockerfile.prod`, run migrations once with the `builder` stage
 (`bun run db:migrate`, as the `migrate` service in `docker-compose.yml` does), then start the image with the
@@ -255,8 +256,8 @@ then fails at "Check the secret is set".
 ### Staging and previews
 
 - **Getting a preview:** until launch, a PR deploys a preview only when it has the `preview` label. Add it once the PR
-  is ready to look at: `gh pr edit <number> --add-label preview`. The deploy starts at once and its link is posted on
-  the PR. Later pushes don't redeploy; to refresh it, remove and re-add the label. Each deploy counts toward Vercel's
+  is ready to look at: `gh pr edit <number> --add-label preview`. The deploy starts at once, and the PR shows its link
+  (**View deployment**). Later pushes don't redeploy; to refresh it, remove and re-add the label. Each deploy counts toward Vercel's
   100 a day, which production shares.
 - **Production skips merges that ship nothing:** when everything since the last production deploy is docs, Markdown,
   tests, benchmarks, repo scripts or CI config (`.github/scripts/shipped-files.sh`), the gate skips the deploy; the next
@@ -270,8 +271,6 @@ then fails at "Check the secret is set".
   preview, never at production. The preview's own hosts are trusted on a preview even when `BETTER_AUTH_URL` is set
   there (it then only changes the canonical origin and email links). Production ignores both variables and always
   uses exactly `BETTER_AUTH_URL`.
-- **Fixed preview:** pushing to the `preview` branch deploys it and serves it at
-  `preview.receipt-ocr.bhimraj.com.np`. See [Domains in production-environment.md](production-environment.md#domains).
 - **Protect previews:** turn on Vercel Deployment Protection (Project → Settings → Deployment Protection, Vercel
   Authentication for preview deployments) so only your team can open them. They hold a working sign-in against the
   staging database.
