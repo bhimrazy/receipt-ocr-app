@@ -32,7 +32,7 @@
         "RESEND_NEWSLETTER_SEGMENT_ID",
         "RESEND_ON_DEVICE_SEGMENT_ID",
         "S3_*",
-        "SENTRY_*",
+        "SENTRY_DSN",
         "SUPPORT_EMAIL",
         "TRUSTED_IP_HEADERS",
         "TRUSTED_PROXIES",
