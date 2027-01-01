@@ -98,9 +98,11 @@ jobs:
             echo "::error::${SHA:0:7} is not newer than production (${live:0:7}). To roll back, see docs/runbook.md, Rollback."
             exit 1
           fi
+      # No cache: a deploy never runs files another job left behind.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+          no-cache: true
       # Runs before sign-in, so it never sees the token.
       - name: Install Vercel CLI (pinned, own lockfile)
         run: bun install --frozen-lockfile --cwd tools/deploy-cli

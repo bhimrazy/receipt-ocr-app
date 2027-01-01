@@ -4,6 +4,15 @@ import path from "node:path";
 
 const TIMEOUT_MS = 3 * 60_000;
 
+/** Only what the CLI needs: the build's environment also holds the production secrets. */
+function cliEnv(): NodeJS.ProcessEnv {
+  const { NODE_ENV, PATH, HOME, SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT } = process.env;
+  return {
+    ...{ NODE_ENV, PATH, HOME, SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT },
+    SENTRY_CLI_NO_TELEMETRY: "1",
+  };
+}
+
 /**
  * Sends the build's source maps to Sentry, then deletes them, because the browser ones would be
  * public. A failed upload only leaves that release's stack traces minified. Runs from
@@ -31,7 +40,7 @@ export async function uploadSourceMaps({
         {
           stdio: "inherit",
           timeout: TIMEOUT_MS,
-          env: { ...process.env, SENTRY_CLI_NO_TELEMETRY: "1" },
+          env: cliEnv(),
         },
       );
     } catch {

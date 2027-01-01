@@ -173,11 +173,12 @@ project:
 - `github-actions-production`: its `vercel-production` environment, from `main`.
 
 Anyone who can push a branch here can use the preview access, and it covers production deploys too, because Vercel has
-no preview-only permission. Fork and Dependabot runs can't.
+no preview-only permission. A production build reads the production secrets, so give push access only to people you
+would trust with those. Fork and Dependabot runs can't use it.
 
 **Build settings** are in `apps/web/vercel.json`. Vercel's own default is `turbo run build`, which hides every variable
 not listed in `turbo.json`, so keep `buildCommand`. The build sees the real production values, secrets included: never
-print them there. `lib/env.ts` still treats a malformed runtime-only secret as unset during `next build` and refuses it
+print them there, and never add `--logs` to the deploy, because this repository's Actions logs are public. `lib/env.ts` still treats a malformed runtime-only secret as unset during `next build` and refuses it
 when the server starts. Mark new production secrets Sensitive.
 
 **Docker.** Build `docker/Dockerfile.prod`, run migrations once with the `builder` stage
