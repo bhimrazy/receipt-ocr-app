@@ -4,11 +4,12 @@ import type { ReceiptWithItems } from "@receipt-ocr/core";
 import { Button, buttonVariants } from "@receipt-ocr/ui/components/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogTitle,
   DialogTrigger,
 } from "@receipt-ocr/ui/components/dialog";
-import { FileText, ImageIcon } from "lucide-react";
+import { FileText, ImageIcon, X } from "lucide-react";
 import { fileNoun } from "@/lib/receipt-checks";
 
 /**
@@ -46,19 +47,30 @@ export function ReceiptPhotoButton({
         View photo
       </DialogTrigger>
       <DialogContent
-        className="inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-y-auto overscroll-contain rounded-none border-0 bg-background p-0 sm:max-w-none"
+        className="inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 sm:max-w-none"
         finalFocus={() => returnTo() ?? true}
         phoneSheet={false}
+        showCloseButton={false}
       >
-        <DialogTitle className="sticky top-0 flex min-h-14 shrink-0 items-center border-b border-border bg-background px-4 pt-[env(safe-area-inset-top)] text-sm">
-          Photo
-        </DialogTitle>
-        {/* eslint-disable-next-line @next/next/no-img-element -- a signed storage URL, not optimizable by next/image */}
-        <img
-          alt={`Photo of the receipt${receipt.merchant ? ` from ${receipt.merchant}` : ""}`}
-          className="mx-auto w-full max-w-2xl p-4"
-          src={receipt.imageUrl}
-        />
+        <div className="flex shrink-0 items-center justify-between border-b border-border pt-[calc(0.375rem+env(safe-area-inset-top))] pr-[max(0.375rem,env(safe-area-inset-right))] pb-1.5 pl-[max(1rem,env(safe-area-inset-left))]">
+          <DialogTitle className="text-sm">Photo</DialogTitle>
+          <DialogClose aria-label="Close" render={<Button size="icon" variant="ghost" />}>
+            <X />
+          </DialogClose>
+        </div>
+        <div
+          aria-label="Photo"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          role="region"
+          tabIndex={0}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- a signed storage URL, not optimizable by next/image */}
+          <img
+            alt={`Photo of the receipt${receipt.merchant ? ` from ${receipt.merchant}` : ""}`}
+            className="mx-auto w-full max-w-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            src={receipt.imageUrl}
+          />
+        </div>
       </DialogContent>
     </Dialog>
   );
