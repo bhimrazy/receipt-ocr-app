@@ -580,11 +580,9 @@ maps, sends them to Sentry and deletes the browser ones, so none is public. Serv
 isn't served. Each bundle gets a debug ID that matches it to its map, and the release is the 7-character commit. It never
 sends `server-reference-manifest.js`, which holds the Server Actions encryption key.
 
-On Vercel it also adds `/sentry-tunnel`, which passes Sentry events on to our own DSN only. The app doesn't use it.
-
 If the upload fails, the build log shows a warning and the deploy goes on, with minified stack traces for that release. The
 token can only upload; its scope and rotation are in [secrets.md](secrets.md#operator-tokens-how-to-create-each-one).
-Previews and Docker builds publish no maps. Docker: pass `--build-arg SENTRY_DSN=...` and
+Previews and Docker builds make no maps. Docker: pass `--build-arg SENTRY_DSN=...` and
 `--build-arg GIT_COMMIT_SHA=$(git rev-parse HEAD)` to `docker/Dockerfile.prod` for browser reporting and the release;
 `SENTRY_DSN` in the container's environment alone turns on server reporting only.
 

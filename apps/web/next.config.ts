@@ -95,6 +95,7 @@ const nextConfig: NextConfig = {
   // Loaded only when SENTRY_DSN is set; kept out of the bundle, as Sentry's Node SDK expects.
   serverExternalPackages: ["@sentry/node"],
   experimental: {
+    serverSourceMaps: Boolean(process.env.SENTRY_AUTH_TOKEN),
     // Tab switches within 30 s reuse the page already fetched instead of rendering it again on the
     // server. Mutations call router.refresh() or a Server Action, which drop the whole client
     // cache, so edits show at once. Server-side auth checks are untouched: only what the browser
@@ -164,8 +165,11 @@ export default withSentryConfig(nextConfig, {
   project: process.env.SENTRY_PROJECT,
   authToken: process.env.SENTRY_AUTH_TOKEN,
   release: { name: sentryRelease(process.env) },
-  silent: !process.env.CI,
+  sourcemaps: { delete: true },
+  silent: !process.env.SENTRY_AUTH_TOKEN,
   telemetry: false,
+  // Otherwise Vercel builds get a public /sentry-tunnel route.
+  tunnelRoute: false,
   // For tracing, which is off: Sentry gets errors only.
   buildTimeInstrumentation: false,
   routeManifestInjection: false,

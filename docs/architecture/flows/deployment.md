@@ -60,7 +60,7 @@ sequenceDiagram
 - **Vercel access.** Both workflows swap GitHub's identity token (OIDC) for a Vercel token that lasts 10 minutes
   ([policies](../../deployment.md#5-deploy)). Vercel does the builds, so no app code runs in those jobs. Deploys upload
   one archive (`--archive=tgz`) to stay under the free plan's file-upload quota.
-- **Source maps** go to Sentry from inside the production build and are deleted before Vercel publishes it
+- **Source maps** go to Sentry from inside the production build, which deletes the browser ones before Vercel publishes it
   ([production-environment.md](../../production-environment.md#9c-sentry)).
 
 ## Migrations run by hand, first
