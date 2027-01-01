@@ -179,8 +179,8 @@ export function ReceiptEditor({
   onCancel: () => void;
   /** `next`: the receipt to review after this one, null for none, undefined when it isn't known. */
   onSaved: (next: string | null | undefined) => void;
-  /** Loads the receipt again and starts the form over with it. */
-  onLoadLatest: () => void;
+  /** Loads the receipt again and starts the form over with it. `version` is the one this form has. */
+  onLoadLatest: (version: string) => void;
 }) {
   const [initial] = useState<ReceiptDraft>(() => draftFrom(receipt));
   const [version] = useState(() => new Date(receipt.updatedAt).toISOString());
@@ -235,6 +235,9 @@ export function ReceiptEditor({
     "aria-invalid": problem(key) !== undefined,
     onBlur: () => afterPress(() => setLeft((now) => new Set(now).add(key))),
   });
+
+  /** A failed save's message goes once something is typed; a changed receipt's stays, as typing can't help there. */
+  const clearError = () => setError((now) => (now?.changed ? now : null));
 
   function set<K extends keyof ReceiptDraft>(key: K, value: ReceiptDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -338,214 +341,222 @@ export function ReceiptEditor({
 
   return (
     <form className="flex min-w-0 flex-col gap-5" onKeyDown={cancelOnEscape} onSubmit={save}>
-      <Card className="md:scroll-mt-6" id={EDITOR_ID}>
-        <CardHeader>
-          <CardTitle
-            className="flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            id={EDITOR_TITLE_ID}
-            tabIndex={-1}
-          >
-            <Pencil aria-hidden="true" className="size-5 text-primary" />
-            Correct the details
-          </CardTitle>
-          <CardDescription>
-            Fix anything that was misread, and leave empty what isn&apos;t printed. Your corrections
-            are what gets exported.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field className="sm:col-span-2">
-              <FieldLabel className={labelClass} htmlFor="merchant">
-                Merchant
-              </FieldLabel>
-              <Input
-                aria-describedby={describedBy(mark("merchant") && "merchant-mark")}
-                id="merchant"
-                maxLength={200}
-                onChange={(event) => set("merchant", event.target.value)}
-                placeholder="Merchant name"
-                value={draft.merchant}
-              />
-              {markLine("merchant")}
-            </Field>
-
-            <Field className="sm:col-span-2">
-              <div className="flex items-center justify-between gap-3">
-                <FieldLabel className={labelClass} htmlFor="receiptDate">
-                  Date
-                </FieldLabel>
-                <CalendarToggle onChange={switchCalendar} value={draft.receiptDateCalendar} />
-              </div>
-              {bs ? (
-                <>
-                  <Input
-                    aria-describedby={describedBy(
-                      "receiptDate-preview",
-                      mark("receiptDate") && "receiptDate-mark",
-                    )}
-                    aria-invalid={entry !== null && "error" in entry}
-                    autoComplete="off"
-                    id="receiptDate"
-                    inputMode="numeric"
-                    onChange={(event) => set("receiptDateBs", event.target.value)}
-                    placeholder="YYYY-MM-DD (BS)"
-                    value={draft.receiptDateBs}
-                  />
-                  <FieldDescription
-                    aria-live="polite"
-                    className={cn(
-                      "text-xs",
-                      entry && "error" in entry && draft.receiptDateBs.trim() && "text-destructive",
-                    )}
-                    id="receiptDate-preview"
-                  >
-                    {entry && "ad" in entry
-                      ? entry.ad
-                        ? `${formatDate(entry.ad)} in AD`
-                        : "Year, month and day in Bikram Sambat."
-                      : entry?.error}
-                  </FieldDescription>
-                </>
-              ) : (
-                <Input
-                  aria-describedby={describedBy(mark("receiptDate") && "receiptDate-mark")}
-                  id="receiptDate"
-                  max={latest}
-                  min={EARLIEST_RECEIPT_DATE}
-                  onChange={(event) => set("receiptDate", event.target.value)}
-                  placeholder="YYYY-MM-DD"
-                  type="date"
-                  value={draft.receiptDate}
-                />
-              )}
-              {markLine("receiptDate")}
-            </Field>
-
-            <Field>
-              <FieldLabel className={labelClass} htmlFor="category">
-                Category
-              </FieldLabel>
-              <Select
-                items={categories}
-                onValueChange={(value) => value && set("category", value as string)}
-                value={draft.category}
-              >
-                <SelectTrigger className="w-full" id="category">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
-                  {categories.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-
-            <Field>
-              <FieldLabel className={labelClass} htmlFor="currency">
-                Currency
-              </FieldLabel>
-              <Input
-                {...checked("currency")}
-                autoCapitalize="characters"
-                autoComplete="off"
-                id="currency"
-                onChange={(event) => set("currency", event.target.value.toUpperCase())}
-                placeholder="3-letter code"
-                value={draft.currency}
-              />
-              <FieldError className="text-xs" id="currency-error">
-                {problem("currency")}
-              </FieldError>
-              {markLine("currency")}
-            </Field>
-
-            <Field>
-              <FieldLabel className={labelClass} htmlFor="invoiceNumber">
-                Bill number
-              </FieldLabel>
-              <Input
-                autoComplete="off"
-                id="invoiceNumber"
-                maxLength={64}
-                onChange={(event) => set("invoiceNumber", event.target.value)}
-                placeholder="As printed"
-                value={draft.invoiceNumber}
-              />
-            </Field>
-
-            <Field>
-              <FieldLabel className={labelClass} htmlFor="merchantTaxId">
-                Merchant tax ID
-              </FieldLabel>
-              <Input
-                autoComplete="off"
-                id="merchantTaxId"
-                maxLength={32}
-                onChange={(event) => set("merchantTaxId", event.target.value)}
-                placeholder="PAN, VAT or GST number"
-                value={draft.merchantTaxId}
-              />
-            </Field>
-
-            {AMOUNT_KEYS.map((key) => (
-              <Field key={key}>
-                <FieldLabel className={labelClass} htmlFor={key}>
-                  {AMOUNT_FIELDS[key].label}
+      {/* Inert while saving: what is typed then wouldn't be in the save. */}
+      <div className="flex min-w-0 flex-col gap-5" inert={saving} onChange={clearError}>
+        <Card className="md:scroll-mt-6" id={EDITOR_ID}>
+          <CardHeader>
+            <CardTitle
+              className="flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              id={EDITOR_TITLE_ID}
+              tabIndex={-1}
+            >
+              <Pencil aria-hidden="true" className="size-5 text-primary" />
+              Correct the details
+            </CardTitle>
+            <CardDescription>
+              Fix anything that was misread, and leave empty what isn&apos;t printed. Your
+              corrections are what gets exported.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field className="sm:col-span-2">
+                <FieldLabel className={labelClass} htmlFor="merchant">
+                  Merchant
                 </FieldLabel>
                 <Input
-                  {...checked(key)}
-                  autoComplete="off"
-                  className="font-mono tabular-nums"
-                  id={key}
-                  inputMode="decimal"
-                  onChange={(event) => set(key, event.target.value)}
-                  value={draft[key]}
+                  aria-describedby={describedBy(mark("merchant") && "merchant-mark")}
+                  id="merchant"
+                  maxLength={200}
+                  onChange={(event) => set("merchant", event.target.value)}
+                  placeholder="Merchant name"
+                  value={draft.merchant}
                 />
-                <FieldError className="text-xs" id={`${key}-error`}>
-                  {problem(key)}
-                </FieldError>
-                {key === "total" ? markLine("total") : null}
+                {markLine("merchant")}
               </Field>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-      <LineItemsEditor
-        afterPress={afterPress}
-        currency={currency}
-        drafts={drafts}
-        marked={!reviewed}
-        photo={
-          <ReceiptPhotoButton
-            receipt={receipt}
-            returnTo={() =>
-              drafts.openKey
-                ? document.getElementById(lineFieldId(drafts.openKey, drafts.lastField.current))
-                : null
-            }
-          />
-        }
-      />
-      <SaveBar onCancel={cancel} saving={saving} verdict={verdict}>
+
+              <Field className="sm:col-span-2">
+                <div className="flex items-center justify-between gap-3">
+                  <FieldLabel className={labelClass} htmlFor="receiptDate">
+                    Date
+                  </FieldLabel>
+                  <CalendarToggle onChange={switchCalendar} value={draft.receiptDateCalendar} />
+                </div>
+                {bs ? (
+                  <>
+                    <Input
+                      aria-describedby={describedBy(
+                        "receiptDate-preview",
+                        mark("receiptDate") && "receiptDate-mark",
+                      )}
+                      aria-invalid={entry !== null && "error" in entry}
+                      autoComplete="off"
+                      id="receiptDate"
+                      inputMode="numeric"
+                      onChange={(event) => set("receiptDateBs", event.target.value)}
+                      placeholder="YYYY-MM-DD (BS)"
+                      value={draft.receiptDateBs}
+                    />
+                    <FieldDescription
+                      aria-live="polite"
+                      className={cn(
+                        "text-xs",
+                        entry &&
+                          "error" in entry &&
+                          draft.receiptDateBs.trim() &&
+                          "text-destructive",
+                      )}
+                      id="receiptDate-preview"
+                    >
+                      {entry && "ad" in entry
+                        ? entry.ad
+                          ? `${formatDate(entry.ad)} in AD`
+                          : "Year, month and day in Bikram Sambat."
+                        : entry?.error}
+                    </FieldDescription>
+                  </>
+                ) : (
+                  <Input
+                    aria-describedby={describedBy(mark("receiptDate") && "receiptDate-mark")}
+                    id="receiptDate"
+                    max={latest}
+                    min={EARLIEST_RECEIPT_DATE}
+                    onChange={(event) => set("receiptDate", event.target.value)}
+                    placeholder="YYYY-MM-DD"
+                    type="date"
+                    value={draft.receiptDate}
+                  />
+                )}
+                {markLine("receiptDate")}
+              </Field>
+
+              <Field>
+                <FieldLabel className={labelClass} htmlFor="category">
+                  Category
+                </FieldLabel>
+                <Select
+                  items={categories}
+                  onValueChange={(value) => value && set("category", value as string)}
+                  value={draft.category}
+                >
+                  <SelectTrigger className="w-full" id="category">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    {categories.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field>
+                <FieldLabel className={labelClass} htmlFor="currency">
+                  Currency
+                </FieldLabel>
+                <Input
+                  {...checked("currency")}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  id="currency"
+                  onChange={(event) => set("currency", event.target.value.toUpperCase())}
+                  placeholder="3-letter code"
+                  value={draft.currency}
+                />
+                <FieldError className="text-xs" id="currency-error">
+                  {problem("currency")}
+                </FieldError>
+                {markLine("currency")}
+              </Field>
+
+              <Field>
+                <FieldLabel className={labelClass} htmlFor="invoiceNumber">
+                  Bill number
+                </FieldLabel>
+                <Input
+                  autoComplete="off"
+                  id="invoiceNumber"
+                  maxLength={64}
+                  onChange={(event) => set("invoiceNumber", event.target.value)}
+                  placeholder="As printed"
+                  value={draft.invoiceNumber}
+                />
+              </Field>
+
+              <Field>
+                <FieldLabel className={labelClass} htmlFor="merchantTaxId">
+                  Merchant tax ID
+                </FieldLabel>
+                <Input
+                  autoComplete="off"
+                  id="merchantTaxId"
+                  maxLength={32}
+                  onChange={(event) => set("merchantTaxId", event.target.value)}
+                  placeholder="PAN, VAT or GST number"
+                  value={draft.merchantTaxId}
+                />
+              </Field>
+
+              {AMOUNT_KEYS.map((key) => (
+                <Field key={key}>
+                  <FieldLabel className={labelClass} htmlFor={key}>
+                    {AMOUNT_FIELDS[key].label}
+                  </FieldLabel>
+                  <Input
+                    {...checked(key)}
+                    autoComplete="off"
+                    className="font-mono tabular-nums"
+                    id={key}
+                    inputMode="decimal"
+                    onChange={(event) => set(key, event.target.value)}
+                    value={draft[key]}
+                  />
+                  <FieldError className="text-xs" id={`${key}-error`}>
+                    {problem(key)}
+                  </FieldError>
+                  {key === "total" ? markLine("total") : null}
+                </Field>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+        <LineItemsEditor
+          afterPress={afterPress}
+          currency={currency}
+          drafts={drafts}
+          marked={!reviewed}
+          photo={
+            <ReceiptPhotoButton
+              receipt={receipt}
+              returnTo={() =>
+                drafts.openKey
+                  ? document.getElementById(lineFieldId(drafts.openKey, drafts.lastField.current))
+                  : null
+              }
+            />
+          }
+        />
+      </div>
+      <SaveBar onCancel={cancel} savable={!error?.changed} saving={saving} verdict={verdict}>
         {error ? (
           <Alert
             className="mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
             variant="destructive"
           >
-            <span className="min-w-0 flex-1 basis-60">{error.message}</span>
+            <span className="min-w-0 flex-1 basis-60">
+              {error.message}
+              {error.changed ? " Loading the latest replaces what you typed here." : null}
+            </span>
             {error.changed ? (
               <Button
-                className="ml-auto text-foreground"
+                className="ml-auto"
                 disabled={refreshing}
                 id={LATEST_ID}
-                onClick={onLoadLatest}
+                onClick={() => onLoadLatest(version)}
                 size="sm"
                 type="button"
-                variant="outline"
               >
                 {refreshing ? (
                   <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />

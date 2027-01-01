@@ -17,17 +17,18 @@ import { formatReceiptMoney } from "@/lib/format";
 import {
   calculation,
   canAddLine,
+  fieldChanged,
   foldLine,
   isBlank,
   isChanged,
   keptLines,
-  LINE_FIELDS,
   lineMark,
-  lineProblems,
+  lineNote,
   linesFrom,
   newLine,
   plainAmount,
   revertLine,
+  shownProblems,
   suggestedAmount,
   typedAmount,
   typeInLine,
@@ -41,6 +42,7 @@ export const LINES_ID = "receipt-lines";
 const ADD_ID = "add-line";
 
 const rowId = (key: string) => `line-${key}`;
+const nextId = (key: string) => `${rowId(key)}-next`;
 export const lineFieldId = (key: string, field: LineField) => `line-${key}-${field}`;
 
 /** What to focus to start at the top of the list. */
@@ -144,6 +146,11 @@ export function useLineDrafts(receipt: ReceiptWithItems, currency: string | null
     setAmount(key: string, amount: string) {
       flushSync(() => replace(key, (line) => typeInLine(line, "totalPrice", amount, currency)));
       focusField(key, "totalPrice");
+    },
+    /** Takes the amount the numbers give. The line is done, so focus moves on and a phone's keypad closes. */
+    accept(key: string, amount: string) {
+      flushSync(() => replace(key, (line) => typeInLine(line, "totalPrice", amount, currency)));
+      focusById(nextId(key));
     },
     revert(key: string) {
       flushSync(() => replace(key, revertLine));
@@ -282,8 +289,7 @@ function ClosedLine({
   onOpen: (field: LineField) => void;
 }) {
   const values = valuesOf(line);
-  const problems = lineProblems(line);
-  const problem = LINE_FIELDS.filter((field) => line.left.has(field)).map((f) => problems[f])[0];
+  const problem = shownProblems(line)[0]?.message;
   const mark = marked && !problem ? lineMark(values, currency) : null;
   const label = [
     values.name || "no name",
@@ -292,11 +298,11 @@ function ClosedLine({
   ]
     .filter(Boolean)
     .join(", ");
-  const was = line.loaded && isChanged(line) ? line.loaded.item.totalPrice : undefined;
+  const note = lineNote(line, currency);
   return (
     <li className={cn(mark && WARNING_ROW)} id={rowId(line.key)}>
       <button
-        aria-label={[`Line ${number}: ${label}`, problem ?? mark, "Edit"]
+        aria-label={[`Line ${number}: ${label}`, problem ?? mark, note?.text, "Edit"]
           .filter(Boolean)
           .map((part) => part!.replace(/\.$/, ""))
           .join(". ")}
@@ -305,8 +311,10 @@ function ClosedLine({
           "group/line transition-colors outline-none hover:bg-wash-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-wash",
         )}
         id={`${rowId(line.key)}-edit`}
-        // Opens on the part that was pressed; from the keyboard (no `detail`) on the name.
+        // A marked line opens on the amount, the likely mistake. Another one on the words that were pressed, or the
+        // amount beside them; from the keyboard (no `detail`) on the name.
         onClick={(event) => {
+          if (mark) return onOpen("totalPrice");
           const part = (event.target as Element).closest<HTMLElement>("[data-field]");
           onOpen(event.detail ? ((part?.dataset.field as LineField) ?? "totalPrice") : "name");
         }}
@@ -320,21 +328,14 @@ function ClosedLine({
           {problem ? (
             <span className="col-span-full mt-1 text-xs text-destructive">{problem}</span>
           ) : null}
-          {!line.loaded ? (
-            <span className="col-span-full mt-1 text-xs text-muted-foreground">Added</span>
-          ) : isChanged(line) ? (
+          {note ? (
             <span className="col-span-full mt-1 text-xs text-muted-foreground">
-              {was === values.totalPrice ? (
-                "Edited"
-              ) : (
+              {note.was ? (
                 <>
-                  Edited, was{" "}
-                  {was ? (
-                    <del className="font-mono tabular-nums">{plainAmount(was, currency)}</del>
-                  ) : (
-                    "empty"
-                  )}
+                  Edited, was <del className="font-mono tabular-nums">{note.was}</del>
                 </>
+              ) : (
+                note.text
               )}
             </span>
           ) : null}
@@ -386,8 +387,8 @@ function OpenLine({
 }) {
   const { key } = line;
   const values = valuesOf(line);
-  const problems = lineProblems(line);
-  const shown = LINE_FIELDS.filter((field) => line.left.has(field) && problems[field]);
+  const problems = shownProblems(line);
+  const isWrong = (field: LineField) => problems.some((problem) => problem.field === field);
   const suggested = suggestedAmount(values, currency);
   const amount = Number(values.totalPrice);
   const negative = amount < 0;
@@ -396,13 +397,10 @@ function OpenLine({
 
   const input = (field: LineField) => ({
     "aria-describedby":
-      [
-        shown.includes(field) && errorId(field),
-        field === "totalPrice" && suggested !== null && hintId,
-      ]
+      [isWrong(field) && errorId(field), field === "totalPrice" && suggested !== null && hintId]
         .filter(Boolean)
         .join(" ") || undefined,
-    "aria-invalid": shown.includes(field),
+    "aria-invalid": isWrong(field),
     autoComplete: "off",
     enterKeyHint: "next" as const,
     id: lineFieldId(key, field),
@@ -424,7 +422,7 @@ function OpenLine({
   return (
     <li id={rowId(key)}>
       <fieldset
-        className="min-w-0 bg-wash-subtle px-4 pt-4 pb-2 shadow-[inset_3px_0_0_var(--primary)] @min-[30rem]:px-5"
+        className="min-w-0 bg-wash-subtle px-4 pt-4 pb-2 shadow-[inset_3px_0_0_var(--primary)] @max-[20rem]:px-3 @min-[30rem]:px-5"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
           // Only this line; the form asks about the rest on the next one.
@@ -436,7 +434,7 @@ function OpenLine({
         <legend className="sr-only">
           Line {number} of {of}
         </legend>
-        <div className="grid grid-cols-[4.25rem_minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-2 gap-y-3 @min-[30rem]:grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_6.5rem]">
+        <div className="grid grid-cols-[4.25rem_minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-2 gap-y-3 @max-[20rem]:grid-cols-[3.375rem_minmax(0,1fr)_minmax(0,1fr)] @max-[20rem]:gap-x-1.5 @min-[30rem]:grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_6.5rem]">
           <div className="flex flex-col gap-1.5 @max-[30rem]:col-span-full">
             <Label className={labelClass} htmlFor={lineFieldId(key, "name")}>
               Item
@@ -455,19 +453,19 @@ function OpenLine({
               </Label>
               <Input
                 {...input(field)}
-                className="px-2 text-right font-mono tabular-nums"
+                className="px-2 text-right font-mono tabular-nums @max-[20rem]:px-1.5"
                 inputMode="decimal"
               />
             </div>
           ))}
-          {shown.map((field) => (
+          {problems.map(({ field, message }) => (
             <p
               className="col-span-full -mt-1 text-xs text-destructive"
               id={errorId(field)}
               key={field}
               role="alert"
             >
-              {problems[field]}
+              {message}
             </p>
           ))}
         </div>
@@ -478,7 +476,7 @@ function OpenLine({
             </Mark>
             <Button
               className="ml-auto"
-              onClick={() => drafts.setAmount(key, typedAmount(suggested, currency))}
+              onClick={() => drafts.accept(key, typedAmount(suggested, currency))}
               size="sm"
               type="button"
               variant="outline"
@@ -536,6 +534,7 @@ function OpenLine({
           </Button>
           <Button
             className="ml-auto px-2.5 text-[0.8125rem] text-foreground"
+            id={nextId(key)}
             onClick={() => drafts.next()}
             type="button"
             variant="ghost"
@@ -558,7 +557,7 @@ function OpenLine({
 /** The parts of a line that were changed, as they were. */
 function LoadedLine({ line, currency }: { line: LineDraft; currency: string | null }) {
   const { item, typed } = line.loaded!;
-  const changed = (...fields: LineField[]) => fields.some((field) => line[field] !== typed[field]);
+  const changed = (...fields: LineField[]) => fields.some((field) => fieldChanged(line, field));
   const parts = [
     changed("name") ? <span key="name">{typed.name || "no name"}</span> : null,
     changed("quantity", "unitPrice") ? (

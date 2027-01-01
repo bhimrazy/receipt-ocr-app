@@ -15,7 +15,10 @@ export const lineRowClass = (icon: boolean) =>
       : "grid-cols-[minmax(0,1fr)_auto] @min-[30rem]:grid-cols-[minmax(0,1fr)_auto_minmax(6.5rem,auto)]",
   );
 
-/** A line to read: its name, "2 × 345.00" when that adds something, and its amount, then what is wrong with it. */
+/**
+ * A line to read: its name, "2 × 345.00" when that adds something, and its amount, then what is wrong with it.
+ * `data-field` is on the words themselves, for the form to tell which was pressed: their cells also hold empty space.
+ */
 export function LineText({
   values,
   currency,
@@ -31,21 +34,17 @@ export function LineText({
   const sum = calculation(values, currency);
   return (
     <>
-      <span className="col-start-1 row-start-1 wrap-anywhere" data-field="name">
-        {values.name || <span className="text-muted-foreground">No name</span>}
+      <span className="col-start-1 row-start-1 wrap-anywhere">
+        <span className={cn(!values.name && "text-muted-foreground")} data-field="name">
+          {values.name || "No name"}
+        </span>
       </span>
       {sum ? (
-        <span
-          className="col-start-1 font-mono text-xs leading-5 whitespace-nowrap text-muted-foreground tabular-nums @min-[30rem]:col-start-2 @min-[30rem]:row-start-1 @min-[30rem]:text-sm"
-          data-field="quantity"
-        >
-          {sum}
+        <span className="col-start-1 font-mono text-xs leading-5 whitespace-nowrap text-muted-foreground tabular-nums @min-[30rem]:col-start-2 @min-[30rem]:row-start-1 @min-[30rem]:text-sm">
+          <span data-field="quantity">{sum}</span>
         </span>
       ) : null}
-      <span
-        className="col-start-2 row-start-1 text-right font-mono whitespace-nowrap tabular-nums @min-[30rem]:col-start-3"
-        data-field="totalPrice"
-      >
+      <span className="col-start-2 row-start-1 text-right font-mono whitespace-nowrap tabular-nums @min-[30rem]:col-start-3">
         {formatReceiptMoney(values.totalPrice, currency) ?? (
           <span className="font-sans text-muted-foreground">No amount</span>
         )}
