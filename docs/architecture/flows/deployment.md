@@ -67,7 +67,7 @@ sequenceDiagram
   successful `production-db` migration run had the same `apps/web/drizzle/`. After the deploy the run stays red unless
   the live site reports the new commit and `/api/health/ready` reports the database and storage working.
 - The Vercel token is given only to the `pull` and `deploy` steps. The build step runs repository code and gets no
-  token. Production builds with source maps; the next step uploads them to Sentry with the pinned `sentry-cli` and
+  token. Production builds with source maps; the next step uploads them to Sentry with the pinned Sentry CLI and
   `SENTRY_AUTH_TOKEN` (best effort: a failure warns and the deploy goes on), and every map is deleted before
   `vercel deploy`, which fails the job if one is left ([production-environment.md](../../production-environment.md#9c-sentry)). Deploys upload one archive (`--archive=tgz`) to stay under the free plan's file-upload quota.
 

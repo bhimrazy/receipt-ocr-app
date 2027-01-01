@@ -579,12 +579,12 @@ rejections, dead jobs, and browser errors outside or inside error boundaries. Er
 Feedback or Logs. Each event is rebuilt from an allowlist (see [observability](architecture/flows/observability.md#sentry)).
 
 Source maps (security plan M11): `production.yml` builds with `UPLOAD_SOURCE_MAPS=1`, which makes Next emit browser
-and server maps. A separate step then runs the pinned `sentry-cli` (`tools/deploy-cli`) on the files that deploy:
+and server maps. A separate step then runs the pinned Sentry CLI (`tools/deploy-cli`) on the files that deploy:
 the browser bundles in `.vercel/output/static/_next` (not `public/`: `sw.js` must not change), and the server files, which `vercel build` doesn't copy (each function's
 `.vc-config.json` points at them in `apps/web/.next/server` through `filePathMap`, and `vercel deploy` reads them
-from there). Only bundles with a map on disk (by `sourceMappingURL`, else `<name>.map`) are passed, and the step refuses any `*-manifest.*` file
-(`server-reference-manifest.js` holds the Server Actions encryption key). `sourcemaps inject` stamps a debug ID into
-each file and map, and `sourcemaps upload` sends them under release = the 7-character commit, which the build also
+from there). The CLI takes each bundle with a map on disk (`<name>.js.map`, else by `sourceMappingURL`), one directory at a time. It skips `*-manifest.*` files
+(`server-reference-manifest.js` holds the Server Actions encryption key), and the step checks its list for them before sending anything.
+`sourcemap upload` stamps a debug ID into each file and map and sends them under release = the 7-character commit, which the build also
 reports (`GIT_COMMIT_SHA` for the browser bundle, Vercel's `VERCEL_GIT_COMMIT_SHA` on the server). The next step deletes every `*.map` in `.vercel/output` and `apps/web/.next` before
 `vercel deploy` and fails the job if one is left, so none is public. Only the upload step holds the token: not the
 build (it runs repository code), and never Vercel. Sentry matches frames by debug ID (`scrubEvent` keeps the IDs), so
