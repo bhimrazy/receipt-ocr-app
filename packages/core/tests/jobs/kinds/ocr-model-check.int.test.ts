@@ -7,6 +7,7 @@ import type { ExtractReceiptResult, ModelId } from "@receipt-ocr/ai";
 import { appSettings, eq, inArray, jobs, ocrCalls, user } from "@receipt-ocr/db";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { EnvConfigLive } from "../../../src/config";
 import { OCR_ALERT, ocrAlert } from "../../../src/jobs/kinds/ocr-alert";
 import { OCR_MODEL_CHECK, ocrModelCheck } from "../../../src/jobs/kinds/ocr-model-check";
 import { SupportNotifyMailer } from "../../../src/jobs/kinds/support-notify";
@@ -43,7 +44,7 @@ const layer = Layer.mergeAll(
     sendOcrAlert: (notice) => Effect.sync(() => (mails.push(notice), mailOutcome)),
   }),
   JobQueue.Live,
-).pipe(Layer.provideMerge(Db.Live));
+).pipe(Layer.provideMerge(Db.Live), Layer.provideMerge(EnvConfigLive));
 const runtime = ManagedRuntime.make(layer);
 const db = <A>(f: (d: Parameters<Parameters<typeof Db.Service.use>[0]>[0]) => Promise<A>) =>
   runtime.runPromise(Effect.flatMap(Db, ({ use }) => use(f)));

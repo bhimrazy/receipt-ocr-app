@@ -102,7 +102,7 @@ What counts as routine:
 
 ## Effect code
 
-`withWideEvent(event)` makes `event` the fiber's current event (`CurrentWideEvent`, a `FiberRef`); child fibers inherit
+`withWideEvent(event)` makes `event` the fiber's current event (`CurrentWideEvent`, a `Context.Reference`); child fibers inherit
 it. `annotateEvent(fields)` merges into it and is a no-op outside one. `WideEventLoggerLive` routes `Effect.log*`
 inside a unit into its `notices` (an error raises its level) and outside one into a standalone `unit: "log"` line
 through the same allowlist.

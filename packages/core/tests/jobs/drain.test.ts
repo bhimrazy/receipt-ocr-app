@@ -52,7 +52,7 @@ const fakeQueue = (n: number, reapedOnce = 0) => {
       calls.nextRunIn += 1;
       return Effect.succeed(5_000);
     },
-  } as unknown as JobQueue["Type"]);
+  } as unknown as JobQueue["Service"]);
   return { layer, calls, pending };
 };
 

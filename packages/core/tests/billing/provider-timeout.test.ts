@@ -1,6 +1,8 @@
-import { Cause, Effect, Exit, Fiber, Layer, Option, TestClock, TestContext } from "effect";
+import { Cause, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { Billing } from "../../src/billing/service";
+import { EnvConfigLive } from "../../src/config";
 import { Db } from "../../src/services";
 import { Settings } from "../../src/settings";
 
@@ -22,13 +24,14 @@ it("aborts a provider call past its time limit, before the caller hears of it", 
     return new Promise(() => init.signal!.addEventListener("abort", () => log.push("abort")));
   });
   const unused = Layer.mergeAll(
-    Layer.succeed(Db, {} as Db["Type"]),
-    Layer.succeed(Settings, {} as Settings["Type"]),
+    Layer.succeed(Db, {} as Db["Service"]),
+    Layer.succeed(Settings, {} as Settings["Service"]),
+    EnvConfigLive,
   );
   const exit = await Effect.runPromise(
     Effect.gen(function* () {
       const billing = yield* Billing;
-      const fiber = yield* Effect.fork(
+      const fiber = yield* Effect.forkChild(
         billing
           .cancelNow("sub_1")
           .pipe(Effect.tapError(() => Effect.sync(() => log.push("failed")))),
@@ -37,12 +40,14 @@ it("aborts a provider call past its time limit, before the caller hears of it", 
       return yield* Fiber.await(fiber);
     }).pipe(
       Effect.provide(Billing.Live.pipe(Layer.provide(unused))),
-      Effect.provide(TestContext.TestContext),
+      Effect.provide(TestClock.layer()),
     ),
   );
   expect(log).toEqual(["request", "abort", "failed"]);
-  expect(Exit.isFailure(exit) && Option.getOrNull(Cause.failureOption(exit.cause))).toMatchObject({
-    _tag: "BillingProviderError",
-    kind: "timeout",
-  });
+  expect(Exit.isFailure(exit) && Option.getOrNull(Cause.findErrorOption(exit.cause))).toMatchObject(
+    {
+      _tag: "BillingProviderError",
+      kind: "timeout",
+    },
+  );
 });

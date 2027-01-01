@@ -268,10 +268,9 @@ function harness(
 
   /** Messages logged through Effect's logger. */
   const logs: unknown[] = [];
-  const logger = Logger.replace(
-    Logger.defaultLogger,
+  const logger = Logger.layer([
     Logger.make(({ message }) => void logs.push(...(Array.isArray(message) ? message : [message]))),
-  );
+  ]);
   const run = <A, E>(effect: Effect.Effect<A, E, ReceiptRepo | Storage | Ocr>) =>
     Effect.runPromiseExit(effect.pipe(Effect.provide(Layer.mergeAll(repo, storage, ocr, logger))));
   return { rows, objects, calls, logs, run };

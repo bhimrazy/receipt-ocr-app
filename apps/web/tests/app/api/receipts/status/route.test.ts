@@ -13,8 +13,8 @@ vi.mock("@/lib/session", () => ({ getActiveScope: async () => state.scope }));
 vi.mock("@receipt-ocr/core", async () => {
   const { Context } = await import("effect");
   return {
-    JobQueue: Context.GenericTag("JobQueue"),
-    ReceiptRepo: Context.GenericTag("ReceiptRepo"),
+    JobQueue: Context.Service("JobQueue"),
+    ReceiptRepo: Context.Service("ReceiptRepo"),
   };
 });
 vi.mock("@/lib/jobs", () => ({ kickJob }));

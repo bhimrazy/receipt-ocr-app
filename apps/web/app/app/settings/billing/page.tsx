@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { canManageAnyReceipt, loadPaddleConfig } from "@receipt-ocr/core";
-import { Effect, Option } from "effect";
+import { canManageAnyReceipt } from "@receipt-ocr/core";
+import { Option } from "effect";
 import { PlanAndBilling } from "@/components/billing/plan-and-billing";
 import {
   PageHeader,
@@ -9,7 +9,12 @@ import {
   PageHeaderTitle,
 } from "@/components/page-header";
 import { SettingsBreadcrumb } from "@/components/settings-breadcrumb";
-import { canManageBilling, getCheckoutFor, getWorkspaceBilling } from "@/lib/billing";
+import {
+  canManageBilling,
+  getCheckoutFor,
+  getPaddleConfig,
+  getWorkspaceBilling,
+} from "@/lib/billing";
 import { logPageRender } from "@/lib/page-event";
 import { getAccountPlan, getCurrentPlan, getPlanTable } from "@/lib/plan-limits";
 import { getUsageSummary } from "@/lib/receipts";
@@ -38,7 +43,7 @@ export default async function BillingPage({
       getWorkspaceBilling(scope.organizationId),
       getCheckoutFor(isAdmin(session)),
       // Env only: the portal needs the server's Paddle settings, not an open checkout.
-      Effect.runPromise(loadPaddleConfig),
+      getPaddleConfig(),
       listWorkspaces(),
     ]);
   const buyer = subscription?.buyer ?? null;

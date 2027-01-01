@@ -20,9 +20,6 @@ updates:
       # typescript-eslint has no TypeScript 7 support yet.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # Effect 4 removes exports packages/core uses: a planned migration, not a bump.
-      - dependency-name: "effect"
-        update-types: ["version-update:semver-major"]
       # Follows the Node major the app runs on.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]

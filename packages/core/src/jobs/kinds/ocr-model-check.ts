@@ -41,7 +41,7 @@ export const scheduleOcrModelCheck = () =>
     }),
   ).pipe(
     Effect.asVoid,
-    Effect.catchAll((error) =>
+    Effect.catch((error) =>
       Effect.sync(() =>
         logger.error({
           event: "jobs.schedule_failed",
@@ -77,7 +77,7 @@ export const ocrModelCheck: JobDefinition<OcrModelCheckPayload, Db | Settings> =
       return { failing: true, queued };
     }).pipe(
       Effect.catchTag("DbError", (error) =>
-        Effect.zipRight(
+        Effect.andThen(
           annotateEvent({ error: errorFields(error) }),
           Effect.fail(new RetryableJobError({ kind: "db-error" })),
         ),

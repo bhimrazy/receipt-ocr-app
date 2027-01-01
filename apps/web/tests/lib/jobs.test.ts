@@ -74,7 +74,8 @@ describe("the last claim, counted from the route's start", () => {
   const run = (took: { schedule?: number; reap: number }) => {
     const pass = (ms: number) => Effect.sync(() => void vi.setSystemTime(Date.now() + ms));
     let schedule = took.schedule ?? 0;
-    const use = () => Effect.suspend(() => pass(schedule).pipe(Effect.tap(() => (schedule = 0))));
+    const use = () =>
+      Effect.suspend(() => pass(schedule).pipe(Effect.map(() => void (schedule = 0))));
     const services = Layer.merge(
       Layer.succeed(Db, { use } as never),
       Layer.succeed(JobQueue, {

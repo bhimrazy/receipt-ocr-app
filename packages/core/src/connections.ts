@@ -105,7 +105,7 @@ export const checkAiProviders = (
         ).pipe(
           Effect.map((r) => row(r.status, r.latencyMs)),
           // checkProvider never rejects; a defect here must still not leak a message.
-          Effect.catchAllDefect(() => Effect.succeed(row("unreachable", null))),
+          Effect.catchDefect(() => Effect.succeed(row("unreachable", null))),
         );
       },
       { concurrency: "unbounded" },
@@ -136,11 +136,11 @@ export const checkStorage: Effect.Effect<ConnectionRow, never, Storage> = Effect
     yield* stage("delete", storage.remove([key]));
     return row("ok");
   }).pipe(
-    Effect.timeoutFail({
+    Effect.timeoutOrElse({
       duration: STORAGE_TIMEOUT_MS,
-      onTimeout: () => ({ name: "request", error: undefined }),
+      orElse: () => Effect.fail({ name: "request", error: undefined }),
     }),
-    Effect.catchAll((failure) =>
+    Effect.catch((failure) =>
       // Best effort: don't leave the probe object behind.
       Effect.ignore(storage.remove([key])).pipe(
         Effect.as(

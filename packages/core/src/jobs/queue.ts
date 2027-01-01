@@ -175,7 +175,7 @@ async function rows(db: Queryable, query: SQL): Promise<Job[]> {
   return (await db.execute<RawJob>(query).then((r) => r.rows)).map(toJob);
 }
 
-export class JobQueue extends Context.Tag("@receipt-ocr/core/JobQueue")<
+export class JobQueue extends Context.Service<
   JobQueue,
   {
     /** Enqueues outside any transaction; inside one, call `enqueueJob(tx, job)`. */
@@ -259,7 +259,7 @@ export class JobQueue extends Context.Tag("@receipt-ocr/core/JobQueue")<
     /** Records that a tick serving these kinds ran now: their queued jobs stay live while they are drained. */
     readonly markTick: (kinds: readonly string[]) => Effect.Effect<void, DbError>;
   }
->() {
+>()("@receipt-ocr/core/JobQueue") {
   static readonly Live = Layer.effect(
     JobQueue,
     Effect.map(Db, ({ use }) => ({

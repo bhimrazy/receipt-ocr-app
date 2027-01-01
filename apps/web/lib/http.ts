@@ -63,7 +63,7 @@ const userInputFailure = (error: AppError) =>
  * provider and Drizzle messages can carry receipt data and bound `params:`.
  */
 export function failureResponse(cause: Cause.Cause<AppError>, event?: WideEvent): Response {
-  const failure = Cause.failureOption(cause);
+  const failure = Cause.findErrorOption(cause);
   if (Option.isNone(failure)) {
     const defect = Cause.squash(cause);
     const fields: ErrorFields = { ...errorFields(defect), type: "Defect" };
@@ -126,7 +126,7 @@ export async function runRoute<A>(
 
 /** For callers without a wide event (server actions): 5xx and defects only. */
 function logFailure(cause: Cause.Cause<AppError>) {
-  const failure = Cause.failureOption(cause);
+  const failure = Cause.findErrorOption(cause);
   if (Option.isSome(failure) && STATUS[failure.value._tag] < 500) return;
   const event: WideEvent = { event: "route.failure", unit: "log" };
   failureResponse(cause, event);

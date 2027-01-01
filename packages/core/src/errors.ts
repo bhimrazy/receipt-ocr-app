@@ -1,6 +1,30 @@
 import type { ExtractionUsage, OcrFailureKind } from "@receipt-ocr/ai";
 import { Data } from "effect";
 
+const causes = new WeakMap<object, unknown>();
+
+/**
+ * `Data.TaggedError` for an error with a `cause`: code can read the cause, but printing the error
+ * doesn't show it. A driver's or provider's message holds query values and receipt text, and Node,
+ * Bun and Next print an uncaught error with its `cause`. Bun skips custom inspectors there, so the
+ * cause is kept off the object. `Cause.pretty` and `String(cause)` still show it: never print those.
+ */
+export const TaggedErrorWithCause = <Tag extends string>(tag: Tag) => {
+  const Tagged = Data.TaggedError(tag) as unknown as new (fields: object) => Error;
+  class Base extends Tagged {
+    constructor({ cause, ...fields }: { readonly cause?: unknown }) {
+      super(fields);
+      causes.set(this, cause);
+    }
+  }
+  Object.defineProperty(Base.prototype, "cause", {
+    get(this: object) {
+      return causes.get(this);
+    },
+  });
+  return Base as unknown as ReturnType<typeof Data.TaggedError<Tag>>;
+};
+
 /** Bad input from the caller: wrong file type, too large, malformed fields. */
 export class InvalidInput extends Data.TaggedError("InvalidInput")<{
   readonly message: string;
@@ -41,12 +65,12 @@ export class QuotaExceeded extends Data.TaggedError("QuotaExceeded")<{
 }> {}
 
 /** A dependency is not configured (missing env), so this feature is off. */
-export class NotConfigured extends Data.TaggedError("NotConfigured")<{
+export class NotConfigured extends TaggedErrorWithCause("NotConfigured")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
 
-export class DbError extends Data.TaggedError("DbError")<{
+export class DbError extends TaggedErrorWithCause("DbError")<{
   readonly message: string;
   readonly cause?: unknown;
   /**
@@ -57,7 +81,7 @@ export class DbError extends Data.TaggedError("DbError")<{
 }> {}
 
 /** The billing provider's API failed or answered with something we can't read. */
-export class BillingProviderError extends Data.TaggedError("BillingProviderError")<{
+export class BillingProviderError extends TaggedErrorWithCause("BillingProviderError")<{
   readonly message: string;
   /** Why the provider call failed, safe to log: `http-<status>`, `bad-response`, `network` or `timeout`. */
   readonly kind?: string;
@@ -66,7 +90,7 @@ export class BillingProviderError extends Data.TaggedError("BillingProviderError
   readonly cause?: unknown;
 }> {}
 
-export class StorageError extends Data.TaggedError("StorageError")<{
+export class StorageError extends TaggedErrorWithCause("StorageError")<{
   readonly message: string;
   readonly cause?: unknown;
   /** `not-found`: the key doesn't exist, so a retry can't succeed. Unset for every other failure. */
@@ -90,7 +114,7 @@ export type OcrAttempt = {
   stopReason?: string;
 };
 
-export class OcrError extends Data.TaggedError("OcrError")<{
+export class OcrError extends TaggedErrorWithCause("OcrError")<{
   readonly message: string;
   /** Why the last model tried failed. */
   readonly kind: OcrFailureKind;

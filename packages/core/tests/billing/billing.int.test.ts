@@ -19,7 +19,7 @@ import {
   sql,
   user,
 } from "@receipt-ocr/db";
-import { Effect, Exit, Layer, ManagedRuntime } from "effect";
+import { Cause, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayer, type AppServices } from "../../src/index";
 import { JOB_REGISTRY, REFUND_WAIT_ALERT_MS, tick, type JobContext } from "../../src/jobs";
@@ -1008,10 +1008,11 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
       vi.unstubAllGlobals();
     });
 
+    // `local`, or the runtime's own Billing, built before these settings, is used again.
     const withBilling = <A, E>(f: (billing: typeof Billing.Service) => Effect.Effect<A, E>) =>
-      runExit(Effect.flatMap(Billing, f).pipe(Effect.provide(Billing.Live)));
+      runExit(Effect.flatMap(Billing, f).pipe(Effect.provide(Billing.Live, { local: true })));
     const failureOf = (exit: Exit.Exit<unknown, unknown>) =>
-      Exit.isFailure(exit) ? exit.cause.toJSON() : null;
+      Exit.isFailure(exit) ? { error: Option.getOrNull(Cause.findErrorOption(exit.cause)) } : null;
 
     it("refuses the checkout while the buyer's email isn't verified", async () => {
       const buyer = await createUser("unverified");
@@ -1281,7 +1282,9 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
         withBilling((b) => b.portalLinks(organizationId, userId));
       const runJob = (userId: string) =>
         runExit(
-          billingCustomerEmail.run({ userId }, {} as JobContext).pipe(Effect.provide(Billing.Live)),
+          billingCustomerEmail
+            .run({ userId }, {} as JobContext)
+            .pipe(Effect.provide(Billing.Live, { local: true })),
         );
       const customersFor = async (userId: string) =>
         (
@@ -1671,7 +1674,7 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
         const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
         const opened = await runExit(
           Effect.flatMap(Billing, (b) => b.portalLinks(buyer.organizationId, buyer.userId)).pipe(
-            Effect.provide(Billing.Live.pipe(Layer.provide(noInserts))),
+            Effect.provide(Billing.Live.pipe(Layer.provide(noInserts)), { local: true }),
           ),
         );
         expect(Exit.isSuccess(opened)).toBe(true);

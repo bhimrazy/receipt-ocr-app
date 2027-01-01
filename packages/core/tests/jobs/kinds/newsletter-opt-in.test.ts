@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer } from "effect";
+import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job } from "../../../src/jobs/definition";
 import {
@@ -108,10 +108,9 @@ function setup(over: { account?: { email: string } | null; hits?: number } = {})
 }
 
 const token = (mail?: Mail) => new URL(mail!.confirmUrl).searchParams.get("t")!;
-const retryable = (kind: string) => ({
-  _tag: "Failure",
-  cause: { _tag: "Fail", error: { _tag: "RetryableJobError", kind } },
-});
+const failureOf = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
+const retryable = (kind: string) => ({ _tag: "RetryableJobError", kind });
 
 const T0 = Date.UTC(2026, 11, 1);
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: T0 }));
@@ -143,7 +142,7 @@ describe("newsletter opt-in job", () => {
 
   it("retries a failed send as the same mail under the same key", async () => {
     const { state, attempt } = setup();
-    expect((await attempt({ send: "failed" })).toJSON()).toMatchObject(
+    expect(failureOf(await attempt({ send: "failed" }))).toMatchObject(
       retryable("newsletter-opt-in-failed"),
     );
     vi.setSystemTime(T0 + 5 * 60_000);
@@ -154,7 +153,7 @@ describe("newsletter opt-in job", () => {
 
   it("counts the 48 hours from the mail, not from an attempt that never got to it", async () => {
     const { state, attempt } = setup();
-    expect((await attempt({ lookup: "failed" })).toJSON()).toMatchObject(
+    expect(failureOf(await attempt({ lookup: "failed" }))).toMatchObject(
       retryable("newsletter-opt-in-failed"),
     );
     expect(state.mails).toEqual([]);
@@ -184,7 +183,7 @@ describe("newsletter opt-in job", () => {
   it.each(["cap", "save"] as const)("retries and names a database failure (%s)", async (broken) => {
     const { state, attempt } = setup();
     state.broken = broken;
-    expect((await attempt()).toJSON()).toMatchObject(retryable("newsletter-opt-in-failed"));
+    expect(failureOf(await attempt())).toMatchObject(retryable("newsletter-opt-in-failed"));
     expect(state.event.error).toMatchObject({ type: "DbError", class: "Error" });
     expect(state.mails).toEqual([]);
   });
@@ -236,8 +235,9 @@ describe("newsletter opt-in job", () => {
     const off = await setup().attempt({ lookup: "not_configured", send: "not_configured" });
     expect(Exit.isSuccess(off) && off.value).toEqual({ kind: "sent", delivered: false });
     const conflict = await setup().attempt({ send: "conflict" });
-    expect(conflict.toJSON()).toMatchObject({
-      cause: { error: { _tag: "NonRetryableJobError", kind: "email-idempotency-conflict" } },
+    expect(failureOf(conflict)).toMatchObject({
+      _tag: "NonRetryableJobError",
+      kind: "email-idempotency-conflict",
     });
   });
 

@@ -1,14 +1,6 @@
 import { FIXTURE_RECEIPTS, type ModelId, type OcrFailureKind } from "@receipt-ocr/ai";
-import {
-  ConfigProvider,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  TestClock,
-  TestContext,
-} from "effect";
+import { Cause, ConfigProvider, Duration, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 import {
   activeChain,
@@ -75,7 +67,12 @@ function fakeCall(plan: Partial<Record<ModelId, { error?: OcrFailureKind; ms?: n
 }
 
 const run = <A, E>(effect: Effect.Effect<A, E>) =>
-  Effect.runPromiseExit(effect.pipe(Effect.provide(TestContext.TestContext)));
+  Effect.runPromiseExit(effect.pipe(Effect.provide(TestClock.layer())));
+
+const failureOf = <E>(exit: Exit.Exit<unknown, E>): E => {
+  if (!Exit.isFailure(exit)) throw new Error("expected a failure");
+  return Option.getOrThrow(Cause.findErrorOption(exit.cause));
+};
 
 const A = "google:model-a" as const;
 const B = "google:model-b" as const;
@@ -222,8 +219,7 @@ describe("runChain", () => {
   it("fails with every attempt listed when all models fail", async () => {
     const { call } = fakeCall({ [A]: { error: "provider-error" }, [B]: { error: "rate-limited" } });
     const exit = await run(runChain([step(A), step(B)], call));
-    if (!Exit.isFailure(exit) || exit.cause._tag !== "Fail") throw new Error("expected a failure");
-    const error = exit.cause.error;
+    const error = failureOf(exit);
     expect(error._tag).toBe("OcrError");
     if (error._tag !== "OcrError") return;
     expect(error.kind).toBe("rate-limited");
@@ -241,8 +237,8 @@ describe("runChain", () => {
       { model: B, step: 1, kind: "ok", ms: 0, usage: USAGE },
     ]);
     const bad = await run(runChain([step(A)], fakeCall({ [A]: { error: "invalid-output" } }).call));
-    if (!Exit.isFailure(bad) || bad.cause._tag !== "Fail") throw new Error("expected a failure");
-    expect(bad.cause.error._tag === "OcrError" && bad.cause.error.attempts).toEqual([
+    const error = failureOf(bad);
+    expect(error._tag === "OcrError" && error.attempts).toEqual([
       { model: A, step: 0, kind: "invalid-output", ms: 0, usage: USAGE },
     ]);
   });
@@ -308,7 +304,7 @@ describe("a model call past its time limit", () => {
     const exit = await run(
       Effect.gen(function* () {
         const call = extractCall({ data: new Uint8Array(), mediaType: "image/jpeg" }, {});
-        const fiber = yield* Effect.fork(runChain([step(A, 5_000), step(B)], call));
+        const fiber = yield* Effect.forkChild(runChain([step(A, 5_000), step(B)], call));
         yield* TestClock.adjust("7 seconds");
         return yield* Fiber.join(fiber);
       }),
@@ -326,13 +322,11 @@ describe("Ocr.Live with a provider cooling down", () => {
     const chain = [step("google:gemini-3.8-flash"), step("anthropic:claude-haiku-5-5")];
     const settings = Layer.succeed(Settings, {
       ocr: Effect.succeed({ chain }),
-    } as unknown as Settings["Type"]);
-    const env = ConfigProvider.fromMap(
-      new Map([
-        ["GOOGLE_GENERATIVE_AI_API_KEY", "test"],
-        ["ANTHROPIC_API_KEY", "test"],
-      ]),
-    );
+    } as unknown as Settings["Service"]);
+    const env = ConfigProvider.fromEnvRecord({
+      GOOGLE_GENERATIVE_AI_API_KEY: "test",
+      ANTHROPIC_API_KEY: "test",
+    });
     const until = new Date(Date.now() + 60_000);
     // HEIC: Claude skips it before any request, and Gemini is cooling, so nothing reaches a network.
     const heic = { data: new Uint8Array([0, 0, 0, 24]), mediaType: "image/heic" };
@@ -341,11 +335,10 @@ describe("Ocr.Live with a provider cooling down", () => {
         ocr.extract(heic, { cooling: new Map([["google", until]]) }),
       ).pipe(
         Effect.provide(Ocr.Live.pipe(Layer.provide(settings))),
-        Effect.withConfigProvider(env),
+        Effect.provideService(ConfigProvider.ConfigProvider, env),
       ),
     );
-    if (!Exit.isFailure(exit) || exit.cause._tag !== "Fail") throw new Error("expected a failure");
-    expect(exit.cause.error).toMatchObject({
+    expect(failureOf(exit)).toMatchObject({
       _tag: "OcrError",
       kind: "unsupported-file",
       coolingUntil: until,

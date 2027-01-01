@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { appSettings, backupRuns, createDb, eq } from "@receipt-ocr/db";
 import { getObject, putObject, type S3StorageConfig } from "@receipt-ocr/storage";
 import { generateX25519Identity, identityToRecipient } from "age-encryption";
-import { Cause, Effect, Either, Exit, Option } from "effect";
+import { Cause, Effect, Exit, Option, Result } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostgresTools } from "../../src/backups/postgres-tools";
 import {
@@ -94,10 +94,10 @@ const backup = async (overrides: Partial<BackupRunnerInput>) => {
       ...overrides,
     }),
   );
-  if (Exit.isSuccess(exit)) return Either.right(exit.value);
-  const failure = Cause.failureOption(exit.cause);
+  if (Exit.isSuccess(exit)) return Result.succeed(exit.value);
+  const failure = Cause.findErrorOption(exit.cause);
   if (Option.isNone(failure)) throw Cause.squash(exit.cause);
-  return Either.left(failure.value);
+  return Result.fail(failure.value);
 };
 
 const onlyRun = async () => {
@@ -127,8 +127,8 @@ describe.skipIf(!enabled)("backup failures (integration)", () => {
 
   it("passes with the fake tools, so each failure below is the one it injects", async () => {
     const result = await backup({});
-    if (result._tag === "Left") throw result.left;
-    expect(result.right.outcome).toBe("succeeded");
+    if (result._tag === "Failure") throw result.failure;
+    expect(result.success.outcome).toBe("succeeded");
   });
 
   it("records a failed upload at upload, and removes the work directory", async () => {
@@ -144,7 +144,7 @@ describe.skipIf(!enabled)("backup failures (integration)", () => {
         get: getObject,
       },
     });
-    expect(result._tag === "Left" && result.left).toMatchObject({
+    expect(result._tag === "Failure" && result.failure).toMatchObject({
       stage: "upload",
       code: "s3_access_denied",
     });
@@ -169,7 +169,7 @@ describe.skipIf(!enabled)("backup failures (integration)", () => {
           get: getObject,
         },
       });
-      expect(result._tag === "Left" && result.left).toMatchObject({ stage: "upload" });
+      expect(result._tag === "Failure" && result.failure).toMatchObject({ stage: "upload" });
     } finally {
       removal.fails = false;
     }
@@ -187,7 +187,7 @@ describe.skipIf(!enabled)("backup failures (integration)", () => {
         },
       },
     });
-    expect(result._tag === "Left" && result.left).toMatchObject({
+    expect(result._tag === "Failure" && result.failure).toMatchObject({
       stage: "verify",
       code: "checksum_mismatch",
     });
@@ -203,7 +203,7 @@ describe.skipIf(!enabled)("backup failures (integration)", () => {
         counts["public.user"] = (counts["public.user"] ?? 0) + 1;
       }),
     });
-    expect(result._tag === "Left" && result.left).toMatchObject({
+    expect(result._tag === "Failure" && result.failure).toMatchObject({
       stage: "drill",
       code: "row_counts_differ",
     });
@@ -217,7 +217,9 @@ describe.skipIf(!enabled)("backup failures (integration)", () => {
         counts["public.session"] = 1;
       }),
     });
-    expect(result._tag === "Left" && result.left).toMatchObject({ code: "row_counts_differ" });
+    expect(result._tag === "Failure" && result.failure).toMatchObject({
+      code: "row_counts_differ",
+    });
   });
 
   it("makes no copy on schedule while another run is in flight", async () => {
@@ -225,8 +227,8 @@ describe.skipIf(!enabled)("backup failures (integration)", () => {
       .insert(backupRuns)
       .values({ trigger: "manual", tier: "manual", status: "running", startedAt: new Date() });
     const result = await backup({});
-    if (result._tag === "Left") throw result.left;
-    expect(result.right).toEqual({ outcome: "skipped", reason: "in_flight" });
+    if (result._tag === "Failure") throw result.failure;
+    expect(result.success).toEqual({ outcome: "skipped", reason: "in_flight" });
     expect(workDirs).toHaveLength(0);
   });
 });
