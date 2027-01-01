@@ -22,7 +22,7 @@ test("temporary: screenshots of the line item editor", async ({ page, browser })
   await expect(page.getByRole("button", { name: "Edit details" })).toBeVisible({ timeout: 30_000 });
   const reset = async (blankName = false) => {
     const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-    await sql`update receipts set merchant = 'Himalayan Electronics Pvt. Ltd.', receipt_date = '2026-09-14', category = 'Office supplies', currency = 'NPR', subtotal = 140850, tax = 18310.50, tip = null, discount = null, service_charge = null, total = 159160.50, review_reasons = '{}', reviewed_at = null, updated_at = now() where id = ${id}`;
+    await sql`update receipts set merchant = 'Himalayan Electronics Pvt. Ltd.', receipt_date = '2026-09-14', category = 'Office', currency = 'NPR', subtotal = 140850, tax = 18310.50, tip = null, discount = null, service_charge = null, total = 159160.50, review_reasons = '{}', reviewed_at = null, updated_at = now() where id = ${id}`;
     await sql`delete from receipt_items where receipt_id = ${id}`;
     await sql`insert into receipt_items (receipt_id, name, quantity, unit_price, total_price, position) values
       (${id}, 'Wireless Router AX3000', 2, 8750, 17500, 0), (${id}, 'UPS 650VA', 1, 12400, 12400, 1),
