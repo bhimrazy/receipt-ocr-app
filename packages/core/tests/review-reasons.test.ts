@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  linesCheck,
+  linesMismatch,
   editedReasons,
   isDateReason,
   REPEATED_ITEMS_LIMIT,
@@ -186,6 +188,66 @@ describe("totalsGap", () => {
               if (gap.direction) expect(gap.total > gap.sum).toBe(gap.direction === "higher");
             }
     expect(gaps).toBeGreaterThan(100);
+  });
+});
+
+describe("linesCheck", () => {
+  const bill = (fields: object, ...prices: (string | null)[]) => ({
+    merchant: "M",
+    receiptDate: "2026-09-14",
+    subtotal: null,
+    tax: null,
+    tip: null,
+    discount: null,
+    serviceCharge: null,
+    total: null,
+    currency: null,
+    ...fields,
+    items: prices.map((totalPrice) => ({ totalPrice })),
+  });
+
+  it("says how far the lines are from the subtotal, even when the subtotal matches the total", () => {
+    const off = bill({ subtotal: "90.17", total: "90.17" }, "50.00", "49.42");
+    expect(totalsGap(off)).toBeNull();
+    expect(linesCheck(off)).toEqual({
+      sum: 99.42,
+      unpriced: 0,
+      match: false,
+      off: { field: "subtotal", amount: 90.17, by: 9.25 },
+    });
+    expect(linesMismatch(off)).toBe(true);
+    expect(linesMismatch({ ...off, items: [{ totalPrice: "90.17" }] })).toBe(false);
+  });
+
+  it("compares with the total only when nothing else is added to it", () => {
+    expect(linesCheck(bill({ total: "35.50" }, "30.00", null))).toEqual({
+      sum: 30,
+      unpriced: 1,
+      match: false,
+      off: { field: "total", amount: 35.5, by: -5.5 },
+    });
+    expect(linesCheck(bill({ total: "35.50", tax: "3.00" }, "30.00"))).toMatchObject({
+      match: false,
+      off: null,
+    });
+  });
+
+  it("accepts a rounded subtotal, and lines that reach the total another way", () => {
+    expect(linesCheck(bill({ subtotal: "90", total: "90" }, "89.60")).match).toBe(true);
+    // The subtotal is before the discount, which is also one of the lines.
+    const discounted = bill(
+      { subtotal: "100.10", discount: "10.00", total: "90.10" },
+      "100.10",
+      "-10.00",
+    );
+    expect(linesCheck(discounted)).toMatchObject({ match: true, off: null });
+  });
+
+  it("has nothing to say without a subtotal or a total, and no mismatch to report", () => {
+    expect(linesCheck(bill({}, "5.00"))).toEqual({ sum: 5, unpriced: 0, match: null, off: null });
+    expect(linesMismatch(bill({ total: "9.10" }, "5.00"))).toBeUndefined();
+    expect(linesMismatch(bill({ subtotal: "9.10" }, "5.00", null))).toBeUndefined();
+    expect(linesMismatch(bill({ subtotal: "9.10" }))).toBeUndefined();
   });
 });
 

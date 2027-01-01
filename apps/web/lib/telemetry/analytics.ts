@@ -50,6 +50,8 @@ const EVENTS = {
     total: "bool",
     totals_mismatch_before: "bool",
     totals_mismatch_after: "bool",
+    lines_mismatch_before: "bool",
+    lines_mismatch_after: "bool",
     lines_total: "int",
     lines_changed: "int",
     lines_added: "int",

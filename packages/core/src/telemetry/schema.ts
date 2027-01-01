@@ -387,7 +387,7 @@ export const EVENT_SCHEMA = {
 
   /**
    * `receipt.update`: what a saved correction changed, worked out from the stored and sent lines (`editedItems`) and the
-   * review reasons. Counts and booleans only; no item text or amounts, no PII. The `lines_` counts are set only when a
+   * review reasons. Counts and booleans only; no item text or amounts, no PII. The line counts are set only when a
    * line was edited.
    */
   receipt_edit: {
@@ -395,6 +395,9 @@ export const EVENT_SCHEMA = {
       /** The totals check complained before the save, and after it. */
       totals_mismatch_before: "bool",
       totals_mismatch_after: "bool",
+      /** The lines don't add up (`linesCheck`). Left out without a subtotal or a line, or when a line has no amount. */
+      lines_mismatch_before: "bool",
+      lines_mismatch_after: "bool",
       /** Lines after the save. */
       lines_total: "int",
       lines_changed: "int",

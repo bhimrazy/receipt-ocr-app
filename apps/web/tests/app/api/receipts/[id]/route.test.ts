@@ -151,13 +151,19 @@ describe("PATCH /api/receipts/[id] answers the next receipt to review", async ()
     return { status: res.status, body: await res.json() };
   };
   const { setReviewed, update, nextToReview, setDuplicateDismissed } = repoWrite;
+  /** The version after the save, which the next save from the same form sends. */
+  const SAVED = "2027-01-01T00:00:05.000Z";
 
   it("after a review and after a correction, for the caller's scope", async () => {
     setReviewed.mockReturnValue(Effect.succeed(true));
-    update.mockReturnValue(Effect.succeed(true));
+    update.mockReturnValue(Effect.succeed(new Date(SAVED)));
     nextToReview.mockReturnValue(Effect.succeed("r2"));
     expect((await send({ reviewed: true })).body).toEqual({ ok: true, next: "r2" });
-    expect((await send({ total: "4.00" })).body).toEqual({ ok: true, next: "r2" });
+    expect((await send({ total: "4.00" })).body).toEqual({
+      ok: true,
+      version: SAVED,
+      next: "r2",
+    });
     expect(nextToReview).toHaveBeenLastCalledWith(
       "r1",
       expect.objectContaining({ organizationId: "o1", userId: "u1" }),
@@ -167,11 +173,15 @@ describe("PATCH /api/receipts/[id] answers the next receipt to review", async ()
   });
 
   it("hands the lines and the version to the repository", async () => {
-    update.mockReturnValue(Effect.succeed(true));
+    update.mockReturnValue(Effect.succeed(new Date(SAVED)));
     nextToReview.mockReturnValue(Effect.succeed(null));
     const version = "2027-01-01T00:00:00.000Z";
     const item = { id: "i1", name: "Tea", quantity: "2", unitPrice: null, totalPrice: "4" };
-    expect((await send({ items: [item], version })).body).toEqual({ ok: true, next: null });
+    expect((await send({ items: [item], version })).body).toEqual({
+      ok: true,
+      version: SAVED,
+      next: null,
+    });
     expect(update).toHaveBeenLastCalledWith(
       "r1",
       expect.anything(),
@@ -195,7 +205,7 @@ describe("PATCH /api/receipts/[id] answers the next receipt to review", async ()
     expect((await send({ duplicate: false })).status).toBe(404);
     setReviewed.mockReturnValue(Effect.succeed(true));
     expect((await send({ reviewed: false })).body).toEqual({ ok: true });
-    update.mockReturnValue(Effect.succeed(false));
+    update.mockReturnValue(Effect.succeed(null));
     expect((await send({ total: "4.00" })).status).toBe(404);
     expect(nextToReview).not.toHaveBeenCalled();
   });

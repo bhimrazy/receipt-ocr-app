@@ -228,15 +228,22 @@ from the server, described here, and [visits to the public pages](#visitor-analy
 `receipt_edited` shows where the reader goes wrong on line items. `ReceiptRepo.update` compares the stored lines with the
 sent ones (`editedItems`) and puts the result on the wide event as `receipt_edit`. Counts and booleans only.
 
-| Prop                                                               | Meaning                                                              |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `lines_total`                                                      | Lines after the save                                                 |
-| `lines_changed`, `lines_added`, `lines_removed`                    | How many were corrected, added and removed                           |
-| `lines_name`, `lines_quantity`, `lines_unit_price`, `lines_amount` | Of the changed lines, how many had that corrected                    |
-| `totals_mismatch_before`, `totals_mismatch_after`                  | The totals check complained before the save, and after it (any edit) |
+| Prop                                                               | Meaning                                                                          |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `lines_total`                                                      | Lines after the save                                                             |
+| `lines_changed`, `lines_added`, `lines_removed`                    | How many were corrected, added and removed                                       |
+| `lines_name`, `lines_quantity`, `lines_unit_price`, `lines_amount` | Of the changed lines, how many had that corrected                                |
+| `totals_mismatch_before`, `totals_mismatch_after`                  | The totals check complained before the save, and after it (any edit)             |
+| `lines_mismatch_before`, `lines_mismatch_after`                    | The lines didn't add up to the subtotal before the save, and after it (any edit) |
 
-`fields` counts the receipt's own fields, so it is 0 when only lines changed. The `lines_` props are left out when no line
-changed. A save refused because the receipt changed sends no event; in the logs it is `outcome: Conflict` with
+`fields` counts the receipt's own fields, so it is 0 when only lines changed. The line counts are left out when no line
+changed.
+
+The totals check passes as soon as the subtotal matches the total, however wrong the lines are, so the lines have their
+own check (`linesCheck`). Lines that reach the total another way, such as with the discount as a line, count as fine. Its
+two props are left out when there is no subtotal, no line, or a line without an amount.
+
+A save refused because the receipt changed sends no event; in the logs it is `outcome: Conflict` with
 `error.kind: changed`.
 
 ### What a deletion sends

@@ -1,10 +1,11 @@
 /** Saving edited line items through `ReceiptRepo.update`, against real Postgres. Skipped unless INTEGRATION=1. */
 import { FIXTURE_RECEIPTS } from "@receipt-ocr/ai";
-import { eq, receiptItems, receipts, user } from "@receipt-ocr/db";
+import { eq, receiptItems, receipts, sql, user } from "@receipt-ocr/db";
 import { Cause, Effect, Exit, ManagedRuntime } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AppLayer, type AppServices } from "../src/index";
 import { parseReceiptPatch, type ReceiptSave } from "../src/receipt-patch";
+import { REPEATED_ITEMS_LIMIT } from "../src/review-reasons";
 import { ReceiptRepo, type ReceiptScope } from "../src/repository";
 import { Db } from "../src/services";
 import { withWideEvent, type WideEvent } from "../src/telemetry";
@@ -120,8 +121,8 @@ describe.skipIf(!enabled)("saving line items", () => {
         { name: "Bag", quantity: "", unitPrice: "", totalPrice: "−50.00" },
       ]),
     );
-    expect(result).toBe(true);
     const after = await load(id, a);
+    expect(result).toEqual(after.updatedAt);
     expect(after.items).toMatchObject([
       { id: potato!.id, name: " आलु ", quantity: 1.25, confidence: before.items[1]!.confidence },
       { id: oil!.id, confidence: null, needsCheck: false },
@@ -134,6 +135,8 @@ describe.skipIf(!enabled)("saving line items", () => {
     expect(edit).toEqual({
       totals_mismatch_before: true,
       totals_mismatch_after: false,
+      lines_mismatch_before: undefined,
+      lines_mismatch_after: undefined,
       lines_total: 3,
       lines_changed: 1,
       lines_added: 1,
@@ -149,7 +152,9 @@ describe.skipIf(!enabled)("saving line items", () => {
     );
     expect(raw?.json).toMatchObject({ items: LINES });
 
-    expect((await save(id, a, saved(after, []))).result).toBe(true);
+    // A second save from the same form, with the version the first one answered.
+    const again = { ...after, updatedAt: result as Date };
+    expect((await save(id, a, saved(again, []))).result).toBeInstanceOf(Date);
     expect((await load(id, a)).items).toEqual([]);
   });
 
@@ -164,7 +169,7 @@ describe.skipIf(!enabled)("saving line items", () => {
     const id = await read(a, lines);
     const before = await load(id, a);
     const { result, edit } = await save(id, a, saved(before, typed(before)));
-    expect(result).toBe(true);
+    expect(result).toBeInstanceOf(Date);
     expect(edit).not.toHaveProperty("lines_total");
     expect((await load(id, a)).items).toEqual(before.items);
   });
@@ -172,7 +177,7 @@ describe.skipIf(!enabled)("saving line items", () => {
   it("refuses a save on a receipt someone changed since, fields included", async () => {
     const id = await read(a);
     const opened = await load(id, a);
-    expect((await save(id, a, {}, { merchant: "Renamed" })).result).toBe(true);
+    expect((await save(id, a, {}, { merchant: "Renamed" })).result).toBeInstanceOf(Date);
     const conflict = { _tag: "Conflict", kind: "changed" };
     const items = await save(id, a, saved(opened, []));
     expect(items.result).toMatchObject(conflict);
@@ -198,7 +203,7 @@ describe.skipIf(!enabled)("saving line items", () => {
         ),
       ),
     );
-    const won = results.findIndex(({ result }) => result === true);
+    const won = results.findIndex(({ result }) => result instanceof Date);
     expect(results[1 - won]?.result).toMatchObject({ _tag: "Conflict", kind: "changed" });
     const name = ["First", "Second"][won];
     expect((await load(id, a)).items.map((item) => item.name)).toEqual([name, name]);
@@ -216,7 +221,7 @@ describe.skipIf(!enabled)("saving line items", () => {
       unitPrice: null,
       totalPrice: "1",
     }));
-    expect((await save(mine.id, a, saved(mine, items))).result).toBe(true);
+    expect((await save(mine.id, a, saved(mine, items))).result).toBeInstanceOf(Date);
     const ids = (await load(mine.id, a)).items.map((item) => item.id);
     expect(ids).toHaveLength(2);
     for (const id of borrowed) expect(ids).not.toContain(id);
@@ -224,21 +229,63 @@ describe.skipIf(!enabled)("saving line items", () => {
     expect((await load(theirs.id, b)).items).toEqual(theirs.items);
   });
 
+  it("adds the reasons an edit causes, and keeps the ones lines can't change", async () => {
+    const id = await read(a, LINES, 840);
+    await db((d) =>
+      d
+        .update(receipts)
+        // Postgres keeps microseconds here; the version a page loads doesn't.
+        .set({ reviewReasons: ["possible_duplicate"], updatedAt: sql`now()` })
+        .where(eq(receipts.id, id)),
+    );
+    const before = await load(id, a);
+    const repeated = Array.from({ length: REPEATED_ITEMS_LIMIT }, () => ({
+      name: "Tea",
+      quantity: "1",
+      unitPrice: null,
+      totalPrice: "20",
+    }));
+    const { edit } = await save(id, a, saved(before, repeated));
+    const after = await load(id, a);
+    expect(after.reviewReasons.sort()).toEqual([
+      "possible_duplicate",
+      "repeated_items",
+      "totals_mismatch",
+    ]);
+    expect(edit).toMatchObject({ totals_mismatch_before: false, totals_mismatch_after: true });
+
+    // Once the subtotal matches the total, only the lines' own check still sees them.
+    const fields = await save(id, a, { version: after.updatedAt }, { subtotal: "840.00" });
+    expect(fields.edit).toMatchObject({ totals_mismatch_after: false, lines_mismatch_after: true });
+  });
+
+  it("lets a member save lines on their own upload", async () => {
+    const member = { ...b, organizationId: a.organizationId, role: "member" };
+    const receipt = await load(await read(member), member);
+    expect((await save(receipt.id, member, saved(receipt, []))).result).toBeInstanceOf(Date);
+    expect((await load(receipt.id, member)).items).toEqual([]);
+  });
+
   it("finds nothing to save for a member who didn't upload it, or for another workspace", async () => {
     const receipt = await load(await read(a), a);
     const member = { ...b, organizationId: a.organizationId, role: "member" };
     for (const scope of [member, b]) {
-      expect((await save(receipt.id, scope, saved(receipt, []))).result).toBe(false);
+      expect((await save(receipt.id, scope, saved(receipt, []))).result).toBeNull();
     }
     expect((await load(receipt.id, a)).items).toEqual(receipt.items);
   });
 
   it("refuses lines on a receipt that failed to read, since trying again would overwrite them", async () => {
     const id = await read(a);
-    await db((d) => d.update(receipts).set({ status: "failed" }).where(eq(receipts.id, id)));
-    const { result } = await save(id, a, saved(await load(id, a), []));
-    expect(result).toMatchObject({ _tag: "Conflict" });
-    expect(result).not.toHaveProperty("kind", "changed");
+    for (const state of [
+      { status: "failed" as const },
+      // A read that died: past the stale limit it counts as failed.
+      { status: "processing" as const, updatedAt: new Date(Date.now() - 86_400_000) },
+    ]) {
+      await db((d) => d.update(receipts).set(state).where(eq(receipts.id, id)));
+      const { result } = await save(id, a, saved(await load(id, a), []));
+      expect(result).toMatchObject({ message: expect.stringContaining("once the receipt") });
+    }
     const kept = await db((d) =>
       d.select().from(receiptItems).where(eq(receiptItems.receiptId, id)),
     );

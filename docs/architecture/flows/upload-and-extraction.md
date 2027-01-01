@@ -416,6 +416,7 @@ as loaded. The save then, in one transaction (`ReceiptRepo.update`):
    `version` is required with `items`, and checked when a save without them sends it.
 2. Matches the sent line ids against this receipt's lines only. An id it doesn't find makes a new line with a new id.
 3. Replaces the lines, works out the review reasons again and marks the receipt reviewed.
+4. Answers the new `version`, so a second save from the same form isn't refused.
 
 Printed totals are never recalculated, and numbers that don't add up never stop a save. A receipt holds up to 300 lines,
 as many as the reader returns; the body may be 512 KB, and a user may save 60 times a minute. `parseReceiptItem` in

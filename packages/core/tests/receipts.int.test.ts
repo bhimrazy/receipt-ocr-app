@@ -325,7 +325,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
 
     // An edit that leaves the date keeps the date reason, and adds what the edit breaks.
     // Saving marks the receipt reviewed, so it leaves needs-review with reasons still listed.
-    expect(await repo((r) => r.update(id, d, { total: "999.00" }))).toBe(true);
+    expect(await repo((r) => r.update(id, d, { total: "999.00" }))).toEqual(expect.any(Date));
     const edited = await repo((r) => r.get(id, d));
     expect(edited?.reviewReasons).toEqual(["totals_mismatch", "date_conflict"]);
     expect([edited?.reviewedBy, edited?.reviewedAt]).toEqual([d.userId, expect.any(Date)]);
@@ -460,7 +460,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       rows: [],
       leftOut: 0,
     });
-    expect(await repo((r) => r.update(receiptId, b, { merchant: "pwned" }))).toBe(false);
+    expect(await repo((r) => r.update(receiptId, b, { merchant: "pwned" }))).toBeNull();
     expect(await repo((r) => r.claimRetry(receiptId, b, g))).toEqual({ kind: "not-found" });
     const deleted = await runExit(deleteReceipt({ receiptId, scope: b }));
     expect(Exit.isFailure(deleted)).toBe(true);
@@ -518,25 +518,27 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     const alices = await seed();
     expect(
       await repo((r) => r.update(alices, asRole("member"), { merchant: "=HYPERLINK()" })),
-    ).toBe(false);
+    ).toBeNull();
     expect(await removed(alices, asRole("member"))).toBe(0);
     expect((await repo((r) => r.get(alices, a)))?.merchant).not.toBe("=HYPERLINK()");
     const own = await settled(
       (await run(ingestUpload({ scope: asRole("member"), fileName: "m.jpg", body: JPEG, limits })))
         .receipt.id,
     );
-    expect(await repo((r) => r.update(own, asRole("member"), { merchant: "Mine" }))).toBe(true);
+    expect(await repo((r) => r.update(own, asRole("member"), { merchant: "Mine" }))).toEqual(
+      expect.any(Date),
+    );
     expect(await removed(own, asRole("member"))).toBe(1);
 
     // No role at all fails closed.
-    expect(await repo((r) => r.update(alices, { ...asRole("x"), role: undefined }, {}))).toBe(
-      false,
-    );
+    expect(await repo((r) => r.update(alices, { ...asRole("x"), role: undefined }, {}))).toBeNull();
 
     // Admin and owner: anyone's.
     for (const role of ["admin", "owner"]) {
       const id = await seed();
-      expect(await repo((r) => r.update(id, asRole(role), { merchant: `By ${role}` }))).toBe(true);
+      expect(await repo((r) => r.update(id, asRole(role), { merchant: `By ${role}` }))).toEqual(
+        expect.any(Date),
+      );
       expect(await removed(id, asRole(role))).toBe(1);
     }
     await run(deleteReceipt({ receiptId: alices, scope: a }));
@@ -612,7 +614,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     const repo = <A>(f: (r: typeof ReceiptRepo.Service) => Effect.Effect<A, unknown>) =>
       run(Effect.flatMap(ReceiptRepo, f) as Effect.Effect<A, never, AppServices>);
     expect(await repo((r) => r.get("not-a-uuid", a))).toBeNull();
-    expect(await repo((r) => r.update("not-a-uuid", a, { merchant: "x" }))).toBe(false);
+    expect(await repo((r) => r.update("not-a-uuid", a, { merchant: "x" }))).toBeNull();
     expect(await repo((r) => r.removeMany(a, { ids: ["not-a-uuid"] }))).toMatchObject({
       deleted: [],
       notFound: 1,
@@ -715,9 +717,9 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     expect(await needsReview()).toEqual(low);
 
     // Saving an edit reviews it too, even when a reason stays; others' edits still can't.
-    expect(await repo((r) => r.update(id, member, { category: "Other" }))).toBe(false);
+    expect(await repo((r) => r.update(id, member, { category: "Other" }))).toBeNull();
     expect(await needsReview()).toEqual(low);
-    expect(await repo((r) => r.update(id, a, { category: "Other" }))).toBe(true);
+    expect(await repo((r) => r.update(id, a, { category: "Other" }))).toEqual(expect.any(Date));
     const saved = await repo((r) => r.get(id, a));
     expect(saved?.reviewReasons).toEqual(["no_merchant"]);
     expect(saved?.reviewedBy).toBe(a.userId);
@@ -768,7 +770,9 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
 
     // Saving an edit records the same reviewer as "Looks right".
     const impersonating = { ...member, impersonatedBy: a.userId };
-    expect(await repo((r) => r.update(id, impersonating, { category: "Other" }))).toBe(true);
+    expect(await repo((r) => r.update(id, impersonating, { category: "Other" }))).toEqual(
+      expect.any(Date),
+    );
     expect((await repo((r) => r.get(id, a)))?.reviewedBy).toBe(a.userId);
 
     await run(deleteReceipt({ receiptId: id, scope: admin }));

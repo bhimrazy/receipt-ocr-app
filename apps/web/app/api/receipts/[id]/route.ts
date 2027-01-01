@@ -168,7 +168,8 @@ async function update(request: Request, { params }: Params, event: WideEvent) {
   return runRoute(
     Effect.gen(function* () {
       const repo = yield* ReceiptRepo;
-      return (yield* repo.update(id, scope, patch, save)) ? yield* withNext(id, scope) : null;
+      const version = yield* repo.update(id, scope, patch, save);
+      return version && { version, ...(yield* withNext(id, scope)) };
     }),
     (saved) => (saved ? NextResponse.json({ ok: true, ...saved }) : notFound()),
     event,

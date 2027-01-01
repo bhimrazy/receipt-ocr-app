@@ -183,7 +183,12 @@ describe("fromRecord", () => {
       );
       return event && checkEvent(event);
     };
-    const totals = { totals_mismatch_before: true, totals_mismatch_after: false };
+    const totals = {
+      totals_mismatch_before: true,
+      totals_mismatch_after: false,
+      lines_mismatch_before: true,
+      lines_mismatch_after: false,
+    };
     const lines = {
       lines_total: 7,
       lines_changed: 2,

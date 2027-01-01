@@ -99,6 +99,10 @@ function cents(value: Amount): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 }
 
+/** Whether two sums in cents agree. A whole-number target may be rounded to the unit (NPR bills round to the rupee). */
+const agrees = (sum: number, target: number) =>
+  Math.abs(sum - target) <= (target % 100 === 0 ? 99 : 0);
+
 export type TotalsPart = {
   field: "subtotal" | "items" | "discount" | "serviceCharge" | "tax" | "tip";
   /** Signed as it is added: a discount is negative. */
@@ -154,9 +158,7 @@ export function totalsGap(fields: CheckedFields): TotalsGap | null {
       }),
     ),
   );
-  // A whole-number total may be rounded to the unit (NPR bills round to the rupee): any gap under 1.00 passes.
-  const slack = total % 100 === 0 ? 99 : 0;
-  if (sums.some(({ sum }) => Math.abs(sum - total) <= slack)) return null;
+  if (sums.some(({ sum }) => agrees(sum, total))) return null;
   // Lines without a price make the item sum too low to compare by, when there is a subtotal to use instead.
   const comparable =
     subtotal !== null && unpriced > 0
@@ -176,6 +178,53 @@ export function totalsGap(fields: CheckedFields): TotalsGap | null {
         : null,
     unpricedItems: subtotal === null ? unpriced : 0,
   };
+}
+
+export type LinesCheck = {
+  /** What the lines with an amount add up to. */
+  sum: number;
+  /** Lines without one, which `sum` can't include. */
+  unpriced: number;
+  /** Whether the lines add up to the subtotal, or to the total some way `totalsGap` allows; null with neither. */
+  match: boolean | null;
+  /**
+   * What the lines miss, and by how much (positive when they are more). Null when they match, and when the total also
+   * holds tax, a tip, a service charge or a discount without a subtotal: then no single difference is true.
+   */
+  off: { field: "subtotal" | "total"; amount: number; by: number } | null;
+};
+
+/**
+ * Whether the lines alone add up. `totalsGap` can't say: it passes as soon as the subtotal matches the total, however
+ * wrong the lines are. Without lines there is nothing to be wrong, so they match.
+ */
+export function linesCheck(fields: CheckedFields): LinesCheck {
+  const prices = fields.items.map((item) => cents(item.totalPrice));
+  const priced = prices.filter((price) => price !== null);
+  const sum = priced.reduce((total, price) => total + price, 0);
+  const subtotal = cents(fields.subtotal);
+  const total = cents(fields.total);
+  const counted = { sum: sum / 100, unpriced: prices.length - priced.length };
+  const base = subtotal ?? total;
+  if (base === null) return { ...counted, match: null, off: null };
+  const match =
+    prices.length === 0 ||
+    (subtotal !== null && agrees(sum, subtotal)) ||
+    (total !== null && totalsGap({ ...fields, subtotal: null }) === null);
+  const extras = [fields.discount, fields.serviceCharge, fields.tax, fields.tip].some((value) =>
+    Boolean(cents(value)),
+  );
+  if (match || (subtotal === null && extras)) return { ...counted, match, off: null };
+  const field = subtotal === null ? "total" : "subtotal";
+  return { ...counted, match, off: { field, amount: base / 100, by: (sum - base) / 100 } };
+}
+
+/** Whether the lines miss the subtotal, for telemetry. Undefined when it can't be said: no subtotal or lines, or one unpriced. */
+export function linesMismatch(fields: CheckedFields): boolean | undefined {
+  const { match, unpriced } = linesCheck(fields);
+  if (cents(fields.subtotal) === null || fields.items.length === 0 || unpriced > 0)
+    return undefined;
+  return match === false;
 }
 
 /** The sum in `totalsGap`: the closest the parts come to the total when they don't match it, else null. */

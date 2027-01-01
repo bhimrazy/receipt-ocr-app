@@ -63,6 +63,7 @@ import { annotateEvent } from "./telemetry/current";
 import {
   editedReasons,
   POSSIBLE_DUPLICATE,
+  linesMismatch,
   TOTALS_MISMATCH,
   withLineChecks,
 } from "./review-reasons";
@@ -647,8 +648,8 @@ export class ReceiptRepo extends Context.Service<
     /**
      * Applies user corrections and rechecks only the review reasons the changed fields affect (`editedReasons`),
      * `possible_duplicate` included unless someone dismissed it.
-     * Saving a completed receipt also marks it reviewed, as `setReviewed` does; false when nothing matched or the
-     * caller may not edit it. Clearing the date clears the calendar. Fails
+     * Saving a completed receipt also marks it reviewed, as `setReviewed` does. Gives the receipt's new version, or
+     * null when nothing matched or the caller may not edit it. Clearing the date clears the calendar. Fails
      * InvalidInput for a date that isn't a real day from 2000 on or is after the day the receipt was uploaded, and
      * for a calendar on a receipt with no date. Fails Conflict while the receipt is still being
      * read, since that round's result would overwrite the edit.
@@ -662,7 +663,7 @@ export class ReceiptRepo extends Context.Service<
       scope: ReceiptScope,
       patch: ReceiptPatch,
       save?: ReceiptSave,
-    ) => Effect.Effect<boolean, DbError | InvalidInput | Conflict>;
+    ) => Effect.Effect<Date | null, DbError | InvalidInput | Conflict>;
     /**
      * Marks a completed receipt reviewed by the caller (now), or clears that.
      * While impersonating, the admin (`impersonatedBy`) is recorded as the
@@ -1203,6 +1204,7 @@ export class ReceiptRepo extends Context.Service<
                   if (copy.rows[0]?.older) reasons.push(POSSIBLE_DUPLICATE);
                 }
               }
+              const updatedAt = new Date();
               await tx
                 .update(receipts)
                 .set({
@@ -1212,20 +1214,25 @@ export class ReceiptRepo extends Context.Service<
                   // Stored as the failure it reads as: bumping updated_at on a row still marked
                   // processing would make it look live again and block Retry until it went stale.
                   ...(reading ? { status: "failed" as const, errorMessage: STALE_MESSAGE } : {}),
-                  updatedAt: new Date(),
+                  updatedAt,
                 })
                 .where(and(eq(receipts.id, id), eq(receipts.organizationId, scope.organizationId)));
               return {
-                totals_mismatch_before: row.reviewReasons.includes(TOTALS_MISMATCH),
-                totals_mismatch_after: reasons.includes(TOTALS_MISMATCH),
-                ...edited?.edits,
+                version: updatedAt,
+                edit: {
+                  totals_mismatch_before: row.reviewReasons.includes(TOTALS_MISMATCH),
+                  totals_mismatch_after: reasons.includes(TOTALS_MISMATCH),
+                  lines_mismatch_before: linesMismatch({ ...row, items: stored }),
+                  lines_mismatch_after: linesMismatch({ ...next, items }),
+                  ...edited?.edits,
+                },
               };
             });
           }),
-          (result): Effect.Effect<boolean, InvalidInput | Conflict> => {
+          (result): Effect.Effect<Date | null, InvalidInput | Conflict> => {
             switch (result) {
               case false:
-                return Effect.succeed(false);
+                return Effect.succeed(null);
               case "still-reading":
                 return Effect.fail(new Conflict({ message: STILL_READING_MESSAGE }));
               case "changed":
@@ -1245,7 +1252,7 @@ export class ReceiptRepo extends Context.Service<
                   new InvalidInput({ message: "Set the date before its calendar." }),
                 );
               default:
-                return Effect.as(annotateEvent({ receipt_edit: result }), true);
+                return Effect.as(annotateEvent({ receipt_edit: result.edit }), result.version);
             }
           },
         );
