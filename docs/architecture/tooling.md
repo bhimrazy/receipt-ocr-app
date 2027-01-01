@@ -139,8 +139,10 @@ starts only Postgres, RustFS and the bucket one-shot: `migrate` is in the `app` 
   `changes` said the PR doesn't need it.
 - The shard total comes from the matrix, so changing the number of shards can't drop tests.
   [`shard-reporter.ts`](../../apps/web/e2e/shard-reporter.ts) picks each shard's tests through Playwright's reporter
-  API, dealing them out one at a time (a serial file stays whole), because Playwright's own split leaves the slow camera
-  tests together on the last machine. A unit test lists the real suite and checks that every test is in exactly one shard.
+  API, dealing them out one at a time (a serial file stays whole) by rough time, from a short list of slow specs in that
+  file, because Playwright's own split leaves the slow camera tests together on the last machine. A unit test lists the
+  real suite and checks that every test is in exactly one shard.
+- A failed e2e test is tried once more. One that passes only then is marked flaky on the run's page, and the job stays green.
 - [`next-cache`](../../.github/actions/next-cache/action.yml) keeps `apps/web/.next/cache` (Turbopack's build cache) per
   job, keyed by lockfile. Only `main` saves it, once per lockfile; PRs restore it. The repository's caches share 10 GB,
   and going over evicts the Chromium download too. [`playwright`](../../.github/actions/playwright/action.yml) caches the
@@ -153,8 +155,11 @@ test:int` is every `*.int.test.ts` found by glob (no file list to keep in sync),
   worker gets [its own migrated database](../../packages/db/tests/int-databases.ts), dropped at the end. A file that
   changes the whole Postgres server goes in the `int-alone` project, which runs after the rest. Browser tests are
   `bun run test:e2e`. `scripts/test.sh` runs all three, as CI does.
-- Unit tests: one Vitest run takes about 13 s on a runner and is dominated by startup and one 8 s file
-  (`pdf-pages.test.ts`), so pool settings are left at the defaults.
+- Unit tests: one Vitest run takes 60 to 95 s on a runner, about two thirds of it imports, so pool settings are left at
+  the defaults.
+- E2E tests make their accounts through the API (`signUp` in [`helpers.ts`](../../apps/web/e2e/helpers.ts)); specs about
+  signing up use the form (`signUpWithForm`). Specs never share an account. After `signUp`, open the first page with
+  `openPage`, which waits until React has hydrated it.
 - E2E auth forms set `data-ready` once hydrated and the helpers wait for it. Typing before hydration is lost and an early
   submit reloads the page, which showed up as sign-up staying on `/sign-up`.
 

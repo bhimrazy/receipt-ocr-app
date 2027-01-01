@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signUp, uniqueEmail, uploadFromReview } from "./helpers";
+import { openPage, signUp, uniqueEmail, uploadFromReview } from "./helpers";
 
 // Runs in the `mobile-camera` project (touch, 390x844 Chromium with a fake camera; the camera
 // button is touch-only, see capture-desktop.spec.ts for desktop). Uploads need the
@@ -898,7 +898,6 @@ test("the preview shows the chosen filter on the cropped image, swapped without 
 
 for (const viewport of [
   { width: 375, height: 667 },
-  { width: 390, height: 844 },
   { width: 1280, height: 800 },
 ]) {
   test(`no action moves the stage or the controls (${viewport.width}px)`, async ({ page }) => {
@@ -1329,7 +1328,7 @@ test("leaving the page with the browser's Back stops an upload that is being pre
 }) => {
   await signUp(page, uniqueEmail("preparing-left"));
   const uploaded = await recordUploads(page);
-  await page.goto("/app/receipts");
+  await openPage(page, "/app/receipts");
   await page
     .getByRole("link", { name: "Home", exact: true })
     .filter({ visible: true })
@@ -2018,7 +2017,7 @@ test("without getUserMedia, Take photos opens the phone's camera app", async ({ 
     Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true });
   });
   await signUp(page, uniqueEmail("fallback"));
-  await page.goto("/app");
+  await openPage(page, "/app");
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Take photos" }).click();
   const camera = await chooser;
@@ -2035,7 +2034,7 @@ test("when camera access is blocked, it says so and offers the camera app", asyn
       Promise.reject(new DOMException("blocked", "NotAllowedError"));
   });
   await signUp(page, uniqueEmail("denied"));
-  await page.goto("/app");
+  await openPage(page, "/app");
   await page.getByRole("button", { name: "Take photos" }).click();
   const camera = page.getByRole("dialog", { name: "Camera" });
   await expect(camera.getByRole("alert")).toContainText("Camera access was blocked");
@@ -2047,7 +2046,7 @@ test("when camera access is blocked, it says so and offers the camera app", asyn
 
 test("closing the camera stops it", async ({ page }) => {
   await signUp(page, uniqueEmail("camera-stop"));
-  await page.goto("/app");
+  await openPage(page, "/app");
   await page.getByRole("button", { name: "Take photos" }).click();
   const camera = page.getByRole("dialog", { name: "Camera" });
   await expect(camera.getByRole("button", { name: "Take photo" })).toBeEnabled({
@@ -2486,7 +2485,6 @@ async function darkPhoto(page: Page) {
 
 for (const viewport of [
   { width: 375, height: 667 },
-  { width: 390, height: 844 },
   { width: 1280, height: 800 },
 ]) {
   test(`a dark picked photo warns without moving anything (${viewport.width}px)`, async ({
@@ -2645,80 +2643,73 @@ async function dim(page: Page, dark: boolean) {
 }
 
 // A warned camera photo shows Retake, which must not make the hint block taller.
-for (const viewport of [
-  { width: 375, height: 667 },
-  { width: 390, height: 844 },
-]) {
-  test(`Retake on a warned camera photo keeps the layout still (${viewport.width}px)`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(viewport);
-    await signUp(page, uniqueEmail("retake-layout"));
-    await dimmableCamera(page);
-    await page.goto("/app/upload?capture=1");
-    const camera = page.getByRole("dialog", { name: "Camera" });
-    const shutter = camera.getByRole("button", { name: "Take photo" });
-    await expect(shutter).toBeEnabled({ timeout: 15_000 });
-    await shutter.click();
-    await expect(camera.getByRole("img", { name: "Photo 1" })).toBeVisible();
-    await dim(page, true);
-    await shutter.click();
-    await expect(camera.getByRole("img", { name: "Photo 2" })).toBeVisible();
-    await camera.getByRole("button", { name: /Done/ }).click();
+test("Retake on a warned camera photo keeps the layout still (375px)", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await signUp(page, uniqueEmail("retake-layout"));
+  await dimmableCamera(page);
+  await page.goto("/app/upload?capture=1");
+  const camera = page.getByRole("dialog", { name: "Camera" });
+  const shutter = camera.getByRole("button", { name: "Take photo" });
+  await expect(shutter).toBeEnabled({ timeout: 15_000 });
+  await shutter.click();
+  await expect(camera.getByRole("img", { name: "Photo 1" })).toBeVisible();
+  await dim(page, true);
+  await shutter.click();
+  await expect(camera.getByRole("img", { name: "Photo 2" })).toBeVisible();
+  await camera.getByRole("button", { name: /Done/ }).click();
 
-    const review = page.getByRole("dialog", { name: "Review photos" });
-    await openCrop(review);
-    const spots = {
-      stage: review.getByTestId("stage"),
-      primary: review.getByTestId("primary"),
-      photos: review.getByRole("list", { name: "Photos to upload" }),
-    };
-    const rects = async () => {
-      const out: Record<string, number[]> = {};
-      for (const [name, loc] of Object.entries(spots)) {
-        const box = await loc.boundingBox();
-        out[name] = box ? [box.x, box.y, box.width, box.height] : [];
-      }
-      return out;
-    };
-    const same = (a: Record<string, number[]>, b: Record<string, number[]>, when: string) => {
-      for (const key of Object.keys(a)) {
-        expect(b[key]!.length, `${when}: ${key}`).toBe(4);
-        a[key]!.forEach((n, i) =>
-          expect(
-            Math.abs(n - b[key]![i]!),
-            `${when}: ${key} ${a[key]} vs ${b[key]}`,
-          ).toBeLessThanOrEqual(1),
-        );
-      }
-    };
-    const warning = review.getByTestId("photo-check");
-    const retake = review.getByRole("button", { name: "Retake" });
-    await expect(warning).toHaveCount(0);
-    const base = await rects();
+  const review = page.getByRole("dialog", { name: "Review photos" });
+  await openCrop(review);
+  const spots = {
+    stage: review.getByTestId("stage"),
+    primary: review.getByTestId("primary"),
+    photos: review.getByRole("list", { name: "Photos to upload" }),
+  };
+  const rects = async () => {
+    const out: Record<string, number[]> = {};
+    for (const [name, loc] of Object.entries(spots)) {
+      const box = await loc.boundingBox();
+      out[name] = box ? [box.x, box.y, box.width, box.height] : [];
+    }
+    return out;
+  };
+  const same = (a: Record<string, number[]>, b: Record<string, number[]>, when: string) => {
+    for (const key of Object.keys(a)) {
+      expect(b[key]!.length, `${when}: ${key}`).toBe(4);
+      a[key]!.forEach((n, i) =>
+        expect(
+          Math.abs(n - b[key]![i]!),
+          `${when}: ${key} ${a[key]} vs ${b[key]}`,
+        ).toBeLessThanOrEqual(1),
+      );
+    }
+  };
+  const warning = review.getByTestId("photo-check");
+  const retake = review.getByRole("button", { name: "Retake" });
+  await expect(warning).toHaveCount(0);
+  const base = await rects();
 
-    await review.getByRole("button", { name: /^Photo 2/ }).click();
-    await expect(warning).toHaveText("Photo looks dark. Retake it in more light.", {
-      timeout: 15_000,
-    });
-    await expect(retake).toBeVisible();
-    await page.waitForTimeout(400);
-    same(base, await rects(), "warned photo with Retake");
-    // The pill keeps its 32 px height and the row stays compact; only the hit area is 44 px.
-    expect((await retake.boundingBox())!.height).toBeCloseTo(32, 0);
-    expect((await warning.locator("..").boundingBox())!.height).toBeLessThanOrEqual(48);
-
-    await review.getByRole("button", { name: "Done" }).click();
-    await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(retake).toBeVisible();
-    await page.waitForTimeout(400);
-    same(base, await rects(), "preview with Retake");
-
-    await review.getByRole("button", { name: /^Photo 1/ }).click();
-    await expect(warning).toHaveCount(0);
-    await page.waitForTimeout(400);
-    same(base, await rects(), "back on the clean photo");
+  await review.getByRole("button", { name: /^Photo 2/ }).click();
+  await expect(warning).toHaveText("Photo looks dark. Retake it in more light.", {
+    timeout: 15_000,
   });
-}
+  await expect(retake).toBeVisible();
+  await page.waitForTimeout(400);
+  same(base, await rects(), "warned photo with Retake");
+  // The pill keeps its 32 px height and the row stays compact; only the hit area is 44 px.
+  expect((await retake.boundingBox())!.height).toBeCloseTo(32, 0);
+  expect((await warning.locator("..").boundingBox())!.height).toBeLessThanOrEqual(48);
+
+  await review.getByRole("button", { name: "Done" }).click();
+  await expect(review.getByRole("img", { name: /^Receipt preview/ })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(retake).toBeVisible();
+  await page.waitForTimeout(400);
+  same(base, await rects(), "preview with Retake");
+
+  await review.getByRole("button", { name: /^Photo 1/ }).click();
+  await expect(warning).toHaveCount(0);
+  await page.waitForTimeout(400);
+  same(base, await rects(), "back on the clean photo");
+});

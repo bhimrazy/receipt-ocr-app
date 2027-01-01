@@ -101,18 +101,31 @@ test("a page that loads already scrolled shows the docked bar without animating 
   const ran = () =>
     page.evaluate(() => (window as unknown as { headerTransitions: string[] }).headerTransitions);
 
-  await page.goto("/#faq");
+  // A reload comes back where it was. An #anchor wouldn't do: the page glides there from the top,
+  // and the bar rightly animates on the way.
+  await page.goto("/");
+  await scrollTo(page, 2000);
+  await page.reload();
   await expect(siteHeader(page)).toHaveAttribute("data-docked");
   await expect(siteHeader(page)).toHaveAttribute("data-animate");
   expect(await ran()).toEqual([]);
 
-  // Retried: sections still being laid out above the anchor can move the page after one scroll.
+  // Retried: sections still being laid out above can move the page after one scroll.
   await expect
     .poll(async () => {
       await scrollTo(page, 0);
       return ran();
     })
     .toContain("clip-path");
+});
+
+test("a page opened at an #anchor ends there under the docked bar", async ({ page }) => {
+  await page.goto("/#faq");
+  await expect
+    .poll(() => page.locator("#faq").evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+    .toBe(72);
+  await expect(siteHeader(page)).toHaveAttribute("data-docked");
+  await expect(siteHeader(page).locator(".site-header-edge")).toHaveCSS("clip-path", "inset(0px)");
 });
 
 test("the open menu hangs from a bar that is in place at once, and a wheel over the page closes it", async ({

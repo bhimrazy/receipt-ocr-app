@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { enrolAuthenticator, seedReceipts, signUp, totpCode, uniqueEmail } from "./helpers";
+import {
+  enrolAuthenticator,
+  openPage,
+  seedReceipts,
+  signUp,
+  totpCode,
+  uniqueEmail,
+} from "./helpers";
 
 // Sign-up is limited per client IP; give every test (and retry) its own address.
 test.beforeEach(async ({ context }) => {
@@ -14,7 +21,7 @@ test("sort, page size, select across pages and delete in bulk on desktop", async
   const merchants = Array.from({ length: 27 }, (_, i) => `Shop ${String(i + 1).padStart(2, "0")}`);
   await seedReceipts(email, merchants);
 
-  await page.goto("/app/receipts");
+  await openPage(page, "/app/receipts");
   const pagination = page.getByRole("navigation", { name: "Pagination" });
   await expect(pagination).toContainText("1–25 of 27");
 
@@ -179,7 +186,7 @@ test("an admin with no second factor leaves the check for Security settings", as
     email,
     Array.from({ length: 26 }, (_, i) => `Shop ${i + 1}`),
   );
-  await page.goto("/app/receipts");
+  await openPage(page, "/app/receipts");
   await page.getByRole("checkbox", { name: "Select all on this page" }).check();
   await page.getByRole("button", { name: "Select all 26 receipts that match" }).click();
   await page
@@ -205,7 +212,7 @@ test("on a phone, Select turns rows into checkboxes with actions over the tab ba
   const email = uniqueEmail("bulk-phone");
   await signUp(page, email);
   await seedReceipts(email, ["Bakery", "Bookshop", "Bike repair"]);
-  await page.goto("/app/receipts");
+  await openPage(page, "/app/receipts");
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select Bakery" }).check();
   await page.getByRole("checkbox", { name: "Select Bookshop" }).check();

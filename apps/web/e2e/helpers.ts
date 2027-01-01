@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { totpFromBase32 } from "../lib/totp";
 
@@ -59,7 +59,43 @@ export async function waitForHydrated(locator: Locator) {
     .toBe(true);
 }
 
+/**
+ * A new account, signed in on this page's cookies. It opens nothing, so go on with `openPage`. The
+ * public pages only know you're signed in after a visit to /app.
+ */
 export async function signUp(page: Page, email: string) {
+  await giveFreshClientIp(page);
+  const { origin } = new URL(test.info().project.use.baseURL!);
+  const response = await page.request.post(`${origin}/api/auth/sign-up/email`, {
+    headers: { origin },
+    data: { name: "E2E User", email, password: PASSWORD },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+/**
+ * Opens a page and waits until all of it answers a click or typing. The way in after `signUp`: that
+ * first page loads with an empty cache, so a plain `goto` and click can come before React hydrates.
+ */
+export async function openPage(page: Page, path: string) {
+  await page.goto(path);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const controls = document.querySelectorAll("a[href], button, input, select, textarea");
+          const waiting = [...controls].find(
+            (el) => !Object.keys(el).some((key) => key.startsWith("__reactProps$")),
+          );
+          return waiting?.outerHTML.slice(0, 200) ?? null;
+        }),
+      { message: `${path} still has a control React hasn't hydrated`, timeout: 15_000 },
+    )
+    .toBeNull();
+}
+
+/** The way a person signs up, ending in the app. For specs about that; others use `signUp`. */
+export async function signUpWithForm(page: Page, email: string) {
   await giveFreshClientIp(page);
   await page.goto("/sign-up");
   await waitForAuthForm(page);
@@ -179,7 +215,7 @@ export async function markSteppedUp(email: string) {
  */
 export async function enrolAuthenticator(page: Page, email: string) {
   await markSteppedUp(email);
-  await page.goto("/app/settings/security");
+  await openPage(page, "/app/settings/security");
   await page.getByRole("button", { name: "Set up authenticator app" }).click();
   await page.getByLabel("Your password").fill(PASSWORD);
   await page.getByRole("button", { name: "Continue" }).click();

@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
-import { emulateStandalone, seedReceipts, signUp, uniqueEmail } from "./helpers";
+import { emulateStandalone, openPage, seedReceipts, signUp, uniqueEmail } from "./helpers";
 
 // Phone shell: keyboard-safe sheets, the offline bar and refresh on return.
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
@@ -19,7 +19,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
   const page = await context.newPage();
   await signUp(page, email);
   await seedReceipts(email, ["Corner Shop"]);
-  await page.goto("/app/receipts/groups");
+  await openPage(page, "/app/receipts/groups");
   await page.getByLabel("Name").fill("Trip");
   await page.getByRole("button", { name: "Create group" }).click();
   await expect(page.getByRole("button", { name: "Edit Trip" })).toBeVisible();

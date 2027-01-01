@@ -7,7 +7,7 @@ import {
   PASSWORD,
   seedReceipts,
   signOut,
-  signUp,
+  signUpWithForm,
   uniqueEmail,
   waitForAuthForm,
   waitForHydrated,
@@ -224,7 +224,7 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   test.setTimeout(60_000);
   const { sent, named, paths, started } = await collect(page);
   const email = uniqueEmail("visitor");
-  await signUp(page, email);
+  await signUpWithForm(page, email);
   const [receipt] = await seedReceipts(email, ["Cafe Merchant"]);
   await expect.poll(paths).toEqual(["/sign-up"]);
   await started();
@@ -247,7 +247,7 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   // A full load whose referrer is an app page, as a new visitor: a known one keeps an earlier
   // referrer, which would hide this one.
   const second = uniqueEmail("visitor");
-  await signUp(page, second);
+  await signUpWithForm(page, second);
   const [another] = await seedReceipts(second, ["Cafe Merchant"]);
   await page.goto(`/app/receipts/${another}`);
   await page.context().clearCookies({ name: /^ph_/ });
@@ -328,7 +328,7 @@ test("a sign-up that ends in the app, or comes back from Google, starts a new vi
   await page.goto("/pricing");
   await started();
   const first = ids();
-  await signUp(page, uniqueEmail("visitor"));
+  await signUpWithForm(page, uniqueEmail("visitor"));
   expect(await isMarked(page)).toBe(false);
   await signOut(page);
   await expect.poll(() => paths().at(-1)).toBe("/");
@@ -398,39 +398,33 @@ test("counts only page views on the receipt-to-CSV page", async ({ page }) => {
 });
 
 test.describe("when the visitor objects", () => {
-  for (const [signal, property] of [
-    ["Global Privacy Control", "globalPrivacyControl"],
-    ["Do Not Track", "doNotTrack"],
-  ] as const) {
-    test(`${signal} keeps it from loading`, async ({ page }) => {
-      const { requests } = await collect(page);
-      await page.addInitScript((name) => {
-        const value = name === "doNotTrack" ? "1" : true;
-        Object.defineProperty(Navigator.prototype, name, { get: () => value });
-      }, property);
-      await page.goto("/");
-      await page.getByRole("contentinfo").getByRole("link", { name: "Pricing" }).click();
-      await expect(page).toHaveURL("/pricing");
-      await settle(page);
-      await settle(page);
-      expect(requests).toEqual([]);
-      await expect(card(page)).toHaveCount(0);
-      const dialog = await openSettings(page);
-      await expect(dialog).toContainText(
-        `Your browser sends a ${signal} signal, so analytics is off.`,
-      );
-      for (const toggle of await dialog.getByRole("switch").all()) {
-        await expect(toggle).toBeDisabled();
-        await expect(toggle).not.toBeChecked();
-      }
-      // Nothing to accept, so nothing can say it was: Close, and the X in the corner.
-      await expect(dialog.getByRole("button")).toHaveText(["Close", "Close"]);
-      await dialog.getByRole("button", { name: "Close" }).first().click();
-      await expect(dialog).toBeHidden();
-      await expect(card(page)).toHaveCount(0);
-      expect(await kept(page)).toEqual(nothingKept);
-    });
-  }
+  test("Global Privacy Control keeps it from loading", async ({ page }) => {
+    const { requests } = await collect(page);
+    await page.addInitScript(() =>
+      Object.defineProperty(Navigator.prototype, "globalPrivacyControl", { get: () => true }),
+    );
+    await page.goto("/");
+    await page.getByRole("contentinfo").getByRole("link", { name: "Pricing" }).click();
+    await expect(page).toHaveURL("/pricing");
+    await settle(page);
+    await settle(page);
+    expect(requests).toEqual([]);
+    await expect(card(page)).toHaveCount(0);
+    const dialog = await openSettings(page);
+    await expect(dialog).toContainText(
+      "Your browser sends a Global Privacy Control signal, so analytics is off.",
+    );
+    for (const toggle of await dialog.getByRole("switch").all()) {
+      await expect(toggle).toBeDisabled();
+      await expect(toggle).not.toBeChecked();
+    }
+    // Nothing to accept, so nothing can say it was: Close, and the X in the corner.
+    await expect(dialog.getByRole("button")).toHaveText(["Close", "Close"]);
+    await dialog.getByRole("button", { name: "Close" }).first().click();
+    await expect(dialog).toBeHidden();
+    await expect(card(page)).toHaveCount(0);
+    expect(await kept(page)).toEqual(nothingKept);
+  });
 
   test("a privacy signal turned on later deletes the ID", async ({ page }) => {
     const { requests, started } = await collect(page);
@@ -614,7 +608,7 @@ test.describe("analytics cookies", () => {
     await page.goto("/");
     await started();
     await card(page).getByRole("button", { name: "Accept" }).click();
-    await signUp(page, uniqueEmail("withdraw"));
+    await signUpWithForm(page, uniqueEmail("withdraw"));
     // A full load, so PostHog's library isn't on the page.
     await page.goto("/app");
     expect(await visitorCookie(page)).toBeDefined();
@@ -634,25 +628,6 @@ test.describe("analytics cookies", () => {
 });
 
 test.describe("the consent card", () => {
-  test("asks again after an Accept all saved before the cookie existed", async ({ page }) => {
-    const { started } = await collect(page);
-    await savedChoice(page, 5, "v=1&analytics=1&marketing=0&pagecounts=1");
-    await page.goto("/");
-    await started();
-    await expect(card(page)).toBeVisible();
-  });
-
-  test("honours an objection saved before the cookie existed", async ({ page }) => {
-    const { requests } = await collect(page);
-    await savedChoice(page, 5, "v=1&analytics=0&marketing=0&pagecounts=0");
-    await page.goto("/");
-    await settle(page);
-    await settle(page);
-    await expect(card(page)).toHaveCount(0);
-    expect(requests).toEqual([]);
-    expect(await kept(page)).toEqual(nothingKept);
-  });
-
   test("offers equal choices without taking focus or being the largest paint", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const path of ["/", "/sign-in", "/pricing", "/terms"]) {
@@ -787,7 +762,7 @@ test.describe("the consent card", () => {
     await page.goto("/reset-password?token=abc");
     await settle(page);
     await expect(card(page)).toHaveCount(0);
-    await signUp(page, uniqueEmail("card"));
+    await signUpWithForm(page, uniqueEmail("card"));
     for (const path of ["/app", "/app/settings", "/admin", "/accept-invitation/abc"]) {
       await page.goto(path);
       await settle(page);

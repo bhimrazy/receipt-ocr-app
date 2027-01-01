@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
+import { openPage, seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 // Sign-up is limited per client IP; give every test (and retry) its own address.
 test.beforeEach(async ({ context }) => {
@@ -15,7 +15,7 @@ test("create a group from a selection, filter Receipts by it, export it, then ma
   await seedReceipts(email, ["Café Berlin", "Hotel Berlin", "Office Depot"]);
 
   // Tick two receipts and add them to a new group from the picker.
-  await page.goto("/app/receipts");
+  await openPage(page, "/app/receipts");
   await page.getByRole("checkbox", { name: "Select Café Berlin" }).check();
   await page.getByRole("checkbox", { name: "Select Hotel Berlin" }).check();
   const bar = page.getByRole("toolbar", { name: "Selected receipts" });
@@ -81,7 +81,7 @@ test("create a group from a selection, filter Receipts by it, export it, then ma
 
 test("group names are unique per workspace ignoring case", async ({ page }) => {
   await signUp(page, uniqueEmail("groups-dup"));
-  await page.goto("/app/receipts/groups");
+  await openPage(page, "/app/receipts/groups");
   await page.getByLabel("Name").fill("Taxes 2026");
   await page.getByRole("button", { name: "Create group" }).click();
   await expect(
