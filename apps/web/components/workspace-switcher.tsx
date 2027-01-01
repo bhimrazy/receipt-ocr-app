@@ -62,7 +62,10 @@ function landInNewWorkspace(router: ReturnType<typeof useRouter>) {
   router.refresh();
 }
 
-/** Switches the active workspace; the server layout re-renders with the new one. */
+/**
+ * Switches the active workspace; the server layout re-renders with the new one. `onDone` closes the menu or sheet: after
+ * the switch, or when the user keeps the page at the leave check.
+ */
 function useWorkspaceSwitch(activeId: string, onDone?: () => void) {
   const router = useRouter();
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
@@ -73,7 +76,10 @@ function useWorkspaceSwitch(activeId: string, onDone?: () => void) {
       onDone?.();
       return;
     }
-    if (!(await confirmLeave("switch-workspace"))) return;
+    if (!(await confirmLeave("switch-workspace"))) {
+      onDone?.();
+      return;
+    }
     setError(null);
     setSwitchingTo(organizationId);
     const { error } = await settle(authClient.organization.setActive({ organizationId }));
@@ -114,7 +120,10 @@ export function CreateWorkspaceDialog({
       return;
     }
     // Creating one also switches to it.
-    if (!(await confirmLeave("switch-workspace"))) return;
+    if (!(await confirmLeave("switch-workspace"))) {
+      onOpenChange(false);
+      return;
+    }
     setCreateError(null);
     setCreating(true);
     const slug = `${trimmed
