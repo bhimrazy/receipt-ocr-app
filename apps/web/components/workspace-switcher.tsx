@@ -72,6 +72,7 @@ function useWorkspaceSwitch(activeId: string, onDone?: () => void) {
   const [error, setError] = useState<string | null>(null);
 
   async function switchTo(organizationId: string) {
+    setError(null);
     if (organizationId === activeId) {
       onDone?.();
       return;
@@ -80,7 +81,6 @@ function useWorkspaceSwitch(activeId: string, onDone?: () => void) {
       onDone?.();
       return;
     }
-    setError(null);
     setSwitchingTo(organizationId);
     const { error } = await settle(authClient.organization.setActive({ organizationId }));
     setSwitchingTo(null);
@@ -119,12 +119,12 @@ export function CreateWorkspaceDialog({
       setCreateError("Remove < and > from the name.");
       return;
     }
+    setCreateError(null);
     // Creating one also switches to it.
     if (!(await confirmLeave("switch-workspace"))) {
       onOpenChange(false);
       return;
     }
-    setCreateError(null);
     setCreating(true);
     const slug = `${trimmed
       .toLowerCase()

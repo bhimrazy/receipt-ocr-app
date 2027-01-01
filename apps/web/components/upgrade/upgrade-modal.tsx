@@ -321,6 +321,7 @@ function ModalBody({
           <Link
             className={buttonVariants({ className: "w-full sm:self-start sm:w-auto" })}
             href="/app/settings/billing"
+            onClick={onClose}
           >
             Open checkout on the billing page
           </Link>
@@ -357,6 +358,7 @@ function ModalBody({
         <Link
           className="inline-flex items-center gap-1 self-start rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
           href="/pricing"
+          onClick={onClose}
         >
           Compare all plans
           <ArrowRight aria-hidden="true" className="size-3.5" />

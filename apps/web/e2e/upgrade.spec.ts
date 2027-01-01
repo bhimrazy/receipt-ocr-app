@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { signUp, uniqueEmail } from "./helpers";
+import { addScans, signUp, uniqueEmail } from "./helpers";
 
 // The e2e stack runs Paddle's sandbox keys under `next start` (NODE_ENV=production), the live
 // site's state today: checkout is open to platform admins only, so only they see the upgrade
@@ -18,30 +18,6 @@ const db = async <T>(fn: (sql: postgres.Sql) => Promise<T>) => {
 
 const makeAdmin = (email: string) =>
   db((sql) => sql`update "user" set role = 'admin', email_verified = true where email = ${email}`);
-
-/**
- * Free scans used, written to the usage ledger. `month`: at the start of this UTC month, so
- * neither the day limit nor the shared Free pool sees them. `today`: now.
- */
-const addScans = (email: string, count: number, when: "month" | "today") =>
-  db(async (sql) => {
-    const [owner] = await sql<{ user_id: string; organization_id: string }[]>`
-      select u.id as user_id, m.organization_id
-      from "user" u join member m on m.user_id = u.id
-      where u.email = ${email} limit 1`;
-    const at =
-      when === "month" ? sql`date_trunc('month', now(), 'UTC') + interval '1 minute'` : sql`now()`;
-    // Each with a successful model call: an old round without one no longer counts as in flight.
-    await sql`
-      with rounds as (
-        insert into ocr_rounds (receipt_id, organization_id, user_id, round, plan, created_at)
-        select gen_random_uuid(), ${owner!.organization_id}, ${owner!.user_id}, 1, 'free', ${at}
-        from generate_series(1, ${count})
-        returning receipt_id, organization_id, user_id, created_at
-      )
-      insert into ocr_calls (receipt_id, organization_id, user_id, round, step, model, status, latency_ms, created_at)
-      select receipt_id, organization_id, user_id, 1, 1, 'fixture', 'ok', 100, created_at from rounds`;
-  });
 
 /** On the 1st (UTC) "earlier this month" is today, where the day limit would block these. */
 const firstOfMonth = () => new Date().getUTCDate() === 1;
