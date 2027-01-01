@@ -601,7 +601,7 @@ Previews and Docker builds make no maps. Docker: pass `--build-arg SENTRY_DSN=..
 Server events (`lib/telemetry/analytics.ts`): `signed_up` (`method`, `standalone`, `entry`, `device_accounts`, `network_sign_ups_today`, `$device_id`), `receipt_uploaded` (`mode`, `plan`, `size_choice`),
 `receipt_scanned` (`trigger`, `model`, `fallback`, `calls`, `reading_ms`, `primary_failure_kind`: why the first model didn't answer, when
 `fallback`), `receipt_scan_failed` (`trigger`, `error_kind`), `receipt_edited` (`fields`: how many, and `true` for each field
-corrected), `csv_exported` (`count`, `source`: `list` or `receipt`), `app_opened` (`standalone`: installed app or browser tab; the
+corrected; with line items, [how many lines](architecture/flows/observability.md#line-edits)), `csv_exported` (`count`, `source`: `list` or `receipt`), `app_opened` (`standalone`: installed app or browser tab; the
 first time each UTC day, not with Global Privacy Control or Do Not Track), `plan_limit_hit` (`limit`: `day`, `month`, `pool`, `minute` or `storage`, `plan`; a user's first 3 a minute),
 `install_offer` (`action`, `surface`, `platform`: the in-app install card, menu rows and Settings),
 `upgrade_cta` (`action`: opened or dismissed, `surface`, `level`) and `checkout_started` (`interval`, `via`, `level`;

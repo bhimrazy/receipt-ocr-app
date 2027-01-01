@@ -178,8 +178,8 @@ from the server, described here, and [visits to the public pages](#visitor-analy
 - **Events are projections of wide events** ([`analytics.ts`](../../../apps/web/lib/telemetry/analytics.ts),
   `fromRecord`): a successful `receipt.upload` becomes `receipt_uploaded` (a replayed one doesn't: it was counted the
   first time), `receipt.export` becomes `csv_exported` with `source: list`, a `receipt.update` that corrected fields
-  becomes `receipt_edited` (which fields, never their values; marking a receipt reviewed or not a duplicate sends
-  nothing), a `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a
+  becomes `receipt_edited` (which fields, never their values; [line counts](#line-edits) when lines changed; marking a
+  receipt reviewed or not a duplicate sends nothing), a `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a
   receipt `job.attempt` that succeeded or died becomes `receipt_scanned` or `receipt_scan_failed`. They start from the record that
   already passed the allowlist, so PostHog can't see a field the logs don't. A `job.attempt` an admin started
   (`trigger: admin_rerun`) isn't the user's scan and sends nothing.
@@ -220,6 +220,22 @@ from the server, described here, and [visits to the public pages](#visitor-analy
 - **Failures.** A failed send logs `telemetry.export_failed` (`kind: posthog`) on stdout at most once a minute, never
   through the sinks.
 - Not built: `$ai_generation` events.
+
+### Line edits
+
+`receipt_edited` shows where the reader goes wrong on line items. `ReceiptRepo.update` compares the stored lines with the
+sent ones (`editedItems`) and puts the result on the wide event as `receipt_edit`. Counts and booleans only.
+
+| Prop                                                               | Meaning                                                              |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `lines_total`                                                      | Lines after the save                                                 |
+| `lines_changed`, `lines_added`, `lines_removed`                    | How many were corrected, added and removed                           |
+| `lines_name`, `lines_quantity`, `lines_unit_price`, `lines_amount` | Of the changed lines, how many had that corrected                    |
+| `totals_mismatch_before`, `totals_mismatch_after`                  | The totals check complained before the save, and after it (any edit) |
+
+`fields` counts the receipt's own fields, so it is 0 when only lines changed. The `lines_` props are left out when no line
+changed. A save refused because the receipt changed sends no event; in the logs it is `outcome: Conflict` with
+`error.kind: changed`.
 
 ### A sign-up and the visits before it
 

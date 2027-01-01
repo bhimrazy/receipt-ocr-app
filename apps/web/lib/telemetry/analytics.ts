@@ -48,6 +48,16 @@ const EVENTS = {
     discount: "bool",
     service_charge: "bool",
     total: "bool",
+    totals_mismatch_before: "bool",
+    totals_mismatch_after: "bool",
+    lines_total: "int",
+    lines_changed: "int",
+    lines_added: "int",
+    lines_removed: "int",
+    lines_name: "int",
+    lines_quantity: "int",
+    lines_unit_price: "int",
+    lines_amount: "int",
   },
   csv_exported: { count: "int", source: "token" },
   app_opened: { standalone: "bool" },
@@ -175,13 +185,15 @@ export function fromRecord(record: EventRecord): ProductEvent | null {
         flags[field] === true ? [prop] : [],
       );
       // Marking a receipt reviewed or not a duplicate goes through the same route; it corrects nothing.
-      if (edited.length === 0) return null;
+      const edit = group(record.receipt_edit) as ProductEvent["props"] & object;
+      if (edited.length === 0 && edit.lines_total === undefined) return null;
       return {
         name: "receipt_edited",
         userId,
         workspaceId,
         props: {
           fields: edited.length,
+          ...edit,
           ...Object.fromEntries(edited.map((prop) => [prop, true])),
         },
       };

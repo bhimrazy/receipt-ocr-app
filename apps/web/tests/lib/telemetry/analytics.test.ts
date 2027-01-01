@@ -137,6 +137,35 @@ describe("fromRecord", () => {
     expect(edited({ total: true }, 409)).toBeNull();
   });
 
+  it("adds how many lines a correction changed, and sends nothing when none was", () => {
+    const edited = (receipt_edit: Record<string, unknown>, status_code = 200) => {
+      const event = fromRecord(
+        record({
+          unit: "request",
+          event: "receipt.update",
+          user_id: "u_1",
+          status_code,
+          receipt_edit,
+        }),
+      );
+      return event && checkEvent(event);
+    };
+    const totals = { totals_mismatch_before: true, totals_mismatch_after: false };
+    const lines = {
+      lines_total: 7,
+      lines_changed: 2,
+      lines_added: 0,
+      lines_removed: 1,
+      lines_name: 1,
+      lines_quantity: 0,
+      lines_unit_price: 0,
+      lines_amount: 2,
+    };
+    expect(edited({ ...totals, ...lines })?.props).toEqual({ fields: 0, ...totals, ...lines });
+    expect(edited(totals)).toBeNull();
+    expect(edited({ ...totals, ...lines }, 409)).toBeNull();
+  });
+
   it("maps a billing event that changed a workspace's plan to plan_changed, and nothing else", () => {
     const base = {
       unit: "job_attempt",
