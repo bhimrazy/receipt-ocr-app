@@ -27,9 +27,10 @@ test.describe("on a phone", () => {
     expect(signInBox.height).toBeGreaterThanOrEqual(44);
     expect(signInBox.width).toBeGreaterThanOrEqual(44);
     // The header is fixed, so an overflow wouldn't scroll the page: check the last control instead.
-    const bar = (await header(page).locator("> div").boundingBox())!;
+    const row = (await header(page).locator('[data-slot="site-header-row"]').boundingBox())!;
     const menu = (await page.getByRole("button", { name: "Open menu" }).boundingBox())!;
-    expect(menu.x + menu.width).toBeLessThanOrEqual(bar.x + bar.width);
+    // The icon lines up with the row's edge, so its 44px target reaches 12px past it.
+    expect(menu.x + menu.width).toBeLessThanOrEqual(row.x + row.width + 12);
 
     await page.getByRole("button", { name: "Open menu" }).click();
     await expect(page.locator("#site-menu").getByRole("link", { name: "Sign in" })).toHaveCount(0);

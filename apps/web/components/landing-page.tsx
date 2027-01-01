@@ -144,10 +144,7 @@ export function LandingPage({
         <Hero tryIt={tryIt} />
         <CheckedSection tryIt={tryIt} />
 
-        <section
-          id="how"
-          className="scroll-mt-24 border-t border-border bg-secondary/20 px-5 py-24 md:py-28"
-        >
+        <section id="how" className="border-t border-border bg-secondary/20 px-5 py-24 md:py-28">
           <div className="mx-auto max-w-6xl">
             <div className="mx-auto mb-14 max-w-2xl text-center">
               <SectionLabel>How it works</SectionLabel>
@@ -173,7 +170,7 @@ export function LandingPage({
           </div>
         </section>
 
-        <section id="features" className="scroll-mt-24 border-t border-border px-5 py-24 md:py-28">
+        <section id="features" className="border-t border-border px-5 py-24 md:py-28">
           <div className="mx-auto max-w-6xl">
             <div className="mx-auto mb-14 max-w-2xl text-center">
               <SectionLabel>What you get</SectionLabel>
@@ -263,7 +260,7 @@ export function LandingPage({
 
         <section
           id="pricing"
-          className="scroll-mt-24 border-t border-border bg-secondary/20 px-5 py-24 md:py-28"
+          className="border-t border-border bg-secondary/20 px-5 py-24 md:py-28"
         >
           <div className="mx-auto max-w-5xl">
             <div className="mx-auto mb-14 max-w-2xl text-center">
@@ -326,7 +323,7 @@ export function LandingPage({
           </div>
         </section>
 
-        <section id="faq" className="scroll-mt-24 border-t border-border px-5 py-24 md:py-28">
+        <section id="faq" className="border-t border-border px-5 py-24 md:py-28">
           <div className="mx-auto max-w-3xl">
             <div className="mx-auto mb-12 max-w-2xl text-center">
               <SectionLabel>FAQ</SectionLabel>
