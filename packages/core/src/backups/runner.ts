@@ -174,11 +174,12 @@ async function sha256File(path: string) {
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-/** Of the owner's kind: age refuses to mix post-quantum and classic recipients in one file. */
+/** The two post-quantum kinds age knows; it refuses to mix them with classic ones in one file. */
+export const isPostQuantum = (recipient: string) => /^age1(tag)?pq1/.test(recipient);
+
+/** Of the owner's kind, so age accepts it next to the owner's keys. */
 export function drillIdentityFor(recipients: readonly string[]) {
-  return recipients.some((r) => r.startsWith("age1pq1"))
-    ? generateHybridIdentity()
-    : generateX25519Identity();
+  return recipients.some(isPostQuantum) ? generateHybridIdentity() : generateX25519Identity();
 }
 
 export async function encryptFile(from: string, to: string, recipients: readonly string[]) {

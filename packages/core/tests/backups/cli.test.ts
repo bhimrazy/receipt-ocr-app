@@ -6,12 +6,15 @@ import { parseRecipients, poolUrl } from "../../src/backups/cli";
 describe("parseRecipients", () => {
   it("takes age recipients one per line or comma-separated", () => {
     expect(parseRecipients("age1abc\nage1def, age1ghi")).toEqual(["age1abc", "age1def", "age1ghi"]);
-    expect(parseRecipients("age1pq1abc,age1pq1def")).toEqual(["age1pq1abc", "age1pq1def"]);
+    expect(parseRecipients("age1pq1abc,age1tagpq1def")).toEqual(["age1pq1abc", "age1tagpq1def"]);
   });
 
-  it("refuses post-quantum keys next to classic ones, which age can't encrypt to together", () => {
-    expect(() => parseRecipients("age1abc\nage1pq1def")).toThrow(/can't mix/);
-  });
+  it.each(["age1pq1def", "age1tagpq1def"])(
+    "refuses a post-quantum key (%s) next to a classic one, which age can't encrypt to together",
+    (postQuantum) => {
+      expect(() => parseRecipients(`age1abc\n${postQuantum}`)).toThrow(/can't mix/);
+    },
+  );
 
   it("refuses none, and anything that isn't a public key", () => {
     expect(() => parseRecipients("")).toThrow(/age public keys/);

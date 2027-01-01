@@ -84,6 +84,10 @@ describe("failureCode", () => {
 });
 
 describe("encryption", () => {
+  it("gives the drill a post-quantum key next to a post-quantum hardware key", async () => {
+    expect(await drillIdentityFor(["age1tagpq1abc"])).toMatch(/^AGE-SECRET-KEY-PQ-1/);
+  });
+
   it.each([
     ["a post-quantum", generateHybridIdentity],
     ["a classic", generateX25519Identity],
