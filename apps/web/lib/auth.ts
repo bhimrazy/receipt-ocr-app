@@ -88,8 +88,8 @@ import {
   isEmailChangeToken,
   ownResetPage,
   ownReturnPage,
+  holdEmailChangeLink,
   proveSignUpBrowser,
-  refuseUnconfirmedMove,
   signUpCallbackURL,
   refuseVerifyEmailSignInWithFactor,
   verificationGate,
@@ -131,6 +131,7 @@ import { hashPassword, verifyPassword } from "./password";
 import { upgradePasswordHash } from "./password-upgrade";
 import { refuseThrowawayEmail } from "./throwaway-email";
 import { queueWelcomeEmail, welcomeAtCreation } from "./welcome";
+import { CHANGE_EMAIL_PAGE, safeRedirect } from "./redirect";
 import { runtime } from "./runtime";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
 import { noteCaller, signUpMethod, track } from "./telemetry/analytics";
@@ -464,6 +465,10 @@ export async function replaceUnusedUnverified(email: string): Promise<void> {
 /** Whether this OAuth callback connects a provider from Settings; false outside a callback. */
 const connectingProvider = async () => Boolean((await getOAuthState().catch(() => null))?.link);
 
+/** Whether this OAuth callback returns to /change-email, which needs an account that exists. */
+const changingEmail = async () =>
+  safeRedirect((await getOAuthState().catch(() => null))?.callbackURL) === CHANGE_EMAIL_PAGE;
+
 export const auth = betterAuth({
   appName: SITE_NAME,
   baseURL: authEnv.betterAuthUrl,
@@ -572,6 +577,7 @@ export const auth = betterAuth({
           expiresInSeconds: VERIFY_LINK_SECONDS,
         }),
       });
+      if (report) report.sent = true;
     },
     beforeEmailVerification: async (user, request): Promise<void> =>
       verificationGate(user, request, {
@@ -595,6 +601,7 @@ export const auth = betterAuth({
   socialProviders: socialProviderOptions(authEnv, {
     required: requireEmailVerification,
     connecting: connectingProvider,
+    existingOnly: changingEmail,
     findLink: (providerId, accountId) =>
       runtime.runPromise(findProviderLink(providerId, accountId)),
     replaceUnverified: replaceUnusedUnverified,
@@ -635,7 +642,7 @@ export const auth = betterAuth({
       // New early-return branches go below it.
       const passed = await stepUpGate(ctx);
       if (ctx.path === "/verify-email") {
-        if (requireEmailVerification) await refuseUnconfirmedMove(db, ctx);
+        await holdEmailChangeLink(ctx);
         return ownReturnPage(ctx);
       }
       if (ctx.path === "/sign-up/email") {
@@ -822,7 +829,8 @@ export const auth = betterAuth({
     changeEmail: {
       enabled: true,
       // A verified user's current address approves first; Better Auth then sends the usual
-      // verification email to the new one, and only that link changes the address.
+      // verification email to the new one, and only that link changes the address. Both wait on
+      // /change-email for the account to be signed in and press the button.
       // The per-address cap runs in hooks.before, for every attempt.
       sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
         await deliver({

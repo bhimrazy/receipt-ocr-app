@@ -6,8 +6,8 @@ import {
   isConnectPage,
 } from "@/components/auth/sign-in-notices";
 
-const text = (code: string, provider?: string) => {
-  const node = callbackNotice(code, provider);
+const text = (code: string, provider?: string, canSignUp?: boolean) => {
+  const node = callbackNotice(code, provider, canSignUp);
   return node ? renderToStaticMarkup(<>{node}</>) : null;
 };
 
@@ -34,6 +34,14 @@ describe("callbackNotice", () => {
     const google = text("email_not_verified", "google")!;
     expect(google).toContain("Confirm it with Google");
     expect(google).not.toContain("github.com");
+    expect(google).toContain('href="/sign-up"');
+    expect(text("email_not_verified", "google", false)).not.toContain("/sign-up");
+  });
+
+  it("says which account can't finish an email change", () => {
+    const html = text("provider_account_unknown", "github")!;
+    expect(html).toContain("That GitHub account isn&#x27;t connected to a ReceiptOCR account");
+    expect(text("provider_account_unknown", "<script>")).toContain("That account isn");
   });
 
   it("explains an expired confirmation link and leaves other codes to the error slot", () => {

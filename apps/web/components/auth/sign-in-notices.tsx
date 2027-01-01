@@ -12,11 +12,13 @@ export const isSocialProviderId = (value: string | undefined): value is SocialPr
 
 /**
  * Codes a Google, GitHub or confirmation-link redirect brings back to /sign-in that are
- * explained above the form instead of shown as an error. Null for any other code.
+ * explained above the form instead of shown as an error. Null for any other code. `canSignUp` is
+ * false when only an existing account can continue.
  */
 export function callbackNotice(
   code: string | undefined,
   provider: string | undefined,
+  canSignUp = true,
 ): React.ReactNode | null {
   const known = isSocialProviderId(provider) ? provider : null;
   const name = known ? providerNames[known] : null;
@@ -60,12 +62,25 @@ export function callbackNotice(
             <>
               Confirm it with {name ?? "them"}, then continue with {name ?? "that option"} again.
             </>
-          )}{" "}
-          Or{" "}
-          <Link className={link} href="/sign-up">
-            create an account with your email
-          </Link>
-          .
+          )}
+          {canSignUp ? (
+            <>
+              {" "}
+              Or{" "}
+              <Link className={link} href="/sign-up">
+                create an account with your email
+              </Link>
+              .
+            </>
+          ) : null}
+        </p>
+      );
+    // Only on the way to finishing an email change (PROVIDER_ACCOUNT_UNKNOWN).
+    case "provider_account_unknown":
+      return (
+        <p>
+          That {name ? `${name} ` : ""}account isn&apos;t connected to a ReceiptOCR account. Sign in
+          the way you usually do to continue changing your email.
         </p>
       );
     case "token_expired":
@@ -74,6 +89,14 @@ export function callbackNotice(
       return null;
   }
 }
+
+/** For someone sent here by an email-change link, who has to sign in to continue. */
+export const CHANGE_EMAIL_NOTICE = (
+  <>
+    <p>Sign in to continue changing your email. Use your current address, not the new one.</p>
+    <p className="mt-1">Didn&apos;t ask for this? Close this page and nothing changes.</p>
+  </>
+);
 
 /** For a confirmation link that was already used, opened where nobody is signed in. */
 export const USED_LINK_NOTICE =

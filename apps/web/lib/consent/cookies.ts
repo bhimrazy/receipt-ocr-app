@@ -93,6 +93,15 @@ export const storageEntries: StorageEntry[] = [
     duration: "24 hours, or until you confirm",
   },
   {
+    name: "__Host-email-change",
+    kind: "cookie",
+    setBy: "ReceiptOCR",
+    category: "necessary",
+    purpose:
+      "Set when you open a link to change your email: keeps the change until you confirm it, through signing in. Not readable by page scripts.",
+    duration: "1 hour, or until you confirm",
+  },
+  {
     name: "__Host-device-accounts",
     kind: "cookie",
     setBy: "ReceiptOCR",

@@ -10,7 +10,7 @@ import { Field, FieldDescription, FieldLabel } from "@receipt-ocr/ui/components/
 import { Check, Loader2, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { settle } from "@/lib/api-request";
 import { MistakeHelp } from "@/components/auth/auth-field";
 import { SettingsSection } from "@/components/settings-section";
@@ -21,7 +21,18 @@ import { authErrorMessage, THROWAWAY_EMAIL } from "@/lib/auth-errors";
 import { authClient } from "@/lib/auth-client";
 import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 
-function Status({ ok, error, id }: { ok: string | null; error: React.ReactNode; id?: string }) {
+function Status({
+  ok,
+  error,
+  id,
+  okRef,
+}: {
+  ok: string | null;
+  error: React.ReactNode;
+  id?: string;
+  /** To focus the message when it is already there at page load, which nothing reads out. */
+  okRef?: React.Ref<HTMLParagraphElement>;
+}) {
   if (error) {
     return (
       <Alert id={id} variant="destructive">
@@ -31,9 +42,14 @@ function Status({ ok, error, id }: { ok: string | null; error: React.ReactNode; 
   }
   if (ok) {
     return (
-      <p className="flex items-center gap-1.5 text-sm text-success" role="status">
-        <Check aria-hidden="true" className="size-4" />
-        {ok}
+      <p
+        className="flex scroll-mt-24 items-start gap-1.5 text-sm text-success outline-none"
+        ref={okRef}
+        role="status"
+        tabIndex={okRef ? -1 : undefined}
+      >
+        <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0 wrap-anywhere">{ok}</span>
       </p>
     );
   }
@@ -103,26 +119,47 @@ function ProfileCard({ initialName }: { initialName: string }) {
   );
 }
 
+/** What /change-email did just before it opened Settings. */
+export type EmailChangeOutcome = "approved" | "done";
+
+const outcomeMessage = (outcome: EmailChangeOutcome, email: string) =>
+  outcome === "approved"
+    ? "Approved. Now open the link we sent to your new address to finish. It works for 1 hour."
+    : `Your email is now ${email}. Use it when you sign in with email.`;
+
 function EmailCard({
   email,
   emailVerified,
+  outcome,
   supportEmail,
 }: {
   email: string;
   emailVerified: boolean;
+  outcome?: EmailChangeOutcome;
   supportEmail?: string;
 }) {
   const [next, setNext] = useState("");
   const [pending, setPending] = useState(false);
+  // What the emailed link did, until a new change is asked for.
+  const [linkResult, setLinkResult] = useState(outcome ? outcomeMessage(outcome, email) : null);
   const [ok, setOk] = useState<string | null>(null);
   const [error, setError] = useState<React.ReactNode>(null);
+  const linkResultRef = useRef<HTMLParagraphElement>(null);
+
+  // Drop ?change= so a reload doesn't repeat the message.
+  useEffect(() => {
+    if (!outcome) return;
+    linkResultRef.current?.focus();
+    window.history.replaceState(null, "", "/app/settings#email-heading");
+  }, [outcome]);
 
   async function request(newEmail: string) {
     setPending(true);
+    setLinkResult(null);
     setError(null);
     setOk(null);
     const { error: changeError } = await withStepUp(
-      () => settle(authClient.changeEmail({ newEmail, callbackURL: "/app/settings" })),
+      () => settle(authClient.changeEmail({ newEmail })),
       "account.change_email",
     );
     setPending(false);
@@ -170,6 +207,7 @@ function EmailCard({
           <p className="text-sm text-muted-foreground">
             Current address: <span className="break-all text-foreground">{email}</span>
           </p>
+          <Status error={null} ok={linkResult} okRef={linkResultRef} />
           <Field data-invalid={error ? true : undefined}>
             <FieldLabel htmlFor="new-email">New email address</FieldLabel>
             <Input
@@ -386,6 +424,7 @@ export function AccountSettings({
   blockingWorkspaces,
   email,
   emailVerified,
+  emailChange,
   name,
   resume,
   subscribedWorkspaces,
@@ -396,6 +435,8 @@ export function AccountSettings({
   subscribedWorkspaces: string[];
   email: string;
   emailVerified: boolean;
+  /** `?change=` from /change-email: says what it did, in the Email section. */
+  emailChange?: EmailChangeOutcome;
   name: string;
   /** `?resume=delete-account` from the deletion confirm page reopens the delete dialog. */
   resume?: "delete-account";
@@ -422,7 +463,12 @@ export function AccountSettings({
         id="email-heading"
         title="Email"
       >
-        <EmailCard email={email} emailVerified={emailVerified} supportEmail={supportEmail} />
+        <EmailCard
+          email={email}
+          emailVerified={emailVerified}
+          outcome={emailChange}
+          supportEmail={supportEmail}
+        />
       </SettingsSection>
       <SettingsSection
         description="For email sign-in. If you sign in with Google or GitHub, change your password there."

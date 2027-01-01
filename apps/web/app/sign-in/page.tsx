@@ -6,13 +6,14 @@ import { CredentialsForm, type SocialProvider } from "@/components/auth/credenti
 import { authEnabled, authEnv } from "@/lib/env";
 import {
   callbackNotice,
+  CHANGE_EMAIL_NOTICE,
   connectAfterSignIn,
   isConnectPage,
   isSocialProviderId,
   USED_LINK_NOTICE,
 } from "@/components/auth/sign-in-notices";
 import { callbackErrorMessage } from "@/lib/auth-errors";
-import { DEFAULT_REDIRECT, safeRedirect } from "@/lib/redirect";
+import { CHANGE_EMAIL_PAGE, DEFAULT_REDIRECT, safeRedirect } from "@/lib/redirect";
 import { getSession } from "@/lib/session";
 import { signUpInThisBrowser } from "@/lib/sign-up-browser";
 import { redirect as nextRedirect } from "next/navigation";
@@ -45,6 +46,9 @@ function signInNotice({
     return { kind: "success", message: "Password updated. Sign in with your new password." };
   if (verified) return { kind: "success", message: "Email confirmed. Sign in to continue." };
   if (usedLink) return { kind: "info", message: USED_LINK_NOTICE, focus: true };
+  if (redirectTo === CHANGE_EMAIL_PAGE) {
+    return { kind: "info", message: CHANGE_EMAIL_NOTICE, focus: true };
+  }
   if (redirectTo.startsWith("/accept-invitation/")) {
     return {
       kind: "info",
@@ -75,8 +79,10 @@ export default async function SignInPage({
   const { redirect, reset, verified, error, provider, link } = await searchParams;
   const code = Array.isArray(error) ? error[0] : error;
   const providerId = Array.isArray(provider) ? provider[0] : provider;
-  const explained = callbackNotice(code, providerId);
   const requested = safeRedirect(redirect);
+  // A new account can't finish an email change, and would take the new address.
+  const changingEmail = requested === CHANGE_EMAIL_PAGE;
+  const explained = callbackNotice(code, providerId, !changingEmail);
   // After "isn't connected yet", sign-in opens the Connect button unless a page was asked for.
   // A Connect page left by an earlier try gives way to the provider just used.
   const redirectTo =
@@ -125,6 +131,7 @@ export default async function SignInPage({
           })}
           providers={providers}
           redirectTo={redirectTo}
+          signUpLink={!changingEmail}
         />
       ) : (
         <AuthNotConfiguredCard />
