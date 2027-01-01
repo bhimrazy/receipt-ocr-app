@@ -19,7 +19,7 @@ import {
   sql,
   user,
 } from "@receipt-ocr/db";
-import { Effect, Exit, ManagedRuntime } from "effect";
+import { Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayer, type AppServices } from "../../src/index";
 import { JOB_REGISTRY, REFUND_WAIT_ALERT_MS, tick, type JobContext } from "../../src/jobs";
@@ -32,6 +32,7 @@ import type { WideEvent } from "../../src/telemetry/schema";
 import { ingestUpload, purgeReceiptFiles } from "../../src/pipeline";
 import { DEFAULT_PLANS } from "../../src/plans";
 import { checkQuota, quotaLimits, type QuotaLimits } from "../../src/quota";
+import { LOCK_NAMESPACES } from "../../src/locks";
 import { Db } from "../../src/services";
 import { ensurePersonalWorkspace } from "../../src/workspace";
 import { deleteWorkspace, prepareUserDeletion, workspacesBlockingDeletion } from "../../src/admin";
@@ -49,6 +50,7 @@ import {
   applyBillingEvent,
   Billing,
   BUYER_GONE,
+  CUSTOMER_TRY_AGAIN,
   CUSTOMER_UNAVAILABLE,
   PORTAL_UNAVAILABLE,
   UNVERIFIED_EMAIL,
@@ -936,7 +938,9 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
     let calls: { method: string; url: string; body: unknown }[] = [];
     /** Paddle's customers by id. One address has one customer, archived ones included. */
     const customers = new Map<string, { email: string; archived?: boolean }>();
-    /** Runs while Paddle handles a call, as something else happening at that moment would. */
+    /** The status of a customer's one transaction that Paddle already had. */
+    const transactions = new Map<string, string>();
+    /** Runs while Paddle handles a call; a Response it returns is Paddle's answer. */
     let during: { call: string; run: () => Promise<unknown> } | null = null;
     const created = (id: string) => Response.json({ data: { id } }, { status: 201 });
 
@@ -947,6 +951,7 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
       vi.stubEnv("PADDLE_WEBHOOK_SECRET", "pdl_ntfset_test");
       calls = [];
       customers.clear();
+      transactions.clear();
       during = null;
       const answer = (id: string) => Response.json({ data: { id } });
       const holderOf = (email: string) =>
@@ -961,7 +966,8 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
         if (during && `${method} ${path}`.startsWith(during.call)) {
           const { run: act } = during;
           during = null;
-          await act();
+          const response = await act();
+          if (response instanceof Response) return response;
         }
         if (path.endsWith("/portal-sessions")) {
           return Response.json({
@@ -973,7 +979,7 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
           const holder = holderOf(email);
           if (method === "GET") {
             const found = holder && !customers.get(holder)!.archived;
-            return Response.json({ data: found ? [{ id: holder }] : [] });
+            return Response.json({ data: found ? [{ id: holder, ...customers.get(holder) }] : [] });
           }
           if (holder) return taken();
           const id = `ctm_${tag}_c${++seq}`;
@@ -987,6 +993,11 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
           if (holder && holder !== id) return taken();
           customers.set(id, { email });
           return answer(id);
+        }
+        if (path === "/transactions" && method === "GET") {
+          const status = transactions.get(searchParams.get("customer_id")!);
+          const listed = status && searchParams.get("status")!.split(",").includes(status);
+          return Response.json({ data: listed ? [{ id: `txn_${tag}_earlier` }] : [] });
         }
         if (path === "/transactions") return created(`txn_${tag}_checkout_${++seq}`);
         return new Response("{}", { status: 404 });
@@ -1330,7 +1341,7 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
         expect(calls.at(-1)?.url).toContain(`/customers/${customerId}/portal-sessions`);
       });
 
-      it("refuses the checkout when the address's customer can't be moved, and changes nothing", async () => {
+      it("refuses the checkout when the address's customer can't be used, and changes nothing", async () => {
         const refused: [string, string, (s: { first: Buyer; customerId: string }) => unknown][] = [
           // The subscription row outlives the account, with no user.
           [
@@ -1361,8 +1372,25 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
               ),
           ],
           [
+            "has_payments",
+            "GET GET",
+            async ({ customerId }) => {
+              await db((d) =>
+                d
+                  .delete(billingSubscriptions)
+                  .where(eq(billingSubscriptions.providerCustomerId, customerId)),
+              );
+              await db((d) =>
+                d
+                  .delete(billingCheckouts)
+                  .where(eq(billingCheckouts.providerCustomerId, customerId)),
+              );
+              transactions.set(customerId, "completed");
+            },
+          ],
+          [
             "email_taken",
-            "GET POST",
+            "GET POST GET",
             ({ customerId }) =>
               customers.set(customerId, { email: address("email_taken"), archived: true }),
           ],
@@ -1374,8 +1402,9 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
           await arrange({ first, customerId });
           const next = await nextHolder(reason);
           warned.mockClear();
+          const message = reason === "email_taken" ? CUSTOMER_TRY_AGAIN : CUSTOMER_UNAVAILABLE;
           expect(failureOf(await checkout(next)), reason).toMatchObject({
-            error: { _tag: "Conflict", message: CUSTOMER_UNAVAILABLE },
+            error: { _tag: "Conflict", message },
           });
           expect(methods().join(" ")).toBe(expected);
           expect(customers.get(customerId)?.email).toBe(address(reason));
@@ -1389,6 +1418,102 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
           );
         }
         warned.mockRestore();
+      });
+
+      it("stops with the usual error when Paddle is down while moving a customer", async () => {
+        const { buyer: first, customerId } = await subscriber("outage");
+        await setUser(first.userId, { email: address("outage-moved") });
+        const next = await nextHolder("outage");
+        during = { call: "PATCH", run: async () => new Response("{}", { status: 503 }) };
+        expect(failureOf(await checkout(next))).toMatchObject({
+          error: { _tag: "BillingProviderError", kind: "http-503" },
+        });
+        expect(methods()).toEqual(["GET", "PATCH"]);
+        expect(customers.get(customerId)?.email).toBe(address("outage"));
+        expect(await customersFor(next.userId)).toEqual([]);
+      });
+
+      it("uses an unrecorded customer whose only checkout was never finished", async () => {
+        const buyer = await createUser("unfinished");
+        const customerId = `ctm_${tag}_unfinished`;
+        customers.set(customerId, { email: `${buyer.userId}@example.com` });
+        transactions.set(customerId, "ready");
+        expect(Exit.isSuccess(await checkout(buyer))).toBe(true);
+        expect(await customersFor(buyer.userId)).toEqual([customerId]);
+      });
+
+      it("looks once more when another tab created the customer first", async () => {
+        const buyer = await createUser("tabs");
+        const customerId = `ctm_${tag}_tabs`;
+        during = {
+          call: "POST /customers",
+          run: async () => void customers.set(customerId, { email: `${buyer.userId}@example.com` }),
+        };
+        expect(Exit.isSuccess(await checkout(buyer))).toBe(true);
+        expect(methods()).toEqual(["GET", "POST", "GET", "GET", "POST"]);
+        expect(await customersFor(buyer.userId)).toEqual([customerId]);
+      });
+
+      it("waits for a checkout being recorded for the same customer, then sees its account", async () => {
+        const [first, next] = [await createUser("lock-first"), await createUser("lock-next")];
+        const customerId = `ctm_${tag}_lock`;
+        customers.set(customerId, { email: `${next.userId}@example.com` });
+        const key = sql`hashtext(${customerId})`;
+        let waiting: ReturnType<typeof checkout> | undefined;
+        // This connection holds the customer's lock, as the first account's checkout would.
+        await db((d) =>
+          d.transaction(async (tx) => {
+            await tx.execute(
+              sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.billingCustomer}, ${key})`,
+            );
+            waiting = checkout(next);
+            await vi.waitFor(
+              async () => {
+                const { rows } = await tx.execute(sql`select 1 from pg_locks
+                  where locktype = 'advisory' and not granted
+                    and classid::bigint = ${LOCK_NAMESPACES.billingCustomer}
+                    and objid::bigint = (${key}::bigint & 4294967295)`);
+                expect(rows).toHaveLength(1);
+              },
+              { timeout: 5_000 },
+            );
+            await recordCheckout(
+              snapshot({
+                subscriptionId: `sub_${tag}_lock`,
+                workspaceId: first.organizationId,
+                customerId,
+              }),
+            );
+          }),
+        );
+        expect(failureOf(await waiting!)).toMatchObject({
+          error: { _tag: "Conflict", message: CUSTOMER_TRY_AGAIN },
+        });
+        expect(await customersFor(next.userId)).toEqual([]);
+      });
+
+      it("checks again when recording: a customer a deleted account had is refused", async () => {
+        const buyer = await createUser("late-owner");
+        const customerId = `ctm_${tag}_late`;
+        customers.set(customerId, { email: `${buyer.userId}@example.com` });
+        during = {
+          call: "POST /transactions",
+          run: () =>
+            db((d) =>
+              d.insert(billingSubscriptions).values({
+                provider: "paddle",
+                providerSubscriptionId: `sub_${tag}_late`,
+                providerCustomerId: customerId,
+                status: "canceled",
+                plan: "pro",
+                providerUpdatedAt: new Date(),
+              }),
+            ),
+        };
+        expect(failureOf(await checkout(buyer))).toMatchObject({
+          error: { _tag: "Conflict", message: CUSTOMER_TRY_AGAIN },
+        });
+        expect(await customersFor(buyer.userId)).toEqual([]);
       });
 
       it("keeps a customer with the first account recorded for it, and the other can try again", async () => {
@@ -1407,7 +1532,7 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
             ),
         };
         expect(failureOf(await checkout(next))).toMatchObject({
-          error: { _tag: "Conflict", message: CUSTOMER_UNAVAILABLE },
+          error: { _tag: "Conflict", message: CUSTOMER_TRY_AGAIN },
         });
         expect(await customersFor(next.userId)).toEqual([]);
         expect(Exit.isSuccess(await checkout(next))).toBe(true);
@@ -1430,6 +1555,46 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
           error: { _tag: "Forbidden", message: PORTAL_UNAVAILABLE },
         });
         expect(calls).toEqual([]);
+      });
+
+      it("queues the email job from the portal, which opens even when that fails", async () => {
+        const { buyer } = await subscriber("portal-job");
+        expect(Exit.isSuccess(await portal(buyer))).toBe(true);
+        expect(await emailJobs(buyer.userId)).toHaveLength(1);
+
+        const noInserts = Layer.effect(
+          Db,
+          Effect.map(Db, (real) => ({
+            ...real,
+            use: <A>(query: (d: typeof real.client) => Promise<A>) =>
+              real.use((d) =>
+                query(
+                  new Proxy(d, {
+                    get(target, name) {
+                      if (name === "insert") throw new Error("down");
+                      const value = Reflect.get(target, name);
+                      return typeof value === "function" ? value.bind(target) : value;
+                    },
+                  }),
+                ),
+              ),
+          })),
+        );
+        const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
+        const opened = await runExit(
+          Effect.flatMap(Billing, (b) => b.portalLinks(buyer.organizationId, buyer.userId)).pipe(
+            Effect.provide(Billing.Live.pipe(Layer.provide(noInserts))),
+          ),
+        );
+        expect(Exit.isSuccess(opened)).toBe(true);
+        expect(logged).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            event: "billing.customer_email_enqueue_failed",
+            user_id: buyer.userId,
+          }),
+        );
+        logged.mockRestore();
+        expect(await emailJobs(buyer.userId)).toHaveLength(1);
       });
 
       it("the job gives the customer the account's current email, however often it runs", async () => {

@@ -7,6 +7,7 @@ import {
   createPaddleCustomer,
   createPaddlePortalSession,
   findPaddleCustomer,
+  paddleCustomerHasPayments,
   PaddleApiError,
   PADDLE_ERROR_CODES,
   paddleErrorCode,
@@ -402,7 +403,7 @@ describe("Paddle customers", () => {
 
   it("finds a customer by email, or nobody", async () => {
     const { calls, fake } = scripted(
-      Response.json({ data: [{ id: "ctm_1" }] }),
+      Response.json({ data: [{ id: "ctm_1", email: "A+b@Example.com" }] }),
       Response.json({ data: [] }),
     );
     const email = "a+b@example.com";
@@ -410,6 +411,32 @@ describe("Paddle customers", () => {
     expect(await findPaddleCustomer({ ...options, email }, fake)).toBeNull();
     expect(calls[0]).toEqual({
       url: "https://sandbox-api.paddle.com/customers?email=a%2Bb%40example.com",
+      method: "GET",
+      body: undefined,
+    });
+  });
+
+  it("takes only a customer with the address asked for", async () => {
+    const other = { id: "ctm_2", email: "b@example.com" };
+    const { fake } = scripted(
+      Response.json({ data: [other] }),
+      Response.json({ data: [other, { id: "ctm_1", email: "a@example.com" }] }),
+    );
+    const find = () => findPaddleCustomer({ ...options, email: "a@example.com" }, fake);
+    await expect(find()).rejects.toMatchObject({ name: "PaddleApiError", reason: "body" });
+    expect(await find()).toBe("ctm_1");
+  });
+
+  it("asks only for a customer's payments, not for checkouts it never finished", async () => {
+    const { calls, fake } = scripted(
+      Response.json({ data: [{ id: "txn_1" }] }),
+      Response.json({ data: [] }),
+    );
+    const check = () => paddleCustomerHasPayments({ ...options, customerId: "ctm_1" }, fake);
+    expect(await check()).toBe(true);
+    expect(await check()).toBe(false);
+    expect(calls[0]).toEqual({
+      url: "https://sandbox-api.paddle.com/transactions?customer_id=ctm_1&status=billed,paid,completed,past_due&per_page=1",
       method: "GET",
       body: undefined,
     });

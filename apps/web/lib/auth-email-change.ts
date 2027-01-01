@@ -36,7 +36,7 @@ export async function forgetEmailProofsOnChange(user: { id: string }, ctx: objec
 
 /**
  * For `databaseHooks.user.update.after`, so every way of changing the email is covered. The email
- * has already changed, so a failure is logged; the user's next checkout queues the job again.
+ * has already changed, so a failure is logged; the user's next checkout or portal visit queues it again.
  */
 export async function queueBillingEmailOnChange(user: { id: string }, ctx: object | null) {
   if (!ctx || !emailChanges.has(ctx)) return;

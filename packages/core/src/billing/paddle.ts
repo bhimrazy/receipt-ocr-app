@@ -394,17 +394,40 @@ export async function createPaddlePortalSession(
   };
 }
 
-const customerList = z.object({ data: z.array(z.object({ id: z.string().min(1) })) });
+const customerList = z.object({
+  data: z.array(z.object({ id: z.string().min(1), email: z.string() })),
+});
+const transactionList = z.object({ data: z.array(z.object({ id: z.string() })) });
 const created = z.object({ data: z.object({ id: z.string().min(1) }) });
 
-/** The active customer with that email (`GET /customers?email=`), or null. Paddle keeps one per address. */
+/**
+ * The active customer with that email (`GET /customers?email=`), or null. Paddle keeps one per
+ * address, ignoring case. Throws when it answers with customers of other addresses only.
+ */
 export async function findPaddleCustomer(
   options: PaddleApiOptions & { email: string },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | null> {
   const path = `/customers?email=${encodeURIComponent(options.email)}`;
   const found = await paddleRequest(options, "GET", path, undefined, customerList, fetchImpl);
-  return found.data[0]?.id ?? null;
+  if (found.data.length === 0) return null;
+  const email = options.email.toLowerCase();
+  const match = found.data.find((customer) => customer.email.toLowerCase() === email);
+  if (!match) throw new PaddleApiError(200, "body");
+  return match.id;
+}
+
+/** A transaction that was paid or is owed. One that was only opened stays `draft` or `ready`. */
+const PAYMENT_STATUSES = "billed,paid,completed,past_due";
+
+/** Whether the customer has any payment (`GET /transactions`), refunded ones included. */
+export async function paddleCustomerHasPayments(
+  options: PaddleApiOptions & { customerId: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  const path = `/transactions?customer_id=${encodeURIComponent(options.customerId)}&status=${PAYMENT_STATUSES}&per_page=1`;
+  const found = await paddleRequest(options, "GET", path, undefined, transactionList, fetchImpl);
+  return found.data.length > 0;
 }
 
 /** Creates a customer (`POST /customers`): `customer_already_exists` when the address has one, archived included. */
