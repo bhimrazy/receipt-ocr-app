@@ -129,6 +129,7 @@ export function parseQuantity(input: unknown): Parsed<number> {
   if (typeof input !== "string" && typeof input !== "number") return invalid;
   let text = asciiDigits(String(input)).replace(/\s/g, "");
   if (text === "") return { value: 1 };
+  text = text.replace(/^-?(?=[.,]\d)/, "$&0"); // `.5` is 0.5
   if (/^-?(0,\d{1,3}|\d+,\d{1,2})$/.test(text)) text = text.replace(",", ".");
   if (/^-?\d[\d.]*,[\d.,]*$/.test(text)) return { error: "Use a dot for decimals, like 1.25." };
   const match = /^-?\d+(?:\.(\d*))?$/.exec(text);

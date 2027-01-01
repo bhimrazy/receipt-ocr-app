@@ -451,9 +451,9 @@ Steps specific to one release, newest first.
 
 - **`0019_decimal_quantity`** turns `receipt_items.quantity` into `numeric(12,3)`, so 0.5 kg is stored as 0.5 and not 1,
   and puts back the fractions the first reading had where the line match is certain. Whole numbers keep their value.
-- `lock_timeout` 3 s, `statement_timeout` 30 s. It rewrites the table, so saving a read receipt and opening one wait
-  while it runs, a moment on a small table. Don't run it during a backup, which holds the table; if it times out,
-  nothing is applied, so run it again.
+- `lock_timeout` 3 s, `statement_timeout` 30 s for each statement. It rewrites the table, so saving a read receipt and
+  opening one wait while it runs, a moment on a small table. Don't run it during a backup, which holds the table; if
+  it times out, nothing is applied, so run it again.
 - **Run Database Migration** on `staging-db`, then `production-db`, **then** deploy. The code before this release writes
   whole numbers, which fit the new column, so rolling the deployment back needs no database change. The other order
   isn't safe: on the old column, a receipt with a fraction fails to save.
