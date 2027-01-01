@@ -15,7 +15,7 @@ export const REVIEW_REASONS = [
   "no_currency",
   "totals_mismatch",
   // The item list repeats the same lines many times in a row, as a model stuck in a loop writes it
-  // (`repeatedItemRun`). Set from the reply when the receipt is read; edits and the recheck job keep it.
+  // (`repeatedItemRun`). Set when the receipt is read or its items are edited; the recheck job keeps it.
   "repeated_items",
   "date_ambiguous",
   "date_conflict",
@@ -30,7 +30,9 @@ export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
 export const POSSIBLE_DUPLICATE = "possible_duplicate" satisfies ReviewReason;
 
-export const REPEATED_ITEMS = "repeated_items" satisfies ReviewReason;
+const REPEATED_ITEMS = "repeated_items" satisfies ReviewReason;
+
+export const TOTALS_MISMATCH = "totals_mismatch" satisfies ReviewReason;
 
 /**
  * From this many back-to-back repeats of one block, `repeated_items` is set. A shop that prints one line per
@@ -65,6 +67,10 @@ export function repeatedItemRun(items: readonly { name: string; totalPrice: Amou
   }
   return most;
 }
+
+export const repeatedReasons = (
+  items: readonly { name: string; totalPrice: Amount }[],
+): ReviewReason[] => (repeatedItemRun(items) >= REPEATED_ITEMS_LIMIT ? [REPEATED_ITEMS] : []);
 
 const DATE_REASONS: readonly string[] = ["date_ambiguous", "date_conflict", "date_implausible"];
 
@@ -249,7 +255,7 @@ export function reviewReasons(
   return REVIEW_REASONS.filter((reason) => found.has(reason));
 }
 
-type EditableField = Exclude<keyof CheckedFields, "items"> | "receiptDateCalendar";
+type EditableField = keyof CheckedFields | "receiptDateCalendar";
 
 const AMOUNTS: EditableField[] = ["subtotal", "tax", "tip", "discount", "serviceCharge", "total"];
 
@@ -260,7 +266,8 @@ const DEPENDS_ON: Partial<Record<ReviewReason, readonly EditableField[]>> = {
   no_total: ["total"],
   zero_total: ["total"],
   no_currency: ["currency"],
-  totals_mismatch: AMOUNTS,
+  totals_mismatch: [...AMOUNTS, "items"],
+  repeated_items: ["items"],
 };
 
 const inOrder = (reasons: Iterable<string>) => {
@@ -279,11 +286,11 @@ const inOrder = (reasons: Iterable<string>) => {
  */
 export function editedReasons(
   previous: readonly string[],
-  fields: CheckedFields,
+  fields: CheckedFields & { items: readonly { name: string; totalPrice: Amount }[] },
   changed: ReadonlySet<string>,
 ): string[] {
   const dateSet = changed.has("receiptDate") || changed.has("receiptDateCalendar");
-  const now = new Set<string>(reviewReasons(fields));
+  const now = new Set<string>(reviewReasons(fields, repeatedReasons(fields.items)));
   const keep = (reason: string) => {
     if (isDateReason(reason)) return !dateSet;
     const fieldsRead = DEPENDS_ON[reason as ReviewReason];
@@ -311,7 +318,7 @@ export function recheckedReasons(
 ): string[] {
   const dates = dateReasons ?? previous.filter(isDateReason);
   const known = REVIEW_REASONS as readonly string[];
-  // Items are never edited, so the reply's repeated run still stands.
+  // Already worked out from these items, by the read or by the last edit of them.
   const repeated: ReviewReason[] = previous.includes(REPEATED_ITEMS) ? [REPEATED_ITEMS] : [];
   return inOrder([
     ...reviewReasons(fields, [...dates, ...repeated]),

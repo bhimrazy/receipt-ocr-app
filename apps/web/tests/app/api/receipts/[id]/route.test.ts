@@ -28,6 +28,8 @@ vi.mock("next/server", () => ({
   NextResponse: { json: (body: unknown, init?: ResponseInit) => Response.json(body, init) },
 }));
 vi.mock("@/lib/jobs", () => ({ kickJob }));
+const refuseOverLimit = vi.hoisted(() => vi.fn(async (): Promise<Response | null> => null));
+vi.mock("@/lib/user-rate-limit", () => ({ refuseOverLimit }));
 const scope = vi.hoisted(() => ({
   impersonatedBy: undefined as string | undefined,
 }));
@@ -60,8 +62,16 @@ const patch = (body: BodyInit, headers?: HeadersInit) =>
   });
 
 describe("PATCH /api/receipts/[id] body", () => {
-  it("refuses a body over 64 KB with 413 before reading it all", async () => {
-    const big = JSON.stringify({ merchant: "x".repeat(70 * 1024) });
+  it("takes a full list of long lines, and refuses a body over 512 KB with 413 before reading it all", async () => {
+    runRoute.mockImplementationOnce(
+      async (_effect: unknown, onSuccess: (saved: object) => Response) => onSuccess({}),
+    );
+    const line = { name: "क".repeat(300), quantity: "1", unitPrice: null, totalPrice: "1" };
+    const items = Array.from({ length: 300 }, () => ({ id: crypto.randomUUID(), ...line }));
+    const full = JSON.stringify({ items, version: "2027-01-01T00:00:00.000Z" });
+    expect((await patch(full)).status).toBe(200);
+    runRoute.mockClear();
+    const big = JSON.stringify({ merchant: "x".repeat(513 * 1024) });
     const res = await patch(big, { "content-length": String(big.length) });
     expect(res.status).toBe(413);
     expect(runRoute).not.toHaveBeenCalled();
@@ -84,6 +94,7 @@ describe("PATCH /api/receipts/[id] body", () => {
       [{ total: "12.50abc" }, "Total must be an amount, like 12.50."],
       [{ currency: "EURO" }, "Currency must be a 3-letter code, like USD."],
       [{ confidence: 1 }, "Unknown field: confidence"],
+      [{ items: [] }, "Send version, the receipt's updatedAt, with items."],
     ] as const) {
       const res = await patch(JSON.stringify(body));
       expect(res.status).toBe(400);
@@ -98,6 +109,23 @@ describe("PATCH /api/receipts/[id] body", () => {
     );
     expect((await patch(JSON.stringify({ total: "12,50", discount: "1,00" }))).status).toBe(200);
     expect(runRoute).toHaveBeenCalledOnce();
+    runRoute.mockClear();
+  });
+
+  it("refuses a save past the minute's limit, without counting reviews", async () => {
+    refuseOverLimit.mockClear();
+    refuseOverLimit.mockResolvedValueOnce(Response.json({ error: "slow" }, { status: 429 }));
+    expect((await patch(JSON.stringify({ total: "1" }))).status).toBe(429);
+    expect(refuseOverLimit).toHaveBeenCalledWith(
+      "receipt-save:u1",
+      60,
+      expect.any(String),
+      expect.anything(),
+    );
+    expect(runRoute).not.toHaveBeenCalled();
+    runRoute.mockImplementationOnce(async () => Response.json({}));
+    await patch(JSON.stringify({ reviewed: true }));
+    expect(refuseOverLimit).toHaveBeenCalledOnce();
     runRoute.mockClear();
   });
 
@@ -136,6 +164,20 @@ describe("PATCH /api/receipts/[id] answers the next receipt to review", async ()
     );
     nextToReview.mockReturnValue(Effect.succeed(null));
     expect((await send({ reviewed: true })).body).toEqual({ ok: true, next: null });
+  });
+
+  it("hands the lines and the version to the repository", async () => {
+    update.mockReturnValue(Effect.succeed(true));
+    nextToReview.mockReturnValue(Effect.succeed(null));
+    const version = "2027-01-01T00:00:00.000Z";
+    const item = { id: "i1", name: "Tea", quantity: "2", unitPrice: null, totalPrice: "4" };
+    expect((await send({ items: [item], version })).body).toEqual({ ok: true, next: null });
+    expect(update).toHaveBeenLastCalledWith(
+      "r1",
+      expect.anything(),
+      {},
+      { items: [{ ...item, quantity: 2, totalPrice: "4.00" }], version: new Date(version) },
+    );
   });
 
   it("after Not a duplicate", async () => {

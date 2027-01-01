@@ -385,6 +385,29 @@ export const EVENT_SCHEMA = {
   /** The `notices` logged at error level: each becomes a Sentry issue, the warnings beside them don't. */
   error_notices: "tokens",
 
+  /**
+   * `receipt.update`: what a saved correction changed, worked out from the stored and sent lines (`editedItems`) and the
+   * review reasons. Counts and booleans only; no item text or amounts, no PII. The `lines_` counts are set only when a
+   * line was edited.
+   */
+  receipt_edit: {
+    group: {
+      /** The totals check complained before the save, and after it. */
+      totals_mismatch_before: "bool",
+      totals_mismatch_after: "bool",
+      /** Lines after the save. */
+      lines_total: "int",
+      lines_changed: "int",
+      lines_added: "int",
+      lines_removed: "int",
+      /** Of the changed lines, how many had each of these corrected. */
+      lines_name: "int",
+      lines_quantity: "int",
+      lines_unit_price: "int",
+      lines_amount: "int",
+    },
+  },
+
   // Event-specific
   checks: "token_map",
   counts: "number_map",

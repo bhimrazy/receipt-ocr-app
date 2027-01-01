@@ -13,7 +13,10 @@ import {
   type CheckedFields,
 } from "../src/review-reasons";
 
-const fields = ({ lines = [], ...rest }: Partial<CheckedFields> & { lines?: string[] }) => ({
+const fields = ({
+  lines = [],
+  ...rest
+}: Partial<Omit<CheckedFields, "items">> & { lines?: string[] }) => ({
   merchant: "Test Shop",
   receiptDate: "2026-11-01",
   currency: "USD",
@@ -23,7 +26,7 @@ const fields = ({ lines = [], ...rest }: Partial<CheckedFields> & { lines?: stri
   discount: null,
   serviceCharge: null,
   total: null,
-  items: lines.map((totalPrice) => ({ totalPrice })),
+  items: lines.map((totalPrice, i) => ({ name: `Item ${i}`, totalPrice })),
   ...rest,
 });
 
@@ -263,6 +266,19 @@ describe("editedReasons", () => {
     expect(editedReasons(["zero_total"], zero, new Set(["total"]))).toEqual(["zero_total"]);
   });
 
+  it("rechecks the totals and the repeated lines when the items changed", () => {
+    const wrong = fields({ lines: ["10.00", "9.00"], total: "10.00" });
+    const items = new Set(["items"]);
+    expect(editedReasons(["totals_mismatch"], base, items)).toEqual([]);
+    expect(editedReasons([], wrong, items)).toEqual(["totals_mismatch"]);
+    expect(editedReasons(["repeated_items"], base, items)).toEqual([]);
+    expect(editedReasons(["repeated_items"], base, new Set(["total"]))).toEqual(["repeated_items"]);
+    const loop = Array.from({ length: 12 }, () => ({ name: "Tea", totalPrice: "1.00" }));
+    expect(editedReasons([], { ...base, items: loop, total: "12.00" }, items)).toEqual([
+      "repeated_items",
+    ]);
+  });
+
   it("adds nothing for fields the edit didn't touch, so an old receipt isn't newly flagged", () => {
     expect(editedReasons([], { ...base, merchant: null, total: "12.00" }, new Set())).toEqual([]);
   });
@@ -384,7 +400,7 @@ describe("recheckedReasons", () => {
     ).toEqual(once);
   });
 
-  it("keeps repeated_items, which only a new read can change", () => {
+  it("keeps repeated_items, which only a new read or an edit of the lines can change", () => {
     expect(recheckedReasons(["repeated_items"], clean, [], false)).toEqual(["repeated_items"]);
     expect(recheckedReasons([], clean, [], false)).toEqual([]);
   });

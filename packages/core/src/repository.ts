@@ -57,8 +57,15 @@ import {
   latestReceiptDate as latestReceiptDay,
   parseReceiptDate,
 } from "./receipt-fields";
-import type { ReceiptPatch } from "./receipt-patch";
-import { editedReasons, POSSIBLE_DUPLICATE, withLineChecks } from "./review-reasons";
+import { editedItems } from "./item-edits";
+import type { ReceiptPatch, ReceiptSave } from "./receipt-patch";
+import { annotateEvent } from "./telemetry/current";
+import {
+  editedReasons,
+  POSSIBLE_DUPLICATE,
+  TOTALS_MISMATCH,
+  withLineChecks,
+} from "./review-reasons";
 import {
   BILL_FIELDS,
   hasOlderCopy,
@@ -292,6 +299,8 @@ export { STALE_AFTER_MS } from "./jobs/live";
 export const STALE_MESSAGE = "Reading this receipt took too long. Try again.";
 const STILL_READING_MESSAGE =
   "This receipt is still being read. Wait until it finishes, then make your changes.";
+const CHANGED_MESSAGE =
+  "This receipt was changed after you opened it, so your changes weren't saved.";
 export const EXTRACTION_FAILED_MESSAGE =
   "We couldn't read this receipt. It may be blurry, cropped or too dark. Try again, or upload a clearer copy.";
 
@@ -633,11 +642,16 @@ export class ReceiptRepo extends Context.Service<
      * InvalidInput for a date that isn't a real day from 2000 on or is after the day the receipt was uploaded, and
      * for a calendar on a receipt with no date. Fails Conflict while the receipt is still being
      * read, since that round's result would overwrite the edit.
+     *
+     * `items` replaces the whole list (`editedItems`) and needs a completed receipt. With `version`, which a caller
+     * sending items must give, a receipt saved since fails Conflict with the kind `changed`. Notes on the wide event how
+     * many lines changed and whether the totals add up.
      */
     readonly update: (
       id: string,
       scope: ReceiptScope,
       patch: ReceiptPatch,
+      save?: ReceiptSave,
     ) => Effect.Effect<boolean, DbError | InvalidInput | Conflict>;
     /**
      * Marks a completed receipt reviewed by the caller (now), or clears that.
@@ -952,8 +966,8 @@ export class ReceiptRepo extends Context.Service<
             // Customers never see the raw reply or which model read it.
             columns: { rawJson: false, model: false },
             with: {
-              // Then insertion order (items are never updated): a receipt completed by code that wrote no
-              // position has every line at 0.
+              // Then insertion order (an edit inserts the whole list again): a receipt completed by code that wrote
+              // no position has every line at 0.
               items: { orderBy: [asc(receiptItems.position), sql`ctid`] },
               reviewer: { columns: { name: true } },
               uploader: { columns: { name: true } },
@@ -1101,7 +1115,7 @@ export class ReceiptRepo extends Context.Service<
           };
         }),
 
-      update: (id, scope, patch) => {
+      update: (id, scope, patch, { items: sentItems, version } = {}) => {
         const date = patch.receiptDate;
         if (date != null && parseReceiptDate(date) !== date) {
           return Effect.fail(
@@ -1128,6 +1142,12 @@ export class ReceiptRepo extends Context.Service<
                   .where(eq(receipts.id, id));
                 if (!read?.stale) return "still-reading" as const;
               }
+              if (version && version.getTime() !== row.updatedAt.getTime()) {
+                return "changed" as const;
+              }
+              const completed = row.status === "completed";
+              // A later Try again would overwrite them.
+              if (sentItems && !completed) return "not-read" as const;
               if (date != null && date > latestReceiptDay(row.createdAt)) {
                 return "date-after-upload" as const;
               }
@@ -1137,17 +1157,30 @@ export class ReceiptRepo extends Context.Service<
               if (changes.receiptDate === null) changes.receiptDateCalendar = null;
               const nextDate =
                 changes.receiptDate === undefined ? row.receiptDate : changes.receiptDate;
-              if (changes.receiptDateCalendar && nextDate === null) return "calendar-without-date";
-              const changed = new Set(
+              if (changes.receiptDateCalendar && nextDate === null) {
+                return "calendar-without-date" as const;
+              }
+              const changed = new Set<string>(
                 (Object.keys(changes) as (keyof ReceiptPatch)[]).filter(
                   (key) => changes[key] !== row[key],
                 ),
               );
-              const items = await tx
-                .select({ totalPrice: receiptItems.totalPrice })
+              const stored = await tx
+                .select()
                 .from(receiptItems)
-                .where(eq(receiptItems.receiptId, id));
-              const completed = row.status === "completed";
+                .where(eq(receiptItems.receiptId, id))
+                .orderBy(asc(receiptItems.position), sql`ctid`);
+              const edited = sentItems ? editedItems(stored, sentItems) : null;
+              if (edited) {
+                changed.add("items");
+                await tx.delete(receiptItems).where(eq(receiptItems.receiptId, id));
+                if (edited.rows.length > 0) {
+                  await tx
+                    .insert(receiptItems)
+                    .values(edited.rows.map((line) => ({ ...line, receiptId: id })));
+                }
+              }
+              const items = edited?.rows ?? stored;
               const next = { ...row, ...changes };
               let reasons = row.reviewReasons;
               if (completed) {
@@ -1172,21 +1205,39 @@ export class ReceiptRepo extends Context.Service<
                   updatedAt: new Date(),
                 })
                 .where(and(eq(receipts.id, id), eq(receipts.organizationId, scope.organizationId)));
-              return true;
+              return {
+                totals_mismatch_before: row.reviewReasons.includes(TOTALS_MISMATCH),
+                totals_mismatch_after: reasons.includes(TOTALS_MISMATCH),
+                ...edited?.edits,
+              };
             });
           }),
-          (result): Effect.Effect<boolean, InvalidInput | Conflict> =>
-            result === "still-reading"
-              ? Effect.fail(new Conflict({ message: STILL_READING_MESSAGE }))
-              : result === "date-after-upload"
-                ? Effect.fail(
-                    new InvalidInput({
-                      message: "The date can't be after the day the receipt was uploaded.",
-                    }),
-                  )
-                : result === "calendar-without-date"
-                  ? Effect.fail(new InvalidInput({ message: "Set the date before its calendar." }))
-                  : Effect.succeed(result),
+          (result): Effect.Effect<boolean, InvalidInput | Conflict> => {
+            switch (result) {
+              case false:
+                return Effect.succeed(false);
+              case "still-reading":
+                return Effect.fail(new Conflict({ message: STILL_READING_MESSAGE }));
+              case "changed":
+                return Effect.fail(new Conflict({ message: CHANGED_MESSAGE, kind: "changed" }));
+              case "not-read":
+                return Effect.fail(
+                  new Conflict({ message: "Lines can be edited once the receipt has been read." }),
+                );
+              case "date-after-upload":
+                return Effect.fail(
+                  new InvalidInput({
+                    message: "The date can't be after the day the receipt was uploaded.",
+                  }),
+                );
+              case "calendar-without-date":
+                return Effect.fail(
+                  new InvalidInput({ message: "Set the date before its calendar." }),
+                );
+              default:
+                return Effect.as(annotateEvent({ receipt_edit: result }), true);
+            }
+          },
         );
       },
 
