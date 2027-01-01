@@ -156,7 +156,9 @@ function call(
 ) {
   const url = new URL(`${origin}/api/auth/organization/${path}`);
   if (method === "GET") {
-    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
   }
   return auth.handler(
     new Request(url, {
@@ -318,7 +320,7 @@ describe("workspace endpoints", () => {
     for (const endpoint of [{ ...ACTIVE_MEMBER, params: here }, ...bySession]) {
       // A refusal may also close it, so each call starts from the same place.
       await open("plain", orgId);
-      const { organizationId: _, ...params } = endpoint.params();
+      const params = { ...endpoint.params(), organizationId: undefined };
       await expectRefused(call("plain", endpoint, params), before);
     }
   });

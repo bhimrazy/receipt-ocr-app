@@ -51,7 +51,9 @@ it("retries when the store can't be reached", async () => {
 });
 
 it("gives up at once when storage isn't set up", async () => {
-  const { S3_BUCKET: _, ...noBucket } = env;
-  expect(await run(noBucket)).toMatchObject({ _tag: "NonRetryableJobError", kind: "storage-off" });
+  expect(await run({ ...env, S3_BUCKET: "" })).toMatchObject({
+    _tag: "NonRetryableJobError",
+    kind: "storage-off",
+  });
   expect(send).not.toHaveBeenCalled();
 });
