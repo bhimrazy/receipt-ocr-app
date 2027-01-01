@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PlanId } from "../plans";
 import type { NewJob } from "./definition";
 
 /** Reads one round of one receipt: an upload, or a user's retry. */
@@ -7,9 +8,12 @@ export const RECEIPT_EXTRACT = "receipt.extract";
 /** Automatic attempts per round (roughly 10 s, 20 s, 40 s apart), then the receipt fails. */
 export const RECEIPT_EXTRACT_MAX_ATTEMPTS = 4;
 
-/** Priorities: lower runs first. */
-export const PRIORITY_INTERACTIVE = 0;
-export const PRIORITY_BULK = 5;
+/**
+ * Lower runs first: anyone waiting on one receipt goes ahead of every batch, and Pro ahead of Free
+ * within each.
+ */
+export const extractPriority = (plan: PlanId, batch: boolean) =>
+  (batch ? 4 : 0) + (plan === "pro" ? 0 : 1);
 
 export const receiptExtractPayload = z.object({
   receiptId: z.uuid(),

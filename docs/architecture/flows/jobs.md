@@ -114,6 +114,18 @@ sequenceDiagram
   with `row_number()`, keep those under the per-user running cap (2), take `n` in priority then `run_at` order, and
   mark them `running` with `attempts + 1` and a lease. Paused kinds and a paused queue (`job_controls`) are skipped.
   Concurrent claimers never wait on each other or claim the same row.
+- **Priority** of a `receipt.extract` job, lower first, set by `extractPriority`:
+
+  | Level | Job                       |
+  | ----- | ------------------------- |
+  | 0     | Pro single upload, retry  |
+  | 1     | Free single upload, retry |
+  | 4     | Pro batch                 |
+  | 5     | Free batch                |
+
+  It comes from the plan the scan was charged to. Automatic retries and admin re-runs keep it, as do queued jobs
+  when a plan changes; a user's retry reads the plan again. It orders the queue, it doesn't make a read faster.
+
 - **Heartbeat** renews the lease every third of it. It touches no indexed column, so it is a HOT update. If it
   matches no row (reaped, cancelled), the handler is interrupted; its `AbortSignal` stops the model call.
 - **Fencing.** Every write after the claim matches `id`, `locked_by`, `attempts` and `state = 'running'`. A worker

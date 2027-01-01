@@ -28,10 +28,10 @@ The work is split into two stages in [`pipeline.ts`](../../../packages/core/src/
 
 The two upload modes differ only in when the job first runs.
 
-| Mode      | Used by                                     | First attempt runs                                           | Response                                                           |
-| --------- | ------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `instant` | "Read" on a single file in the upload panel | In the request, before responding (priority 0)               | `200` `completed` or `failed`; `202` `processing` while it retries |
-| `queued`  | "Read N receipts" on several files          | In Next.js `after()`, once the response is sent (priority 5) | `202` with `status: processing`                                    |
+| Mode      | Used by                                     | First attempt runs                                                       | Response                                                           |
+| --------- | ------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `instant` | "Read" on a single file in the upload panel | In the request, before responding (priority 0 Pro, 1 Free)               | `200` `completed` or `failed`; `202` `processing` while it retries |
+| `queued`  | "Read N receipts" on several files          | In Next.js `after()`, once the response is sent (priority 4 Pro, 5 Free) | `202` with `status: processing`                                    |
 
 The route has `maxDuration = 300` so its `after()` drain can wait out the job's backoff. If it is cut short, a poll or
 the [cron drain](jobs.md#who-runs-the-queue) runs the same job.
