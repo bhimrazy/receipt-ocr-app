@@ -23,9 +23,9 @@ jobs:
        github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    # On the job: a run for another label is skipped and must not cancel a deploy.
+    # Re-adding the label replaces the deploy in flight; any other label gets its own group.
     concurrency:
-      group: vercel-preview-${{ github.event.pull_request.number || github.ref }}
+      group: vercel-preview-${{ github.event.pull_request.number || github.ref }}-${{ github.event.label.name }}
       cancel-in-progress: true
     # The URL shows on the PR as "View deployment".
     environment:

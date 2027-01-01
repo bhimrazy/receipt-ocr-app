@@ -285,10 +285,8 @@ request, and Google needs each redirect address listed exactly.
 6. **Create**, then copy the **Client ID** and **Client secret**. Download the JSON as a backup: the secret may not
    be shown again.
 
-For a staging client later, repeat in the `receipt-ocr-staging` project with the origin
-`https://preview.receipt-ocr.bhimraj.com.np` and the redirect URI
-`https://preview.receipt-ocr.bhimraj.com.np/api/auth/callback/google`. Leave its audience in **Testing** and add
-yourself as a test user. The authorised domain `bhimraj.com.np` already covers the preview subdomain.
+For a staging client later, repeat in the `receipt-ocr-staging` project with a fixed staging address (previews change
+theirs on each deploy). Leave its audience in **Testing** and add yourself as a test user.
 
 More help: [Google Auth Platform](https://support.google.com/cloud/answer/15544987),
 [Better Auth: Google](https://www.better-auth.com/docs/authentication/google).
@@ -312,8 +310,8 @@ Add both to **Production** only. Never paste the production client into Preview.
 
 **One OAuth app per environment.** A GitHub OAuth app allows exactly one callback URL, so production and a staging
 app can't share one anyway. Create the production app now; previews use email and password. If previews ever need it,
-create a second app, `ReceiptOCR (staging)`, with the callback
-`https://preview.receipt-ocr.bhimraj.com.np/api/auth/callback/github`, and add its values to **Preview** only.
+create a second app, `ReceiptOCR (staging)`, with a fixed
+staging address as the callback, and add its values to **Preview** only.
 
 <details>
 <summary><b>Create the sign-in app in GitHub</b></summary>
