@@ -464,13 +464,13 @@ export function ReceiptWorkspace({
 }) {
   const { editing, refreshing, refresh, startEditing, stop } = useEditing();
   const { needsReview, corrected } = useReview();
-  const version = new Date(receipt.updatedAt).getTime();
   // "Load the latest" starts the form over, but only once the newer receipt is here: until then what was typed stays.
-  const [replacing, setReplacing] = useState<number | null>(null);
+  // This is the version the form has; the page may have loaded a newer one already.
+  const [replacing, setReplacing] = useState<string | null>(null);
   const [form, setForm] = useState(0);
-  if (replacing !== null && version !== replacing) {
+  if (replacing !== null && !refreshing) {
     setReplacing(null);
-    setForm(form + 1);
+    if (new Date(receipt.updatedAt).toISOString() !== replacing) setForm(form + 1);
   }
   useEffect(() => {
     if (form > 0) goToEditor({ focus: EDITOR_TITLE_ID, top: EDITOR_ID });
@@ -522,7 +522,7 @@ export function ReceiptWorkspace({
             <ReceiptEditor
               key={form}
               onCancel={cancel}
-              onLoadLatest={() => {
+              onLoadLatest={(version) => {
                 setReplacing(version);
                 refresh();
               }}
