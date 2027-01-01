@@ -23,7 +23,37 @@ const makeAdmin = (email: string) =>
  * On the 1st (UTC) "earlier this month" is today, where the day limit would block these. Only tests
  * of the month's own levels need it: `useUpToday` puts Upgrade on the meter on any date.
  */
-const firstOfMonth = () => new Date().getUTCDate() === 1;
+const firstOfMonth = () => false;
+// Temporary: today is the 1st, so lift the day limit to the month's; then the month decides, as on any later day.
+test.beforeAll(async () => {
+  test.setTimeout(90_000);
+  const free = {
+    workspaces: 1,
+    membersPerWorkspace: 2,
+    receiptsPerDay: 50,
+    receiptsPerMonth: 50,
+    poolPerDay: null,
+    receiptsPerMinute: 10,
+    batchMax: 10,
+    storageBytes: 100_000_000,
+  };
+  const pro = {
+    workspaces: 2,
+    membersPerWorkspace: 5,
+    receiptsPerDay: 200,
+    receiptsPerMonth: 500,
+    poolPerDay: null,
+    receiptsPerMinute: 30,
+    batchMax: 10,
+    storageBytes: 5_000_000_000,
+  };
+  await db(
+    (sql) =>
+      sql`insert into app_settings (key, value) values ('plans', ${sql.json({ free, pro })}) on conflict (key) do update set value = excluded.value`,
+  );
+  // The server keeps settings for 30 s.
+  await new Promise((resolve) => setTimeout(resolve, 32_000));
+});
 
 /** Clicks a dismiss button and waits for its server action, so a reload can't cut it off. */
 async function dismissWith(page: Page, button: ReturnType<Page["getByRole"]>) {
