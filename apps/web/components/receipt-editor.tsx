@@ -31,27 +31,41 @@ import {
 } from "@receipt-ocr/ui/components/select";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Loader2, Pencil } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { LeaveGuard, type Leaving } from "@/components/leave-guard";
+import { LineItemsEditor, lineFieldId, useLineDrafts } from "@/components/line-items-editor";
 import { Mark } from "@/components/receipt-mark";
-import { TotalsRows } from "@/components/totals-rows";
-import { apiRequest } from "@/lib/api-request";
+import { ReceiptPhotoButton } from "@/components/receipt-photo";
+import { SAVE_ID, SaveBar } from "@/components/save-bar";
+import { apiRequest, OFFLINE_MESSAGE } from "@/lib/api-request";
 import { formatDate, formatReceiptMoney } from "@/lib/format";
-import { fieldMarks, gapView, stillOff, TOTALS_MARK, type MarkedField } from "@/lib/receipt-checks";
+import {
+  keptLines,
+  lineProblems,
+  linesChanged,
+  linesToSend,
+  showProblems,
+  valuesOf,
+  type LineDraft,
+  type LineField,
+} from "@/lib/line-draft";
+import { fieldMarks, TOTALS_MARK, totalsVerdict, type MarkedField } from "@/lib/receipt-checks";
+import { useAfterPress } from "@/lib/use-after-press";
 import {
   AMOUNT_KEYS,
   bsEntry,
+  draftAmounts,
   draftChanges,
   draftFrom,
-  draftGap,
   draftProblems,
   type CheckedInput,
   type ReceiptDraft,
 } from "@/lib/receipt-draft";
 
-/** The form's card, so the page can scroll to it. */
+/** The details card, so the page can scroll to it. */
 export const EDITOR_ID = "receipt-editor";
+export const EDITOR_TITLE_ID = "receipt-editor-title";
 
 const LEAVE: Record<Leaving, { title: string; confirmLabel: string }> = {
   link: { title: "Leave without saving?", confirmLabel: "Leave" },
@@ -81,8 +95,6 @@ const CALENDARS: { value: ReceiptCalendar; label: string; name: string }[] = [
 // The selected segment is told apart by its fill and edge, not by colour alone (as the theme toggle).
 const segmentClass =
   "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-background aria-checked:text-foreground aria-checked:inset-ring aria-checked:inset-ring-border md:min-h-7";
-
-const TOTALS_ID = "total-sum";
 
 const describedBy = (...ids: (string | false | null | undefined)[]) =>
   ids.filter(Boolean).join(" ") || undefined;
@@ -139,50 +151,71 @@ function CalendarToggle({
   );
 }
 
+type SaveError = { message: string; changed?: boolean };
+
+const LATEST_ID = "load-latest";
+
 /**
  * Correcting extracted values. Showing a confidence score without a way to fix
  * a wrong reading leaves the user stuck with data they know is wrong, so every
- * human-correctable field is editable here. Everything else — status,
+ * human-correctable field and line is editable here. Everything else — status,
  * confidence, the raw extraction — stays server-owned.
+ *
+ * What was loaded is kept with the draft, so a refresh of the page never changes a form someone is typing in.
  */
 export function ReceiptEditor({
   receipt,
+  startLine,
+  refreshing,
   onCancel,
   onSaved,
+  onLoadLatest,
 }: {
   receipt: ReceiptWithItems;
+  /** The line to open first. */
+  startLine?: string;
+  /** The page is loading the receipt again. */
+  refreshing: boolean;
   onCancel: () => void;
   /** `next`: the receipt to review after this one, null for none, undefined when it isn't known. */
   onSaved: (next: string | null | undefined) => void;
+  /** Loads the receipt again and starts the form over with it. */
+  onLoadLatest: () => void;
 }) {
-  const router = useRouter();
   const [initial] = useState<ReceiptDraft>(() => draftFrom(receipt));
+  const [version] = useState(() => new Date(receipt.updatedAt).toISOString());
+  const afterPress = useAfterPress();
   const [draft, setDraft] = useState<ReceiptDraft>(initial);
   // Checked once left, then as it is typed, so a message never appears mid-number and goes as soon as it's fixed.
   const [left, setLeft] = useState<ReadonlySet<CheckedInput>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SaveError | null>(null);
   const [categories] = useState(() => categoryItems(receipt.category ?? "Other"));
   const latest = latestReceiptDate(receipt.createdAt);
   const bs = draft.receiptDateCalendar === "bikram-sambat";
   const entry = bs ? bsEntry(draft.receiptDateBs, latest) : null;
   const changes = draftChanges(draft, initial, latest);
-  const dirty = Object.keys(changes).length > 0;
   const problems = draftProblems(draft, initial);
   const problem = (key: CheckedInput) => (left.has(key) ? problems[key] : undefined);
 
   const parsedCurrency = parseCurrencyField(draft.currency);
-  const money = (value: string | null) =>
-    formatReceiptMoney(value, "value" in parsedCurrency ? parsedCurrency.value : null);
-  const gap = draftGap(draft, receipt.items);
-  const totals = gapView(gap, money);
-  const marks = receipt.reviewedAt ? {} : fieldMarks(receipt);
-  /** What the page marked, until it is changed; the total's mark follows the live check. */
+  const currency = "value" in parsedCurrency ? parsedCurrency.value : null;
+  const money = (value: string | null) => formatReceiptMoney(value, currency);
+  const drafts = useLineDrafts(receipt, currency, startLine);
+  const dirty = Object.keys(changes).length > 0 || linesChanged(drafts.lines);
+  const verdict = totalsVerdict(
+    { ...draftAmounts(draft), items: keptLines(drafts.lines).map(valuesOf) },
+    money,
+  );
+  const reviewed = receipt.reviewedAt !== null;
+  const marks = reviewed ? {} : fieldMarks(receipt);
+  /** What the page marked, until it is changed; the total's mark follows the live check, which may blame the lines. */
   const mark = (key: MarkedField) => {
-    if (key === "total" && totals) return TOTALS_MARK;
+    if (key === "total" && verdict.about === "total") return TOTALS_MARK;
     const read: readonly string[] = key === "total" ? AMOUNT_KEYS : [key];
-    return read.some((field) => field in changes) ? undefined : marks[key];
+    if (read.some((field) => field in changes) || marks[key] === TOTALS_MARK) return undefined;
+    return marks[key];
   };
   const markLine = (key: MarkedField) =>
     mark(key) ? (
@@ -198,10 +231,9 @@ export function ReceiptEditor({
     "aria-describedby": describedBy(
       problem(key) && `${key}-error`,
       (key === "currency" || key === "total") && mark(key) && `${key}-mark`,
-      key === "total" && totals && TOTALS_ID,
     ),
     "aria-invalid": problem(key) !== undefined,
-    onBlur: () => setLeft((now) => new Set(now).add(key)),
+    onBlur: () => afterPress(() => setLeft((now) => new Set(now).add(key))),
   });
 
   function set<K extends keyof ReceiptDraft>(key: K, value: ReceiptDraft[K]) {
@@ -225,8 +257,8 @@ export function ReceiptEditor({
     });
   }
 
-  async function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  /** Goes to what has to be fixed first, if anything. */
+  function refuse(lines: LineDraft[]): boolean {
     // The reason is under the field; send the user there rather than repeat it, and drop an earlier
     // server error that no longer applies.
     const wrong = entry && "error" in entry ? "receiptDate" : Object.keys(problems)[0];
@@ -234,8 +266,29 @@ export function ReceiptEditor({
       setLeft(new Set(Object.keys(problems) as CheckedInput[]));
       setError(null);
       document.getElementById(wrong)?.focus();
-      return;
+      return true;
     }
+    // Lines nobody touched aren't sent, so a name the reader missed doesn't stop a correction elsewhere.
+    const bad = linesChanged(lines)
+      ? lines.filter((line) => Object.keys(lineProblems(line)).length > 0)
+      : [];
+    if (!bad[0]) return false;
+    setError(
+      bad.length > 1 ? { message: `${bad.length} lines need a fix before you can save.` } : null,
+    );
+    drafts.openLine(
+      bad[0].key,
+      Object.keys(lineProblems(bad[0]))[0] as LineField,
+      showProblems(lines),
+    );
+    return true;
+  }
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const lines = drafts.settle();
+    if (refuse(lines)) return;
     if (!dirty) {
       onCancel();
       return;
@@ -245,17 +298,26 @@ export function ReceiptEditor({
     const result = await apiRequest<{ next?: string | null }>(
       `/api/receipts/${receipt.id}`,
       "PATCH",
-      changes,
-      "Couldn't save your changes.",
+      { ...changes, ...(linesChanged(lines) ? { items: linesToSend(lines) } : {}), version },
+      "Couldn't save your changes. Try again.",
     );
-    setSaving(false);
     if (!result.ok) {
-      setError(result.error);
+      const changed = result.kind === "changed";
+      const message =
+        result.error === OFFLINE_MESSAGE
+          ? "Couldn't save your changes. Check your connection and try again."
+          : result.error;
+      flushSync(() => {
+        setSaving(false);
+        setError({ message, changed });
+      });
+      document.getElementById(changed ? LATEST_ID : SAVE_ID)?.focus({ preventScroll: true });
       return;
     }
-    // Saving a scanned receipt also marks it reviewed (core's updateReceipt), so its warnings go: a total that is
-    // still off is only said here.
-    const off = stillOff(gap, money);
+    setSaving(false);
+    // Saving a scanned receipt also marks it reviewed (core's updateReceipt), so its warnings go: numbers that are
+    // still off are only said here.
+    const off = verdict.still;
     const saved =
       receipt.status === "completed" && !receipt.reviewedAt
         ? "Saved and marked reviewed"
@@ -263,10 +325,9 @@ export function ReceiptEditor({
     if (off) notify.warning(saved, { description: off });
     else notify.success(saved);
     onSaved(result.data.next);
-    router.refresh();
   }
 
-  function cancelOnEscape(event: React.KeyboardEvent<HTMLDivElement>) {
+  function cancelOnEscape(event: React.KeyboardEvent<HTMLFormElement>) {
     if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || saving)
       return;
     // An open list or dialog is a portal: its Escape bubbles here through React, not the page.
@@ -276,200 +337,225 @@ export function ReceiptEditor({
   }
 
   return (
-    <Card className="md:scroll-mt-6" id={EDITOR_ID} onKeyDown={cancelOnEscape}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Pencil aria-hidden="true" className="size-5 text-primary" />
-          Correct the details
-        </CardTitle>
-        <CardDescription>
-          Fix anything that was misread, and leave empty what isn&apos;t printed. Your corrections
-          are what gets exported. Line items can&apos;t be edited yet.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form className="grid gap-4 sm:grid-cols-2" onSubmit={save}>
-          <Field className="sm:col-span-2">
-            <FieldLabel className={labelClass} htmlFor="merchant">
-              Merchant
-            </FieldLabel>
-            <Input
-              aria-describedby={describedBy(mark("merchant") && "merchant-mark")}
-              id="merchant"
-              maxLength={200}
-              onChange={(event) => set("merchant", event.target.value)}
-              placeholder="Merchant name"
-              value={draft.merchant}
-            />
-            {markLine("merchant")}
-          </Field>
-
-          <Field className="sm:col-span-2">
-            <div className="flex items-center justify-between gap-3">
-              <FieldLabel className={labelClass} htmlFor="receiptDate">
-                Date
-              </FieldLabel>
-              <CalendarToggle onChange={switchCalendar} value={draft.receiptDateCalendar} />
-            </div>
-            {bs ? (
-              <>
-                <Input
-                  aria-describedby={describedBy(
-                    "receiptDate-preview",
-                    mark("receiptDate") && "receiptDate-mark",
-                  )}
-                  aria-invalid={entry !== null && "error" in entry}
-                  autoComplete="off"
-                  id="receiptDate"
-                  inputMode="numeric"
-                  onChange={(event) => set("receiptDateBs", event.target.value)}
-                  placeholder="YYYY-MM-DD (BS)"
-                  value={draft.receiptDateBs}
-                />
-                <FieldDescription
-                  aria-live="polite"
-                  className={cn(
-                    "text-xs",
-                    entry && "error" in entry && draft.receiptDateBs.trim() && "text-destructive",
-                  )}
-                  id="receiptDate-preview"
-                >
-                  {entry && "ad" in entry
-                    ? entry.ad
-                      ? `${formatDate(entry.ad)} in AD`
-                      : "Year, month and day in Bikram Sambat."
-                    : entry?.error}
-                </FieldDescription>
-              </>
-            ) : (
-              <Input
-                aria-describedby={describedBy(mark("receiptDate") && "receiptDate-mark")}
-                id="receiptDate"
-                max={latest}
-                min={EARLIEST_RECEIPT_DATE}
-                onChange={(event) => set("receiptDate", event.target.value)}
-                placeholder="YYYY-MM-DD"
-                type="date"
-                value={draft.receiptDate}
-              />
-            )}
-            {markLine("receiptDate")}
-          </Field>
-
-          <Field>
-            <FieldLabel className={labelClass} htmlFor="category">
-              Category
-            </FieldLabel>
-            <Select
-              items={categories}
-              onValueChange={(value) => value && set("category", value as string)}
-              value={draft.category}
-            >
-              <SelectTrigger className="w-full" id="category">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {categories.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-
-          <Field>
-            <FieldLabel className={labelClass} htmlFor="currency">
-              Currency
-            </FieldLabel>
-            <Input
-              {...checked("currency")}
-              autoCapitalize="characters"
-              autoComplete="off"
-              id="currency"
-              onChange={(event) => set("currency", event.target.value.toUpperCase())}
-              placeholder="3-letter code"
-              value={draft.currency}
-            />
-            <FieldError className="text-xs" id="currency-error">
-              {problem("currency")}
-            </FieldError>
-            {markLine("currency")}
-          </Field>
-
-          <Field>
-            <FieldLabel className={labelClass} htmlFor="invoiceNumber">
-              Bill number
-            </FieldLabel>
-            <Input
-              autoComplete="off"
-              id="invoiceNumber"
-              maxLength={64}
-              onChange={(event) => set("invoiceNumber", event.target.value)}
-              placeholder="As printed"
-              value={draft.invoiceNumber}
-            />
-          </Field>
-
-          <Field>
-            <FieldLabel className={labelClass} htmlFor="merchantTaxId">
-              Merchant tax ID
-            </FieldLabel>
-            <Input
-              autoComplete="off"
-              id="merchantTaxId"
-              maxLength={32}
-              onChange={(event) => set("merchantTaxId", event.target.value)}
-              placeholder="PAN, VAT or GST number"
-              value={draft.merchantTaxId}
-            />
-          </Field>
-
-          {AMOUNT_KEYS.map((key) => (
-            <Field key={key}>
-              <FieldLabel className={labelClass} htmlFor={key}>
-                {AMOUNT_FIELDS[key].label}
+    <form className="flex min-w-0 flex-col gap-5" onKeyDown={cancelOnEscape} onSubmit={save}>
+      <Card className="md:scroll-mt-6" id={EDITOR_ID}>
+        <CardHeader>
+          <CardTitle
+            className="flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            id={EDITOR_TITLE_ID}
+            tabIndex={-1}
+          >
+            <Pencil aria-hidden="true" className="size-5 text-primary" />
+            Correct the details
+          </CardTitle>
+          <CardDescription>
+            Fix anything that was misread, and leave empty what isn&apos;t printed. Your corrections
+            are what gets exported.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field className="sm:col-span-2">
+              <FieldLabel className={labelClass} htmlFor="merchant">
+                Merchant
               </FieldLabel>
               <Input
-                {...checked(key)}
-                autoComplete="off"
-                className="font-mono tabular-nums"
-                id={key}
-                inputMode="decimal"
-                onChange={(event) => set(key, event.target.value)}
-                value={draft[key]}
+                aria-describedby={describedBy(mark("merchant") && "merchant-mark")}
+                id="merchant"
+                maxLength={200}
+                onChange={(event) => set("merchant", event.target.value)}
+                placeholder="Merchant name"
+                value={draft.merchant}
               />
-              <FieldError className="text-xs" id={`${key}-error`}>
-                {problem(key)}
-              </FieldError>
-              {key === "total" ? (
-                <>
-                  {markLine("total")}
-                  {totals ? <TotalsRows id={TOTALS_ID} totals={totals} /> : null}
-                </>
-              ) : null}
+              {markLine("merchant")}
             </Field>
-          ))}
 
-          {error ? (
-            <Alert className="sm:col-span-2" variant="destructive">
-              {error}
-            </Alert>
-          ) : null}
+            <Field className="sm:col-span-2">
+              <div className="flex items-center justify-between gap-3">
+                <FieldLabel className={labelClass} htmlFor="receiptDate">
+                  Date
+                </FieldLabel>
+                <CalendarToggle onChange={switchCalendar} value={draft.receiptDateCalendar} />
+              </div>
+              {bs ? (
+                <>
+                  <Input
+                    aria-describedby={describedBy(
+                      "receiptDate-preview",
+                      mark("receiptDate") && "receiptDate-mark",
+                    )}
+                    aria-invalid={entry !== null && "error" in entry}
+                    autoComplete="off"
+                    id="receiptDate"
+                    inputMode="numeric"
+                    onChange={(event) => set("receiptDateBs", event.target.value)}
+                    placeholder="YYYY-MM-DD (BS)"
+                    value={draft.receiptDateBs}
+                  />
+                  <FieldDescription
+                    aria-live="polite"
+                    className={cn(
+                      "text-xs",
+                      entry && "error" in entry && draft.receiptDateBs.trim() && "text-destructive",
+                    )}
+                    id="receiptDate-preview"
+                  >
+                    {entry && "ad" in entry
+                      ? entry.ad
+                        ? `${formatDate(entry.ad)} in AD`
+                        : "Year, month and day in Bikram Sambat."
+                      : entry?.error}
+                  </FieldDescription>
+                </>
+              ) : (
+                <Input
+                  aria-describedby={describedBy(mark("receiptDate") && "receiptDate-mark")}
+                  id="receiptDate"
+                  max={latest}
+                  min={EARLIEST_RECEIPT_DATE}
+                  onChange={(event) => set("receiptDate", event.target.value)}
+                  placeholder="YYYY-MM-DD"
+                  type="date"
+                  value={draft.receiptDate}
+                />
+              )}
+              {markLine("receiptDate")}
+            </Field>
 
-          <div className="flex gap-2 sm:col-span-2">
-            <Button disabled={saving} type="submit">
-              {saving ? (
-                <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-              ) : null}
-              Save changes
-            </Button>
-            <Button disabled={saving} onClick={cancel} type="button" variant="outline">
-              Cancel
-            </Button>
+            <Field>
+              <FieldLabel className={labelClass} htmlFor="category">
+                Category
+              </FieldLabel>
+              <Select
+                items={categories}
+                onValueChange={(value) => value && set("category", value as string)}
+                value={draft.category}
+              >
+                <SelectTrigger className="w-full" id="category">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  {categories.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field>
+              <FieldLabel className={labelClass} htmlFor="currency">
+                Currency
+              </FieldLabel>
+              <Input
+                {...checked("currency")}
+                autoCapitalize="characters"
+                autoComplete="off"
+                id="currency"
+                onChange={(event) => set("currency", event.target.value.toUpperCase())}
+                placeholder="3-letter code"
+                value={draft.currency}
+              />
+              <FieldError className="text-xs" id="currency-error">
+                {problem("currency")}
+              </FieldError>
+              {markLine("currency")}
+            </Field>
+
+            <Field>
+              <FieldLabel className={labelClass} htmlFor="invoiceNumber">
+                Bill number
+              </FieldLabel>
+              <Input
+                autoComplete="off"
+                id="invoiceNumber"
+                maxLength={64}
+                onChange={(event) => set("invoiceNumber", event.target.value)}
+                placeholder="As printed"
+                value={draft.invoiceNumber}
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel className={labelClass} htmlFor="merchantTaxId">
+                Merchant tax ID
+              </FieldLabel>
+              <Input
+                autoComplete="off"
+                id="merchantTaxId"
+                maxLength={32}
+                onChange={(event) => set("merchantTaxId", event.target.value)}
+                placeholder="PAN, VAT or GST number"
+                value={draft.merchantTaxId}
+              />
+            </Field>
+
+            {AMOUNT_KEYS.map((key) => (
+              <Field key={key}>
+                <FieldLabel className={labelClass} htmlFor={key}>
+                  {AMOUNT_FIELDS[key].label}
+                </FieldLabel>
+                <Input
+                  {...checked(key)}
+                  autoComplete="off"
+                  className="font-mono tabular-nums"
+                  id={key}
+                  inputMode="decimal"
+                  onChange={(event) => set(key, event.target.value)}
+                  value={draft[key]}
+                />
+                <FieldError className="text-xs" id={`${key}-error`}>
+                  {problem(key)}
+                </FieldError>
+                {key === "total" ? markLine("total") : null}
+              </Field>
+            ))}
           </div>
-        </form>
-      </CardContent>
+        </CardContent>
+      </Card>
+      <LineItemsEditor
+        afterPress={afterPress}
+        currency={currency}
+        drafts={drafts}
+        marked={!reviewed}
+        photo={
+          <ReceiptPhotoButton
+            receipt={receipt}
+            returnTo={() =>
+              drafts.openKey
+                ? document.getElementById(lineFieldId(drafts.openKey, drafts.lastField.current))
+                : null
+            }
+          />
+        }
+      />
+      <SaveBar onCancel={cancel} saving={saving} verdict={verdict}>
+        {error ? (
+          <Alert
+            className="mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+            variant="destructive"
+          >
+            <span className="min-w-0 flex-1 basis-60">{error.message}</span>
+            {error.changed ? (
+              <Button
+                className="ml-auto text-foreground"
+                disabled={refreshing}
+                id={LATEST_ID}
+                onClick={onLoadLatest}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {refreshing ? (
+                  <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                ) : null}
+                Load the latest
+              </Button>
+            ) : null}
+          </Alert>
+        ) : null}
+      </SaveBar>
       <ConfirmDialog
         cancelLabel="Keep editing"
         confirmLabel="Discard changes"
@@ -490,6 +576,6 @@ export function ReceiptEditor({
         })}
         holding={dirty}
       />
-    </Card>
+    </form>
   );
 }

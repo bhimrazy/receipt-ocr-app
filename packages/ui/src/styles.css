@@ -284,6 +284,18 @@ html {
   }
 }
 
+/* The edit form's save bar: on phones it takes the tab bar's place and is taller, from md it floats at the bottom. It
+   sets --keyboard-inset while the on-screen keyboard is up. */
+:root:has([data-slot="save-bar"]) {
+  scroll-padding-bottom: 7rem;
+}
+@media (width < 48rem) {
+  :root:has([data-slot="save-bar"]) {
+    --tabbar-h: 8rem;
+    scroll-padding-bottom: calc(var(--app-bottom-inset) + var(--keyboard-inset, 0px));
+  }
+}
+
 /* The root paints the theme colour itself, so the canvas behind a rubber-banded page (macOS
    trackpad overscroll past the end) is never a different shade from the page. Desktop only:
    phones keep pull-to-refresh. */

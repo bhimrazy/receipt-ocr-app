@@ -33,17 +33,18 @@ import {
   Trash2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { apiRequest } from "@/lib/api-request";
 import { recordReceiptExported } from "@/lib/app-use-actions";
 import { csvFilename, receiptItemsToCsv } from "@/lib/csv";
-import { EDITOR_ID, ReceiptEditor } from "@/components/receipt-editor";
+import { firstLineId, lineFieldId, LINES_ID } from "@/components/line-items-editor";
+import { EDITOR_ID, EDITOR_TITLE_ID, ReceiptEditor } from "@/components/receipt-editor";
 import { DuplicateNotice, ReceiptChecks, useReview } from "@/components/receipt-review";
 import { deleteWithCheck } from "@/components/step-up/confirm-delete";
 import { useRetryReceipt } from "@/components/retry-receipt-button";
 import { AppBarActions } from "@/components/app-nav";
 import { downloadThenCount } from "@/lib/download-then-count";
-import { firstToCorrect, likelyAnswer } from "@/lib/receipt-checks";
+import { firstToCorrect, likelyAnswer, type FirstToCorrect } from "@/lib/receipt-checks";
 import { openSupportWidget } from "@/lib/support-widget";
 
 function downloadBlob(contents: string, filename: string, type: string) {
@@ -73,25 +74,53 @@ function useDeleteReceipt(receipt: ReceiptWithItems) {
   };
 }
 
+/** Where the form starts. */
+type Start = {
+  /** The element to focus. */
+  focus: string;
+  /** What to bring to the top; without it the focused element goes in the middle. */
+  top?: string;
+  /** The line to open. */
+  line?: string;
+};
+
 type Editing = {
-  editing: boolean;
-  /** Focuses `field`; null leaves focus to the caller. */
-  startEditing: (field?: string | null) => void;
+  editing: Start | null;
+  /** The page is loading the receipt again after a save: editing now would start from the old one. */
+  refreshing: boolean;
+  /** Loads the receipt again. */
+  refresh: () => void;
+  /** `focus: false` leaves moving to the form to the caller. */
+  startEditing: (start: Start, options?: { focus: boolean }) => void;
   stop: () => void;
 };
 
 const EditingContext = createContext<Editing | null>(null);
 
-const EDIT_BUTTON_ID = "edit-details";
+const EDIT_DETAILS_ID = "edit-details";
+const EDIT_LINES_ID = "edit-lines";
 
-const FIRST_FIELD = "merchant";
+const DETAILS: Start = { focus: "merchant", top: EDITOR_ID };
+const linesStart = (receipt: ReceiptWithItems): Start => ({
+  focus: firstLineId(receipt),
+  top: LINES_ID,
+});
+
+function startAt(first: FirstToCorrect, receipt: ReceiptWithItems): Start {
+  if (!first || first === "merchant") return DETAILS;
+  if (first === "items") return linesStart(receipt);
+  if (typeof first === "string") return { focus: first };
+  return { focus: lineFieldId(first.line, "totalPrice"), line: first.line };
+}
 
 /** Scrolls, then focuses: focus alone would leave the top of the form, or a field's label, off screen on a phone. */
-function goToEditor(field = FIRST_FIELD) {
-  const input = document.getElementById(field);
-  if (field === FIRST_FIELD) document.getElementById(EDITOR_ID)?.scrollIntoView({ block: "start" });
-  else input?.scrollIntoView({ block: "center" });
-  input?.focus({ preventScroll: true });
+function goToEditor({ focus, top }: Start) {
+  const target = document.getElementById(focus);
+  if (top) document.getElementById(top)?.scrollIntoView({ block: "start" });
+  else target?.scrollIntoView({ block: "center" });
+  target?.focus({ preventScroll: true });
+  // A number is usually retyped.
+  if (target instanceof HTMLInputElement && target.inputMode === "decimal") target.select();
 }
 
 /**
@@ -99,15 +128,19 @@ function goToEditor(field = FIRST_FIELD) {
  * Details card, which sit in different parts of the page.
  */
 export function ReceiptEditingProvider({ children }: { children: React.ReactNode }) {
-  const [editing, setEditing] = useState(false);
+  const router = useRouter();
+  const [editing, setEditing] = useState<Start | null>(null);
+  const [refreshing, startRefresh] = useTransition();
   const value: Editing = {
     editing,
-    startEditing(field = FIRST_FIELD) {
-      setEditing(true);
+    refreshing,
+    refresh: () => startRefresh(() => router.refresh()),
+    startEditing(start, { focus } = { focus: true }) {
+      setEditing(start);
       // Move focus into the form so keyboard and screen-reader users land on it.
-      if (field) requestAnimationFrame(() => goToEditor(field));
+      if (focus) requestAnimationFrame(() => goToEditor(start));
     },
-    stop: () => setEditing(false),
+    stop: () => setEditing(null),
   };
   return <EditingContext.Provider value={value}>{children}</EditingContext.Provider>;
 }
@@ -134,7 +167,7 @@ function exportReceipt(receipt: ReceiptWithItems) {
 function ExportButton({ receipt, className }: { receipt: ReceiptWithItems; className?: string }) {
   const { needsReview, next, nextPending } = useReview();
   const { editing } = useEditing();
-  const secondary = needsReview || editing || nextPending || Boolean(next);
+  const secondary = needsReview || editing !== null || nextPending || Boolean(next);
   return (
     <Button
       className={className}
@@ -236,7 +269,7 @@ export function ReceiptActions({
           if (!focusForm.current) return true;
           focusForm.current = false;
           // After the sheet has let go of focus and of the page's scroll.
-          setTimeout(() => goToEditor(), 0);
+          setTimeout(() => goToEditor(DETAILS), 0);
           return false;
         }}
       >
@@ -249,10 +282,11 @@ export function ReceiptActions({
         <DrawerGroup>
           {canEditDetails ? (
             <DrawerAction
+              disabled={editing.refreshing}
               onClick={() => {
                 setSheetOpen(false);
                 focusForm.current = true;
-                editing.startEditing(null);
+                editing.startEditing(DETAILS, { focus: false });
               }}
             >
               <Pencil aria-hidden="true" />
@@ -369,9 +403,43 @@ export function ReceiptActions({
   );
 }
 
+/** A card with its Edit button in the corner. */
+function EditableCard({
+  id,
+  label,
+  onEdit,
+  disabled,
+  children,
+}: {
+  id: string;
+  label: string;
+  onEdit: (() => void) | null;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  if (!onEdit) return children;
+  return (
+    <div className="relative">
+      {children}
+      <Button
+        aria-label={label}
+        className="absolute top-3 right-3"
+        disabled={disabled}
+        id={id}
+        onClick={onEdit}
+        size="sm"
+        variant="outline"
+      >
+        <Pencil aria-hidden="true" />
+        Edit
+      </Button>
+    </div>
+  );
+}
+
 /**
- * Editing swaps the Details card for the form, so the photo stays beside the fields being
- * corrected; the checks card's "Correct details" and the phone sheet open the same form.
+ * Editing swaps the Details and Line items cards for the form, so the photo stays beside what is being
+ * corrected; either card's Edit, the checks card's "Correct details" and the phone sheet open the same form.
  */
 export function ReceiptWorkspace({
   receipt,
@@ -394,13 +462,31 @@ export function ReceiptWorkspace({
   items: React.ReactNode;
   footer?: React.ReactNode;
 }) {
-  const { editing, startEditing, stop } = useEditing();
+  const { editing, refreshing, refresh, startEditing, stop } = useEditing();
   const { needsReview, corrected } = useReview();
+  const version = new Date(receipt.updatedAt).getTime();
+  // "Load the latest" starts the form over, but only once the newer receipt is here: until then what was typed stays.
+  const [replacing, setReplacing] = useState<number | null>(null);
+  const [form, setForm] = useState(0);
+  if (replacing !== null && version !== replacing) {
+    setReplacing(null);
+    setForm(form + 1);
+  }
+  useEffect(() => {
+    if (form > 0) goToEditor({ focus: EDITOR_TITLE_ID, top: EDITOR_ID });
+  }, [form]);
 
-  /** Closes the form and puts focus back on the button that opens it. */
-  function cancel() {
+  function close() {
     stop();
-    requestAnimationFrame(() => document.getElementById(EDIT_BUTTON_ID)?.focus());
+    setReplacing(null);
+    setForm(0);
+  }
+
+  /** Closes the form and puts focus back on a button that opens it. */
+  function cancel() {
+    const back = editing?.top === LINES_ID || editing?.line ? EDIT_LINES_ID : EDIT_DETAILS_ID;
+    close();
+    requestAnimationFrame(() => document.getElementById(back)?.focus());
   }
 
   return (
@@ -423,7 +509,10 @@ export function ReceiptWorkspace({
         canEdit={canEdit}
         checks={checks}
         likely={likelyAnswer(receipt.reviewReasons)}
-        onCorrect={editing ? undefined : () => startEditing(firstToCorrect(receipt))}
+        onCorrect={
+          editing ? undefined : () => startEditing(startAt(firstToCorrect(receipt), receipt))
+        }
+        busy={refreshing}
       />
       <ExportButton className="mb-6 w-full md:hidden" receipt={receipt} />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -431,32 +520,41 @@ export function ReceiptWorkspace({
         <div className="flex min-w-0 flex-col gap-5">
           {editing && canEdit ? (
             <ReceiptEditor
+              key={form}
               onCancel={cancel}
+              onLoadLatest={() => {
+                setReplacing(version);
+                refresh();
+              }}
               onSaved={(next) => {
-                stop();
+                close();
                 corrected(next);
+                refresh();
               }}
               receipt={receipt}
+              refreshing={refreshing}
+              startLine={form === 0 ? editing.line : undefined}
             />
-          ) : !canEdit ? (
-            details
           ) : (
-            <div className="relative">
-              {details}
-              <Button
-                aria-label="Edit details"
-                className="absolute top-3 right-3"
-                id={EDIT_BUTTON_ID}
-                onClick={() => startEditing()}
-                size="sm"
-                variant="outline"
+            <>
+              <EditableCard
+                disabled={refreshing}
+                id={EDIT_DETAILS_ID}
+                label="Edit details"
+                onEdit={canEdit ? () => startEditing(DETAILS) : null}
               >
-                <Pencil aria-hidden="true" />
-                Edit
-              </Button>
-            </div>
+                {details}
+              </EditableCard>
+              <EditableCard
+                disabled={refreshing}
+                id={EDIT_LINES_ID}
+                label="Edit line items"
+                onEdit={canEdit ? () => startEditing(linesStart(receipt)) : null}
+              >
+                {items}
+              </EditableCard>
+            </>
           )}
-          {items}
           {footer}
         </div>
       </div>

@@ -233,7 +233,8 @@ export const totalsMismatch = (fields: CheckedFields): number | null =>
 
 const minorDigits = new Map<string, number>();
 
-function minorUnitDigits(currency: string | null | undefined): number {
+/** How many decimals the currency prints; 2 for none or an unknown one. */
+export function minorUnitDigits(currency: string | null | undefined): number {
   if (!currency) return 2;
   let digits = minorDigits.get(currency);
   if (digits === undefined) {

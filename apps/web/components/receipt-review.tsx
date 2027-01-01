@@ -327,6 +327,7 @@ export function ReceiptChecks({
   likely,
   canEdit,
   onCorrect,
+  busy = false,
 }: {
   checks: string[];
   /** The answer to fill (`likelyAnswer`); null fills neither. */
@@ -334,6 +335,8 @@ export function ReceiptChecks({
   canEdit: boolean;
   /** Opens the edit form; omitted while it is open, when Save changes is the filled button instead. */
   onCorrect?: () => void;
+  /** The form can't be opened yet. */
+  busy?: boolean;
 }) {
   const { review, notDuplicate, setReviewed, statusRef, looksRightRef, checksRef } = useReview();
 
@@ -416,6 +419,7 @@ export function ReceiptChecks({
               </Button>
               {onCorrect ? (
                 <Button
+                  disabled={busy}
                   onClick={onCorrect}
                   size="sm"
                   variant={likely === "correct" ? "default" : "outline"}
