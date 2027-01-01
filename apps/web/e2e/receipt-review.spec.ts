@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
+import { addScans, seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 test("marking a receipt reviewed replaces its checks with who reviewed it, and Undo brings them back", async ({
   page,
@@ -327,6 +327,8 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
     await sql`insert into organization (id, name, slug, created_at) values (${other}, 'Second Space', ${other}, now())`;
     await sql`insert into member (id, organization_id, user_id, role, created_at)
               select ${other}, ${other}, id, 'member', now() from "user" where email = ${email}`;
+    // Free stops at one workspace, so only Pro is offered Create workspace.
+    await sql`update "user" set plan = 'pro' where email = ${email}`;
   });
   await page.goto("/app/receipts");
   await page.getByRole("link", { name: "Held Shop" }).filter({ visible: true }).first().click();
@@ -365,6 +367,16 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
   const switcher = page.getByRole("button", { name: /Switch workspace$/ });
   await switcher.click();
   await page.getByRole("menuitem", { name: "Second Space" }).click();
+  await expect(asks("Switch workspace without saving?")).toBeVisible();
+  await stay.click();
+  await stillThere();
+  await expect(switcher).toBeFocused();
+
+  await switcher.click();
+  await page.getByRole("menuitem", { name: "Create workspace" }).click();
+  const create = page.getByRole("dialog", { name: "Create a workspace" });
+  await create.getByLabel("Workspace name").fill("Third Space");
+  await create.getByRole("button", { name: "Create workspace" }).click();
   await expect(asks("Switch workspace without saving?")).toBeVisible();
   await stay.click();
   await stillThere();
@@ -412,6 +424,33 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
   await page.getByRole("button", { name: "Switch", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/receipts$/);
   await expect(page.getByRole("button", { name: /^Workspace: Second Space/ })).toBeVisible();
+});
+
+test("unsaved changes hold a link in the phone account sheet's usage card, and staying closes the sheet", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const email = uniqueEmail("edit-hold-usage");
+  await signUp(page, email);
+  const [id] = await seedReceipts(email, ["Held Shop"]);
+  // At the day's limit, where the card links the plans.
+  await addScans(email, 20, "today");
+  await page.goto(`/app/receipts/${id}`);
+  await page.getByRole("button", { name: "Receipt actions" }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  const total = page.getByLabel("Total", { exact: true });
+  await total.fill("99");
+
+  const account = page.getByRole("button", { name: "Account and workspace" });
+  await account.click();
+  await page.getByRole("dialog").locator('a[href="/pricing"]').click();
+  await expect(page.getByRole("alertdialog", { name: "Leave without saving?" })).toBeVisible();
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(account).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(id!));
+  await expect(total).toHaveValue("99");
 });
 
 test("a receipt keeps its Possible duplicate notice honest after a correction", async ({

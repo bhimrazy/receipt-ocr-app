@@ -130,6 +130,30 @@ export async function seedReceipts(email: string, merchants: string[]) {
   }
 }
 
+/**
+ * Free scans used, written to the usage ledger. `month`: at the start of this UTC month, so
+ * neither the day limit nor the shared Free pool sees them. `today`: now.
+ */
+export const addScans = (email: string, count: number, when: "month" | "today") =>
+  query(async (sql) => {
+    const [owner] = await sql<{ user_id: string; organization_id: string }[]>`
+      select u.id as user_id, m.organization_id
+      from "user" u join member m on m.user_id = u.id
+      where u.email = ${email} limit 1`;
+    const at =
+      when === "month" ? sql`date_trunc('month', now(), 'UTC') + interval '1 minute'` : sql`now()`;
+    // Each with a successful model call: an old round without one no longer counts as in flight.
+    await sql`
+      with rounds as (
+        insert into ocr_rounds (receipt_id, organization_id, user_id, round, plan, created_at)
+        select gen_random_uuid(), ${owner!.organization_id}, ${owner!.user_id}, 1, 'free', ${at}
+        from generate_series(1, ${count})
+        returning receipt_id, organization_id, user_id, created_at
+      )
+      insert into ocr_calls (receipt_id, organization_id, user_id, round, step, model, status, latency_ms, created_at)
+      select receipt_id, organization_id, user_id, 1, 1, 'fixture', 'ok', 100, created_at from rounds`;
+  });
+
 /** The code an authenticator app would show now for a base32 key (RFC 6238, as the app uses). */
 export const totpCode = (key: string) => totpFromBase32(key);
 
