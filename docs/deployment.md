@@ -166,7 +166,7 @@ read: a PR branch can change `preview.yml` and print what that environment holds
 its branch policy **before** adding secrets to it (an environment without one lets any branch's workflow read them);
 if either environment is missing, GitHub creates it empty on the next run and that workflow fails at `vercel pull`.
 The Sentry values are the organization and project slugs; neither is secret, and the Sentry URL comes from the
-organization token itself. Without any of them, or without the token, the deploy warns and goes on
+organization token itself. Without the project or the token, the deploy warns and goes on
 without uploading source maps.
 
 **Every production secret is stored as Vercel _Sensitive_.** Sensitive values can't be read back, so `vercel pull` in

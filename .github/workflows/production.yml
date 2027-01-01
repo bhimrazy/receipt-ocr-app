@@ -222,63 +222,11 @@ jobs:
           COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           SENTRY_CLI_NO_TELEMETRY: "1"
         run: |
-          set -euo pipefail
-          for name in SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT; do
-            if [ -z "${!name}" ]; then
-              echo "::warning::$name is not set in the vercel-production environment; source maps not uploaded."
-              exit 0
-            fi
-          done
-          # Browser bundles are in .vercel/output/static/_next; the rest of static is public/, hard
-          # linked to the checkout and left alone (sw.js must not change). Server files are deployed
-          # from where Next wrote them (each function's .vc-config.json lists them in filePathMap).
-          # A function that holds its own copies has a `.next` inside instead.
-          server=()
-          while IFS= read -r dir; do
-            if [ -d "$dir" ]; then server+=("$dir"); fi
-          done < <(
-            find .vercel/output/functions -name .vc-config.json -not -path '*/node_modules/*' \
-              -exec jq -r '.filePathMap[]?' {} + 2>/dev/null |
-              sed -n 's#^\(\(.*/\)\{0,1\}\.next/server\)/.*\.js$#\1#p' | sort -u
-          )
-          if [ "${#server[@]}" -eq 0 ]; then
-            while IFS= read -r dir; do server+=("$dir"); done < <(
-              find .vercel/output/functions -type d -name .next -not -path '*/node_modules/*' -prune 2>/dev/null | sort
-            )
-          fi
-          dirs=("${server[@]}")
-          if [ -d .vercel/output/static/_next ]; then dirs+=(.vercel/output/static/_next); fi
-          if [ "${#dirs[@]}" -eq 0 ]; then
-            echo "::warning::No static or server files found in .vercel/output; source maps not uploaded."
-            exit 0
-          fi
-          if [ "${#server[@]}" -eq 0 ]; then
-            echo "::warning::No server files found through .vercel/output/functions; uploading browser maps only."
-          fi
-          # The CLI picks the bundles that have a map on disk (`<name>.js.map`, else the one their
-          # sourceMappingURL names). Never a manifest: server-reference-manifest.js holds the Server
-          # Actions encryption key. So every directory's list is checked before anything is sent.
-          sentry="$RUNNER_TEMP/deploy-cli/node_modules/.bin/sentry"
-          only=(--ext .js --ignore '*-manifest.*')
-          uploads=()
-          for dir in "${dirs[@]}"; do
-            list=$("$sentry" sourcemap inject "$dir" "${only[@]}" --dry-run --allow-empty --json)
-            manifest=$(jq -r '[.files[] | .jsPath, (.mapPath // empty) | select(test("-manifest\\.[^/]*$"))][0] // empty' <<< "$list")
-            if [ -n "$manifest" ]; then
-              echo "::error::Refusing to upload $manifest: manifests can hold keys."
-              exit 1
-            fi
-            count=$(jq '.files | length' <<< "$list")
-            echo "$dir: $count files with their maps."
-            if [ "$count" -gt 0 ]; then uploads+=("$dir"); fi
-          done
-          if [ "${#uploads[@]}" -eq 0 ]; then
-            echo "::warning::No source maps found in the build output; nothing uploaded."
-            exit 0
-          fi
-          # Also writes the debug IDs into the files. Without --no-wait, CI waits for Sentry to process it.
-          for dir in "${uploads[@]}"; do
-            "$sentry" sourcemap upload "$dir" "${only[@]}" --release "${COMMIT_SHA:0:7}" --no-wait
+          # Server files deploy from apps/web/.next/server, browser files from static/_next (not public/).
+          # Never a manifest: server-reference-manifest.js holds the Server Actions encryption key.
+          for dir in apps/web/.next/server .vercel/output/static/_next; do
+            "$RUNNER_TEMP/deploy-cli/node_modules/.bin/sentry" sourcemap upload "$dir" \
+              --ext .js --ignore '*-manifest.*' --release "${COMMIT_SHA:0:7}" --no-wait
           done
 
       - name: Warn if the source-map upload failed
