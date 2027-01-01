@@ -82,11 +82,10 @@ are merged and the rest follows in small batches.
 
 Open PRs (2027-01-01):
 
-- [#462](https://github.com/bhimrazy/receipt-ocr-app/pull/462): the help panel opens above the site header.
-- [#448](https://github.com/bhimrazy/receipt-ocr-app/pull/448), from Dependabot: the updates left after [#445](https://github.com/bhimrazy/receipt-ocr-app/pull/445). The `ai` and `@ai-sdk/*` ones wait for an OCR benchmark run,
-  `age-encryption` for the backup set-up, and `@base-ui/react` stays at its current version (1.10 blocks clicks after
-  the unsaved-changes dialog).
-- [#416](https://github.com/bhimrazy/receipt-ocr-app/pull/416) `@sentry/cli` 4: needs a matching change in `production.yml`.
+- [#470](https://github.com/bhimrazy/receipt-ocr-app/pull/470): Effect 4.
+- [#472](https://github.com/bhimrazy/receipt-ocr-app/pull/472): Base UI 1.10. [#471](https://github.com/bhimrazy/receipt-ocr-app/pull/471): `age-encryption` 0.4, before the backup key is created.
+- Still to do from the package updates: the `ai` and `@ai-sdk/*` packages wait for an OCR benchmark run, and
+  `@sentry/cli` 4 needs a matching change in `production.yml`.
 
 Merged since 2026-12-19, by area:
 
