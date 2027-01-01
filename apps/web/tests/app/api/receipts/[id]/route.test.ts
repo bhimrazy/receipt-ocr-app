@@ -208,6 +208,7 @@ describe("PATCH /api/receipts/[id] answers the next receipt to review", async ()
 });
 
 describe("DELETE /api/receipts/[id]", () => {
+  const breakdown = { failed: 0, needsReview: 0, recent: 1 };
   const remove = () =>
     DELETE(new Request("http://localhost/api/receipts/r1", { method: "DELETE" }), {
       params: Promise.resolve({ id: "r1" }),
@@ -215,8 +216,8 @@ describe("DELETE /api/receipts/[id]", () => {
 
   it("starts the job that deletes the stored file after the response", async () => {
     runRoute.mockImplementationOnce(
-      async (_effect: unknown, onSuccess: (result: { jobId: string | null }) => Response) =>
-        onSuccess({ jobId: "job-1" }),
+      async (_effect: unknown, onSuccess: (result: object) => Response) =>
+        onSuccess({ jobId: "job-1", breakdown }),
     );
     expect((await remove()).status).toBe(200);
     expect(after).toHaveBeenCalledOnce();
@@ -227,8 +228,8 @@ describe("DELETE /api/receipts/[id]", () => {
     after.mockClear();
     kickJob.mockClear();
     runRoute.mockImplementationOnce(
-      async (_effect: unknown, onSuccess: (result: { jobId: string | null }) => Response) =>
-        onSuccess({ jobId: null }),
+      async (_effect: unknown, onSuccess: (result: object) => Response) =>
+        onSuccess({ jobId: null, breakdown }),
     );
     expect((await remove()).status).toBe(200);
     expect(after).not.toHaveBeenCalled();

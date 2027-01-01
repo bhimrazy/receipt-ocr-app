@@ -4,7 +4,17 @@
  * emailed code, and a recent sign-in never counts. Skipped unless INTEGRATION=1; run with `bun run --filter @receipt-ocr/web test:int` after `bun run db:migrate`,
  * with DATABASE_URL, BETTER_AUTH_URL and BETTER_AUTH_SECRET set.
  */
-import { createDb, eq, member, rateLimit, session, sql, user, verification } from "@receipt-ocr/db";
+import {
+  createDb,
+  eq,
+  member,
+  rateLimit,
+  receipts,
+  session,
+  sql,
+  user,
+  verification,
+} from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -218,9 +228,22 @@ describe.skipIf(!enabled)(
       const a = await newUser("confirm");
       const token = await requestDeletion(a);
       await expireStepUps(a.id);
+      const [own] = await db
+        .select({ organizationId: member.organizationId })
+        .from(member)
+        .where(eq(member.userId, a.id));
+      await db.insert(receipts).values({ organizationId: own!.organizationId, userId: a.id });
+      const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+      const events: unknown[] = [];
+      setProductEventSender((event) => events.push(event));
       const res = await post("/delete-user", a.cookie, { token });
+      setProductEventSender(undefined);
       expect(res.status).toBe(200);
       expect(await exists(a.id)).toBe(false);
+      // Their own workspace went too, but the account is the one thing they deleted.
+      expect(events).toEqual([
+        { name: "account_deleted", userId: null, props: { plan: "free", age: "day", receipts: 1 } },
+      ]);
       // The browser's session cookie is cleared, so the confirm page can leave the app shell.
       expect(res.headers.getSetCookie().find((c) => c.includes("session_token="))).toMatch(
         /Max-Age=0/i,
@@ -270,6 +293,34 @@ describe.skipIf(!enabled)(
 
       // Once the workspace is theirs alone again, the same link still deletes.
       await db.delete(member).where(eq(member.id, memberId));
+      expect((await post("/delete-user", a.cookie, { token })).status).toBe(200);
+      expect(await exists(a.id)).toBe(false);
+    });
+
+    it("an impersonation session can't use the link, and it still works for the user", async () => {
+      const a = await newUser("viewed");
+      const token = await requestDeletion(a);
+      const other = await auth.api.signInEmail({
+        body: { email: a.email, password },
+        returnHeaders: true,
+      });
+      const cookie = sessionCookie(other.headers);
+      const viewing = await auth.api.getSession({ headers: new Headers({ cookie }) });
+      await db
+        .update(session)
+        .set({ impersonatedBy: `${tag}-admin` })
+        .where(eq(session.id, viewing!.session.id));
+
+      const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+      const events: unknown[] = [];
+      setProductEventSender((event) => events.push(event));
+      const refused = await post("/delete-user", cookie, { token });
+      setProductEventSender(undefined);
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as { code?: string }).code).toBe("IMPERSONATING");
+      expect(events).toEqual([]);
+      expect(await exists(a.id)).toBe(true);
+
       expect((await post("/delete-user", a.cookie, { token })).status).toBe(200);
       expect(await exists(a.id)).toBe(false);
     });

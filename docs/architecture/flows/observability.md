@@ -179,7 +179,9 @@ from the server, described here, and [visits to the public pages](#visitor-analy
   `fromRecord`): a successful `receipt.upload` becomes `receipt_uploaded` (a replayed one doesn't: it was counted the
   first time), `receipt.export` becomes `csv_exported` with `source: list`, a `receipt.update` that corrected fields
   becomes `receipt_edited` (which fields, never their values; [line counts](#line-edits) when lines changed; marking a
-  receipt reviewed or not a duplicate sends nothing), a `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a
+  receipt reviewed or not a duplicate sends nothing), a `receipt.delete` or `receipt.bulk_delete` that deleted at least
+  one receipt becomes `receipts_deleted`
+  ([below](#what-a-deletion-sends)), a `QuotaExceeded` 429 for the day or the per-minute burst becomes `plan_limit_hit` (with that `limit`), and a
   receipt `job.attempt` that succeeded or died becomes `receipt_scanned` or `receipt_scan_failed`. They start from the record that
   already passed the allowlist, so PostHog can't see a field the logs don't. A `job.attempt` an admin started
   (`trigger: admin_rerun`) isn't the user's scan and sends nothing.
@@ -196,7 +198,7 @@ from the server, described here, and [visits to the public pages](#visitor-analy
 - **One allowlist for both paths** (`checkEvent`): a closed set of event names, each with its own props of a known
   kind (short codes, integers, booleans). Ids must be opaque ids. Unknown props are dropped at runtime, so a cast
   can't add one.
-- **Identity:** `distinctId` is the Better Auth user id; the workspace id goes both as the plain prop `workspace_id`
+- **Identity:** `distinctId` is the Better Auth user id (except for `account_deleted`); the workspace id goes both as the plain prop `workspace_id`
   (usable on the free plan) and as `groups.workspace` (needs the paid group-analytics add-on). No GeoIP lookup
   (`$geoip_disable`) and no IP (the server sends the event). Work an admin does while
   impersonating is skipped: the active scope carries `impersonatedBy`, so `annotateCaller` sets `impersonated_by`
@@ -236,6 +238,26 @@ sent ones (`editedItems`) and puts the result on the wide event as `receipt_edit
 `fields` counts the receipt's own fields, so it is 0 when only lines changed. The `lines_` props are left out when no line
 changed. A save refused because the receipt changed sends no event; in the logs it is `outcome: Conflict` with
 `error.kind: changed`.
+
+### What a deletion sends
+
+| Event               | When                                    | Props                                                                                                                                                                                                                                                                                                                      |
+| ------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `receipts_deleted`  | Once per request that deleted a receipt | `count`: really deleted, never what was asked for. `source`: `receipt` (the receipt page), `selection` (chosen in the list) or `filter` (everything matching). `failed` (shown as Failed in the list), `needs_review` and `recent` (added in the last 24 hours) say how many were like that; one receipt can be in several |
+| `workspace_deleted` | The owner deleted a workspace           | `plan`, and `receipts`: how many went with it. These aren't in `receipts_deleted`                                                                                                                                                                                                                                          |
+| `account_deleted`   | Someone deleted their own account       | `plan`, `age` (`day`, `week`, `month` or `year`: younger than that; else `older`) and `receipts`: how many went with it, also not in `receipts_deleted`. Their own workspaces go too and send no `workspace_deleted`                                                                                                       |
+
+- All go out after the delete has committed. A refusal, a skip or a "Confirm it's you" sends nothing, and neither does
+  what an admin does in the admin area.
+- The three counts come back with the rows `removeMany` locks anyway, so they cost no extra query.
+- **`account_deleted` is about nobody** (`userId: null`): the SDK gives each one a new random id and tells PostHog to keep
+  no person for it (`process_person_profile: false`). So it has no id that leads back to the person, and `age` is a rough
+  range because an exact age would give their sign-up day, to match with a `signed_up`. Matching is harder, not
+  impossible: `receipts` is exact (the delete ratio needs it), so an unusual number can still point to the one person who
+  uploaded that many. A platform admin's own account isn't counted, because PostHog's
+  internal-user filter can't recognise it.
+- The plan is read just before the delete ([`deletions.ts`](../../../apps/web/lib/telemetry/deletions.ts)). If that fails
+  or takes over 2 seconds, the delete goes on and the event has no `plan`.
 
 ### A sign-up and the visits before it
 

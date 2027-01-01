@@ -182,7 +182,8 @@ password could slow those tables, never read or change their rows ([`scripts/db-
 - **PostHog** gets named events from the server, and filtered page views and clicks from the browser on public pages
   only ([what is sent](../flows/observability.md#visitor-analytics-in-the-browser)). A sign-up
   links the two while analytics is on: the browser's visits join the account, and `signed_up` carries the browser's id
-  ([how](../flows/observability.md#a-sign-up-and-the-visits-before-it)).
+  ([how](../flows/observability.md#a-sign-up-and-the-visits-before-it)). An account deletion is sent under a random id,
+  with no person ([how](../flows/observability.md#what-a-deletion-sends)).
 - **Job records** hold ids, states and short error codes, never free text.
 - **Third parties** hold what they deliver: the email provider the messages it sent, Paddle the billing identity,
   the model providers each uploaded file for their stated retention. The privacy policy describes them.

@@ -181,6 +181,15 @@ async function notify(deliver: Deliver, input: SendEmailInput, kind: string) {
   }
 }
 
+/** Refuses a write from a session an admin started as this user. */
+export function refuseImpersonation({ session }: { session: Record<string, unknown> }) {
+  if (!session.impersonatedBy) return;
+  throw new APIError("FORBIDDEN", {
+    message: STEP_UP_MESSAGES.impersonating,
+    code: "IMPERSONATING",
+  });
+}
+
 /**
  * Called first in `hooks.before` for every auth endpoint: refuses factor
  * changes and account writes from an impersonation session, and requires a fresh step-up for the
@@ -195,12 +204,7 @@ export async function stepUpGate(ctx: HookContext): Promise<StepUpAction | null>
   if (!action && !blocked && !admin) return null;
   const session = await getSessionFromCtx(ctx);
   if (!session) return null; // the endpoint answers 401 (or runs a sign-in step) itself
-  if (blocked && session.session.impersonatedBy) {
-    throw new APIError("FORBIDDEN", {
-      message: STEP_UP_MESSAGES.impersonating,
-      code: "IMPERSONATING",
-    });
-  }
+  if (blocked) refuseImpersonation(session);
   await refuseSessionFactorCheck(ctx, session.user.id);
   // The same second-factor gate requireAdmin applies to /admin pages, for reads too. Non-admins
   // are refused by the admin plugin itself.

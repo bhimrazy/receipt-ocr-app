@@ -60,6 +60,16 @@ const EVENTS = {
     lines_amount: "int",
   },
   csv_exported: { count: "int", source: "token" },
+  receipts_deleted: {
+    count: "int",
+    source: "token",
+    // How many of them were unread, unreviewed or added in the last 24 hours.
+    failed: "int",
+    needs_review: "int",
+    recent: "int",
+  },
+  workspace_deleted: { plan: "token", receipts: "int" },
+  account_deleted: { plan: "token", age: "token", receipts: "int" },
   app_opened: { standalone: "bool" },
   plan_limit_hit: { limit: "token", plan: "token" },
   plan_changed: { from: "token", to: "token" },
@@ -72,7 +82,8 @@ export type ProductEventName = keyof typeof EVENTS;
 
 export type ProductEvent = {
   name: ProductEventName;
-  userId: string;
+  /** Null for someone who just left: sent under a fresh random id, with no person in PostHog. */
+  userId: string | null;
   workspaceId?: string;
   props?: Record<string, string | number | boolean | undefined>;
   /** When it happened, if that isn't when it is sent. */
@@ -96,7 +107,8 @@ const valid = (kind: Kind, value: unknown) =>
 /** The event as it may be sent, or null when its name or ids don't pass. Unknown props are dropped. */
 export function checkEvent(event: ProductEvent): ProductEvent | null {
   const spec = EVENTS[event.name] as Record<string, Kind> | undefined;
-  if (!spec || !Object.hasOwn(EVENTS, event.name) || !ID.test(event.userId)) return null;
+  if (!spec || !Object.hasOwn(EVENTS, event.name)) return null;
+  if (event.userId !== null && !ID.test(event.userId)) return null;
   if (event.workspaceId !== undefined && !ID.test(event.workspaceId)) return null;
   const props: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(event.props ?? {})) {
@@ -116,6 +128,7 @@ export function checkEvent(event: ProductEvent): ProductEvent | null {
 }
 
 const str = (value: unknown) => (typeof value === "string" ? value : undefined);
+const num = (value: unknown) => (typeof value === "number" ? value : undefined);
 const group = (value: unknown) =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 
@@ -177,6 +190,29 @@ export function fromRecord(record: EventRecord): ProductEvent | null {
         userId,
         workspaceId,
         props: { count: record.count as number | undefined, source: "list" },
+      };
+    }
+    if ((record.event === "receipt.delete" || record.event === "receipt.bulk_delete") && ok) {
+      const counts = group(record.counts);
+      const count = num(counts.deleted);
+      // Everything chosen was skipped or already gone.
+      if (!count) return null;
+      return {
+        name: "receipts_deleted",
+        userId,
+        workspaceId,
+        props: {
+          count,
+          source:
+            record.event === "receipt.delete"
+              ? "receipt"
+              : record.mode === "filter"
+                ? "filter"
+                : "selection",
+          failed: num(counts.failed),
+          needs_review: num(counts.needs_review),
+          recent: num(counts.recent),
+        },
       };
     }
     if (record.event === "receipt.update" && ok) {
