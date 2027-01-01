@@ -1,5 +1,6 @@
 import { deleteObject, signedDownloadUrl, type S3StorageConfig } from "@receipt-ocr/storage";
 import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
+import { requiredSecret, requiredSetting } from "../config";
 import { NotConfigured, StorageError } from "../errors";
 
 /**
@@ -14,17 +15,14 @@ export const BACKUP_BUCKET_ENV = [
   "BACKUP_S3_SECRET_ACCESS_KEY",
 ] as const;
 
-const nonEmpty = (name: string) =>
-  Config.string(name).pipe(
-    Config.validate({ message: `${name} must not be empty`, validation: (v) => v.trim() !== "" }),
-  );
-
 const bucketConfig = Config.all({
-  endpoint: Config.option(nonEmpty("BACKUP_S3_ENDPOINT")).pipe(Config.map(Option.getOrUndefined)),
+  endpoint: Config.option(requiredSetting("BACKUP_S3_ENDPOINT")).pipe(
+    Config.map(Option.getOrUndefined),
+  ),
   region: Config.string("BACKUP_S3_REGION").pipe(Config.withDefault("auto")),
-  bucket: nonEmpty("BACKUP_S3_BUCKET"),
-  accessKeyId: nonEmpty("BACKUP_S3_ACCESS_KEY_ID"),
-  secretAccessKey: Config.redacted(nonEmpty("BACKUP_S3_SECRET_ACCESS_KEY")),
+  bucket: requiredSetting("BACKUP_S3_BUCKET"),
+  accessKeyId: requiredSetting("BACKUP_S3_ACCESS_KEY_ID"),
+  secretAccessKey: requiredSecret("BACKUP_S3_SECRET_ACCESS_KEY"),
   forcePathStyle: Config.boolean("BACKUP_S3_FORCE_PATH_STYLE").pipe(Config.withDefault(true)),
 });
 
