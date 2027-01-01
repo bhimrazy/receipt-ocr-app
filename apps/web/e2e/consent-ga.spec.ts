@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signUp, uniqueEmail } from "./helpers";
+import { signUpWithForm, uniqueEmail } from "./helpers";
 
 // Needs a build with NEXT_PUBLIC_GA_MEASUREMENT_ID=G-E2ETEST01: `scripts/test.sh --analytics`.
 // Google is never contacted: gtag.js is answered with a stub and collection hits are aborted.
@@ -152,7 +152,7 @@ test("nothing loads in the app, even after an accept", async ({ page }) => {
   await expect.poll(() => gtagLoads.length).toBe(1);
 
   // Client-side navigation into /app: gtag.js is on the page but switched off.
-  await signUp(page, uniqueEmail("consent"));
+  await signUpWithForm(page, uniqueEmail("consent"));
   expect(
     await page.evaluate(
       () => (window as unknown as Record<string, unknown>)["ga-disable-G-E2ETEST01"],

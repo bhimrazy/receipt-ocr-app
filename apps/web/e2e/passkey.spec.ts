@@ -1,6 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { markSteppedUp, PASSWORD, signOut, signUp, uniqueEmail, waitForAuthForm } from "./helpers";
+import {
+  markSteppedUp,
+  openPage,
+  PASSWORD,
+  signOut,
+  signUp,
+  uniqueEmail,
+  waitForAuthForm,
+} from "./helpers";
 
 /**
  * Chromium's virtual authenticator (CDP WebAuthn domain): a platform passkey with user
@@ -47,7 +55,7 @@ test("add a passkey, confirm a change with it, sign in with it by autofill, then
   await signUp(page, email);
 
   await markSteppedUp(email);
-  await page.goto("/app/settings/security");
+  await openPage(page, "/app/settings/security");
   await page.getByRole("button", { name: "Add a passkey" }).click();
   await page.getByLabel("Name (optional)").fill("E2E laptop");
   await page.getByRole("button", { name: "Add passkey", exact: true }).click();

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { PASSWORD, signOut, signUp, uniqueEmail } from "./helpers";
+import { PASSWORD, signOut, signUp, signUpWithForm, uniqueEmail } from "./helpers";
 
 // Runs against `next build && next start`: the service worker registers only in production builds.
 
@@ -142,6 +142,7 @@ test("the worker registers in the app, never stores API or page responses, and s
   context,
 }) => {
   await signUp(page, uniqueEmail("pwa"));
+  await page.goto("/app");
   await controlledBySw(page);
 
   const api = page.waitForResponse((r) => r.url().includes("/api/receipts/status"));
@@ -172,6 +173,7 @@ test("a shared receipt waits for Keep, then for Upload in the review sheet, and 
   page,
 }) => {
   await signUp(page, uniqueEmail("share"));
+  await page.goto("/app");
   await controlledBySw(page);
   const uploads = countUploads(page);
 
@@ -199,6 +201,7 @@ test("a shared receipt waits for Keep, then for Upload in the review sheet, and 
 
 test("Discard drops a shared receipt without queueing it", async ({ page }) => {
   await signUp(page, uniqueEmail("discard"));
+  await page.goto("/app");
   await controlledBySw(page);
   await shareFile(page, "unwanted.png");
   await page.getByRole("button", { name: "Discard" }).click();
@@ -208,6 +211,7 @@ test("Discard drops a shared receipt without queueing it", async ({ page }) => {
 
 test("a share posted by another site is dropped by the worker", async ({ page }) => {
   await signUp(page, uniqueEmail("xsite"));
+  await page.goto("/app");
   await controlledBySw(page);
   const appOrigin = new URL(page.url()).origin;
   const uploads = countUploads(page);
@@ -238,7 +242,7 @@ test("a share made while signed out waits for sign-in, and sign-out clears a wai
   page,
 }) => {
   const email = uniqueEmail("share-out");
-  await signUp(page, email);
+  await signUpWithForm(page, email);
   await controlledBySw(page);
   await signOut(page);
 

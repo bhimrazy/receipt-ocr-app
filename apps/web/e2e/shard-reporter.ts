@@ -1,11 +1,28 @@
 /**
  * Decides which tests `--shard=i/n` runs. Playwright's own split cuts the suite into consecutive blocks,
  * which puts the whole camera project, the slowest tests, on the last machine. This deals tests out one
- * at a time, so a slow file is spread over every machine, and a new spec needs no upkeep.
+ * at a time by how long they take, so every machine finishes at about the same time.
  */
+import path from "node:path";
 import type { FullConfig, Reporter, Suite, TestCase, TestRun } from "@playwright/test/reporter";
 
-/** The shard, from 0, of each unit: largest first, each to the shard with the fewest tests so far. */
+/** Rough seconds a test of these specs takes in CI. Only the slow ones: the rest are about 2. */
+const SECONDS: Record<string, number> = {
+  "originals.spec.ts": 38,
+  "capture.spec.ts": 7,
+  "upload.spec.ts": 7,
+  "admin.spec.ts": 6,
+  "passkey.spec.ts": 6,
+  "admin-ops.spec.ts": 5,
+  "history-bulk.spec.ts": 5,
+  "backups.spec.ts": 4,
+  "groups.spec.ts": 4,
+  "visitor-analytics.spec.ts": 4,
+  "receipt-review.spec.ts": 3,
+};
+export const secondsOf = (file: string) => SECONDS[path.basename(file)] ?? 2;
+
+/** The shard, from 0, of each unit: largest first, each to the shard with the least so far. */
 export function deal(sizes: readonly number[], shards: number): number[] {
   const load = Array.from({ length: shards }, () => 0);
   const shardOf = sizes.map(() => 0);
@@ -51,7 +68,11 @@ export default class ShardReporter implements Reporter {
     }
     const groups = [...units.values()];
     // Tests skipped by their declaration take no time, so they don't count.
-    const sizes = groups.map((tests) => tests.filter((t) => t.expectedStatus !== "skipped").length);
+    const sizes = groups.map((tests) =>
+      tests
+        .filter((t) => t.expectedStatus !== "skipped")
+        .reduce((sum, t) => sum + secondsOf(t.location.file), 0),
+    );
     const shardOf = deal(sizes, config.shard.total);
     const mine = config.shard.current - 1;
     groups.forEach((tests, i) => {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signUp, uniqueEmail } from "./helpers";
+import { signUpWithForm, uniqueEmail } from "./helpers";
 
 const header = (page: import("@playwright/test").Page) => page.locator("header");
 
@@ -10,7 +10,7 @@ test("the landing header offers the app to signed-in visitors and sign-in to oth
   await expect(header(page).getByRole("link", { name: "Start free" })).toBeVisible();
   await expect(header(page).getByRole("link", { name: "Open the app" })).toHaveCount(0);
 
-  await signUp(page, uniqueEmail("landing"));
+  await signUpWithForm(page, uniqueEmail("landing"));
   await page.goto("/");
   await expect(header(page).getByRole("link", { name: /Open the app/ })).toBeVisible();
 });
@@ -183,7 +183,7 @@ test("the support form starts from a signed-in visitor's name and email, both ed
   page,
 }) => {
   const email = uniqueEmail("support-prefill");
-  await signUp(page, email);
+  await signUpWithForm(page, email);
   await page.goto("/");
   await page.getByRole("button", { name: "Help and feedback" }).click();
   const dialog = page.getByRole("dialog");

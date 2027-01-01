@@ -47,6 +47,7 @@ test.describe("Spending page", () => {
     page,
   }) => {
     await signUp(page, uniqueEmail("dash-empty"));
+    await page.goto("/app");
     await expect(page.getByRole("heading", { name: "Scan your first receipt" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "How it works" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Spending" })).toHaveCount(0);

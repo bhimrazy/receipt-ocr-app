@@ -5,6 +5,8 @@ import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 const PHONE = { width: 390, height: 844 };
 const TABLET = { width: 768, height: 1024 };
 const LONG_NAME = "Riverside Stationery and Print";
+/** 44 px, less a hair: on a fractional offset such a control can measure 43.9999. */
+const TOUCH_TARGET = 43.99;
 
 // One account for the file: sign-up is rate-limited per client.
 test.describe.configure({ mode: "serial" });
@@ -58,7 +60,7 @@ test("on a phone, receipts show on the first screen and every control is within 
 
   // Filter and sort are one sheet; what it sets stays on screen, as a chip or in the count line.
   const filter = page.getByRole("button", { name: /^Filter and sort/ });
-  expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await filter.boundingBox())!.height).toBeGreaterThan(TOUCH_TARGET);
   await filter.click();
   const sheet = page.getByRole("dialog", { name: "Filter and sort" });
   await sheet.getByLabel("Sort").click();
@@ -143,15 +145,14 @@ test("on a tablet, merchant names are whole and rows can still be selected", asy
   const bar = page.getByRole("toolbar", { name: "Selected receipts" });
   await expect(bar).toContainText("1 receipt selected");
   for (const button of await bar.getByRole("button").all()) {
-    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect((await button.boundingBox())!.height).toBeGreaterThan(TOUCH_TARGET);
   }
   // Every control in the sheet is a full touch target here too.
   const filter = page.getByRole("button", { name: /^Filter and sort/ });
   await filter.click();
   const sheet = page.getByRole("dialog", { name: "Filter and sort" });
   for (const control of await sheet.locator("a, button:visible, input:visible").all()) {
-    // A 44 px control on a fractional offset can measure 43.9999.
-    expect((await control.boundingBox())!.height).toBeGreaterThan(43.99);
+    expect((await control.boundingBox())!.height).toBeGreaterThan(TOUCH_TARGET);
   }
   await page.keyboard.press("Escape");
   await expect(filter).toBeFocused();

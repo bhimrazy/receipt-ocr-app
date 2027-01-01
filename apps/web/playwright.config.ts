@@ -22,7 +22,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [
     ["list"],
-    ...(process.env.CI ? [["html", { open: "never" }] as const] : []),
+    // `github` also notes each test that passed only on its retry, on the run's page.
+    ...(process.env.CI ? ([["github"], ["html", { open: "never" }]] as const) : []),
     // Picks the tests of `--shard`, so it must stay in every configuration that shards.
     ["./e2e/shard-reporter.ts"],
   ],
