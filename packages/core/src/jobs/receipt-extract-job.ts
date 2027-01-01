@@ -12,8 +12,13 @@ export const RECEIPT_EXTRACT_MAX_ATTEMPTS = 4;
  * Lower runs first: anyone waiting on one receipt goes ahead of every batch, and Pro ahead of Free
  * within each.
  */
+const EXTRACT_PRIORITY = {
+  single: { pro: 0, free: 1 },
+  batch: { pro: 4, free: 5 },
+} as const satisfies Record<string, Record<PlanId, number>>;
+
 export const extractPriority = (plan: PlanId, batch: boolean) =>
-  (batch ? 4 : 0) + (plan === "pro" ? 0 : 1);
+  EXTRACT_PRIORITY[batch ? "batch" : "single"][plan];
 
 export const receiptExtractPayload = z.object({
   receiptId: z.uuid(),
