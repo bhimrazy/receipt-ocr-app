@@ -49,8 +49,12 @@ each step here.
       address. A's customer moves to A's current address and the checkout opens.
 - [ ] **A used address is refused.** In Paddle, try to change a customer's email to another customer's, and to an archived
       one's. Both should be refused with `customer_already_exists` (HTTP 409); the code relies on it.
+- [ ] **An unfinished or declined checkout doesn't count as a payment.** Open a checkout, try the declined card
+      `4000 0000 0000 0002` and close it. In Paddle the transaction should be `draft` or `ready`, not `past_due`: a
+      customer we have no record of is refused (`has_payments`) when it has a `billed`, `paid`, `completed` or `past_due`
+      one.
 - [ ] **A deleted account's address.** Cancel and delete A's account, sign up again with the same address and start a
-      checkout: "The checkout couldn't start for your email address", and `billing.customer_refused` logs `owner_gone`.
+      checkout: "The checkout can't start for this email address", and `billing.customer_refused` logs `owner_gone`.
 
 ## Subscription changes from the dashboard
 

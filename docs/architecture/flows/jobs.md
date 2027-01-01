@@ -221,8 +221,8 @@ enqueued in the same transaction that stores the event, with the idempotency key
 error retries; the outcome (`applied`, `stale`, `ignored`, `unmatched`) is logged. See [Billing](billing.md).
 
 `billing.customer_email` ([`kinds/billing-customer-email.ts`](../../../packages/core/src/jobs/kinds/billing-customer-email.ts))
-gives a user's Paddle customers the account's current email. Queued after every email change, and by a checkout that
-reuses a customer. The payload is the user id only: the verified email is read when the job runs, so late and repeated
+gives a user's Paddle customers the account's current email. Queued after every email change, when its buyer opens the
+portal, and by a checkout that reuses a customer. The payload is the user id only: the verified email is read when the job runs, so late and repeated
 runs are right, and there is no idempotency key, which would drop a change made while an earlier job runs. Done without
 a call when billing is off or the user has no customer. Up to 8 attempts (60 s lease, backoff 30 s doubling to 1 h): a
 database or Paddle error retries, and so does `provider-conflict`, another customer holding the address, which may be

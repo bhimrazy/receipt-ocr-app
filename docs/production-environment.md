@@ -773,7 +773,7 @@ settings, products, keys or destinations. Menu names are the ones in Paddle's
    "account setting". They must match `PRO_PRICE` in `apps/web/lib/pricing.ts` and what `/pricing` prints: the website
    review checks that the site's prices match the catalog.
 6. **API key.** **My account → Settings → Authentication → API keys**. Permissions, and nothing more:
-   `customer.write` (find the buyer by email, create them and keep their email current; write includes read), `transaction.write` (the checkout),
+   `customer.write` (find the buyer by email, create them and keep their email current; write includes read), `transaction.write` (the checkout, and whether a customer has payments),
    `customer_portal_session.write` (portal links) and `subscription.write` (cancel after a refund or chargeback). Never
    `notification_setting.write`.
    - **Expiry.** Paddle's default is **90 days** and the maximum is one year
@@ -864,12 +864,67 @@ start any time. Run the [Paddle sandbox tests](runbooks/paddle-sandbox-tests.md)
 7. In Vercel (Production), replace: `PADDLE_ENV=production`, `PADDLE_API_KEY`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`,
    `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_PRO_MONTHLY` and `PADDLE_PRICE_PRO_YEARLY`. Keep the sandbox values in
    Preview.
-8. Redeploy (the client token and the CSP are built in).
-9. Test once for real. Paddle suggests a 100% discount with a code (**Catalog → Discounts**, enabled for checkout):
-   check out with it and a real card, check [10b](#10b-check-it-in-the-sandbox) steps 3 to 6, then cancel the test
-   subscription and archive the discount. Or make one real purchase and refund it in Paddle.
+8. Redeploy (the client token and the CSP are built in). Note the time just before it goes live, for the next
+   step, and start no sandbox checkout on the site after that.
+9. Clear the sandbox billing rows ([below](#clear-the-sandbox-billing-rows)), before the test in step 10.
+10. Test once for real. Paddle suggests a 100% discount with a code (**Catalog → Discounts**, enabled for checkout):
+    check out with it and a real card, check [10b](#10b-check-it-in-the-sandbox) steps 3 to 6, then cancel the test
+    subscription and archive the discount. Or make one real purchase and refund it in Paddle.
 
 Subscriptions made in the sandbox do not exist in live. Do not reuse sandbox ids in production.
+
+#### Clear the sandbox billing rows
+
+The billing tables don't say which Paddle account a row came from. Left in place, an account that tested a sandbox
+checkout keeps its sandbox customer id: the live API doesn't know it, so its checkout and portal fail. A sandbox
+subscription that is still active also keeps its workspace on Pro for free and blocks a live checkout. Only
+`production-db` needs this; previews stay on the sandbox.
+
+**This deletes production rows: take a [backup](#11-database-backups) first, and run the delete only with the owner's
+approval of the counts.**
+
+| Table                   | What reads it                                                                                                                       | After clearing                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `billing_subscriptions` | The workspace's plan and limits, the owner's workspace cap, the Billing page, the portal, and the guards on deleting or leaving     | Its workspace is Free unless the owner is comped (`user.plan = 'pro'`) |
+| `billing_checkouts`     | The customer for the next checkout, the portal check, linking a new subscription, and whether an unconfirmed account counts as used | The next checkout finds or creates a live customer                     |
+| `billing_events`        | The apply job (repeat deliveries, refunds waiting for a transaction) and the refund check                                           | A queued job for a missing event ends without doing anything           |
+
+No table references these three, so their order doesn't matter. They reference `organization` and `user`, which the
+delete doesn't touch. `billing_events` has no foreign keys.
+
+1. Count, read-only. Replace the time with the one noted in step 8: every row before it is from the sandbox.
+
+   ```sql
+   select 'subscriptions' as what, count(*) from billing_subscriptions where created_at < '<time>'
+   union all select 'checkouts', count(*) from billing_checkouts where created_at < '<time>'
+   union all select 'events', count(*) from billing_events where received_at < '<time>'
+   union all select 'jobs not finished', count(*) from jobs
+     where kind like 'billing.%' and state in ('queued', 'running');
+   ```
+
+2. List the workspaces whose plan may change, and decide with the owner which to comp in Admin first. Anyone with a
+   second workspace keeps it, but can't create another on Free.
+
+   ```sql
+   select s.organization_id, s.user_id, s.status, s.current_period_end, u.plan as buyer_plan
+   from billing_subscriptions s left join "user" u on u.id = s.user_id
+   where s.created_at < '<time>' and (s.status <> 'canceled' or s.current_period_end > now());
+   ```
+
+3. In the sandbox account, turn off the production webhook destination. Its deliveries fail the signature check after
+   the switch anyway.
+4. With approval, delete in one transaction. Compare each count with step 1 before `commit`; `rollback` if one differs.
+
+   ```sql
+   begin;
+   set local lock_timeout = '3s';
+   delete from billing_subscriptions where created_at < '<time>';
+   delete from billing_checkouts where created_at < '<time>';
+   delete from billing_events where received_at < '<time>';
+   commit;
+   ```
+
+5. Run the counts again: all zero but the jobs. Open Billing in a workspace from step 2: it shows the plan you expect.
 
 ---
 
