@@ -958,6 +958,26 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     expect(completed?.items).toMatchObject([{ quantity: 1, unitPrice: null, totalPrice: "3.00" }]);
   });
 
+  it("stores a weighed line's quantity as printed", async () => {
+    const fresh = await run(ingestUpload({ scope: a, fileName: "scale.jpg", body: JPEG, limits }));
+    const id = fresh.receipt.id;
+    await dropJob(id);
+    const extraction = {
+      ...FIXTURE_RECEIPTS[0]!,
+      items: [
+        { name: "Apples", quantity: 0.75, unitPrice: 120, totalPrice: 90, confidence: 1 },
+        { name: "Bread", quantity: 2, unitPrice: 3, totalPrice: 6, confidence: 1 },
+      ],
+    };
+    const repo = Effect.flatMap(ReceiptRepo, (r) =>
+      r.complete(id, a, 1, extraction, "fixture", []),
+    );
+    const quantities = [{ quantity: 0.75 }, { quantity: 2 }];
+    expect((await run(repo))?.items).toMatchObject(quantities);
+    const read = await run(Effect.flatMap(ReceiptRepo, (r) => r.get(id, a)));
+    expect(read?.items).toMatchObject(quantities.map((q) => ({ ...q, needsCheck: false })));
+  });
+
   it("a value Postgres refuses on complete ends the job instead of retrying it", async () => {
     const fresh = await run(ingestUpload({ scope: a, fileName: "nul.jpg", body: JPEG, limits }));
     const id = fresh.receipt.id;

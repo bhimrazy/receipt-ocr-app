@@ -134,6 +134,13 @@
       "when": 1798642575998,
       "tag": "0018_rate_limit_key",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798792206688,
+      "tag": "0019_decimal_quantity",
+      "breakpoints": true
     }
   ]
 }

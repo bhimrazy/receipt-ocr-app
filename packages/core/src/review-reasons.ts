@@ -205,45 +205,28 @@ function amount(value: Amount): number | null {
  * more than rounding. The allowance is half the currency's minor unit, scaled up for quantities above 1 because a
  * printed unit price is itself rounded. A line without a unit price can't be checked beyond having a total.
  * Never reads the model's confidence, and never compares lines with the subtotal (`totals_mismatch` does).
- *
- * Stored quantities are whole numbers, so a weighed line (0.75 kg) is stored as 1. `printedQuantity` is the
- * unrounded quantity from the extraction. Without it, a mismatch whose total is a non-integer multiple of the
- * unit price is taken as a fractional quantity and not marked.
+ * A quantity that uses its third decimal may have been rounded to it, so that rounding is allowed for too.
  */
 export function lineNeedsCheck(
-  item: { quantity: number | string | null; unitPrice: Amount; totalPrice: Amount },
+  item: { quantity: number; unitPrice: Amount; totalPrice: Amount },
   currency: string | null | undefined,
-  printedQuantity?: number | null,
 ): boolean {
   const total = amount(item.totalPrice);
   if (total === null) return true;
   const unit = amount(item.unitPrice);
-  const exact =
-    typeof printedQuantity === "number" && Number.isFinite(printedQuantity) && printedQuantity > 0;
-  const quantity = exact ? printedQuantity : Number(item.quantity);
-  if (unit === null || !Number.isFinite(quantity) || quantity <= 0) return false;
+  if (unit === null) return false;
+  const { quantity } = item;
   const minor = 10 ** -minorUnitDigits(currency);
-  const allowance = 0.5 * Math.max(1, quantity) * minor;
-  if (Math.abs(quantity * unit - total) <= allowance + 1e-9) return false;
-  if (exact || unit === 0) return true;
-  const ratio = total / unit;
-  return Math.abs(ratio - Math.round(ratio)) < 0.005;
+  const quantityRounding = Math.round(quantity * 1000) % 10 === 0 ? 0 : 0.0005 * Math.abs(unit);
+  const allowance = 0.5 * Math.max(1, quantity) * minor + quantityRounding;
+  return Math.abs(quantity * unit - total) > allowance + 1e-9;
 }
 
-/** Items with `needsCheck` set; `rawJson` supplies the unrounded quantities, matched by printed order. */
+/** Items with `needsCheck` set. */
 export function withLineChecks<
   T extends { quantity: number; unitPrice: Amount; totalPrice: Amount },
->(
-  items: readonly T[],
-  currency: string | null | undefined,
-  rawJson: unknown,
-): (T & { needsCheck: boolean })[] {
-  const printed = (rawJson as { items?: unknown } | null)?.items;
-  return items.map((item, index) => {
-    const raw = Array.isArray(printed) ? (printed[index] as { quantity?: unknown } | null) : null;
-    const quantity = typeof raw?.quantity === "number" ? raw.quantity : null;
-    return { ...item, needsCheck: lineNeedsCheck(item, currency, quantity) };
-  });
+>(items: readonly T[], currency: string | null | undefined): (T & { needsCheck: boolean })[] {
+  return items.map((item) => ({ ...item, needsCheck: lineNeedsCheck(item, currency) }));
 }
 
 /**

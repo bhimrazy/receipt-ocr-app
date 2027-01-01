@@ -68,7 +68,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     await admin.end();
   });
 
-  it("is the baseline, billing, receipt review, receipt fields, billing checkouts, billing plan, support messages, the dropped plan default, support retention, cleared OAuth tokens, the Data API grants, the app rate-limit table, the receipt duplicates, the storage cap, the backup runs, the purge indexes, the receipt originals, the Free allowance key and the unique rate-limit key", () => {
+  it("is the baseline, billing, receipt review, receipt fields, billing checkouts, billing plan, support messages, the dropped plan default, support retention, cleared OAuth tokens, the Data API grants, the app rate-limit table, the receipt duplicates, the storage cap, the backup runs, the purge indexes, the receipt originals, the Free allowance key, the unique rate-limit key and decimal quantities", () => {
     const journal = JSON.parse(readFileSync(path.join(dir, "meta", "_journal.json"), "utf8"));
     expect(journal.entries.map((e: { tag: string }) => e.tag)).toEqual([
       "0000_baseline",
@@ -90,6 +90,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "0016_receipt_originals",
       "0017_free_allowance_per_owner",
       "0018_rate_limit_key",
+      "0019_decimal_quantity",
     ]);
   });
 

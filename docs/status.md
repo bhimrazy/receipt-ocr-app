@@ -518,7 +518,7 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
 
 Carried over from plans and reviews when they were archived, each checked against the code on 2026-12-29:
 
-- Decided 2026-11-14, not built: the Settings Usage page ([spec](reviews/2026-11-14-usage-and-pricing-design.md)), decimal quantities then line editing ([spec](reviews/2026-11-14-receipt-review-design.md)), and the VAT purchase book ([plan](plans/2026-11-14-vat-purchase-book.md)); listed in the [handoff](archive/plans/2026-11-14-handoff.md).
+- Decided 2026-11-14, not built: the Settings Usage page ([spec](reviews/2026-11-14-usage-and-pricing-design.md)), line editing ([spec](reviews/2026-11-14-receipt-review-design.md)), and the VAT purchase book ([plan](plans/2026-11-14-vat-purchase-book.md)); listed in the [handoff](archive/plans/2026-11-14-handoff.md).
 - `/receipt-to-csv` launch gate: the owner sets the pass bar for guesses (suggested: a wrong total on at most 1 of 23), and the phone test also covers portrait photos, a second visit and the CSV download on iOS ([second opinion](archive/design/receipt-to-csv-spec-review.md)).
 - `/receipt-to-csv` targets, suggested and not decided: 5% of completed reads lead to a sign-up within 8 weeks of indexing; drop the page under 2% and under 10 sign-ups ([plan](archive/plans/2026-12-04-try-it-and-photo-check.md)).
 - `/receipt-to-csv` v1.1 is specified in the archived [spec](archive/design/receipt-to-csv-spec.md) and its [decisions](archive/design/receipt-to-csv-decisions.md).
