@@ -1,0 +1,166 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the request to anthropic:claude-haiku-5-5 is unchanged 1`] = `
+{
+  "body": {
+    "max_tokens": 16384,
+    "messages": [
+      {
+        "content": [
+          {
+            "source": {
+              "data": "/9j/4A==",
+              "media_type": "image/jpeg",
+              "type": "base64",
+            },
+            "type": "image",
+          },
+          {
+            "text": "Today is 2026-01-02. Extract the receipt above.",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "model": "claude-haiku-5-5",
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "schema": "sha256 bfc7e2627cef",
+        "type": "json_schema",
+      },
+    },
+    "system": [
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "text": "sha256 9fa927c00d56",
+        "type": "text",
+      },
+    ],
+  },
+  "url": "https://api.anthropic.com/v1/messages",
+}
+`;
+
+exports[`the request to google:gemini-3.5-flash-lite is unchanged 1`] = `
+{
+  "body": {
+    "contents": [
+      {
+        "parts": [
+          {
+            "inlineData": {
+              "data": "/9j/4A==",
+              "mimeType": "image/jpeg",
+            },
+          },
+          {
+            "text": "Today is 2026-01-02. Extract the receipt above.",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "generationConfig": {
+      "maxOutputTokens": 16384,
+      "responseJsonSchema": "sha256 2ad6b8ebbe19",
+      "responseMimeType": "application/json",
+    },
+    "systemInstruction": {
+      "parts": [
+        {
+          "text": "sha256 9fa927c00d56",
+        },
+      ],
+    },
+  },
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+}
+`;
+
+exports[`the request to groq:qwen/qwen3.8-27b is unchanged 1`] = `
+{
+  "body": {
+    "max_tokens": 16384,
+    "messages": [
+      {
+        "content": "sha256 9fa927c00d56",
+        "role": "system",
+      },
+      {
+        "content": [
+          {
+            "image_url": {
+              "url": "data:image/jpeg;base64,/9j/4A==",
+            },
+            "type": "image_url",
+          },
+          {
+            "text": "Today is 2026-01-02. Extract the receipt above.",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "model": "qwen/qwen3.8-27b",
+    "reasoning_effort": "none",
+    "response_format": {
+      "json_schema": {
+        "name": "response",
+        "schema": "sha256 748822bb9c93",
+        "strict": false,
+      },
+      "type": "json_schema",
+    },
+  },
+  "url": "https://api.groq.com/openai/v1/chat/completions",
+}
+`;
+
+exports[`the request to openai:gpt-6-luna is unchanged 1`] = `
+{
+  "body": {
+    "include": [
+      "reasoning.encrypted_content",
+    ],
+    "input": [
+      {
+        "content": "sha256 9fa927c00d56",
+        "role": "developer",
+      },
+      {
+        "content": [
+          {
+            "image_url": "data:image/jpeg;base64,/9j/4A==",
+            "type": "input_image",
+          },
+          {
+            "text": "Today is 2026-01-02. Extract the receipt above.",
+            "type": "input_text",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "max_output_tokens": 16384,
+    "model": "gpt-6-luna",
+    "reasoning": {
+      "effort": "none",
+    },
+    "store": false,
+    "text": {
+      "format": {
+        "name": "response",
+        "schema": "sha256 748822bb9c93",
+        "strict": true,
+        "type": "json_schema",
+      },
+    },
+  },
+  "url": "https://api.openai.com/v1/responses",
+}
+`;
