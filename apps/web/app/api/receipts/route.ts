@@ -6,8 +6,6 @@ import {
   isUuidV4,
   MAX_UPLOAD_BYTES,
   Ocr,
-  PRIORITY_BULK,
-  PRIORITY_INTERACTIVE,
   type ReceiptExtractResult,
   sniffMediaType,
 } from "@receipt-ocr/core";
@@ -137,7 +135,7 @@ async function upload(request: Request, _context: unknown, event: WideEvent) {
         limits,
         receiptId: uploadId,
         // A batch shouldn't hold up anyone's single upload.
-        priority: mode === "queued" ? PRIORITY_BULK : PRIORITY_INTERACTIVE,
+        batch: mode === "queued",
       }),
     ),
   );

@@ -23,8 +23,6 @@ vi.mock("@receipt-ocr/core", async () => ({
   sniffMediaType: () => "image/png",
   isUuidV4: (id: string) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id),
-  PRIORITY_BULK: 5,
-  PRIORITY_INTERACTIVE: 0,
   findUploadReplay: vi.fn(),
   hitRateLimit,
   ingestIdempotent: vi.fn(),
@@ -299,5 +297,26 @@ describe("POST /api/receipts with an upload id", () => {
     expect(core.ingestIdempotent).toHaveBeenLastCalledWith(
       expect.objectContaining({ receiptId: undefined }),
     );
+  });
+
+  it("tells ingest which uploads are part of a batch", async () => {
+    const { Effect } = await import("effect");
+    vi.mocked(core.findUploadReplay).mockReturnValue(Effect.succeed(null) as never);
+    // A replay ends the request right after ingest, in either mode.
+    vi.mocked(core.ingestIdempotent).mockReturnValue(
+      Effect.succeed({ replayed: true, receiptId: id, status: "completed" }) as never,
+    );
+    const { enforceUploadQuota } = await import("@/lib/quota");
+    vi.mocked(enforceUploadQuota).mockReturnValue(
+      Effect.succeed({ plan: "free", limits: {} }) as never,
+    );
+    for (const [mode, batch] of [
+      ["queued", true],
+      ["instant", false],
+    ] as const) {
+      readFormData.mockResolvedValueOnce(form(mode));
+      await POST(withId(id).request);
+      expect(core.ingestIdempotent).toHaveBeenLastCalledWith(expect.objectContaining({ batch }));
+    }
   });
 });

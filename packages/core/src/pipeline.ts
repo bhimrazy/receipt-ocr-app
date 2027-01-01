@@ -269,8 +269,8 @@ export const findUploadReplay = (scope: ReceiptScope, uploadId: string) =>
   fileName: string;
   body: Uint8Array;
   limits: QuotaLimits;
-  /** Priority of its extraction job; interactive by default. */
-  priority?: number;
+  /** One of several files uploaded together. */
+  batch?: boolean;
   /** A v4 UUID the client made for this file; the receipt gets it as its id. */
   receiptId?: string;
 }) =>
@@ -311,7 +311,7 @@ export const findUploadReplay = (scope: ReceiptScope, uploadId: string) =>
           imageObjectKey,
           fileBytes,
           fileMeta: fileMetaOf(input.body, mediaType),
-          priority: input.priority,
+          batch: input.batch,
         },
         gate,
       ),

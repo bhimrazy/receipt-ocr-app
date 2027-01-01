@@ -34,7 +34,7 @@ import { Context, Effect, Layer } from "effect";
 import { Conflict, DbError, InvalidInput } from "./errors";
 import { liveReceiptJob, STALE_AFTER_MS } from "./jobs/live";
 import { enqueueJob } from "./jobs/queue";
-import { PRIORITY_INTERACTIVE, receiptExtractJob } from "./jobs/receipt-extract-job";
+import { extractPriority, receiptExtractJob } from "./jobs/receipt-extract-job";
 import { addToDeleteTotal, restartDeleteTotal } from "./delete-total";
 import { deleteLockedReceipts, enqueueFileDeletes } from "./originals";
 import { MAX_BULK_DELETE } from "./bulk-limits";
@@ -549,8 +549,8 @@ export class ReceiptRepo extends Context.Service<
         /** The stored object's size, counted against `quota.storageBytes`. */
         fileBytes: number;
         fileMeta: ReceiptFileMeta;
-        /** Job priority; interactive by default. */
-        priority?: number;
+        /** One of several files uploaded together. */
+        batch?: boolean;
       },
       quota: QuotaGate,
     ) => Effect.Effect<InsertResult, DbError>;
@@ -700,7 +700,10 @@ export class ReceiptRepo extends Context.Service<
     ReceiptRepo,
     Effect.map(Db, ({ use }) => ({
       findUpload: (id, scope) => use((db) => existingUpload(db, id, scope)),
-      insert: ({ id, scope, fileName, imageObjectKey, fileBytes, fileMeta, priority }, quota) => {
+      insert: (
+        { id, scope, fileName, imageObjectKey, fileBytes, fileMeta, batch = false },
+        quota,
+      ) => {
         // Drizzle sends COMMIT only once the callback returns: a failure after
         // this is set may have committed the row.
         let committing = false;
@@ -765,7 +768,7 @@ export class ReceiptRepo extends Context.Service<
                   round: 1,
                   ...(scope.impersonatedBy ? { impersonatedBy: scope.impersonatedBy } : {}),
                 },
-                priority ?? PRIORITY_INTERACTIVE,
+                extractPriority(quota.window.plan, batch),
               ),
             );
             if (!("id" in job)) throw new Error("A new receipt already had a live job");
@@ -927,7 +930,8 @@ export class ReceiptRepo extends Context.Service<
                     round,
                     ...(scope.impersonatedBy ? { impersonatedBy: scope.impersonatedBy } : {}),
                   },
-                  PRIORITY_INTERACTIVE,
+                  // A retry is one receipt someone asked for, even if it came in a batch.
+                  extractPriority(quota.window.plan, false),
                 ),
               );
               if (!("id" in job)) throw new Error("The new round's job collided with a live one");

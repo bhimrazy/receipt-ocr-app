@@ -489,7 +489,7 @@ erDiagram
     uuid id PK
     text kind "receipt.extract"
     job_state state "queued, running, succeeded, dead, cancelled"
-    smallint priority "0 interactive, 5 batch"
+    smallint priority "lower first: 0-1 one receipt, 4-5 batch"
     jsonb payload "ids and round only"
     text idempotency_key "receipt:{id}:round:{n}"
     smallint attempts "incremented at claim"
