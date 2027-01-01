@@ -336,26 +336,54 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
   const asks = (name: string) => page.getByRole("alertdialog", { name });
   const stillThere = async () => {
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    // Whatever asked to leave has closed too, so nothing covers the form.
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(id!));
     await expect(total).toHaveValue("99");
   };
   await page.getByRole("button", { name: "Edit details" }).click();
   await total.fill("99");
 
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  const menu = page.getByRole("button", { name: "Account menu" });
+  const signOut = page.getByRole("menuitem", { name: "Sign out" });
+  await menu.click();
+  await signOut.click();
   await expect(asks("Sign out without saving?")).toBeVisible();
   await stay.click();
   await stillThere();
+  await expect(menu).toBeFocused();
 
-  await page.getByRole("button", { name: /Switch workspace$/ }).click();
+  // From the keyboard there is no press outside the menu that could close it.
+  await menu.click();
+  await signOut.click();
+  await expect(stay).toBeFocused();
+  await page.keyboard.press("Enter");
+  await stillThere();
+  await expect(menu).toBeFocused();
+
+  const switcher = page.getByRole("button", { name: /Switch workspace$/ });
+  await switcher.click();
   await page.getByRole("menuitem", { name: "Second Space" }).click();
   await expect(asks("Switch workspace without saving?")).toBeVisible();
   await stay.click();
-  await page.keyboard.press("Escape");
   await stillThere();
+  await expect(switcher).toBeFocused();
 
+  // The phone's account sheet.
   await page.setViewportSize({ width: 390, height: 844 });
+  const account = page.getByRole("button", { name: "Account and workspace" });
+  for (const [row, question] of [
+    ["Sign out", "Sign out without saving?"],
+    ["Second Space", "Switch workspace without saving?"],
+  ] as const) {
+    await account.click();
+    await page.getByRole("dialog").getByRole("button", { name: row }).click();
+    await expect(asks(question)).toBeVisible();
+    await stay.click();
+    await stillThere();
+    await expect(account).toBeFocused();
+  }
   await page.getByRole("link", { name: "Back to Receipts" }).click();
   await expect(asks("Leave without saving?")).toBeVisible();
   await stay.click();

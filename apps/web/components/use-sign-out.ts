@@ -8,9 +8,9 @@ import { confirmLeave } from "./leave-guard";
 
 /**
  * Sign out with a pending state, one request at a time, after the page's leave check (`LeaveGuard`). A failure is kept in `error`, and
- * `onError` gets it too (the app shell shows it as a toast).
+ * `onError` gets it too (the app shell shows it as a toast). `onStay` runs when the user keeps the page at the leave check.
  */
-export function useSignOut(onError?: (message: string) => void) {
+export function useSignOut(onError?: (message: string) => void, onStay?: () => void) {
   const router = useRouter();
   const running = useRef(false);
   const [pending, setPending] = useState(false);
@@ -21,6 +21,7 @@ export function useSignOut(onError?: (message: string) => void) {
     running.current = true;
     if (!(await confirmLeave("sign-out"))) {
       running.current = false;
+      onStay?.();
       return;
     }
     setPending(true);

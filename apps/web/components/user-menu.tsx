@@ -96,13 +96,14 @@ export function UserMenu({
   showAdmin: boolean;
   showHelp?: boolean;
 }) {
-  const signOut = useSignOut(signOutFailed);
+  const [open, setOpen] = useState(false);
+  const signOut = useSignOut(signOutFailed, () => setOpen(false));
   const triggerRef = useRef<HTMLButtonElement>(null);
   const install = useInstallAction("menu", null);
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={setOpen} open={open}>
         <DropdownMenuTrigger
           ref={triggerRef}
           aria-label="Account menu"
@@ -206,8 +207,8 @@ export function AccountSheet({
 }) {
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const signOut = useSignOut(signOutFailed);
   const close = () => setOpen(false);
+  const signOut = useSignOut(signOutFailed, close);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const install = useInstallAction("menu", null);
   const themeLabel = useId();
@@ -262,7 +263,17 @@ export function AccountSheet({
               onSwitched={close}
             />
           ) : null}
-          {usage ? <div className="border-t border-border px-4 py-3">{usage}</div> : null}
+          {usage ? (
+            <div
+              className="border-t border-border px-4 py-3"
+              onClick={(event) => {
+                // The page may hold the link (`LeaveGuard`), and the sheet would still cover it.
+                if (event.target instanceof Element && event.target.closest("a")) close();
+              }}
+            >
+              {usage}
+            </div>
+          ) : null}
           <DrawerGroup>
             {showAdmin ? (
               <DrawerAction onClick={close} render={<Link href="/admin" />}>
