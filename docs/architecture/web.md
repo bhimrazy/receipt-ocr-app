@@ -502,6 +502,7 @@ commit the outputs.
 ### Add an environment variable
 
 1. Read it where it is used: Effect `Config` in core, or [`lib/env.ts`](../../apps/web/lib/env.ts) for auth and email.
+   An effect with `Config` that runs outside the runtime needs `Effect.provide(EnvConfigLive)`.
 2. Add it to [`apps/web/.env.example`](../../apps/web/.env.example), and to the root
    [`.env.example`](../../.env.example) and [`docker-compose.yml`](../../docker-compose.yml) if the container needs it.
 3. Add it to `tasks.build.env` in [`turbo.json`](../../turbo.json), so Turborepo passes it to the build and includes
