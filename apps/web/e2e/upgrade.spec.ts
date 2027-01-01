@@ -19,7 +19,10 @@ const db = async <T>(fn: (sql: postgres.Sql) => Promise<T>) => {
 const makeAdmin = (email: string) =>
   db((sql) => sql`update "user" set role = 'admin', email_verified = true where email = ${email}`);
 
-/** On the 1st (UTC) "earlier this month" is today, where the day limit would block these. */
+/**
+ * On the 1st (UTC) "earlier this month" is today, where the day limit would block these. Only tests
+ * of the month's own levels need it: `useUpToday` puts Upgrade on the meter on any date.
+ */
 const firstOfMonth = () => new Date().getUTCDate() === 1;
 
 /** Clicks a dismiss button and waits for its server action, so a reload can't cut it off. */
@@ -72,6 +75,8 @@ async function spendShare(page: Page, email: string, ratio: number) {
   return { limit, count };
 }
 
+const useUpToday = (email: string) => addScans(email, 20, "today");
+
 test("below 80% nothing offers Pro; from 80% the meter links it and Home shows the card", async ({
   page,
 }) => {
@@ -95,11 +100,10 @@ test("below 80% nothing offers Pro; from 80% the meter links it and Home shows t
 });
 
 test("the meter button opens the modal, Escape closes it and focus returns", async ({ page }) => {
-  test.skip(firstOfMonth(), "needs earlier days this month");
   const paddle = await stubPaddle(page);
-  const email = await adminOwner(page, "upgrade-meter");
-  await spendShare(page, email, 0.85);
-  await page.goto("/app/receipts");
+  await useUpToday(await adminOwner(page, "upgrade-meter"));
+  // At the limit, Receipts has an Upgrade banner of its own.
+  await page.goto("/app/upload");
   // Paddle.js loads only once the modal opens.
   expect(paddle.requested()).toBe(0);
 
@@ -121,18 +125,15 @@ test("the meter button opens the modal, Escape closes it and focus returns", asy
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(meterButton(page)).toBeFocused();
-  expect(page.url()).toMatch(/\/app\/receipts$/);
+  expect(page.url()).toMatch(/\/app\/upload$/);
 });
 
 test("the primary button asks the server for the checkout and shows its error in place", async ({
   page,
 }) => {
-  test.skip(firstOfMonth(), "needs earlier days this month");
   await stubPaddle(page);
-  const email = await adminOwner(page, "upgrade-start");
-  await spendShare(page, email, 0.85);
-  await page.goto("/app");
-  await meterButton(page).click();
+  await adminOwner(page, "upgrade-start");
+  await page.goto("/app?upgrade=1");
   const dialog = modal(page);
   await dialog.getByRole("button", { name: "Continue to checkout, $9 a month" }).click();
   // The stack has no Paddle API key, so the server refuses; the modal stays open and says why.
@@ -142,9 +143,7 @@ test("the primary button asks the server for the checkout and shows its error in
 });
 
 test("the account menu never offers Pro; the meter above it does", async ({ page }) => {
-  test.skip(firstOfMonth(), "needs earlier days this month");
-  const email = await adminOwner(page, "upgrade-menu");
-  await spendShare(page, email, 0.85);
+  await useUpToday(await adminOwner(page, "upgrade-menu"));
   await page.reload();
   await expect(meterButton(page)).toBeVisible();
   await page.getByRole("button", { name: "Account menu" }).click();
@@ -191,8 +190,7 @@ test("closing the modal keeps the Home card; its Not now survives a reload", asy
 });
 
 test("at the limit the banner shows on Receipts, not on Home or Upload", async ({ page }) => {
-  const email = await adminOwner(page, "upgrade-limit");
-  await addScans(email, 20, "today");
+  await useUpToday(await adminOwner(page, "upgrade-limit"));
   const banner = page.getByRole("complementary", { name: "Plan limit" });
 
   await page.goto("/app");
@@ -297,10 +295,8 @@ test.describe("on a phone", () => {
   });
 
   test("the account sheet's meter opens the modal as a bottom sheet", async ({ page }) => {
-    test.skip(firstOfMonth(), "needs earlier days this month");
     await stubPaddle(page);
-    const email = await adminOwner(page, "upgrade-phone");
-    await spendShare(page, email, 0.85);
+    await useUpToday(await adminOwner(page, "upgrade-phone"));
     await page.reload();
     await page.getByRole("button", { name: "Account and workspace" }).click();
     await page.getByRole("dialog").getByRole("link", { name: "Upgrade" }).click();
