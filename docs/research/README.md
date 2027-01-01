@@ -11,6 +11,7 @@ are claims, not measurements: check them on our own receipts with `packages/benc
 | [Public try-it page: product](2026-12-04-public-try-it-page-product.md)                  | Competitor free tools, page design, limits, cost, metrics, owner decisions                         |
 | [Photo check and browser OCR: technical](2026-12-04-photo-check-and-browser-ocr-tech.md) | Photo check functions and thresholds, SumoOCR tiny in the browser, spike plan                      |
 | [Receipt layout analysis](2026-12-05-receipt-layout-analysis.md)                         | PP-DocLayoutV4 family sizes and browser fit, and a model-free receipt segmenter scored on fixtures |
+| [Payment providers, checked again](2027-01-01-payment-providers.md)                      | Paddle against Dodo, Creem, Freemius and Whop for a seller in Nepal: fees, payouts, risks          |
 
 ## Ideas both blogs agree on
 

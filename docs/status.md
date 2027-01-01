@@ -1,7 +1,7 @@
 # Status and handoff
 
 Where the project stands, what is in flight, and what needs a decision. Read this first when picking the work up on a
-new machine; keep it current when something merges or a decision is made. Last updated 2026-12-30.
+new machine; keep it current when something merges or a decision is made. Last updated 2027-01-01.
 
 How the system is built (every app and package, the main flows and the data model) is in
 [architecture](architecture/README.md).
@@ -28,6 +28,9 @@ Steps are in [deployment.md](deployment.md).
   ([runbook](architecture/dates.md#yearly-table-update-runbook)).
 - Run the [Paddle sandbox tests](runbooks/paddle-sandbox-tests.md) again before the live switch and after billing
   changes.
+- Paddle stays the payment provider, checked again on 2027-01-01 ([research](research/2027-01-01-payment-providers.md)).
+  The live account and the website approval can start now. Keep Vercel's Production `PADDLE_*` values on sandbox until the
+  steps below are done and the planned billing follow-up has merged.
 - Before Paddle goes live ([10c](production-environment.md#10c-switch-from-sandbox-to-live)):
   1. In each Paddle account, set the **default payment link** (Checkout → Checkout settings; without it every checkout
      fails with `transaction_default_checkout_url_not_set`), the sales tax mode (exclusive), the API key's permissions
@@ -77,9 +80,10 @@ Older owner to-dos and rollout steps: [handoff of 2026-11-14](archive/plans/2026
 A full review ran on 2026-12-29 (security, architecture, database, operations, OCR, product, design, UX). Its first fixes
 are merged and the rest follows in small batches.
 
-Open PRs (2026-12-30), both from Dependabot:
+Open PRs (2027-01-01):
 
-- [#432](https://github.com/bhimrazy/receipt-ocr-app/pull/432): the updates left after [#445](https://github.com/bhimrazy/receipt-ocr-app/pull/445). The `ai` and `@ai-sdk/*` ones wait for an OCR benchmark run,
+- [#459](https://github.com/bhimrazy/receipt-ocr-app/pull/459): changing an account's email is confirmed on a page while signed in.
+- [#448](https://github.com/bhimrazy/receipt-ocr-app/pull/448), from Dependabot: the updates left after [#445](https://github.com/bhimrazy/receipt-ocr-app/pull/445). The `ai` and `@ai-sdk/*` ones wait for an OCR benchmark run,
   `age-encryption` for the backup set-up, and `@base-ui/react` stays at its current version (1.10 blocks clicks after
   the unsaved-changes dialog).
 - [#416](https://github.com/bhimrazy/receipt-ocr-app/pull/416) `@sentry/cli` 4: needs a matching change in `production.yml`.
@@ -88,7 +92,8 @@ Merged since 2026-12-19, by area:
 
 - Camera and photo review: finds the receipt's edges on the phone and crops only when two methods agree ([#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351), [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354)),
   with a small margin ([#442](https://github.com/bhimrazy/receipt-ocr-app/pull/442)); 5 MP photos and no black frames ([#439](https://github.com/bhimrazy/receipt-ocr-app/pull/439)); recovers when the phone interrupts the
-  camera ([#434](https://github.com/bhimrazy/receipt-ocr-app/pull/434)); the review opens on the finished receipts, and an unsure photo stays whole with a one-tap crop ([#441](https://github.com/bhimrazy/receipt-ocr-app/pull/441)).
+  camera ([#434](https://github.com/bhimrazy/receipt-ocr-app/pull/434)); the review opens on the finished receipts, and an unsure photo stays whole with a one-tap crop ([#441](https://github.com/bhimrazy/receipt-ocr-app/pull/441)); no flash of the
+  page behind when the review opens ([#456](https://github.com/bhimrazy/receipt-ocr-app/pull/456)).
 - Free plan: scans are counted per owner across their workspaces ([#440](https://github.com/bhimrazy/receipt-ocr-app/pull/440), migration `0017`). Email sign-up and email change
   refuse throwaway addresses ([#443](https://github.com/bhimrazy/receipt-ocr-app/pull/443)).
 - Analytics: visits to the public pages with a cookie notice ([#423](https://github.com/bhimrazy/receipt-ocr-app/pull/423)), accounts per browser and network at sign-up ([#436](https://github.com/bhimrazy/receipt-ocr-app/pull/436)),
@@ -108,7 +113,8 @@ Merged since 2026-12-19, by area:
 - Account security: deleting many receipts asks to confirm it's you ([#447](https://github.com/bhimrazy/receipt-ocr-app/pull/447), [#449](https://github.com/bhimrazy/receipt-ocr-app/pull/449)); an invitation needs an
   inviter who can still invite ([#446](https://github.com/bhimrazy/receipt-ocr-app/pull/446)); sessions, links and limits follow a change of passkey, two-step sign-in,
   email or password ([#450](https://github.com/bhimrazy/receipt-ocr-app/pull/450)); one row per rate-limit key ([#451](https://github.com/bhimrazy/receipt-ocr-app/pull/451), migration `0018`); "Sign out other devices" in
-  Settings, Security ([#452](https://github.com/bhimrazy/receipt-ocr-app/pull/452)). Later: a list of signed-in devices, once duplicate and admin sessions are left out.
+  Settings, Security ([#452](https://github.com/bhimrazy/receipt-ocr-app/pull/452)); trusted devices and waiting two-step sign-ins end with a password change or sign-out
+  ([#454](https://github.com/bhimrazy/receipt-ocr-app/pull/454), [#457](https://github.com/bhimrazy/receipt-ocr-app/pull/457)); the admin log keeps only safe failure text ([#458](https://github.com/bhimrazy/receipt-ocr-app/pull/458)). Later: a list of signed-in devices, once duplicate and admin sessions are left out.
 - Capture and fields: rotated photos are turned upright on the phone ([#362](https://github.com/bhimrazy/receipt-ocr-app/pull/362)); missing fields stay empty, with no
   guessed date or currency ([#361](https://github.com/bhimrazy/receipt-ocr-app/pull/361)).
 - Docs: an index, and finished plans and reviews in the archive ([#412](https://github.com/bhimrazy/receipt-ocr-app/pull/412)).
