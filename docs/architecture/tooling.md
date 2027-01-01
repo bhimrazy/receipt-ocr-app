@@ -121,24 +121,22 @@ starts only Postgres, RustFS and the bucket one-shot: `migrate` is in the `app` 
 
 ## CI workflows
 
-| Workflow                                                   | Trigger                                                  | Jobs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ---------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`ci.yml`](../../.github/workflows/ci.yml)                 | Every PR, every push to `main`                           | `changes` (which files the PR touched; on `main`, whether the merged PR already tested the same files), `static` (format, lint, deps, knip, audit), `checks` (typecheck, unit tests, build), `integration` (migrations and the integration suites, on Postgres 17 and 18), `e2e` (Postgres 17 and RustFS services, migrations, build, Playwright; four shards), `e2e-turnstile` (the Turnstile and analytics builds), `docker` (builds and starts the production image whenever code changed), and `ci-ok` |
-| [`preview.yml`](../../.github/workflows/preview.yml)       | PR opened, pushed, ready for review or labelled          | Vercel preview deploy and a PR comment with its URL, only when the PR needs one (see below)                                                                                                                                                                                                                                                                                                                                                                                                                |
-| [`production.yml`](../../.github/workflows/production.yml) | CI succeeded on a push to `main`, or by hand from `main` | Deploys the exact commit CI tested to Vercel production; the automatic run skips when migrations changed since the commit `/api/health` reports, or when the tested commit is not newer than it                                                                                                                                                                                                                                                                                                            |
-| [`db-migrate.yml`](../../.github/workflows/db-migrate.yml) | By hand from `main` only                                 | `bun run db:migrate` against `staging-db` or `production-db` (GitHub environments holding `DIRECT_URL`) once CI passed on the commit, one run per database at a time                                                                                                                                                                                                                                                                                                                                       |
-| [`load.yml`](../../.github/workflows/load.yml)             | By hand only (workflow_dispatch)                         | Builds the image, runs `scripts/load.sh` with the chosen scenarios and limits, uploads the report. No secrets                                                                                                                                                                                                                                                                                                                                                                                              |
+| Workflow                                                   | Trigger                                                  | Jobs                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`ci.yml`](../../.github/workflows/ci.yml)                 | Every PR, every push to `main`                           | `changes` (which files the PR touched), `static` (format, lint, deps, knip, audit), `checks` (typecheck, unit tests, build), `integration` (migrations and the integration suites, on Postgres 17 and 18), `e2e` (Postgres 17 and RustFS services, migrations, build, Playwright; four shards), `e2e-turnstile` (the Turnstile and analytics builds), `docker` (builds and starts the production image whenever code changed), and `ci-ok` |
+| [`preview.yml`](../../.github/workflows/preview.yml)       | PR opened, pushed, ready for review or labelled          | Vercel preview deploy and a PR comment with its URL, only when the PR needs one (see below)                                                                                                                                                                                                                                                                                                                                                |
+| [`production.yml`](../../.github/workflows/production.yml) | CI succeeded on a push to `main`, or by hand from `main` | Deploys the exact commit CI tested to Vercel production; the automatic run skips when migrations changed since the commit `/api/health` reports, or when the tested commit is not newer than it                                                                                                                                                                                                                                            |
+| [`db-migrate.yml`](../../.github/workflows/db-migrate.yml) | By hand from `main` only                                 | `bun run db:migrate` against `staging-db` or `production-db` (GitHub environments holding `DIRECT_URL`) once CI passed on the commit, one run per database at a time                                                                                                                                                                                                                                                                       |
+| [`load.yml`](../../.github/workflows/load.yml)             | By hand only (workflow_dispatch)                         | Builds the image, runs `scripts/load.sh` with the chosen scenarios and limits, uploads the report. No secrets                                                                                                                                                                                                                                                                                                                              |
 
 ### CI speed
 
 - A new push to a PR cancels its running CI; runs on `main` are never cancelled, because production deploys the commit
   whose CI succeeded.
 - `changes` lists the PR's files (merge commit against its base). Docs and Markdown only: just `static`. Also
-  `packages/bench/` and unrelated workflows: `static` and `checks` but no e2e. Pushes to `main` run everything,
-  except what a PR run already proved ([below](#when-main-skips-the-slow-jobs)).
-- `ci-ok` is the one job to require: every job must succeed, and one may be skipped only when `changes` said the PR
-  doesn't need it, or on `main` when a PR run proved it. A failed or cancelled shard fails it. The rules are in
-  [`ci-gate.sh`](../../.github/scripts/ci-gate.sh), and a test fails if a new job isn't added to them.
+  `packages/bench/` and unrelated workflows: `static` and `checks` but no e2e. Pushes to `main` run everything.
+- `ci-ok` is the one job to require: it fails when any job failed or was cancelled. A skipped job passes, because
+  `changes` said the PR doesn't need it.
 - The shard total comes from the matrix, so changing the number of shards can't drop tests.
   [`shard-reporter.ts`](../../apps/web/e2e/shard-reporter.ts) picks each shard's tests through Playwright's reporter
   API, dealing them out one at a time (a serial file stays whole), because Playwright's own split leaves the slow camera
@@ -159,32 +157,6 @@ test:int` is every `*.int.test.ts` found by glob (no file list to keep in sync),
   (`pdf-pages.test.ts`), so pool settings are left at the defaults.
 - E2E auth forms set `data-ready` once hydrated and the helpers wait for it. Typing before hydration is lost and an early
   submit reloads the page, which showed up as sign-up staying on `/sign-up`.
-
-### When main skips the slow jobs
-
-A squash merge of an up-to-date PR puts the same files on `main` that the PR's CI just tested. `changes` then skips
-`checks`, `integration`, `e2e`, `e2e-turnstile` and `docker`; `static`, `audit`, `zizmor` and `ci-ok` always run.
-[`proved-by-pr.sh`](../../.github/scripts/proved-by-pr.sh) decides, and every one of these must hold:
-
-- It is the run's first attempt: "Re-run all jobs" always runs them all, so a job that failed on `main` can't turn into
-  a skipped one.
-- The push is one commit on top of the previous `main`, and it is the merge commit of exactly one merged PR.
-- `bun.lock` didn't change, because the jobs on `main` save the Next cache once per lockfile.
-- The head's newest `ci.yml` run is a `pull_request` run in this repository, not from a fork, and it succeeded.
-- Every job in it ran and succeeded. Only the workflow audit may have been skipped, since `main` runs it.
-- That run tested exactly the pushed commit's git tree. A PR's jobs test its merge with `main` at that moment, so
-  `ci-ok` records the tree in a step name (`Tested tree <hash>`) once every job has run, and the script reads it back.
-
-Anything else runs everything: an API error, an empty or cut-off answer, a direct push. The job summary of `CI OK` links
-the PR run it relied on, or says why there was none. The run's own result stays a success, which is what
-`production.yml` and `ci-passed.sh` read. [Tests](../../.github/scripts/tests) cover each case.
-
-What it can't see:
-
-- A result that depends on something outside the tree, such as a newer runner image or an outside service, is as old as
-  the PR's run. The audit, which depends on the day, always runs.
-- If GitHub evicts `main`'s Next cache, only the next full run on `main` saves it again.
-- A PR whose run finished before `main` last moved has no proof. Update the branch first to save the second run.
 
 ### Vercel previews
 

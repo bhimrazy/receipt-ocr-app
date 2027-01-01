@@ -205,9 +205,6 @@ Production is not ready). A manual run instead checks that CI passed on the comm
 **Database Migration** run for `production-db` had the same `apps/web/drizzle/`; otherwise it refuses: "main has
 migrations production hasn't run: run Database Migration for production-db first."
 
-CI on `main` may rely on the merged PR's run for its slow jobs, when that run tested exactly the same files; the
-summary of `CI OK` links it ([how it is proved](architecture/tooling.md#when-main-skips-the-slow-jobs)).
-
 ```text
 push to main → CI → production.yml: newer than production, no migration changes → deploy
                                     migration changes                         → skip ("run Database Migration ...")
