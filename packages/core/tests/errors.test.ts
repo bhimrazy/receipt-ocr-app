@@ -68,7 +68,7 @@ describe("an error that carries a cause", () => {
   });
 });
 
-// Effect 3 still recovered here. Every clean-up of ours therefore handles its own failure.
+// So every clean-up handles its own failure.
 it("loses a typed error when a clean-up after it dies: no handler runs", async () => {
   const exit = await Effect.runPromiseExit(
     Effect.fail(new DbError({ message: "Database request failed" })).pipe(

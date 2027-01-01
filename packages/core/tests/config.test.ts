@@ -141,8 +141,19 @@ describe("storage settings", () => {
     });
   });
 
-  it("deletes orphans only on a clear yes", async () => {
-    for (const value of [undefined, "", " true", "true\n", "TRUE", "maybe", "false"]) {
+  it("deletes orphans only when the switch is exactly 'true'", async () => {
+    for (const value of [
+      undefined,
+      "",
+      " true",
+      "true\n",
+      "TRUE",
+      "y",
+      "yes",
+      "1",
+      "on",
+      "false",
+    ]) {
       set({ STORAGE_ORPHAN_SWEEP_DELETE: value });
       expect(await run(loadOrphanSweepDelete)).toBe(false);
     }

@@ -48,13 +48,13 @@ export const loadStorageConfig: Effect.Effect<S3StorageConfig, NotConfigured> = 
 );
 
 /**
- * `STORAGE_ORPHAN_SWEEP_DELETE=true` lets the orphan sweep delete what it finds. Anything else,
- * an invalid value included, keeps it report-only.
+ * Only `STORAGE_ORPHAN_SWEEP_DELETE=true` lets the orphan sweep delete what it finds. Anything else,
+ * other spellings of yes included, keeps it report-only.
  */
-export const loadOrphanSweepDelete: Effect.Effect<boolean> = Config.Boolean(
+export const loadOrphanSweepDelete: Effect.Effect<boolean> = Config.String(
   "STORAGE_ORPHAN_SWEEP_DELETE",
 ).pipe(
-  Config.withDefault(false),
+  Effect.map((value) => value === "true"),
   Effect.orElseSucceed(() => false),
 );
 
