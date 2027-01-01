@@ -170,7 +170,7 @@ export default function SupportPanel({
       role="dialog"
       aria-labelledby={`${ids}-title`}
       aria-describedby={`${ids}-greeting`}
-      className="flex max-h-[calc(100dvh-5.5rem-var(--app-bottom-inset,0px))] w-[min(360px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-card/95 shadow-2xl shadow-black/50 light:shadow-float ring-1 ring-hairline backdrop-blur-xl motion-safe:animate-fade-up"
+      className="flex max-h-[calc(100dvh-5.5rem-var(--app-bottom-inset,0px))] max-md:max-h-[calc(100dvh-5.5rem-var(--app-bottom-inset,0px)-var(--site-bottom-inset,0px))] w-[min(360px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-card/95 shadow-2xl shadow-black/50 light:shadow-float ring-1 ring-hairline backdrop-blur-xl motion-safe:animate-fade-up"
     >
       <div className="relative flex shrink-0 items-center gap-3 border-b border-border bg-secondary/30 p-4 pr-14">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">

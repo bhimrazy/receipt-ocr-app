@@ -99,6 +99,39 @@ test.describe("with Turnstile on and a passing secret", () => {
     await expect(page.getByRole("status").filter({ hasText: "Check your inbox" })).toBeVisible();
   });
 
+  test("an early error clears once Cloudflare shows its check", async ({ page }) => {
+    // A stand-in for Cloudflare's script whose callbacks the test fires itself.
+    await page.route("**/challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: `window.turnstile = {
+            render(node, options) { window.__check = options; return "1"; },
+            reset() {},
+            remove() {},
+          };`,
+      }),
+    );
+    await page.goto("/forgot-password");
+    const fire = (name: string) =>
+      page.evaluate(
+        (callback) =>
+          (window as unknown as { __check: Record<string, () => void> }).__check[callback]!(),
+        name,
+      );
+    await page.waitForFunction(() => "__check" in window);
+    const alert = page.getByRole("main").getByRole("alert");
+    await fire("error-callback");
+    await expect(alert).toContainText("The security check didn't load");
+    await fire("before-interactive-callback");
+    await expect(alert).toHaveCount(0);
+    // The check on screen shows its own errors.
+    await fire("error-callback");
+    await expect(alert).toHaveCount(0);
+    await page.getByLabel("Email").fill(uniqueEmail("turnstile-ask"));
+    await page.getByRole("button", { name: "Send reset link" }).click();
+    await expect(alert).toContainText("Complete the security check, then try again.");
+  });
+
   test("the widget takes the page's theme and follows a theme switch", async ({ page }) => {
     // A stand-in for Cloudflare's script that records what each widget is rendered with.
     await page.route("**/challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
