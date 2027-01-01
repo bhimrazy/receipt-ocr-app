@@ -1,189 +1,85 @@
 name: Vercel Preview Deployment
 
-# Previews use the staging database (Vercel's Preview env vars) and never run migrations: a PR whose
-# migration hasn't merged yet won't find its tables there. See docs/deployment.md.
-#
-# The free Vercel plan allows 100 deployments a day (production deploys included) and 10 GB of
-# function storage. Until launch, a PR gets a preview only when it carries the `preview` label
-# (repository variable PREVIEW_MODE unset or `label`), and only when the label is added: later pushes
-# don't redeploy. To refresh a preview, remove and re-add the label. Set PREVIEW_MODE=auto to also
-# deploy every push to a ready-for-review PR that changes something the app ships.
-#
-# A push to the `preview` branch always deploys and aliases the fixed preview domains (docs/production-environment.md).
-# Only the owner should push there.
+# Deploys a PR once, when the `preview` label is added: the free Vercel plan allows 100 deployments a
+# day, production included. To refresh a preview, remove and re-add the label.
+# Previews use the staging database (Vercel's Preview settings) and never run migrations.
+# See docs/deployment.md, Staging and previews.
 on:
-  push:
-    branches: [preview]
-  # Every PR, including stacked ones whose base isn't main.
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review, labeled]
+    types: [labeled]
   workflow_dispatch:
 
 permissions: {}
 
-concurrency:
-  # A newer push cancels the deploy in flight. Label runs get their own group, so a push right after
-  # labelling (which doesn't deploy in label mode) can't cancel the label's deploy, and a run for some
-  # other label can't cancel anything.
-  group: ${{ github.event_name == 'push' && format('vercel-preview-branch-{0}', github.ref_name) || format('vercel-preview-{0}{1}', github.event.pull_request.number, github.event.action == 'labeled' && (github.event.label.name != 'preview' && format('-ignored-{0}', github.run_id) || '-labeled') || '') }}
-  cancel-in-progress: true
-
 jobs:
-  changes:
-    name: Needs a preview?
-    # Same-repo PRs only, never Dependabot's. Checked on the PR's author and head branch, not
-    # github.actor, which on a `labeled` event is whoever added the label.
+  deploy:
+    name: Deploy preview
+    # Same-repo PRs only, never Dependabot's. Checked on the PR, not github.actor, which is whoever
+    # added the label.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'push' ||
-      (github.event.pull_request.user.login != 'dependabot[bot]' &&
-       !startsWith(github.event.pull_request.head.ref, 'dependabot/') &&
+      (github.event.label.name == 'preview' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       (github.event.action != 'labeled' || github.event.label.name == 'preview'))
+       github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    # On the job: a run for another label is skipped and must not cancel a deploy.
+    concurrency:
+      group: vercel-preview-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    # The URL shows on the PR as "View deployment".
+    environment:
+      name: vercel-preview
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      # Before signing in, so the install never sees the token.
+      - name: Install Vercel CLI (pinned, own lockfile)
+        run: bun install --frozen-lockfile --cwd tools/deploy-cli
+
+      # Swaps GitHub's identity token (OIDC) for a Vercel token that lasts 10 minutes, under the Vercel
+      # policy `github-actions-preview`. Sets VERCEL_TOKEN and VERCEL_ORG_ID.
+      - name: Sign in to Vercel
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ secrets.VERCEL_ORG_ID }}
+
+      # Vercel builds it, so no app or package code runs in the job that holds the token.
+      - name: Deploy
+        id: deploy
+        env:
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          url=$(tools/deploy-cli/node_modules/.bin/vercel deploy --yes --archive=tgz)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  describe:
+    name: Link it in the PR
+    needs: deploy
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 3
     permissions:
-      contents: read
-    outputs:
-      deploy: ${{ steps.decide.outputs.deploy }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: decide
-        env:
-          EVENT: ${{ github.event_name }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          # The label deploys once, when added; pushes after that don't use up the daily deploys.
-          FORCED: ${{ github.event.action == 'labeled' && github.event.label.name == 'preview' }}
-          MODE: ${{ vars.PREVIEW_MODE || 'label' }}
-        run: |
-          deploy=false
-          if [ "$EVENT" = workflow_dispatch ] || [ "$EVENT" = push ] || [ "$FORCED" = true ]; then
-            deploy=true
-          elif [ "$MODE" = auto ] && [ "$DRAFT" != true ]; then
-            shipped=$(.github/scripts/shipped-files.sh HEAD^1 HEAD)
-            [ -n "$shipped" ] && deploy=true
-          fi
-          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
-          echo "deploy=$deploy"
-
-  deploy-preview:
-    needs: changes
-    if: needs.changes.outputs.deploy == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    environment: vercel-preview
-    permissions:
-      contents: read
       pull-requests: write
-    env:
-      VERCEL_BIN: ${{ github.workspace }}/tools/deploy-cli/node_modules/.bin/vercel
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-
-      - name: Install Vercel CLI (pinned, own lockfile)
-        id: cli
-        run: |
-          bun install --frozen-lockfile --cwd tools/deploy-cli
-          echo "manifest_sha=$(cat tools/deploy-cli/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-
-      - name: Pull Vercel environment
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          "$VERCEL_BIN" pull --yes --environment=preview
-
-      # Runs repository code with the pulled settings. The token is passed only to the steps that call Vercel.
-      - name: Build project
-        run: |
-          "$VERCEL_BIN" build
-
-      # The build can write anywhere in the checkout, the CLI above included. Inline rather than a
-      # local action, whose files are read from the checkout too.
-      - name: Reinstall the Vercel CLI outside the checkout
-        env:
-          MANIFEST_SHA: ${{ steps.cli.outputs.manifest_sha }}
-        run: |
-          src=tools/deploy-cli
-          now=$(cat "$src"/{package.json,bun.lock,bunfig.toml} | sha256sum | cut -d' ' -f1)
-          if [ "$now" != "$MANIFEST_SHA" ]; then
-            echo "::error::$src changed during the build; not deploying."
-            exit 1
-          fi
-          dir="$RUNNER_TEMP/deploy-cli"
-          rm -rf "$dir"
-          mkdir "$dir"
-          cp "$src"/{package.json,bun.lock,bunfig.toml} "$dir"/
-          # A fresh cache: the shared one is writable by the build.
-          BUN_INSTALL_CACHE_DIR=$(mktemp -d) bun install --frozen-lockfile --cwd "$dir"
-
-      - name: Deploy to Vercel
-        id: deploy
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          # One archive upload instead of one request per build file (free plan: 5000 uploads/day).
-          url=$("$RUNNER_TEMP/deploy-cli/node_modules/.bin/vercel" deploy --prebuilt --archive=tgz)
-          echo "preview_url=$url" >> "$GITHUB_OUTPUT"
-
-      # Branch domains follow git metadata that a CLI deploy may not carry, so point them explicitly.
-      # `alias set` is idempotent.
-      - name: Alias the fixed preview domains
-        if: github.event_name == 'push'
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          DEPLOYMENT_URL: ${{ steps.deploy.outputs.preview_url }}
-        run: |
-          for domain in preview.receipt-ocr.bhimraj.com.np preview-receipt-ocr.vercel.app; do
-            # Unlike deploy, alias set doesn't read VERCEL_ORG_ID; without --scope it looks up a personal account.
-            "$RUNNER_TEMP/deploy-cli/node_modules/.bin/vercel" alias set "$DEPLOYMENT_URL" "$domain" --scope "$VERCEL_ORG_ID"
-          done
-
-      - name: Find existing preview comment
-        if: github.event_name == 'pull_request'
-        id: find-comment
-        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
-        with:
-          issue-number: ${{ github.event.pull_request.number }}
-          comment-author: github-actions[bot]
-          body-includes: <!-- vercel-preview-comment -->
-
-      - name: Post or update preview comment
-        if: github.event_name == 'pull_request'
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
-        with:
-          comment-id: ${{ steps.find-comment.outputs.comment-id }}
-          issue-number: ${{ github.event.pull_request.number }}
-          edit-mode: replace
-          body: |
-            <!-- vercel-preview-comment -->
-            ## Preview deployment
-
-            | | |
-            |---|---|
-            | **URL** | ${{ steps.deploy.outputs.preview_url }} |
-            | **Commit** | `${{ github.event.pull_request.head.sha }}` |
-
-            Uses the staging database. Migrations in this PR are not applied there until it merges.
-
-            This comment updates with each new preview deploy (re-add the `preview` label to redeploy).
-
       # The template's `**Preview:**` line: swap in the new URL and keep any paths the author added after
       # an earlier one. A description without the line (opened before the template had it) gets it above
       # the first <details>.
       - name: Write the URL into the PR description
-        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          URL: ${{ steps.deploy.outputs.preview_url }}
+          URL: ${{ needs.deploy.outputs.url }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
           python3 - "$RUNNER_TEMP/body.md" <<'PY'

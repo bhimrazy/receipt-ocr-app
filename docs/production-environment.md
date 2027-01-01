@@ -138,8 +138,7 @@ script that fetches an image), and keep it to the one origin and the methods use
 ]
 ```
 
-Per-PR preview addresses change, so they can't have a policy. The fixed preview domain can: for the Preview bucket,
-use `https://preview.receipt-ocr.bhimraj.com.np` as the one allowed origin (see [Domains](#domains)).
+Preview addresses change on each deploy, so they can't have a policy.
 
 ---
 
@@ -1069,18 +1068,14 @@ behind Vercel Deployment Protection, so only the team can open them.
 
 ## Domains
 
-| Domain                               | What it does                                          |
-| ------------------------------------ | ----------------------------------------------------- |
-| `receipt-ocr.bhimraj.com.np`         | Production                                            |
-| `receiptocr.vercel.app`              | 308 redirect to production                            |
-| `preview.receipt-ocr.bhimraj.com.np` | Fixed preview: branch domain for git branch `preview` |
-| `preview-receipt-ocr.vercel.app`     | Same, on a Vercel address                             |
+| Domain                       | What it does               |
+| ---------------------------- | -------------------------- |
+| `receipt-ocr.bhimraj.com.np` | Production                 |
+| `receiptocr.vercel.app`      | 308 redirect to production |
 
-**The `preview` branch.** Pushing to `preview` runs the Preview workflow, which deploys and points both preview
-domains at the new deployment. To refresh it with any branch: `git push origin <branch>:preview` (add `--force-with-lease`
-if it isn't a fast-forward). It uses the staging database and the Preview variables, and sits behind Vercel Deployment
-Protection. Only the owner should push to `preview`; add a branch rule for it later. Every non-production deployment
-sends `X-Robots-Tag: noindex` and a disallow-all `robots.txt`.
+Previews get a new address on each deploy. They use the staging database and the Preview variables, and sit behind
+Vercel Deployment Protection. Every non-production deployment sends `X-Robots-Tag: noindex` and a disallow-all
+`robots.txt`.
 
 Google and GitHub sign-in stay off on Preview (owner decision): leave their variables unset there and use email and
 password.
