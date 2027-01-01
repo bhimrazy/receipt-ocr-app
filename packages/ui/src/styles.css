@@ -286,8 +286,11 @@ html {
 
 /* The edit form's save bar: on phones it takes the tab bar's place and is taller, from md it floats at the bottom. It
    sets --keyboard-inset while the on-screen keyboard is up. */
-:root:has([data-slot="save-bar"]) {
-  scroll-padding-bottom: 7rem;
+@media (width >= 48rem) {
+  :root:has([data-slot="save-bar"]) {
+    --app-bottom-inset: 5.5rem;
+    scroll-padding-bottom: 7rem;
+  }
 }
 @media (width < 48rem) {
   :root:has([data-slot="save-bar"]) {

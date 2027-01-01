@@ -94,38 +94,44 @@ describe("ReceiptResult", () => {
     }
   });
 
-  it("shows a weight as a decimal and a count as a whole number", () => {
+  it("shows how a line adds up when that says more than its amount", () => {
     const html = render(
       receipt({
         items: [
-          { ...item, quantity: 0.75 },
-          { ...item, id: "i2" },
+          { ...item, quantity: 0.75, unitPrice: "4.00", totalPrice: "3.00" },
+          { ...item, id: "i2", quantity: 2, unitPrice: null },
+          { ...item, id: "i3" },
         ],
       }),
     );
-    expect(html).toContain("× 0.75<");
-    expect(html).toContain("× 1<");
+    expect(html).toContain("0.75 × 4.00<");
+    expect(html).toContain(">× 2<");
+    expect(html).not.toContain("1 × 10.00");
+    expect(html).toContain("3 lines add up to $23.00.");
+  });
+
+  it("says when the lines miss a subtotal that the totals check passes", () => {
+    const html = render(receipt({ subtotal: "9.00", tax: "1.80" }));
+    expect(html).toContain("1 line adds up to $10.00. That is $1.00 more than the subtotal.");
   });
 
   it("marks lines whose numbers disagree until the receipt is reviewed", () => {
     const off = { ...item, totalPrice: "20.00", needsCheck: true };
     const imageUrl = "https://files.test/r1.jpg";
     const unreviewed = render(receipt({ imageUrl, items: [off] }));
-    expect(unreviewed).toContain("Check this line against the photo");
-    expect(unreviewed).toContain("Marked lines don&#x27;t add up.");
+    expect(unreviewed).toContain("1 × 10.00 is 10.00, not 20.00.");
+    const unread = { ...item, totalPrice: null, needsCheck: true };
+    expect(render(receipt({ imageUrl, items: [unread] }))).toContain("No amount was read.");
 
     const reviewed = render(
       receipt({ items: [off], reviewedAt: new Date(), reviewer: { name: "Test User" } }),
     );
-    expect(reviewed).not.toContain("Check this line against");
-    expect(reviewed).not.toContain("Marked lines don&#x27;t add up.");
+    expect(reviewed).not.toContain("is 10.00, not 20.00.");
     expect(reviewed).not.toContain("bg-warning/5");
   });
 
   it("does not mark a line that adds up, whatever the model's confidence", () => {
-    const html = render(receipt());
-    expect(html).not.toContain("Check this line against");
-    expect(html).not.toContain("Marked lines");
+    expect(render(receipt())).not.toContain("inset_3px");
   });
 
   it("links back to Receipts and has no raw extraction block", () => {
@@ -219,10 +225,9 @@ describe("ReceiptResult", () => {
   });
 
   it("sends people to the paper receipt when the file can't be shown", () => {
-    const flagged = { reviewReasons: ["date_conflict"], items: [{ ...item, needsCheck: true }] };
+    const flagged = { reviewReasons: ["date_conflict"] };
     const gone = render(receipt(flagged));
     expect(gone).toContain("Check the date against the paper receipt.");
-    expect(gone).toContain("Check this line against the paper receipt");
     expect(render(receipt({ ...flagged, imageUrl: "https://files.test/r1.jpg" }))).toContain(
       "Check the date against the photo.",
     );
@@ -234,6 +239,7 @@ describe("ReceiptResult", () => {
       "Only Asha, or a workspace owner or admin, can change or review this receipt.",
     );
     expect(html).not.toContain("Edit details");
+    expect(html).not.toContain("Edit line items");
     expect(html).not.toContain("Looks right");
     expect(render(receipt({ uploader: null }), true, false)).toContain(
       "Only a workspace owner or admin can change or review this receipt.",

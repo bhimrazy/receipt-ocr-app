@@ -7,9 +7,12 @@ import {
   fieldMarks,
   firstToCorrect,
   likelyAnswer,
+  linesOffSubtotal,
   shortReason,
   stillOff,
+  totalsVerdict,
   totalsView,
+  type TotalsInput,
 } from "@/lib/receipt-checks";
 
 const receipt = (fields: Partial<ReceiptWithItems> & { lines?: string[] }) => {
@@ -60,7 +63,7 @@ describe("checksFor", () => {
         "paper receipt",
       ),
     ).toEqual([
-      "The same line items are listed many times in a row, which can happen when the photo is misread. Line items can't be edited, so check that the total matches the paper receipt.",
+      "The same line items are listed many times in a row, which can happen when the photo is misread. Check them against the paper receipt.",
       "The dates printed on the receipt don't agree. Check the date against the paper receipt.",
     ]);
   });
@@ -92,7 +95,7 @@ describe("checksFor", () => {
 
   it("asks for a check of an item list that repeats", () => {
     expect(checksFor(receipt({ reviewReasons: ["repeated_items"] }), money)).toEqual([
-      "The same line items are listed many times in a row, which can happen when the photo is misread. Line items can't be edited, so check that the total matches the photo.",
+      "The same line items are listed many times in a row, which can happen when the photo is misread. Check them against the photo.",
     ]);
     expect(shortReason(["repeated_items"])).toBe("Items repeat");
   });
@@ -205,6 +208,95 @@ describe("stillOff", () => {
   });
 });
 
+describe("totalsVerdict", () => {
+  const amounts = (fields: Partial<TotalsInput>, ...lines: (string | null)[]): TotalsInput => ({
+    subtotal: null,
+    discount: null,
+    serviceCharge: null,
+    tax: null,
+    tip: null,
+    total: null,
+    ...fields,
+    items: lines.map((totalPrice) => ({ totalPrice })),
+  });
+  const said = (...args: Parameters<typeof amounts>) => {
+    const { kind, title, detail } = totalsVerdict(amounts(...args), money);
+    return [kind, title, detail];
+  };
+
+  it("names the lines first, with the one comparison that can be made", () => {
+    expect(said({ subtotal: "10.00", total: "10.80", tax: "0.80" }, "9.00", "3.25")).toEqual([
+      "warn",
+      "Lines are $2.25 more than the subtotal",
+      "2 lines add up to $12.25, subtotal says $10.00",
+    ]);
+    expect(said({ total: "20.00" }, "9.50")).toEqual([
+      "warn",
+      "The line is $10.50 less than the total",
+      "1 line adds up to $9.50, total says $20.00",
+    ]);
+  });
+
+  it("gives no difference when tax or a tip is in the total and there is no subtotal", () => {
+    expect(said({ total: "20.00", tax: "1.50" }, "9.50", "1.00")).toEqual([
+      "warn",
+      "Lines don't match the total yet",
+      "2 lines add up to $10.50",
+    ]);
+  });
+
+  it("says how many lines have no amount to count", () => {
+    expect(said({ subtotal: "10.00" }, "8.50", null)).toEqual([
+      "warn",
+      "Lines are $1.50 less than the subtotal",
+      "2 lines add up to $8.50, subtotal says $10.00 · 1 isn't counted",
+    ]);
+  });
+
+  it("turns to the total once the lines match", () => {
+    const off = amounts({ subtotal: "10.00", tax: "0.80", total: "12.00" }, "10.00");
+    expect(totalsVerdict(off, money)).toEqual({
+      kind: "warn",
+      about: "total",
+      title: "The total doesn't match yet",
+      detail: "Lines match the subtotal. Check the tax and total.",
+      still: "The total is still $1.20 higher than the other amounts.",
+    });
+  });
+
+  it("says when everything matches, and shows a difference that only rounding explains", () => {
+    expect(said({ subtotal: "10.00", tax: "0.80", total: "10.80" }, "4.00", "6.00")).toEqual([
+      "ok",
+      "Totals match",
+      "2 lines add up to $10.00",
+    ]);
+    // The discount is one of the lines.
+    expect(said({ discount: "1.00", total: "9.00" }, "10.00", "-1.00")[1]).toBe("Totals match");
+    expect(said({ total: "30.00" }, "30.45")).toEqual([
+      "ok",
+      "Totals match after rounding",
+      "1 line adds up to $30.45, total says $30.00",
+    ]);
+    expect(said({ total: "31.00", tax: "0.50" }, "30.50")[1]).toBe("Totals match");
+  });
+
+  it("claims nothing without numbers to compare", () => {
+    expect(said({})).toEqual(["idle", "Nothing to add up yet", "No lines"]);
+    expect(said({}, "5.00")[1]).toBe("No subtotal or total to compare with");
+    expect(said({ total: "5.00" })).toEqual(["idle", "No lines to compare with the total", ""]);
+    expect(said({ subtotal: "5.00" }, "5.00")[1]).toBe("Lines match the subtotal. No total yet");
+  });
+});
+
+describe("linesOffSubtotal", () => {
+  it("is said only against a printed subtotal", () => {
+    const r = receipt({ lines: ["9.00", "3.25"], subtotal: "10.00", total: "10.00" });
+    expect(linesOffSubtotal(r, money)).toBe("That is $2.25 more than the subtotal.");
+    expect(linesOffSubtotal({ ...r, subtotal: null }, money)).toBeNull();
+    expect(linesOffSubtotal({ ...r, subtotal: "12.25" }, money)).toBeNull();
+  });
+});
+
 describe("likelyAnswer", () => {
   it("is correcting for a missing value, neither for a mismatch, confirming for a doubt", () => {
     expect(likelyAnswer(["totals_mismatch", "no_date"])).toBe("correct");
@@ -221,8 +313,19 @@ describe("firstToCorrect", () => {
       firstToCorrect(receipt({ reviewReasons } as Parameters<typeof receipt>[0]));
     expect(first("totals_mismatch", "no_currency", "date_conflict")).toBe("receiptDate");
     expect(first("totals_mismatch")).toBe("total");
-    expect(first("repeated_items")).toBe("total");
+    expect(first("repeated_items")).toBe("items");
     expect(first("low_confidence")).toBeUndefined();
+  });
+
+  it("is the line whose numbers disagree before the total, and not before a missing date", () => {
+    const items = [
+      { id: "a", needsCheck: false },
+      { id: "b", needsCheck: true },
+    ] as unknown as ReceiptWithItems["items"];
+    const first = (...reviewReasons: string[]) =>
+      firstToCorrect({ ...receipt({}), items, reviewReasons } as ReceiptWithItems);
+    expect(first("totals_mismatch")).toEqual({ line: "b" });
+    expect(first("totals_mismatch", "no_date")).toBe("receiptDate");
   });
 });
 

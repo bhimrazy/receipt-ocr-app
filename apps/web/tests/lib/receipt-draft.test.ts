@@ -1,9 +1,9 @@
 import type { ReceiptWithItems } from "@receipt-ocr/core";
 import { describe, expect, it } from "vitest";
 import {
+  draftAmounts,
   draftChanges,
   draftFrom,
-  draftGap,
   draftProblems,
   type ReceiptDraft,
 } from "@/lib/receipt-draft";
@@ -20,18 +20,24 @@ const initial = draftFrom({
 } as ReceiptWithItems);
 const edit = (fields: Partial<ReceiptDraft>) => ({ ...initial, ...fields });
 
-describe("draftGap", () => {
-  const items = [{ totalPrice: "10.00" }] as ReceiptWithItems["items"];
-
-  it("checks the amounts as typed", () => {
-    expect(draftGap(initial, items)).toMatchObject({ sum: 10, total: 12 });
-    expect(draftGap(edit({ tax: "1" }), items)).toMatchObject({ sum: 11, total: 12 });
-    expect(draftGap(edit({ tax: "2,00" }), items)).toBeNull();
-    expect(draftGap(edit({ subtotal: "" }), items)).toMatchObject({ sum: 10 });
+describe("draftAmounts", () => {
+  it("reads the amounts as typed, and leaves out one that can't be read", () => {
+    expect(draftAmounts(edit({ tax: "2,00", tip: "1.5x" }))).toEqual({
+      subtotal: "10.00",
+      discount: null,
+      serviceCharge: null,
+      tax: "2.00",
+      tip: null,
+      total: "12.00",
+    });
   });
+});
 
-  it("waits while an amount can't be read", () => {
-    expect(draftGap(edit({ tax: "1.5x" }), items)).toBeNull();
+describe("draftFrom", () => {
+  it("shows whole amounts in a currency without decimals, and doesn't count them as changed", () => {
+    const yen = draftFrom({ currency: "JPY", total: "1800.00" } as ReceiptWithItems);
+    expect(yen.total).toBe("1800");
+    expect(draftChanges(yen, yen, LATEST)).toEqual({});
   });
 });
 

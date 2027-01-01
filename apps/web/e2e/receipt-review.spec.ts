@@ -91,15 +91,13 @@ test("saving a correction marks the receipt reviewed and clears its line warning
     await sql.end();
   }
   const card = page.getByRole("region", { name: "Check before you use this" });
-  const lineWarning = page.getByText("Check this line against the paper receipt");
-  const lineNote = page.getByText("Marked lines don't add up.");
+  const lineWarning = page.getByText("1 × 10.00 is 10.00, not 20.00.");
 
   await page.goto("/app/receipts?status=needs-review");
   await expect(page.getByText("Edit Review Shop").filter({ visible: true }).first()).toBeVisible();
   await openPage(page, `/app/receipts/${id}`);
   await expect(card).toContainText("No date was found.");
   await expect(lineWarning).toBeVisible();
-  await expect(lineNote).toBeVisible();
 
   // The correction leaves the date empty: saving still vouches for the receipt.
   await page.getByRole("button", { name: "Edit details" }).click();
@@ -108,7 +106,6 @@ test("saving a correction marks the receipt reviewed and clears its line warning
   await expect(page.getByText("Reviewed by E2E User")).toBeVisible();
   await expect(card).toBeHidden();
   await expect(lineWarning).toHaveCount(0);
-  await expect(lineNote).toHaveCount(0);
 
   await page.goto("/app/receipts?status=needs-review");
   await expect(page.getByText("Edit Review Shop Ltd")).toHaveCount(0);
@@ -190,9 +187,7 @@ test("a total that doesn't match shows the sum and the difference, and a queue o
   await page.getByRole("button", { name: "Correct details" }).click();
   const total = page.getByLabel("Total", { exact: true });
   await expect(total).toBeFocused();
-  await expect(total).toHaveAccessibleDescription(
-    /^Doesn't match the other amounts Subtotal \+ tax/,
-  );
+  await expect(total).toHaveAccessibleDescription("Doesn't match the other amounts");
   await total.fill("10.80");
   await expect(page.getByText("Doesn't match the other amounts")).toHaveCount(0);
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -211,7 +206,9 @@ test("a correction that still doesn't add up says so when it is saved", async ({
   await openPage(page, `/app/receipts/${id}`);
   await page.getByRole("button", { name: "Correct details" }).click();
   await page.getByLabel("Total", { exact: true }).fill("42.80");
-  await expect(page.locator("#total-sum")).toContainText("Total is higher by$32.00");
+  await expect(page.getByRole("group", { name: "Save changes" })).toContainText(
+    "The total doesn't match yet",
+  );
   await page.getByRole("button", { name: "Save changes" }).click();
   const toasts = page.getByRole("region", { name: "Notifications" });
   await expect(toasts.getByText("Saved and marked reviewed")).toBeVisible();
@@ -219,6 +216,92 @@ test("a correction that still doesn't add up says so when it is saved", async ({
     toasts.getByText("The total is still $32.00 higher than the other amounts."),
   ).toBeVisible();
   await expect(page.getByText("Reviewed by E2E User")).toBeVisible();
+});
+
+test("line items can be edited, added and removed, and saved again without losing another change", async ({
+  page,
+}) => {
+  const email = uniqueEmail("edit-lines");
+  await signUp(page, email);
+  const [id] = await seedReceipts(email, ["Line Shop"]);
+  await withSql(async (sql) => {
+    await sql`update receipts set subtotal = null, tax = null, total = 30, review_reasons = '{totals_mismatch}'
+              where id = ${id!}`;
+    await sql`update receipt_items set name = 'Tea', quantity = 2, unit_price = 10, total_price = 25
+              where receipt_id = ${id!}`;
+    await sql`insert into receipt_items (receipt_id, name, quantity, unit_price, total_price, position)
+              values (${id!}, 'Bread', 1, null, 5, 1), (${id!}, 'Smudge', 1, null, 3, 2)`;
+  });
+  const bar = page.getByRole("group", { name: "Save changes" });
+  const save = page.getByRole("button", { name: "Save changes" });
+  const amount = page.getByLabel("Amount", { exact: true });
+  const line = (name: string) =>
+    page.getByRole("button", { name: new RegExp(`^Line \\d+: ${name}`) });
+  const edit = page.getByRole("button", { name: "Edit line items" });
+
+  // Starts at the line whose own numbers disagree.
+  await openPage(page, `/app/receipts/${id}`);
+  await page.getByRole("button", { name: "Correct details" }).click();
+  await expect(amount).toBeFocused();
+  await expect(bar).toContainText("Lines are $3.00 more than the total");
+  await page.getByRole("button", { name: "Use $20.00" }).click();
+  await expect(amount).toHaveValue("20.00");
+
+  await line("Smudge").click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("Removed Smudge")).toBeVisible();
+
+  // A line that can't be saved is opened, with focus on what is missing.
+  await page.getByRole("button", { name: "Add line" }).click();
+  await amount.fill("5");
+  await expect(bar).toContainText("Totals match");
+  await save.click();
+  const name = page.getByRole("textbox", { name: "Item", exact: true });
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription("Add a name, or remove this line.");
+  await name.fill("Milk");
+  await save.click();
+  await expect(page.getByText("Reviewed by E2E User")).toBeVisible();
+  await expect(save).toHaveCount(0);
+
+  await page.reload();
+  const list = page.getByRole("main").getByRole("listitem");
+  await expect(list.filter({ hasText: "Tea" })).toContainText("$20.00");
+  await expect(list.filter({ hasText: "Milk" })).toContainText("$5.00");
+  await expect(list.filter({ hasText: "Smudge" })).toHaveCount(0);
+
+  // Twice more, the second time from the page the first save left.
+  for (const [was, now] of [
+    ["Milk", "Milk 1 L"],
+    ["Milk 1 L", "Oat milk"],
+  ] as const) {
+    await edit.click();
+    await line(was).click();
+    await name.fill(now);
+    await save.click();
+    await expect(save).toHaveCount(0);
+    await expect(list.filter({ hasText: now })).toBeVisible();
+  }
+
+  // Someone else changed it meanwhile: theirs stays, and the form starts over from it.
+  await edit.click();
+  await line("Bread").click();
+  await amount.fill("6");
+  await withSql(
+    (sql) =>
+      sql`update receipts set merchant = 'Renamed Shop', updated_at = now() where id = ${id!}`,
+  );
+  await save.click();
+  await expect(page.getByText("This receipt was changed after you opened it")).toBeVisible();
+  await page.getByRole("button", { name: "Load the latest" }).click();
+  await expect(page.getByLabel("Merchant", { exact: true })).toHaveValue("Renamed Shop");
+  await line("Bread").click();
+  await expect(amount).toHaveValue("5.00");
+  await amount.fill("5.50");
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await page.reload();
+  await expect(list.filter({ hasText: "Bread" })).toContainText("$5.50");
 });
 
 test("Not a duplicate leads on to the next receipt, or to the checks this one still has", async ({
