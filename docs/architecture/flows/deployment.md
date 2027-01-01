@@ -22,7 +22,7 @@ sequenceDiagram
   GH->>CI: static, checks, e2e jobs
   Dev->>GH: add the preview label (optional)
   GH->>PV: labeled: vercel deploy once, built on Vercel (Preview env: staging DB, no migration)
-  PV->>GH: link on the PR and in its description
+  PV->>GH: View deployment link on the PR
   Dev->>GH: squash-merge to main
   GH->>CI: same jobs on the main commit, less what the PR's run proved for the same files
   CI-->>PR: workflow_run: CI completed with success on a push
@@ -67,7 +67,7 @@ sequenceDiagram
   the live site reports the new commit and `/api/health/ready` reports the database and storage working.
 - Previews store no Vercel token. Vercel's official action swaps GitHub's identity token (OIDC) for a Vercel token that
   lasts 10 minutes ([policies](../../deployment.md#5-deploy)), and Vercel does the build, so no app code runs in that
-  job. Production still builds in GitHub with a stored token, given only to the `pull` and `deploy` steps. Production builds with source maps; the next step uploads them to Sentry with the pinned `sentry-cli` and
+  job. Production still builds in GitHub with a stored token, given only to the `pull` and `deploy` steps. Production builds with source maps; the next step uploads them to Sentry with the pinned Sentry CLI and
   `SENTRY_AUTH_TOKEN` (best effort: a failure warns and the deploy goes on), and every map is deleted before
   `vercel deploy`, which fails the job if one is left ([production-environment.md](../../production-environment.md#9c-sentry)). Deploys upload one archive (`--archive=tgz`) to stay under the free plan's file-upload quota.
 

@@ -166,7 +166,7 @@ read: a PR branch can change `preview.yml` and print what that environment holds
 its branch policy **before** adding secrets to it (an environment without one lets any branch's workflow read them);
 if either environment is missing, GitHub creates it empty on the next run and that workflow fails at `vercel pull`.
 The Sentry values are the organization and project slugs; neither is secret, and the Sentry URL comes from the
-organization token itself. Without any of them, or without the token, the deploy warns and goes on
+organization token itself. Without the project or the token, the deploy warns and goes on
 without uploading source maps.
 
 **Every production secret is stored as Vercel _Sensitive_.** Sensitive values can't be read back, so `vercel pull` in
@@ -256,8 +256,8 @@ then fails at "Check the secret is set".
 ### Staging and previews
 
 - **Getting a preview:** until launch, a PR deploys a preview only when it has the `preview` label. Add it once the PR
-  is ready to look at: `gh pr edit <number> --add-label preview`. The deploy starts at once; the PR shows its link
-  and the description gets it too. Later pushes don't redeploy; to refresh it, remove and re-add the label. Each deploy counts toward Vercel's
+  is ready to look at: `gh pr edit <number> --add-label preview`. The deploy starts at once, and the PR shows its link
+  (**View deployment**). Later pushes don't redeploy; to refresh it, remove and re-add the label. Each deploy counts toward Vercel's
   100 a day, which production shares.
 - **Production skips merges that ship nothing:** when everything since the last production deploy is docs, Markdown,
   tests, benchmarks, repo scripts or CI config (`.github/scripts/shipped-files.sh`), the gate skips the deploy; the next
