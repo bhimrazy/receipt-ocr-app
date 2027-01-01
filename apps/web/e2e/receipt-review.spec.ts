@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { addScans, seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
@@ -316,6 +316,27 @@ test("the edit form checks a field when it is left, and never drops changes with
   await expect(page).toHaveURL(/\/app\/receipts$/);
 });
 
+/** After "Keep editing": nothing covers the form, focus is back on what opened the question, and the edit is kept. */
+async function expectStillEditing(page: Page, id: string, focused?: Locator) {
+  const total = page.getByLabel("Total", { exact: true });
+  for (const role of ["alertdialog", "menu", "dialog"] as const)
+    await expect(page.getByRole(role)).toHaveCount(0);
+  if (focused) await expect(focused).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(id));
+  await expect(total).toHaveValue("99");
+  // A modal that has closed gives page scrolling back.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [document.documentElement, document.body].map((el) => getComputedStyle(el).overflowY),
+      ),
+    )
+    .not.toContain("hidden");
+  // A real click, which a leftover backdrop would take instead.
+  await total.click();
+  await expect(total).toBeFocused();
+}
+
 test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a save in progress", async ({
   page,
 }) => {
@@ -336,14 +357,7 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
   const total = page.getByLabel("Total", { exact: true });
   const stay = page.getByRole("button", { name: "Keep editing" });
   const asks = (name: string) => page.getByRole("alertdialog", { name });
-  const stillThere = async () => {
-    await expect(page.getByRole("alertdialog")).toHaveCount(0);
-    // Whatever asked to leave has closed too, so nothing covers the form.
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(id!));
-    await expect(total).toHaveValue("99");
-  };
+  const stillThere = (focused?: Locator) => expectStillEditing(page, id!, focused);
   await page.getByRole("button", { name: "Edit details" }).click();
   await total.fill("99");
 
@@ -353,24 +367,21 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
   await signOut.click();
   await expect(asks("Sign out without saving?")).toBeVisible();
   await stay.click();
-  await stillThere();
-  await expect(menu).toBeFocused();
+  await stillThere(menu);
 
   // From the keyboard there is no press outside the menu that could close it.
   await menu.click();
   await signOut.click();
   await expect(stay).toBeFocused();
   await page.keyboard.press("Enter");
-  await stillThere();
-  await expect(menu).toBeFocused();
+  await stillThere(menu);
 
   const switcher = page.getByRole("button", { name: /Switch workspace$/ });
   await switcher.click();
   await page.getByRole("menuitem", { name: "Second Space" }).click();
   await expect(asks("Switch workspace without saving?")).toBeVisible();
   await stay.click();
-  await stillThere();
-  await expect(switcher).toBeFocused();
+  await stillThere(switcher);
 
   await switcher.click();
   await page.getByRole("menuitem", { name: "Create workspace" }).click();
@@ -379,8 +390,7 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
   await create.getByRole("button", { name: "Create workspace" }).click();
   await expect(asks("Switch workspace without saving?")).toBeVisible();
   await stay.click();
-  await stillThere();
-  await expect(switcher).toBeFocused();
+  await stillThere(switcher);
 
   // The phone's account sheet.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -393,8 +403,7 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
     await page.getByRole("dialog").getByRole("button", { name: row }).click();
     await expect(asks(question)).toBeVisible();
     await stay.click();
-    await stillThere();
-    await expect(account).toBeFocused();
+    await stillThere(account);
   }
   await page.getByRole("link", { name: "Back to Receipts" }).click();
   await expect(asks("Leave without saving?")).toBeVisible();
@@ -446,11 +455,37 @@ test("unsaved changes hold a link in the phone account sheet's usage card, and s
   await page.getByRole("dialog").locator('a[href="/pricing"]').click();
   await expect(page.getByRole("alertdialog", { name: "Leave without saving?" })).toBeVisible();
   await page.getByRole("button", { name: "Keep editing" }).click();
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(account).toBeFocused();
-  await expect(page).toHaveURL(new RegExp(id!));
-  await expect(total).toHaveValue("99");
+  await expectStillEditing(page, id!, account);
+});
+
+test("unsaved changes don't hold the Upgrade link, hold the modal's own links, and staying closes the modal", async ({
+  page,
+}) => {
+  const email = uniqueEmail("edit-hold-upgrade");
+  await signUp(page, email);
+  const [id] = await seedReceipts(email, ["Held Shop"]);
+  // Checkout is open to a verified admin only on this stack (see upgrade.spec.ts).
+  await withSql(
+    (sql) => sql`update "user" set role = 'admin', email_verified = true where email = ${email}`,
+  );
+  await addScans(email, 20, "today");
+  // Without Paddle.js the modal also links Billing's own checkout.
+  await page.route("https://cdn.paddle.com/**", (route) => route.abort());
+  await page.goto(`/app/receipts/${id}`);
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await page.getByLabel("Total", { exact: true }).fill("99");
+
+  const upgrade = page.getByRole("complementary").getByRole("link", { name: /^Upgrade/ });
+  const modal = page.getByRole("dialog", { name: /^Pro for / });
+  for (const name of ["Open checkout on the billing page", "Compare all plans"]) {
+    await upgrade.click();
+    await expect(modal).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await modal.getByRole("link", { name }).click();
+    await expect(page.getByRole("alertdialog", { name: "Leave without saving?" })).toBeVisible();
+    await page.getByRole("button", { name: "Keep editing" }).click();
+    await expectStillEditing(page, id!, upgrade);
+  }
 });
 
 test("a receipt keeps its Possible duplicate notice honest after a correction", async ({

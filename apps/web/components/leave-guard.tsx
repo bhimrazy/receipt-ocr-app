@@ -67,7 +67,8 @@ export function LeaveGuard({
     if (!holding) return;
     const hold = (event: MouseEvent) => {
       const link = letThrough.current ? null : pageLinkClicked(event);
-      if (!link) return;
+      // An upgrade link opens its dialog on this page instead of following its href.
+      if (!link || link.getAttribute("aria-haspopup") === "dialog") return;
       event.preventDefault();
       setHeld({ kind: "link", link });
     };
