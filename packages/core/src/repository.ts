@@ -113,10 +113,6 @@ export type ReceiptWithItems = Omit<Receipt, "rawJson" | "model"> & {
   duplicateOf?: string | null;
 };
 
-/** A row without the fields customers never see: the raw extraction and the model that read it. */
-const withoutFields = <T extends object, K extends keyof T>(row: T, ...keys: K[]) =>
-  Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key as K))) as Omit<T, K>;
-
 /** A History row: table columns only, no items or raw extraction. */
 export type ReceiptSummary = {
   id: string;
@@ -963,6 +959,8 @@ export class ReceiptRepo extends Context.Service<
           if (!isReceiptId(id)) return null;
           const row = await db.query.receipts.findFirst({
             where: inScope(id, scope),
+            // Customers never see the raw reply or which model read it.
+            columns: { rawJson: false, model: false },
             with: {
               // Then insertion order (items are never updated): a receipt completed by code that wrote no
               // position has every line at 0.
@@ -972,8 +970,7 @@ export class ReceiptRepo extends Context.Service<
             },
           });
           if (!row) return null;
-          const rest = withoutFields(row, "rawJson", "model");
-          const checked = { ...rest, items: withLineChecks(row.items, row.currency, row.rawJson) };
+          const checked = { ...row, items: withLineChecks(row.items, row.currency) };
           if (row.status === "completed" && row.reviewReasons.includes(POSSIBLE_DUPLICATE)) {
             const found = await db.execute<{ id: string | null }>(
               sql`select ${oldestCopyOf("r")} as id from receipts r where r.id = ${id}::uuid`,

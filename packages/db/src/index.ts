@@ -264,8 +264,8 @@ export const receiptItems = pgTable(
       .notNull()
       .references(() => receipts.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    /** Whole units, at least 1 (core rounds a weight or a 0 up to 1). */
-    quantity: integer("quantity").notNull().default(1),
+    /** A count or a weight (1.25 kg). */
+    quantity: numeric("quantity", { precision: 12, scale: 3, mode: "number" }).notNull().default(1),
     unitPrice: numeric("unit_price", { precision: 12, scale: 2 }),
     totalPrice: numeric("total_price", { precision: 12, scale: 2 }),
     confidence: numeric("confidence", { precision: 5, scale: 4 }),
@@ -275,7 +275,7 @@ export const receiptItems = pgTable(
   (table) => [
     // Loading a receipt's items and the cascade delete both look up by receipt.
     index("receipt_items_receipt_id_idx").on(table.receiptId),
-    check("receipt_items_quantity_check", sql`quantity >= 1`),
+    check("receipt_items_quantity_check", sql`quantity > 0`),
     check("receipt_items_position_check", sql`position >= 0`),
   ],
 ).enableRLS();

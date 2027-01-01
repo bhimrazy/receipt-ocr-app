@@ -182,7 +182,7 @@ erDiagram
     uuid receipt_id FK
     smallint position "printed order from 0"
     text name
-    int quantity "CHECK >= 1"
+    numeric quantity "12,3, CHECK > 0"
     numeric total_price
   }
   receipt_originals {
@@ -604,7 +604,7 @@ Two rules sit on top of the cascades, in [packages/core](core.md):
 | `receipts`              | `receipts_receipt_date_calendar_check`: `in ('gregory', 'bikram-sambat')`                                                                                                                     | One spelling per calendar. Added `NOT VALID` in `0003`; the next migration validates it, as it does each check below                                                |
 | `receipts`              | `receipts_invoice_number_check` (1 to 64), `receipts_merchant_tax_id_check` (1 to 32)                                                                                                         | No empty strings (null means not printed) and nothing past what the field asks for                                                                                  |
 | `receipts`              | `receipts_discount_check`, `receipts_service_charge_check`: `>= 0`                                                                                                                            | One sign convention: both are amounts, and the totals check subtracts or adds them                                                                                  |
-| `receipt_items`         | `receipt_items_quantity_check`: `>= 1`                                                                                                                                                        | Core rounds a weight or a 0 up to 1, and reads one over 1,000,000 as 1                                                                                              |
+| `receipt_items`         | `receipt_items_quantity_check`: `> 0`                                                                                                                                                         | Core keeps 3 decimals (a weight, 1.25 kg), and reads 0, a negative or one over 1,000,000 as 1                                                                       |
 | `receipt_items`         | `receipt_items_position_check`: `>= 0`                                                                                                                                                        | Printed order from 0                                                                                                                                                |
 | `receipt_originals`     | Primary key and foreign key on `receipt_id`, no cascade; `receipt_originals_size_check`, `receipt_originals_rotation_check`                                                                   | One original per receipt, and none outlives it (migration `0016_receipt_originals`)                                                                                 |
 | `receipt_groups`        | `receipt_groups_org_name_idx` on `(organization_id, lower(name))`                                                                                                                             | Group names are unique per workspace, ignoring case                                                                                                                 |
