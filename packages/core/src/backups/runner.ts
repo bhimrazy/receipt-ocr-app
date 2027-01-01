@@ -20,7 +20,8 @@ import {
   generateX25519Identity,
   identityToRecipient,
 } from "age-encryption";
-import { Data, Effect } from "effect";
+import { Effect } from "effect";
+import { TaggedErrorWithCause } from "../errors";
 import { logger } from "../telemetry/logger";
 import { errorFields } from "../telemetry/redact";
 import { backupRetentionDates, backupTierFor, type BackupTier, type BackupTrigger } from "./policy";
@@ -58,7 +59,7 @@ const MIGRATIONS_TABLE = "drizzle.__drizzle_migrations";
 
 export type BackupStage = "claim" | "dump" | "encrypt" | "upload" | "verify" | "drill" | "record";
 
-export class BackupStageFailed extends Data.TaggedError("BackupStageFailed")<{
+export class BackupStageFailed extends TaggedErrorWithCause("BackupStageFailed")<{
   readonly stage: BackupStage;
   readonly code: string;
   readonly cause?: unknown;
@@ -487,9 +488,17 @@ export const runBackup = (input: BackupRunnerInput) =>
         }),
       ),
       Effect.ensuring(
-        Effect.promise(() =>
-          workDir ? rm(workDir, { recursive: true, force: true }) : Promise.resolve(),
-        ),
+        // Never fails: a defect here would replace the run's own failure and its stage.
+        Effect.promise(async () => {
+          if (!workDir) return;
+          await rm(workDir, { recursive: true, force: true }).catch((error: unknown) =>
+            logger.error({
+              event: "backup.cleanup_failed",
+              unit: "log",
+              error: errorFields(error),
+            }),
+          );
+        }),
       ),
     );
   });
