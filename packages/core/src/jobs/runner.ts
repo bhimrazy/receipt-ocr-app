@@ -154,7 +154,7 @@ const runTick = <R>(options: TickOptions<R>) =>
     }
     const reaped = yield* queue.reap({ scrubKinds: scrubbedKinds(options.registry) }).pipe(
       Effect.tapError((error) =>
-        Effect.zipRight(
+        Effect.andThen(
           annotateEvent({ error: errorFields(error) }),
           Effect.logError("jobs.reap_failed"),
         ),
@@ -209,8 +209,8 @@ const runTick = <R>(options: TickOptions<R>) =>
         yield* Effect.sleep(Duration.millis(Math.min(waitMs, IDLE_POLL_MS)));
       }
     }).pipe(
-      Effect.catchAll((error) =>
-        Effect.zipRight(
+      Effect.catch((error) =>
+        Effect.andThen(
           annotateEvent({ error: errorFields(error) }),
           Effect.logError("jobs.tick_failed"),
         ),
@@ -366,7 +366,7 @@ const decide = <R>(
 ) =>
   Effect.gen(function* () {
     if (Exit.isSuccess(exit)) return { type: "succeeded" } as JobOutcome;
-    const failure = Cause.failureOption(exit.cause);
+    const failure = Cause.findErrorOption(exit.cause);
     if (Option.isNone(failure)) {
       // A defect (a bug, or an interruption we didn't ask for): retry, so a
       // poison job still dies after its attempts.
@@ -415,10 +415,10 @@ const leaseWatch = (job: Job, worker: string, leaseSeconds: number) =>
     let failingSince: number | null = null;
     while (true) {
       yield* Effect.sleep(Duration.millis(everyMs));
-      const beat = yield* Effect.either(queue.heartbeat(job, worker, leaseSeconds));
+      const beat = yield* Effect.result(queue.heartbeat(job, worker, leaseSeconds));
       const now = yield* Clock.currentTimeMillis;
-      if (beat._tag === "Right") {
-        if (!beat.right) return;
+      if (beat._tag === "Success") {
+        if (!beat.success) return;
         failingSince = null;
         continue;
       }
