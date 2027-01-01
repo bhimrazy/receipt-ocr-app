@@ -19,7 +19,9 @@ export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 1 : 0,
+  retries: 0,
+  // Temporary: only the tests skipped on the 1st.
+  grep: /below 80% nothing|closing the modal keeps|monthly limit with checkout closed|from 80% Home says|under 80% neither shows/,
   reporter: [
     ["list"],
     // `github` also notes each test that passed only on its retry, on the run's page.
@@ -80,6 +82,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "bun run start",
+    env: { NODE_OPTIONS: `--require ${path.join(import.meta.dirname, "e2e/tomorrow.cjs")}` },
     url: `${baseURL}/sign-in`,
     reuseExistingServer: !process.env.CI || Boolean(process.env.E2E_REUSE_SERVER),
     timeout: 120_000,
