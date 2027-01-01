@@ -37,8 +37,8 @@ Only the account owner can do this part: it asks for personal and bank details.
 
 - [ ] **Account details.** Get started → **Verify your account**. Use your legal name exactly as on your ID, and choose
       individual or sole trader if there is no registered company. Website: `https://receipt-ocr.bhimraj.com.np`.
-  - If it asks what you sell: `A web app that reads receipt photos and PDFs into data the customer can review, correct
-and export. Sold as a subscription, $9 a month or $90 a year.`
+  - If it asks what you sell:
+    `A web app that turns receipt photos and PDFs into data to check and export. $9 a month or $90 a year.`
 - [ ] **Identity check**, if asked: a government ID, perhaps proof of address and a short face video.
 - [ ] **Website.** My account → Settings → Website approval: `receipt-ocr.bhimraj.com.np` should be listed. Submit it
       **once**. If Paddle refuses it, read the reason and fix everything before sending it again.
