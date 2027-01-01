@@ -1234,31 +1234,24 @@ export const PORTAL_UNAVAILABLE =
   "This subscription can't be managed here. Use the support button for help.";
 
 /**
- * Why a provider customer wasn't used for a user: recorded for a deleted account (`owner_gone`) or
- * for several (`shared`); its account has no verified email to move it to (`owner_unverified`); the
- * provider refused that move (`move_refused`); it is recorded for nobody but has payments
+ * Why a provider customer wasn't used for a user: recorded for several other accounts (`shared`); its
+ * account has no verified email to move it to (`owner_unverified`); the provider refused that move (`move_refused`); it is recorded for nobody but has payments
  * (`has_payments`); the address has a customer our lookup doesn't return, such as an archived one
  * (`email_taken`); or another account was recorded for it first (`raced`).
  */
 export type CustomerRefusal =
-  | "owner_gone"
-  | "shared"
-  | "owner_unverified"
-  | "move_refused"
-  | "has_payments"
-  | "email_taken"
-  | "raced";
+  "shared" | "owner_unverified" | "move_refused" | "has_payments" | "email_taken" | "raced";
 
 /** Refusals that can pass by themselves. */
 const PASSING: ReadonlySet<CustomerRefusal> = new Set(["email_taken", "raced"]);
 
 /**
  * The rule for whose a customer is: only the account it is recorded for may use it. A deleted
- * account (null) still keeps its customer; skipping null here would let the next account at its
- * address have it, at checkout and in the portal.
+ * account (null) no longer holds its customer: whoever has verified the address since may have it, as
+ * Paddle's own portal lets them in by a link sent there.
  */
 const heldByAnother = (owners: readonly (string | null)[], userId: string) =>
-  owners.some((owner) => owner !== userId);
+  owners.some((owner) => owner !== null && owner !== userId);
 
 /** Everyone a customer is recorded for, on a checkout or a subscription. Null is a deleted account. */
 async function customerOwners(db: Queryable, customerId: string): Promise<(string | null)[]> {
@@ -1425,9 +1418,8 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
             return used ? yield* refuseCheckout("has_payments", refused) : customerId;
           }
           if (!heldByAnother(owners, userId)) return customerId;
-          const [owner] = owners;
-          if (owners.includes(null)) return yield* refuseCheckout("owner_gone", refused);
-          if (!owner || owners.length > 1) return yield* refuseCheckout("shared", refused);
+          const [owner, another] = owners.filter((id) => id !== null);
+          if (!owner || another) return yield* refuseCheckout("shared", refused);
           const moved = yield* followEmail(paddle, customerId, owner).pipe(
             Effect.catchIf(
               (error) => error._tag === "BillingProviderError" && refusedRequest(error),

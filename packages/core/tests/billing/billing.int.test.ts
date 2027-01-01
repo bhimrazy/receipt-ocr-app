@@ -1320,6 +1320,11 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
         calls = [];
         return { buyer, customerId: customerId! };
       }
+      /** Deletes an account the way the app does: its workspaces, then the user. */
+      async function deleteAccount(userId: string) {
+        await run(prepareUserDeletion(userId));
+        await db((d) => d.delete(user).where(eq(user.id, userId)));
+      }
       /** Another account that has `<name>@` now. */
       async function nextHolder(name: string) {
         const buyer = await createUser(`${name}-next`);
@@ -1343,12 +1348,6 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
 
       it("refuses the checkout when the address's customer can't be used, and changes nothing", async () => {
         const refused: [string, string, (s: { first: Buyer; customerId: string }) => unknown][] = [
-          // The subscription row outlives the account, with no user.
-          [
-            "owner_gone",
-            "GET",
-            ({ first }) => db((d) => d.delete(user).where(eq(user.id, first.userId))),
-          ],
           [
             "move_refused",
             "GET PATCH",
@@ -1492,7 +1491,7 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
         expect(await customersFor(next.userId)).toEqual([]);
       });
 
-      it("checks again when recording: a customer a deleted account had is refused", async () => {
+      it("checks again when recording: a deleted account's record doesn't hold the customer", async () => {
         const buyer = await createUser("late-owner");
         const customerId = `ctm_${tag}_late`;
         customers.set(customerId, { email: `${buyer.userId}@example.com` });
@@ -1510,10 +1509,99 @@ describe.skipIf(!enabled)("billing against Postgres", () => {
               }),
             ),
         };
-        expect(failureOf(await checkout(buyer))).toMatchObject({
-          error: { _tag: "Conflict", message: CUSTOMER_TRY_AGAIN },
-        });
-        expect(await customersFor(buyer.userId)).toEqual([]);
+        expect(Exit.isSuccess(await checkout(buyer))).toBe(true);
+        expect(await customersFor(buyer.userId)).toEqual([customerId]);
+      });
+
+      it("gives a deleted account's customer to the next account at its address", async () => {
+        const { buyer: gone, customerId } = await subscriber("returns");
+        await deliver(
+          event(
+            snapshot({
+              subscriptionId: `sub_${tag}_returns`,
+              workspaceId: gone.organizationId,
+              customerId,
+              status: "canceled",
+              canceledAt: new Date(),
+              transactionId: null,
+              updatedAt: new Date(Date.now() + 1_000),
+            }),
+            "subscription.canceled",
+          ),
+        );
+        await deleteAccount(gone.userId);
+
+        const back = await nextHolder("returns");
+        const paid = await checkout(back);
+        if (!Exit.isSuccess(paid)) throw new Error("checkout failed");
+        expect(methods()).toEqual(["GET", "POST"]);
+        expect(await customersFor(back.userId)).toEqual([customerId]);
+        await deliver(
+          event(
+            snapshot({
+              subscriptionId: `sub_${tag}_returns_2`,
+              workspaceId: back.organizationId,
+              customerId,
+              transactionId: paid.value.transactionId,
+            }),
+            "subscription.created",
+          ),
+          { checkout: false },
+        );
+        expect(await planOf(back.organizationId)).toBe("pro");
+        expect(Exit.isSuccess(await portal(back))).toBe(true);
+
+        await setUser(back.userId, { email: address("returns-moved") });
+        expect(await runJob(back.userId)).toEqual(Exit.succeed({ updated: 1 }));
+        expect(customers.get(customerId)?.email).toBe(address("returns-moved"));
+
+        // The address changes hands again: the living account keeps the customer.
+        calls = [];
+        customers.set(customerId, { email: address("returns") });
+        const third = await createUser("returns-third");
+        await setUser(third.userId, { email: address("returns") });
+        expect(Exit.isSuccess(await checkout(third))).toBe(true);
+        expect(await customersFor(third.userId)).not.toContain(customerId);
+        expect(customers.get(customerId)?.email).toBe(address("returns-moved"));
+        expect(Exit.isSuccess(await portal(back))).toBe(true);
+      });
+
+      it("takes no plan from a deleted account's subscription that Paddle still has active", async () => {
+        const { buyer: gone, customerId } = await subscriber("leftover");
+        const id = `sub_${tag}_leftover`;
+        await db((d) =>
+          d
+            .update(billingSubscriptions)
+            .set({ cancelAtPeriodEnd: true })
+            .where(eq(billingSubscriptions.providerSubscriptionId, id)),
+        );
+        await deleteAccount(gone.userId);
+        for (const status of ["active", "past_due"] as const) {
+          await db((d) =>
+            d
+              .update(billingSubscriptions)
+              .set({ status, cancelAtPeriodEnd: false, pastDueSince: new Date() })
+              .where(eq(billingSubscriptions.providerSubscriptionId, id)),
+          );
+          const back = await createUser(`leftover-${status.replace("_", "-")}`);
+          customers.set(customerId, { email: `${back.userId}@example.com` });
+          expect(Exit.isSuccess(await checkout(back))).toBe(true);
+          expect(await planOf(back.organizationId)).toBe("free");
+          // Its next event still belongs to no workspace, and asks for the cancel.
+          const renewal = snapshot({
+            subscriptionId: id,
+            customerId,
+            status,
+            transactionId: null,
+            updatedAt: new Date(Date.now() + 60_000 * ++seq),
+          });
+          expect(await applyOnce(event(renewal))).toMatchObject({
+            organizationId: null,
+            cancelSubscriptionId: id,
+          });
+          expect(await planOf(back.organizationId)).toBe("free");
+          await deleteAccount(back.userId);
+        }
       });
 
       it("keeps a customer with the first account recorded for it, and the other can try again", async () => {

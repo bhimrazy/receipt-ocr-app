@@ -53,8 +53,13 @@ each step here.
       `4000 0000 0000 0002` and close it. In Paddle the transaction should be `draft` or `ready`, not `past_due`: a
       customer we have no record of is refused (`has_payments`) when it has a `billed`, `paid`, `completed` or `past_due`
       one.
-- [ ] **A deleted account's address.** Cancel and delete A's account, sign up again with the same address and start a
-      checkout: "The checkout can't start for this email address", and `billing.customer_refused` logs `owner_gone`.
+- [ ] **A deleted account's address works again.** Cancel and delete A's account, sign up again with the same address and
+      subscribe. The checkout opens, Paddle shows the same customer id, and the new account's portal opens with the
+      earlier invoices too.
+- [ ] **Paddle's own portal signs in by the customer's address. Run before live:** letting a deleted account's customer be
+      used again relies on it. Open the customer portal's sign-in page (not from the app), enter the customer's email
+      and use the emailed link: it shows that customer's invoices. Sandbox emails go only to addresses on the account's
+      domain; others are forwarded to the account email.
 
 ## Subscription changes from the dashboard
 
