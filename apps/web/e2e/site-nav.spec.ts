@@ -11,7 +11,7 @@ test("every marketing page's header links the guides and use cases, and the home
   page,
 }) => {
   await page.goto("/");
-  expect(await hrefs(page)).toEqual(["#how", "/use-cases", "/guides", "#pricing", "#faq"]);
+  expect(await hrefs(page)).toEqual(["#how", "/use-cases", "/guides", "/pricing", "#faq"]);
 
   for (const path of ["/pricing", "/guides", "/guides/receipt-ocr", "/use-cases/bookkeeping"]) {
     await page.goto(path);

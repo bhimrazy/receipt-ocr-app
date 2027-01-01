@@ -5,8 +5,8 @@ import { SiteHeaderBar } from "@/components/site-header-bar";
 export type NavLink = { href: string; label: string };
 
 /**
- * The marketing nav. On the home page the section links scroll in place; elsewhere they go to
- * the home page's sections, and Pricing goes to its own page.
+ * The marketing nav. On the home page How it works and FAQ scroll in place; elsewhere they go to
+ * the home page's sections.
  */
 export function marketingLinks({ home = false }: { home?: boolean } = {}): NavLink[] {
   const section = (id: string) => (home ? `#${id}` : `/#${id}`);
@@ -14,7 +14,7 @@ export function marketingLinks({ home = false }: { home?: boolean } = {}): NavLi
     { href: section("how"), label: "How it works" },
     { href: "/use-cases", label: "Use cases" },
     { href: "/guides", label: "Guides" },
-    { href: home ? "#pricing" : "/pricing", label: "Pricing" },
+    { href: "/pricing", label: "Pricing" },
     { href: section("faq"), label: "FAQ" },
   ];
 }
