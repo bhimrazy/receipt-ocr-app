@@ -98,7 +98,7 @@ export function SiteHeaderBar({
       {menuOpen && (
         <div
           aria-hidden
-          className="fixed inset-0 -z-10 touch-none bg-background/70 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 -z-10 touch-pinch-zoom bg-background/70 backdrop-blur-sm lg:hidden"
           onClick={() => closeMenu(false)}
         />
       )}

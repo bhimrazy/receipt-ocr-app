@@ -44,11 +44,11 @@ body {
 }
 .site-header-edge {
   background: var(--border);
-  clip-path: inset(0 var(--gap) round 28px);
+  clip-path: inset(0 var(--gap) round 1.75rem);
 }
 .site-header-fill {
   background: var(--card);
-  clip-path: inset(1px calc(var(--gap) + 1px) round 27px);
+  clip-path: inset(1px calc(var(--gap) + 1px) round calc(1.75rem - 1px));
 }
 [data-docked] > .site-header-dock {
   transform: none;
