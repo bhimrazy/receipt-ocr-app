@@ -29,7 +29,7 @@ Steps are in [deployment.md](deployment.md).
 - Run the [Paddle sandbox tests](runbooks/paddle-sandbox-tests.md) again before the live switch and after billing
   changes.
 - Paddle stays the payment provider, checked again on 2027-01-01 ([research](research/2027-01-01-payment-providers.md)).
-  The live account and the website approval can start now. Keep Vercel's Production `PADDLE_*` values on sandbox until the
+  The live account is being set up ([steps](runbooks/paddle-live-setup.md)). Keep Vercel's Production `PADDLE_*` values on sandbox until the
   steps below are done and the planned billing follow-up has merged.
 - Before Paddle goes live ([10c](production-environment.md#10c-switch-from-sandbox-to-live)):
   1. In each Paddle account, set the **default payment link** (Checkout → Checkout settings; without it every checkout
@@ -82,7 +82,7 @@ are merged and the rest follows in small batches.
 
 Open PRs (2027-01-01):
 
-- [#459](https://github.com/bhimrazy/receipt-ocr-app/pull/459): changing an account's email is confirmed on a page while signed in.
+- [#462](https://github.com/bhimrazy/receipt-ocr-app/pull/462): the help panel opens above the site header.
 - [#448](https://github.com/bhimrazy/receipt-ocr-app/pull/448), from Dependabot: the updates left after [#445](https://github.com/bhimrazy/receipt-ocr-app/pull/445). The `ai` and `@ai-sdk/*` ones wait for an OCR benchmark run,
   `age-encryption` for the backup set-up, and `@base-ui/react` stays at its current version (1.10 blocks clicks after
   the unsaved-changes dialog).
