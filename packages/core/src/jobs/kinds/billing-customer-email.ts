@@ -46,12 +46,12 @@ export const billingCustomerEmail: JobDefinition<BillingCustomerEmailPayload, Bi
       Effect.catchTags({
         NotConfigured: () => Effect.succeed({ updated: 0 }),
         DbError: (error) =>
-          Effect.zipRight(
+          Effect.andThen(
             annotateEvent({ error: errorFields(error) }),
             Effect.fail(new RetryableJobError({ kind: "db-error" })),
           ),
         BillingProviderError: (error) =>
-          Effect.zipRight(
+          Effect.andThen(
             annotateEvent({
               billing: { provider_error_code: error.providerCode },
               error: errorFields(error),

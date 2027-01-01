@@ -1,4 +1,5 @@
-import { ConfigProvider, Effect, Fiber, Layer, TestClock, TestContext } from "effect";
+import { ConfigProvider, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkAiProviders, checkStorage, storageHint } from "../src/connections";
 import { NotConfigured, StorageError } from "../src/errors";
@@ -6,7 +7,10 @@ import { Storage } from "../src/services";
 
 const KEY = "AIza-fake-secret-key-123";
 const withEnv = (env: Record<string, string>) =>
-  Effect.withConfigProvider(ConfigProvider.fromMap(new Map(Object.entries(env))));
+  Effect.provideService(
+    ConfigProvider.ConfigProvider,
+    ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true }),
+  );
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -44,7 +48,7 @@ describe("checkAiProviders", () => {
   });
 });
 
-function memoryStorage(overrides: Partial<Layer.Layer.Success<typeof Storage.Live>> = {}) {
+function memoryStorage(overrides: Partial<Layer.Success<typeof Storage.Live>> = {}) {
   const objects = new Map<string, Uint8Array>();
   const remove = vi.fn((keys: readonly string[]) =>
     Effect.sync(() => keys.forEach((k) => objects.delete(k))),
@@ -116,10 +120,10 @@ describe("checkStorage", () => {
     } as never);
     const row = await Effect.runPromise(
       Effect.gen(function* () {
-        const fiber = yield* Effect.fork(checkStorage);
+        const fiber = yield* Effect.forkChild(checkStorage);
         yield* TestClock.adjust("11 seconds");
         return yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(layer), Effect.provide(TestContext.TestContext)),
+      }).pipe(Effect.provide(layer), Effect.provide(TestClock.layer())),
     );
     expect(row).toMatchObject({ status: "failed", hint: storageHint("failed", "request") });
     expect(log).toEqual(["abort", "remove"]);

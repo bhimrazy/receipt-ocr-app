@@ -506,8 +506,8 @@ export const runExtraction = (input: ExtractionInput) =>
         return rows.length === 0
           ? Effect.void
           : annotateEvent({ ocr: ocrFields(rows) }).pipe(
-              Effect.zipRight(repo.recordCalls(rows)),
-              Effect.catchAll((dbError) =>
+              Effect.andThen(repo.recordCalls(rows)),
+              Effect.catch((dbError) =>
                 Effect.logError("receipt.calls_not_recorded", {
                   receipt_id: input.receiptId,
                   count: rows.length,
@@ -542,7 +542,7 @@ export const settleFailure = (input: {
       input.calls ?? [],
     ),
   ).pipe(
-    Effect.catchAll((error) =>
+    Effect.catch((error) =>
       Effect.logError("receipt.fail_not_recorded", {
         receipt_id: input.receiptId,
         error: errorFields(error),

@@ -60,7 +60,7 @@ export const scheduleRecheck = () =>
           scheduled = true;
         }),
       ).pipe(
-        Effect.catchAll((error) =>
+        Effect.catch((error) =>
           Effect.sync(() =>
             logger.error({ event: "jobs.schedule_failed", unit: "log", error: errorFields(error) }),
           ),
@@ -103,7 +103,7 @@ export const receiptRecheck: JobDefinition<RecheckPayload, Db> = {
       return { scanned, changed, more: cursor !== null };
     }).pipe(
       Effect.catchTag("DbError", (error) =>
-        Effect.zipRight(
+        Effect.andThen(
           annotateEvent({ error: errorFields(error) }),
           Effect.fail(new RetryableJobError({ kind: "db-error" })),
         ),

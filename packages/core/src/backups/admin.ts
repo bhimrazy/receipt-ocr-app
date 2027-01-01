@@ -162,7 +162,7 @@ export const requestBackupNow = (audit: AuditActor) =>
     const dispatcher = yield* BackupDispatcher;
     const dispatched = yield* dispatcher.dispatch(run.id).pipe(
       Effect.tapError((error) =>
-        Effect.zipRight(
+        Effect.andThen(
           annotateEvent({ error: errorFields(error) }),
           use((db) =>
             recordRunFailure(db, run.id, {

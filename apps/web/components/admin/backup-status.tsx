@@ -11,7 +11,7 @@ import {
 } from "@/lib/backups";
 import { formatDateTime } from "@/lib/format";
 
-export type BackupStatusSummary = Effect.Effect.Success<ReturnType<typeof backupStatus>>;
+export type BackupStatusSummary = Effect.Success<ReturnType<typeof backupStatus>>;
 
 const link =
   "rounded-sm text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring";

@@ -16,7 +16,7 @@ import {
   user,
 } from "@receipt-ocr/db";
 import { originalObjectKey } from "@receipt-ocr/storage";
-import { Effect, Either, Exit, ManagedRuntime } from "effect";
+import { Effect, Exit, ManagedRuntime, Result } from "effect";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteWorkspace, prepareUserDeletion } from "../src/admin";
 import { AppLayer, type AppServices } from "../src/index";
@@ -109,8 +109,8 @@ const upload = async (scope: ReceiptScope) =>
 const keep = (receiptId: string, scope: ReceiptScope, body = photo()) =>
   run(keepOriginal({ receiptId, scope, body, edit }));
 const failure = async (effect: Effect.Effect<unknown, { _tag: string }, AppServices>) => {
-  const result = await run(Effect.either(effect));
-  return Either.isLeft(result) ? result.left._tag : null;
+  const result = await run(Effect.result(effect));
+  return Result.isFailure(result) ? result.failure._tag : null;
 };
 
 const originalOf = async (receiptId: string) =>
@@ -292,14 +292,14 @@ describe.skipIf(!enabled)("original photos against Postgres + S3", () => {
       const lost = new StorageError({ message: "socket hang up" });
       expect(
         await attempt((s) => ({
-          put: (...input) => Effect.zipRight(s.put(...input), Effect.fail(lost)),
+          put: (...input) => Effect.andThen(s.put(...input), Effect.fail(lost)),
         })),
       ).toEqual({ failed: "StorageError", left: false });
       // The receipt is deleted while the file is being stored.
       expect(
         await attempt((s) => ({
           put: (...input) =>
-            Effect.zipRight(
+            Effect.andThen(
               s.put(...input),
               Effect.promise(() => run(deleteReceipt({ receiptId: receipt.id, scope: owner }))),
             ),

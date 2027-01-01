@@ -968,7 +968,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       Effect.flatMap(ReceiptRepo, (r) => r.complete(id, a, 1, extraction, "fixture", [])),
     );
     if (!Exit.isFailure(exit)) throw new Error("complete() should have failed");
-    const error = Cause.failureOption(exit.cause);
+    const error = Cause.findErrorOption(exit.cause);
     if (error._tag !== "Some") throw new Error("expected a typed failure");
     expect(classifyExtractionError(error.value)).toMatchObject({
       _tag: "NonRetryableJobError",

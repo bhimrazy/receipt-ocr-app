@@ -64,7 +64,7 @@ const LOCKED_CODES: ReadonlySet<string> = new Set([
  */
 export const cancelRevoked = (subscriptionId: string) =>
   Effect.flatMap(Billing, (billing) => billing.cancelNow(subscriptionId)).pipe(
-    Effect.catchAll((error): Effect.Effect<void, JobFailure> => {
+    Effect.catch((error): Effect.Effect<void, JobFailure> => {
       if (error._tag === "NotConfigured") {
         return Effect.fail(new NonRetryableJobError({ kind: "billing-off" }));
       }
@@ -72,12 +72,12 @@ export const cancelRevoked = (subscriptionId: string) =>
       const code = annotateEvent({ billing: { provider_error_code: error.providerCode } });
       if (status === 401 || status === 403) {
         return code.pipe(
-          Effect.zipRight(Effect.fail(new NonRetryableJobError({ kind: "provider-auth" }))),
+          Effect.andThen(Effect.fail(new NonRetryableJobError({ kind: "provider-auth" }))),
         );
       }
       if (status === 409 || LOCKED_CODES.has(error.providerCode ?? "")) {
         return code.pipe(
-          Effect.zipRight(
+          Effect.andThen(
             Effect.fail(
               new RetryableJobError({ kind: "provider-locked", retryAfterMs: LOCKED_RETRY_MS }),
             ),
@@ -86,17 +86,17 @@ export const cancelRevoked = (subscriptionId: string) =>
       }
       // A cancel asked again after an earlier one went through: the goal is met.
       if (error.providerCode === "subscription_is_canceled_action_invalid") {
-        return code.pipe(Effect.zipRight(Effect.logInfo("billing.cancel_already_canceled")));
+        return code.pipe(Effect.andThen(Effect.logInfo("billing.cancel_already_canceled")));
       }
       if (status !== null && status >= 400 && status < 500 && status !== 429) {
         // A notice on the job's wide event, at error level.
         return code.pipe(
-          Effect.zipRight(annotateEvent({ error: errorFields(error) })),
-          Effect.zipRight(Effect.logError("billing.cancel_refused")),
+          Effect.andThen(annotateEvent({ error: errorFields(error) })),
+          Effect.andThen(Effect.logError("billing.cancel_refused")),
         );
       }
       return code.pipe(
-        Effect.zipRight(Effect.fail(new RetryableJobError({ kind: "provider-error" }))),
+        Effect.andThen(Effect.fail(new RetryableJobError({ kind: "provider-error" }))),
       );
     }),
   );

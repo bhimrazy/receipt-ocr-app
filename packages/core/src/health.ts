@@ -18,7 +18,10 @@ export const READINESS_TIMEOUT = Duration.seconds(2);
 
 const status = <E, R>(check: Effect.Effect<unknown, E, R>): Effect.Effect<CheckStatus, never, R> =>
   check.pipe(
-    Effect.timeoutFail({ duration: READINESS_TIMEOUT, onTimeout: () => "timeout" as const }),
+    Effect.timeoutOrElse({
+      duration: READINESS_TIMEOUT,
+      orElse: () => Effect.fail("timeout" as const),
+    }),
     Effect.as("ok" as const),
     Effect.orElseSucceed(() => "down" as const),
   );

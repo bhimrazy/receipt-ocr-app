@@ -36,7 +36,7 @@ export type ContactReplyPayload = z.infer<typeof contactReplyPayload>;
  * Sends the contact-form auto-reply. The web app provides the real one (it owns Resend, the
  * templates and the topic copy); the default delivers nothing. Never log `to` or `name`.
  */
-export class ContactReplyMailer extends Context.Tag("@receipt-ocr/core/ContactReplyMailer")<
+export class ContactReplyMailer extends Context.Service<
   ContactReplyMailer,
   {
     readonly send: (
@@ -46,7 +46,7 @@ export class ContactReplyMailer extends Context.Tag("@receipt-ocr/core/ContactRe
       },
     ) => Effect.Effect<"delivered" | "not_configured" | "failed" | "rejected" | "conflict">;
   }
->() {
+>()("@receipt-ocr/core/ContactReplyMailer") {
   static readonly Disabled = Layer.succeed(ContactReplyMailer, {
     send: () => Effect.succeed("not_configured" as const),
   });

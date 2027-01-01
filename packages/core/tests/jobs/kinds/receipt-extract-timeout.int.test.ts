@@ -8,6 +8,7 @@ import type { ModelId } from "@receipt-ocr/ai";
 import { and, eq, jobs, ocrCalls, ocrRounds, organization, sql, user } from "@receipt-ocr/db";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { EnvConfigLive } from "../../../src/config";
 import {
   EXTRACTION_TIMED_OUT_MESSAGE,
   receiptExtract,
@@ -53,9 +54,10 @@ const SlowOcr = Layer.succeed(Ocr, {
 const layer = Layer.mergeAll(ReceiptRepo.Live, Storage.Live, SlowOcr, JobQueue.Live).pipe(
   Layer.provideMerge(Settings.Live),
   Layer.provideMerge(Db.Live),
+  Layer.provideMerge(EnvConfigLive),
 );
 const runtime = ManagedRuntime.make(layer);
-const run = <A, E>(effect: Effect.Effect<A, E, Layer.Layer.Success<typeof layer>>) =>
+const run = <A, E>(effect: Effect.Effect<A, E, Layer.Success<typeof layer>>) =>
   runtime.runPromise(effect);
 const db = <A>(f: (d: Parameters<Parameters<typeof Db.Service.use>[0]>[0]) => Promise<A>) =>
   run(Effect.flatMap(Db, ({ use }) => use(f)));

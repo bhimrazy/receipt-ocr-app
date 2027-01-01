@@ -180,7 +180,7 @@ export type SettingsSnapshot = {
 };
 
 const nonEmpty = (name: string) =>
-  Config.option(Config.string(name)).pipe(
+  Config.option(Config.String(name)).pipe(
     Config.map((value) => Option.isSome(value) && value.value.trim() !== ""),
   );
 
@@ -192,7 +192,7 @@ export const providerAvailability: Effect.Effect<Record<OcrProviderId, boolean>>
       p.keyEnv
         ? nonEmpty(p.keyEnv)
         : // The keyless offline fixture runs only where OCR_PROVIDER=fixture opts in.
-          Config.string("OCR_PROVIDER").pipe(
+          Config.String("OCR_PROVIDER").pipe(
             Config.map((value) => value === "fixture"),
             Config.withDefault(false),
           ),
@@ -217,7 +217,7 @@ export const DEFAULT_OCR_MODELS: readonly ModelId[] = [
 ];
 
 /** `OCR_PROVIDER=fixture` swaps the chain for the offline fixture; nothing else configures it. */
-const defaultOcrRouting: Effect.Effect<OcrRouting> = Config.string("OCR_PROVIDER").pipe(
+const defaultOcrRouting: Effect.Effect<OcrRouting> = Config.String("OCR_PROVIDER").pipe(
   Config.withDefault("google"),
   Effect.orElseSucceed(() => "google"),
   Effect.map((provider) => ({
@@ -253,7 +253,7 @@ function recoverChain(
 
 const firstIssue = (error: z.ZodError) => error.issues[0]?.message ?? "Those values aren't valid.";
 
-export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
+export class Settings extends Context.Service<
   Settings,
   {
     /** Cached for 30 s per process; the process that saves sees its change at once. */
@@ -274,7 +274,7 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
       InvalidInput | Conflict | NotFound | DbError
     >;
   }
->() {
+>()("@receipt-ocr/core/Settings") {
   static readonly Live = Layer.effect(
     Settings,
     Effect.gen(function* () {
@@ -335,9 +335,9 @@ export class Settings extends Context.Tag("@receipt-ocr/core/Settings")<
       }).pipe(
         // A database blip must not lift the limits or change the models: keep the last values
         // read, or the defaults, briefly. Keeping originals stops instead.
-        Effect.catchAll((error) =>
+        Effect.catch((error) =>
           Effect.logError("settings.load_failed", { error: errorFields(error) }).pipe(
-            Effect.zipRight(defaultOcrRouting),
+            Effect.andThen(defaultOcrRouting),
             Effect.map((defaultOcr) => ({
               plans: lastRead.plans ?? DEFAULT_PLANS,
               ocr: lastRead.ocr ?? defaultOcr,

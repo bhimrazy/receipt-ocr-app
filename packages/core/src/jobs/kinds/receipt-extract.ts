@@ -205,7 +205,7 @@ export const receiptExtract: JobDefinition<
         extendFirstStep: afterTimeout,
       }).pipe(
         Effect.tapError((error) =>
-          Effect.zipRight(
+          Effect.andThen(
             annotateEvent({ error: errorFields(error) }),
             Effect.forEach(cooldownsFrom(error), ([provider, ms]) =>
               queue.coolDown(provider, ms).pipe(Effect.ignore),

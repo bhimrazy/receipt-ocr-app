@@ -3,7 +3,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { backupDispatchConfigured } from "../src/backups/dispatch";
 import { loadBackupBucketConfig } from "../src/backups/bucket";
 import { loadCheckoutConfig, loadPaddleConfig, loadProPriceIds } from "../src/billing/service";
-import { loadDailyOcrCap, loadOrphanSweepDelete, loadStorageConfig } from "../src/config";
+import {
+  EnvConfigLive,
+  loadDailyOcrCap,
+  loadOrphanSweepDelete,
+  loadStorageConfig,
+} from "../src/config";
 import { AppLayer, type AppServices } from "../src/index";
 import { providerKeys } from "../src/ocr";
 import { quotaGate } from "../src/quota";
@@ -16,7 +21,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, AppServices>) => runtime.runPromi
 /** The typed error's tag; a crash has none, so it can't pass for a refusal. */
 const tagOf = <E extends { readonly _tag: string }>(exit: Exit.Exit<unknown, E>) =>
   Exit.isFailure(exit)
-    ? (Option.getOrNull(Cause.failureOption(exit.cause))?._tag ?? "crashed")
+    ? (Option.getOrNull(Cause.findErrorOption(exit.cause))?._tag ?? "crashed")
     : "succeeded";
 const failure = async <A, E extends { readonly _tag: string }>(
   effect: Effect.Effect<A, E, AppServices>,
@@ -136,8 +141,19 @@ describe("storage settings", () => {
     });
   });
 
-  it("deletes orphans only on a clear yes", async () => {
-    for (const value of [undefined, "", " true", "true\n", "TRUE", "maybe", "false"]) {
+  it("deletes orphans only when the switch is exactly 'true'", async () => {
+    for (const value of [
+      undefined,
+      "",
+      " true",
+      "true\n",
+      "TRUE",
+      "y",
+      "yes",
+      "1",
+      "on",
+      "false",
+    ]) {
       set({ STORAGE_ORPHAN_SWEEP_DELETE: value });
       expect(await run(loadOrphanSweepDelete)).toBe(false);
     }
@@ -166,7 +182,8 @@ describe("backup settings", () => {
   });
 
   it("reads the bucket the same way outside the runtime, as the runner does", async () => {
-    const read = () => Effect.runPromiseExit(loadBackupBucketConfig);
+    const read = () =>
+      Effect.runPromiseExit(loadBackupBucketConfig.pipe(Effect.provide(EnvConfigLive)));
     set(backup);
     expect(await read()).toMatchObject({ value: { bucket: "backups", endpoint: undefined } });
     set({ ...backup, BACKUP_S3_ENDPOINT: "https://store.example" });
@@ -209,7 +226,7 @@ describe("billing and model settings", () => {
   });
 
   it("reads the server's billing settings outside the runtime, as the billing page does", async () => {
-    const read = () => Effect.runPromiseExit(loadPaddleConfig);
+    const read = () => Effect.runPromiseExit(loadPaddleConfig.pipe(Effect.provide(EnvConfigLive)));
     const server = { ...paddle, PADDLE_API_KEY: "test_key", PADDLE_WEBHOOK_SECRET: "test_secret" };
     set(server);
     expect(await read()).toMatchObject({

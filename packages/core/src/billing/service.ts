@@ -100,7 +100,7 @@ export const loadPaddleConfig: Effect.Effect<
   >
 > = Config.all(
   Object.fromEntries(
-    PADDLE_ENV_KEYS.map((key) => [key, Config.option(Config.string(key))]),
+    PADDLE_ENV_KEYS.map((key) => [key, Config.option(Config.String(key))]),
   ) as Record<(typeof PADDLE_ENV_KEYS)[number], Config.Config<Option.Option<string>>>,
 ).pipe(
   Effect.map((values) =>
@@ -130,7 +130,7 @@ const PRICE_KEYS = [
 
 /** The price ids a new subscription must pay to link as Pro (`parseProPriceIds`), from the environment. */
 export const loadProPriceIds: Effect.Effect<ReadonlySet<string>> = Config.all(
-  PRICE_KEYS.map((key) => Config.option(Config.string(key))),
+  PRICE_KEYS.map((key) => Config.option(Config.String(key))),
 ).pipe(
   Effect.map((values) =>
     parseProPriceIds(
@@ -146,7 +146,7 @@ const TEST_MODE_KEYS = ["PADDLE_ENV", ...DEPLOY_ENV_KEYS] as const;
 
 /** Whether this deploy runs sandbox Paddle keys on the live site (`sandboxOnProduction`). */
 export const loadSandboxOnProduction: Effect.Effect<boolean> = Config.all(
-  TEST_MODE_KEYS.map((key) => Config.option(Config.string(key))),
+  TEST_MODE_KEYS.map((key) => Config.option(Config.String(key))),
 ).pipe(
   Effect.map((values) => {
     const [environment, VERCEL_ENV, NODE_ENV] = values.map((value) =>
@@ -1152,7 +1152,7 @@ export const workspaceBilling = (organizationId: string, now = new Date()) =>
  * The server actions behind the button still need the full config.
  */
 export const loadCheckoutConfig: Effect.Effect<CheckoutConfig | null> = Config.all(
-  PADDLE_PUBLIC_KEYS.map((key) => Config.option(Config.string(key))),
+  PADDLE_PUBLIC_KEYS.map((key) => Config.option(Config.String(key))),
 ).pipe(
   Effect.map((values) => {
     const config = parsePublicPaddleConfig(
@@ -1207,10 +1207,12 @@ const providerCall = <A>(message: string, call: (signal: AbortSignal) => Promise
     try: call,
     catch: (cause) => providerFailure(message, cause),
   }).pipe(
-    Effect.timeoutFail({
+    Effect.timeoutOrElse({
       duration: "10 seconds",
-      onTimeout: () =>
-        new BillingProviderError({ message: `${message}: timed out`, kind: "timeout" }),
+      orElse: () =>
+        Effect.fail(
+          new BillingProviderError({ message: `${message}: timed out`, kind: "timeout" }),
+        ),
     }),
   );
 
@@ -1280,7 +1282,7 @@ async function customersOf(db: Queryable, userId: string): Promise<string[]> {
   return rows.filter((row) => !heldByAnother(row.owners, userId)).map((row) => row.id);
 }
 
-export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
+export class Billing extends Context.Service<
   Billing,
   {
     /** Verifies, parses and records a webhook delivery. */
@@ -1330,7 +1332,7 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
       subscriptionId: string,
     ) => Effect.Effect<void, NotConfigured | BillingProviderError>;
   }
->() {
+>()("@receipt-ocr/core/Billing") {
   static readonly Live = Layer.effect(
     Billing,
     Effect.gen(function* () {
@@ -1354,7 +1356,7 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
           }),
         );
       const refuseCheckout = (...args: Parameters<typeof refusedCustomer>) =>
-        Effect.zipRight(
+        Effect.andThen(
           refusedCustomer(...args),
           Effect.fail(
             new Conflict({
@@ -1529,7 +1531,7 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
             yield* db
               .use((d) => enqueueJob(d, billingCustomerEmailJob(userId)))
               .pipe(
-                Effect.catchAll((error) =>
+                Effect.catch((error) =>
                   Effect.sync(() =>
                     logger.error({
                       event: "billing.customer_email_enqueue_failed",

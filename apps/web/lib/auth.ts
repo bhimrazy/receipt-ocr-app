@@ -379,7 +379,7 @@ async function deleteOwnWorkspace(organizationId: string) {
     });
     return;
   }
-  const failure = Option.getOrNull(Cause.failureOption(exit.cause));
+  const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
   if (failure?._tag === "Conflict") {
     // Core's message is worded for admins; the subscription check says it for the owner.
     await assertNoLiveSubscription(organizationId);
@@ -406,7 +406,7 @@ export async function deleteOwnData(userId: string) {
     });
     return exit.value;
   }
-  const failure = Option.getOrNull(Cause.failureOption(exit.cause));
+  const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
   if (failure?._tag === "Conflict") {
     // Core's message is worded for admins; name the workspaces for the user instead.
     const refusal = await deletionRefusal(userId, "request a new link").catch(() => null);

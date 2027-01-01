@@ -21,6 +21,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AppLayer } from "../../src/index";
+import { EnvConfigLive } from "../../src/config";
 import { OcrError } from "../../src/errors";
 import { Ocr, withoutCooling } from "../../src/ocr";
 import {
@@ -118,8 +119,12 @@ const scriptedLayer = Layer.mergeAll(
   Storage.Live,
   ScriptedOcr,
   JobQueue.Live,
-).pipe(Layer.provideMerge(Settings.Live), Layer.provideMerge(Db.Live));
-type Services = Layer.Layer.Success<typeof scriptedLayer>;
+).pipe(
+  Layer.provideMerge(Settings.Live),
+  Layer.provideMerge(Db.Live),
+  Layer.provideMerge(EnvConfigLive),
+);
+type Services = Layer.Success<typeof scriptedLayer>;
 const scripted = ManagedRuntime.make(scriptedLayer);
 /** The real fixture provider, for reads that always fail (FIXTURE_FAIL). */
 const fixture = ManagedRuntime.make(AppLayer);
@@ -242,7 +247,7 @@ const countKind: JobDefinition<{ n: number }, never> = {
   backoff: { baseMs: 10, capMs: 10 },
   run: (_payload, { job }) =>
     Effect.sync(() => void counts.set(job.id, (counts.get(job.id) ?? 0) + 1)).pipe(
-      Effect.zipRight(Effect.sleep("2 millis")),
+      Effect.andThen(Effect.sleep("2 millis")),
     ),
 };
 const SLOW = `test.slow.${tag}`;

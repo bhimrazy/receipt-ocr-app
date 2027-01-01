@@ -19,11 +19,11 @@ const bucketConfig = Config.all({
   endpoint: Config.option(requiredSetting("BACKUP_S3_ENDPOINT")).pipe(
     Config.map(Option.getOrUndefined),
   ),
-  region: Config.string("BACKUP_S3_REGION").pipe(Config.withDefault("auto")),
+  region: Config.String("BACKUP_S3_REGION").pipe(Config.withDefault("auto")),
   bucket: requiredSetting("BACKUP_S3_BUCKET"),
   accessKeyId: requiredSetting("BACKUP_S3_ACCESS_KEY_ID"),
   secretAccessKey: requiredSecret("BACKUP_S3_SECRET_ACCESS_KEY"),
-  forcePathStyle: Config.boolean("BACKUP_S3_FORCE_PATH_STYLE").pipe(Config.withDefault(true)),
+  forcePathStyle: Config.Boolean("BACKUP_S3_FORCE_PATH_STYLE").pipe(Config.withDefault(true)),
 });
 
 export const loadBackupBucketConfig: Effect.Effect<S3StorageConfig, NotConfigured> =
@@ -41,14 +41,14 @@ export const missingBackupBucketEnv: Effect.Effect<string[]> = Effect.sync(() =>
 
 type BucketFailure = StorageError | NotConfigured;
 
-export class BackupBucket extends Context.Tag("@receipt-ocr/core/BackupBucket")<
+export class BackupBucket extends Context.Service<
   BackupBucket,
   {
     readonly remove: (key: string) => Effect.Effect<void, BucketFailure>;
     /** A 5-minute URL that downloads the encrypted file as `filename`. */
     readonly downloadUrl: (key: string, filename: string) => Effect.Effect<string, BucketFailure>;
   }
->() {
+>()("@receipt-ocr/core/BackupBucket") {
   static readonly Live = Layer.succeed(BackupBucket, {
     remove: (key) =>
       call("Failed to delete the backup", (config, signal) => deleteObject(config, key, signal)),

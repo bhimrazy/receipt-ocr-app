@@ -35,7 +35,7 @@ export const billingRefundCheck: JobDefinition<BillingApplyPayload, Db> = {
                 transaction_id: waiting.transactionId,
                 refund_unresolved: true,
               },
-            }).pipe(Effect.zipRight(Effect.logWarning("billing.refund_unresolved")))
+            }).pipe(Effect.andThen(Effect.logWarning("billing.refund_unresolved")))
           : Effect.void,
       ),
       Effect.map((waiting) => ({ unresolved: waiting !== null })),

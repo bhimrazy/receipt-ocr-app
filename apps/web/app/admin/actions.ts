@@ -85,7 +85,7 @@ type Context = Awaited<ReturnType<typeof context>>;
 async function core<A, E>(effect: Effect.Effect<A, E, AppServices>): Promise<A> {
   const exit = await runtime.runPromiseExit(effect);
   if (Exit.isSuccess(exit)) return exit.value;
-  const failure = Cause.failureOption(exit.cause);
+  const failure = Cause.findErrorOption(exit.cause);
   if (failure._tag === "Some") {
     const error = failure.value as { _tag?: string; message?: string };
     if (error._tag && SAFE_TAGS.has(error._tag) && error.message) {
@@ -93,7 +93,7 @@ async function core<A, E>(effect: Effect.Effect<A, E, AppServices>): Promise<A> 
     }
   }
   // As the cause, so errorFields finds the driver's code.
-  throw new Error(Cause.pretty(exit.cause), { cause: Cause.squash(exit.cause) });
+  throw new Error("An admin action failed", { cause: Cause.squash(exit.cause) });
 }
 
 type Entry = Omit<AuditEntryInput, "actor" | "ip">;

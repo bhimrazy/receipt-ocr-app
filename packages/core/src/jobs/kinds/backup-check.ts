@@ -42,7 +42,7 @@ export const scheduleBackupCheck = () =>
     }),
   ).pipe(
     Effect.asVoid,
-    Effect.catchAll((error) =>
+    Effect.catch((error) =>
       Effect.sync(() =>
         logger.error({
           event: "jobs.schedule_failed",
@@ -112,7 +112,7 @@ export const backupCheck: JobDefinition<BackupCheckPayload, Db> = {
       return { timedOut, health, overdue };
     }).pipe(
       Effect.catchTag("DbError", (error) =>
-        Effect.zipRight(
+        Effect.andThen(
           annotateEvent({ error: errorFields(error) }),
           Effect.fail(new RetryableJobError({ kind: "db-error" })),
         ),

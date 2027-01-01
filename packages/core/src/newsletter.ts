@@ -37,7 +37,7 @@ const isNewsletterList = (value: unknown): value is NewsletterList =>
  * What the web app provides: the signing secret, the app origin, the confirmation mail and the
  * Resend contact list. `email` is personal data: never log it.
  */
-export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/NewsletterGateway")<
+export class NewsletterGateway extends Context.Service<
   NewsletterGateway,
   {
     /**
@@ -70,7 +70,7 @@ export class NewsletterGateway extends Context.Tag("@receipt-ocr/core/Newsletter
     /** Records the opt-out, also for an address that never joined. */
     readonly unsubscribe: (email: string, list: NewsletterList) => Effect.Effect<GatewayOutcome>;
   }
->() {
+>()("@receipt-ocr/core/NewsletterGateway") {
   static readonly Disabled = Layer.succeed(NewsletterGateway, {
     secrets: [],
     appUrl: "",
@@ -261,7 +261,7 @@ export const startNewsletterOptIn = (
     return (outcome === "ok" ? "sent" : outcome) satisfies RequestOutcome;
   }).pipe(
     Effect.tapError((error) => annotateEvent({ error: errorFields(error) })),
-    Effect.catchAll(() => Effect.succeed("failed" as const)),
+    Effect.catch(() => Effect.succeed("failed" as const)),
   );
 
 /**
@@ -271,7 +271,8 @@ export const startNewsletterOptIn = (
  */
 export const requestNewsletterSubscription = (email: string, list?: NewsletterList) =>
   startNewsletterOptIn(email, list).pipe(
-    Effect.zipLeft(Effect.sleep(REQUEST_FLOOR_MS), { concurrent: true }),
+    Effect.zip(Effect.sleep(REQUEST_FLOOR_MS), { concurrent: true }),
+    Effect.map(([outcome]) => outcome),
   );
 
 export type TokenOutcome = "done" | "invalid" | "expired" | "opted_out" | "unavailable";

@@ -38,7 +38,7 @@ type NoticeOutcome = "delivered" | "not_configured" | "failed" | "rejected";
  * app provides the real one (it owns Resend and the templates); the default delivers nothing. Never
  * log a support notice's fields.
  */
-export class SupportNotifyMailer extends Context.Tag("@receipt-ocr/core/SupportNotifyMailer")<
+export class SupportNotifyMailer extends Context.Service<
   SupportNotifyMailer,
   {
     readonly send: (notice: SupportNotice) => Effect.Effect<NoticeOutcome>;
@@ -46,7 +46,7 @@ export class SupportNotifyMailer extends Context.Tag("@receipt-ocr/core/SupportN
       notice: OcrAlertPayload & { jobId: string },
     ) => Effect.Effect<NoticeOutcome>;
   }
->() {
+>()("@receipt-ocr/core/SupportNotifyMailer") {
   static readonly Disabled = Layer.succeed(SupportNotifyMailer, {
     send: () => Effect.succeed("not_configured" as const),
     sendOcrAlert: () => Effect.succeed("not_configured" as const),
@@ -102,7 +102,7 @@ export const supportNotify: JobDefinition<SupportNotifyPayload, Db | SupportNoti
       return { kind: "sent" as const, delivered: outcome === "delivered" };
     }).pipe(
       Effect.catchTag("DbError", (error) =>
-        Effect.zipRight(
+        Effect.andThen(
           annotateEvent({ error: errorFields(error) }),
           Effect.fail(new RetryableJobError({ kind: "support-notify-error" })),
         ),

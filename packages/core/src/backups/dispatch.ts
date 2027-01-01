@@ -1,5 +1,5 @@
-import { Config, Context, Data, Effect, Layer, Redacted } from "effect";
-import { NotConfigured } from "../errors";
+import { Config, Context, Effect, Layer, Redacted, Schema } from "effect";
+import { NotConfigured, TaggedErrorWithCause } from "../errors";
 
 /** The workflow file "Back up now" starts, on the branch its environment admits. */
 export const BACKUP_WORKFLOW = { file: "db-backup.yml", ref: "main" } as const;
@@ -7,19 +7,18 @@ export const BACKUP_WORKFLOW = { file: "db-backup.yml", ref: "main" } as const;
 export const BACKUP_DISPATCH_ENV = ["BACKUP_GITHUB_TOKEN", "BACKUP_GITHUB_REPOSITORY"] as const;
 
 /** GitHub refused or didn't answer. `kind` is `http-<status>`, `network` or `timeout`; safe to log. */
-export class BackupDispatchError extends Data.TaggedError("BackupDispatchError")<{
+export class BackupDispatchError extends TaggedErrorWithCause("BackupDispatchError")<{
   readonly kind: string;
   readonly cause?: unknown;
 }> {}
 
 const dispatchConfig = Config.all({
   // A fine-grained token with Actions: write on this repository only.
-  token: Config.map(Config.nonEmptyString("BACKUP_GITHUB_TOKEN"), Redacted.make),
-  repository: Config.nonEmptyString("BACKUP_GITHUB_REPOSITORY").pipe(
-    Config.validate({
-      message: "BACKUP_GITHUB_REPOSITORY must be owner/name",
-      validation: (value) => /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(value),
-    }),
+  token: Config.map(Config.NonEmptyString("BACKUP_GITHUB_TOKEN"), Redacted.make),
+  // owner/name
+  repository: Config.schema(
+    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/)),
+    "BACKUP_GITHUB_REPOSITORY",
   ),
 });
 
@@ -28,7 +27,7 @@ export const backupDispatchConfigured: Effect.Effect<boolean> = dispatchConfig.p
   Effect.orElseSucceed(() => false),
 );
 
-export class BackupDispatcher extends Context.Tag("@receipt-ocr/core/BackupDispatcher")<
+export class BackupDispatcher extends Context.Service<
   BackupDispatcher,
   {
     /** Starts the backup workflow for a requested run; `runnerUrl` when GitHub returns the run. */
@@ -36,7 +35,7 @@ export class BackupDispatcher extends Context.Tag("@receipt-ocr/core/BackupDispa
       backupRunId: string,
     ) => Effect.Effect<{ runnerUrl: string | null }, BackupDispatchError | NotConfigured>;
   }
->() {
+>()("@receipt-ocr/core/BackupDispatcher") {
   static readonly Live = Layer.succeed(BackupDispatcher, {
     dispatch: (backupRunId) =>
       Effect.gen(function* () {

@@ -523,7 +523,7 @@ async function recordCalls(tx: Pick<DbClient, "insert">, calls: readonly OcrCall
     .onConflictDoNothing();
 }
 
-export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
+export class ReceiptRepo extends Context.Service<
   ReceiptRepo,
   {
     /**
@@ -695,7 +695,7 @@ export class ReceiptRepo extends Context.Tag("@receipt-ocr/core/ReceiptRepo")<
     /** Bytes of stored files in a workspace (`sumStorage`), read without a lock. */
     readonly storageUsed: (organizationId: string) => Effect.Effect<number, DbError>;
   }
->() {
+>()("@receipt-ocr/core/ReceiptRepo") {
   static readonly Live = Layer.effect(
     ReceiptRepo,
     Effect.map(Db, ({ use }) => ({

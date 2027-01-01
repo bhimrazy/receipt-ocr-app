@@ -32,7 +32,7 @@ const JOB: Job = {
 };
 
 /** A queue holding `jobs` once each; every write succeeds unless `overrides` says otherwise. */
-const fakeQueue = (jobs: Job[], overrides: Partial<JobQueue["Type"]> = {}) => {
+const fakeQueue = (jobs: Job[], overrides: Partial<JobQueue["Service"]> = {}) => {
   const pending = [...jobs];
   return Layer.succeed(JobQueue, {
     claim: () => Effect.succeed(pending.splice(0, 1)),
@@ -42,7 +42,7 @@ const fakeQueue = (jobs: Job[], overrides: Partial<JobQueue["Type"]> = {}) => {
     markTick: () => Effect.void,
     nextRunIn: () => Effect.succeed(null),
     ...overrides,
-  } as unknown as JobQueue["Type"]);
+  } as unknown as JobQueue["Service"]);
 };
 
 const definition = (
@@ -205,8 +205,8 @@ describe("a lost lease", () => {
               // A handler on its way out: work that takes a moment, then what it tells the event.
               Effect.ensuring(
                 Effect.sleep("30 millis").pipe(
-                  Effect.zipRight(annotateEvent({ timings_ms: { "ai.extract": 12 } })),
-                  Effect.zipRight(Effect.sync(() => log.push("handler stopped"))),
+                  Effect.andThen(annotateEvent({ timings_ms: { "ai.extract": 12 } })),
+                  Effect.andThen(Effect.sync(() => log.push("handler stopped"))),
                 ),
               ),
             ),
