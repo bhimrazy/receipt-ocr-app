@@ -441,7 +441,9 @@ test("on a phone the save bar and the keyboard leave the field and the page alon
   );
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("button", { name: "Load the latest" })).toBeFocused();
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }),
+  );
   const add = (await page.getByRole("button", { name: "Add line" }).boundingBox())!;
   expect(add.y + add.height).toBeLessThanOrEqual(await top(bar));
 
