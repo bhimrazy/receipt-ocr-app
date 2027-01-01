@@ -40,11 +40,16 @@ export type LineValues = {
 
 const NONE: ReadonlySet<LineField> = new Set();
 
-/** A stored amount as it goes in an input: without decimals when the currency has none. */
+/**
+ * A stored amount as it goes in an input: with both decimals, which a line's amounts lose when they are read with their
+ * receipt (as JSON), and with none when the currency has none.
+ */
 export function typedAmount(value: string | null, currency: string | null): string {
   if (value === null) return "";
-  const whole = minorUnitDigits(currency) === 0 && Number.isInteger(Number(value));
-  return whole ? String(Number(value)) : value;
+  const amount = Number(value);
+  return minorUnitDigits(currency) === 0 && Number.isInteger(amount)
+    ? String(amount)
+    : amount.toFixed(2);
 }
 
 const oneLine = (name: string) => name.replace(/\s+/g, " ").trim();

@@ -59,6 +59,13 @@ describe("a loaded line", () => {
     expect(isChanged(revertLine(line))).toBe(false);
   });
 
+  it("shows both decimals of an amount the database gave without its last zeros", () => {
+    const line = one({ unitPrice: "345", totalPrice: "690.5" });
+    expect([line.unitPrice, line.totalPrice]).toEqual(["345.00", "690.50"]);
+    expect(isChanged(line)).toBe(false);
+    expect(revertLine(type(line, "totalPrice", "1")).totalPrice).toBe("690.50");
+  });
+
   it("shows no decimals in a currency without them", () => {
     const line = one({ unitPrice: "450.00", totalPrice: "900.00" }, "JPY");
     expect([line.unitPrice, line.totalPrice]).toEqual(["450", "900"]);
