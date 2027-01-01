@@ -417,7 +417,7 @@ describe.skipIf(!enabled)("original photos against Postgres + S3", () => {
     it("a workspace, as an administrator, deletes its originals", async () => {
       const gone = await createUser("ws");
       const receipt = await kept(gone);
-      expect(await run(deleteWorkspace(gone.organizationId, audit))).toEqual({ files: 2 });
+      expect(await run(deleteWorkspace(gone.organizationId, audit))).toMatchObject({ files: 2 });
       expect(await originalOf(receipt.id)).toBeUndefined();
       expect(await filesLeft([receipt.file, receipt.original])).toEqual([]);
     });

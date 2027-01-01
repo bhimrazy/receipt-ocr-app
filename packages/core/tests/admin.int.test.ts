@@ -289,7 +289,10 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     });
     // Each batch's statements, not the whole workspace's, run under the statement timeout.
     const started = Date.now();
-    expect(await run(deleteWorkspace(pina.organizationId, auditor))).toEqual({ files: count });
+    expect(await run(deleteWorkspace(pina.organizationId, auditor))).toEqual({
+      receipts: count,
+      files: count,
+    });
     const elapsed = Date.now() - started;
     expect(await workspaceExists(pina.organizationId)).toBe(false);
     const [left] = await db((d) =>

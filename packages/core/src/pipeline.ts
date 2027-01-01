@@ -612,6 +612,7 @@ export const deleteReceipts = (input: {
       skipped: result.skipped,
       notFound: result.notFound,
       jobId: result.jobId,
+      breakdown: result.breakdown,
     };
   });
 
@@ -630,7 +631,7 @@ export const deleteReceipt = (input: {
     (result) =>
       result.deleted === 0
         ? Effect.fail(new NotFound({ message: "Receipt not found" }))
-        : Effect.succeed({ jobId: result.jobId }),
+        : Effect.succeed({ jobId: result.jobId, breakdown: result.breakdown }),
   );
 
 /**

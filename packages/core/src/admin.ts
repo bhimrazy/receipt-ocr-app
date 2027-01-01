@@ -99,10 +99,12 @@ const queueFileDeletes = async (tx: Tx, organizationIds: string[]) => {
  * files' `storage.delete` job, until none are left. A full workspace cascades through every
  * receipt's items and group links, too much for one statement under the 10 s statement timeout;
  * the organization delete that follows then cascades only small tables. Uploads that land
- * between batches are caught by that final transaction. Returns how many files were queued.
+ * between batches are caught by that final transaction. Returns how many receipts went and how many
+ * files were queued.
  */
 const deleteReceiptsInBatches = (organizationIds: string[]) =>
   Effect.gen(function* () {
+    let receiptCount = 0;
     let files = 0;
     for (const organizationId of organizationIds) {
       for (;;) {
@@ -121,11 +123,12 @@ const deleteReceiptsInBatches = (organizationIds: string[]) =>
           await enqueueFileDeletes(tx, keys, organizationId);
           return { rows: ids.length, files: keys.length };
         });
+        receiptCount += deleted.rows;
         files += deleted.files;
         if (deleted.rows < MAX_BULK_DELETE) break;
       }
     }
-    return files;
+    return { receipts: receiptCount, files };
   });
 
 /**
@@ -203,6 +206,7 @@ const deletableWorkspace = async (tx: Tx, organizationId: string, lock: boolean)
  * (members, invitations and what is left cascade) with its remaining files' deletion queued in
  * the same transaction. With `audit`, a `workspace.delete_started` row commits with the checks
  * and the `workspace.delete` row with the delete; its `files` counts this run's files only.
+ * The returned `receipts` leaves out any that arrived during the delete.
  */
 export const deleteWorkspace = (organizationId: string, audit?: AuditActor) =>
   Effect.gen(function* () {
@@ -218,7 +222,7 @@ export const deleteWorkspace = (organizationId: string, audit?: AuditActor) =>
     const batched = yield* deleteReceiptsInBatches([organizationId]);
     return yield* transact(async (tx) => {
       const org = await deletableWorkspace(tx, organizationId, true);
-      const files = batched + (await queueFileDeletes(tx, [organizationId]));
+      const files = batched.files + (await queueFileDeletes(tx, [organizationId]));
       await tx.delete(organization).where(eq(organization.id, organizationId));
       if (audit) {
         await insertAudit(tx, {
@@ -230,7 +234,7 @@ export const deleteWorkspace = (organizationId: string, audit?: AuditActor) =>
           metadata: { files },
         });
       }
-      return { files };
+      return { receipts: batched.receipts, files };
     });
   });
 
@@ -369,7 +373,7 @@ export const prepareUserDeletion = (userId: string, audit?: AuditActor) =>
       return solo;
     });
     const batched =
-      (yield* deleteReceiptsInBatches(checked)) + (yield* deleteOriginalsOfUser(userId));
+      (yield* deleteReceiptsInBatches(checked)).files + (yield* deleteOriginalsOfUser(userId));
     return yield* finishUserDeletion(userId, checked, batched, audit);
   });
 

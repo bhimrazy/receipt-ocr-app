@@ -124,6 +124,37 @@ describe.skipIf(!enabled)("bulk delete against Postgres + S3", () => {
     );
   });
 
+  it("counts how many of the deleted receipts were unread, unreviewed or new", async () => {
+    const rows = [
+      { status: "failed" as const, createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+      { status: "completed" as const, reviewReasons: ["totals_mismatch"] },
+      {
+        status: "completed" as const,
+        reviewReasons: ["totals_mismatch"],
+        reviewedAt: new Date(),
+      },
+    ];
+    const ids = await db((d) =>
+      d
+        .insert(receipts)
+        .values(
+          rows.map((row) => ({
+            ...row,
+            organizationId: owner.organizationId,
+            userId: owner.userId,
+          })),
+        )
+        .returning({ id: receipts.id }),
+    );
+    const result = await run(
+      deleteReceipts({ scope: owner, target: { ids: ids.map((row) => row.id) } }),
+    );
+    expect(result).toMatchObject({
+      deleted: 3,
+      breakdown: { failed: 1, needsReview: 1, recent: 2 },
+    });
+  });
+
   it("deletes everything matching a filter in the workspace, and nothing if the count changed", async () => {
     const q = `${tag}-trip`;
     const a = await upload(owner, `${q}-1.jpg`);

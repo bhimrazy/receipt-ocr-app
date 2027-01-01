@@ -193,6 +193,7 @@ function harness(
           skipped: 0,
           notFound: ids.length - gone.length,
           jobId: gone.length > 0 ? "job-cleanup" : null,
+          breakdown: { failed: 0, needsReview: 0, recent: gone.length },
         };
       }),
     objectKeys: () => Effect.sync(() => [...objects.keys()]),
@@ -681,7 +682,12 @@ describe("deleteReceipt (U1)", () => {
     const ingested = await h.run(ingestUpload({ scope, fileName: "r.jpg", body: JPEG, limits }));
     if (!Exit.isSuccess(ingested)) throw new Error("ingest failed");
     const exit = await h.run(deleteReceipt({ receiptId: ingested.value.receipt.id, scope }));
-    expect(exit).toEqual(Exit.succeed({ jobId: "job-cleanup" }));
+    expect(exit).toEqual(
+      Exit.succeed({
+        jobId: "job-cleanup",
+        breakdown: { failed: 0, needsReview: 0, recent: 1 },
+      }),
+    );
     expect(h.rows.size).toBe(0);
   });
 

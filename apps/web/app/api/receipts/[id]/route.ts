@@ -186,7 +186,13 @@ async function remove(request: Request, { params }: Params, event: WideEvent) {
   event.receipt_id = id;
   return runRoute(
     confirmedDelete(session, 1, (checked) => deleteReceipt({ receiptId: id, scope, checked })),
-    ({ jobId }) => {
+    ({ jobId, breakdown }) => {
+      event.counts = {
+        deleted: 1,
+        failed: breakdown.failed,
+        needs_review: breakdown.needsReview,
+        recent: breakdown.recent,
+      };
       if (jobId) {
         event.job_id = jobId;
         after(() => kickJob(jobId, { request_id: event.request_id, trigger: "delete" }));

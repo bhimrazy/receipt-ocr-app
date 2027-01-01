@@ -201,6 +201,15 @@ export { MAX_BULK_DELETE };
 export type DeleteTarget =
   { ids: readonly string[] } | { filters: ReceiptFilters; expected: number };
 
+/** What the deleted receipts were like, as counts; one receipt can be in several. */
+export type DeletedBreakdown = {
+  /** Never read. */
+  failed: number;
+  needsReview: number;
+  /** Added in the last 24 hours. */
+  recent: number;
+};
+
 export type BulkDeleteResult =
   | {
       kind: "deleted";
@@ -211,6 +220,7 @@ export type BulkDeleteResult =
       notFound: number;
       /** The job deleting the stored files; null when none had a file. */
       jobId: string | null;
+      breakdown: DeletedBreakdown;
     }
   | { kind: "changed"; matched: number }
   | { kind: "too-many"; deletable: number }
@@ -1278,7 +1288,12 @@ export class ReceiptRepo extends Context.Service<
               deletable === 0
                 ? []
                 : await tx
-                    .select({ id: receipts.id })
+                    .select({
+                      id: receipts.id,
+                      failed: sql<boolean>`${receipts.status} = 'failed'`,
+                      needsReview: sql<boolean>`(${needsReview})`,
+                      recent: sql<boolean>`${receipts.createdAt} > now() - interval '24 hours'`,
+                    })
                     .from(receipts)
                     .where(and(match, mine))
                     .orderBy(receipts.id)
@@ -1308,6 +1323,11 @@ export class ReceiptRepo extends Context.Service<
               skipped: Math.max(0, matched - deleted.length),
               notFound: ids ? Math.max(0, ids.length - matched) : 0,
               jobId,
+              breakdown: {
+                failed: locked.filter((row) => row.failed).length,
+                needsReview: locked.filter((row) => row.needsReview).length,
+                recent: locked.filter((row) => row.recent).length,
+              },
             };
           });
           try {

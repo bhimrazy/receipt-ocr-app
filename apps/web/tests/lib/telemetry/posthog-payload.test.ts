@@ -1,22 +1,21 @@
 import { gunzipSync } from "node:zlib";
 import { flushEventSinks, shutdownEventSinks } from "@receipt-ocr/core/telemetry";
-import { afterAll, expect, it, vi } from "vitest";
-import { setPersonSender, setProductEventSender, track } from "@/lib/telemetry/analytics";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import {
+  setPersonSender,
+  setProductEventSender,
+  track,
+  VISITOR_ID,
+  type ProductEvent,
+} from "@/lib/telemetry/analytics";
 import { startPostHog } from "@/lib/telemetry/posthog";
 
 vi.mock("server-only", () => ({}));
 
 const sent: { event: string; distinct_id: string; properties: Record<string, unknown> }[] = [];
 
-afterAll(async () => {
-  setProductEventSender(undefined);
-  setPersonSender(undefined);
-  await shutdownEventSinks();
-  vi.unstubAllGlobals();
-});
-
 /** The real client, so a library upgrade that moves these fields fails here. */
-it("asks PostHog to join the visitor to the user, in the field it reads", async () => {
+beforeAll(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (_url: string, { body }: RequestInit) => {
@@ -27,6 +26,16 @@ it("asks PostHog to join the visitor to the user, in the field it reads", async 
     }),
   );
   startPostHog({ key: "phc_test", host: "https://posthog.invalid" }, { VERCEL: "1" });
+});
+
+afterAll(async () => {
+  setProductEventSender(undefined);
+  setPersonSender(undefined);
+  await shutdownEventSinks();
+  vi.unstubAllGlobals();
+});
+
+it("asks PostHog to join the visitor to the user, in the field it reads", async () => {
   const visitorId = "0199a0b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b";
   const deviceId = "0199a0b2-3c4d-7e5f-8a6b-000000000000";
   track({
@@ -45,4 +54,20 @@ it("asks PostHog to join the visitor to the user, in the field it reads", async 
   const signedUp = sent.find((e) => e.event === "signed_up")!;
   expect(signedUp.distinct_id).toBe("u_1");
   expect(signedUp.properties).toMatchObject({ method: "email", $device_id: deviceId });
+});
+
+it("sends an event about nobody under a new random id, and asks PostHog to keep no person", async () => {
+  sent.length = 0;
+  const event = { name: "account_deleted", userId: null, props: { plan: "free", age_days: 12 } };
+  track(event as ProductEvent);
+  track(event as ProductEvent);
+  await flushEventSinks();
+
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toMatchObject({
+    distinct_id: expect.stringMatching(VISITOR_ID),
+    options: { process_person_profile: false },
+    properties: { plan: "free", age_days: 12 },
+  });
+  expect(sent[0]!.distinct_id).not.toBe(sent[1]!.distinct_id);
 });
