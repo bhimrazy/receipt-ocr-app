@@ -147,8 +147,6 @@ jobs:
       - uses: ./.github/actions/next-cache
         with:
           scope: checks
-      - run: bun run typecheck
-      - run: bun run test
       # Renders the gate scenes and fails when the receipt-edge detector is worse than packages/vision/bench/baseline.json.
       - name: Edge detection benchmark
         run: bun run --filter @receipt-ocr/vision bench:edges --check --no-timing

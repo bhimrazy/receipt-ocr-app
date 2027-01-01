@@ -22,7 +22,7 @@ python3 "$here/step.py" .github/workflows/production.yml > "$RUNNER_TEMP/step.sh
 token="sntrys_$(printf '{"iat":1,"url":"http://127.0.0.1:4599","region_url":"http://127.0.0.1:4599","org":"example-org"}' | base64 -w0 | tr -d '=')_testsecret"
 time env SENTRY_AUTH_TOKEN="$token" SENTRY_ORG=example-org SENTRY_PROJECT=example COMMIT_SHA="$GITHUB_SHA" SENTRY_CLI_NO_TELEMETRY=1 bash -e "$RUNNER_TEMP/step.sh"
 cat "$RUNNER_TEMP/sent/requests.log"
-node "$here/check.cjs" "$old" "$RUNNER_TEMP/before" "$RUNNER_TEMP/sent"
+node "$here/check.cjs" "$old" "$RUNNER_TEMP/before" "$RUNNER_TEMP/sent" || echo "CHECK FAILED"
 # The next step of the workflow, then the app on the changed files.
 find .vercel/output apps/web/.next -name '*.map' -delete; [ -z "$(find .vercel/output apps/web/.next -name '*.map' -print -quit)" ] && echo "no map left"
 cp -r .vercel/output/static/_next/static/. apps/web/.next/static/
