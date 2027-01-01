@@ -1,0 +1,11 @@
+// A stand-in for Sentry's upload API: keeps the chunks, rebuilds the bundle, logs each request.
+const http=require("http"),fs=require("fs"),crypto=require("crypto"),path=require("path");
+const [,,out,portS]=process.argv; fs.mkdirSync(out,{recursive:true}); const chunks=new Map(); let n=0; const done=new Set();
+const log=(l)=>fs.appendFileSync(path.join(out,"requests.log"),l+"\n");
+http.createServer((q,r)=>{const b=[];q.on("data",c=>b.push(c));q.on("end",()=>{const body=Buffer.concat(b);const base=`http://${q.headers.host}`;
+ const send=(o,c=200)=>{r.writeHead(c,{"content-type":"application/json"});r.end(JSON.stringify(o))};
+ const u=q.url.split("?")[0]; log(`${q.method} ${q.url} auth=${/^Bearer sntrys_/.test(q.headers.authorization||"")} ${body.length}`);
+ if(u.endsWith("/chunk-upload/")&&q.method==="GET")return send({url:`${base}/api/0/organizations/example-org/chunk-upload/`,chunkSize:8388608,chunksPerRequest:64,maxFileSize:2147483648,maxRequestSize:33554432,concurrency:8,hashAlgorithm:"sha1",compression:["gzip"],accept:["debug_files","release_files","pdbs","sources","bcsymbolmaps","il2cpp","portablepdbs","artifact_bundles","artifact_bundles_v2","proguard"]});
+ if(u.endsWith("/chunk-upload/")){const bd="--"+/boundary="?([^";]+)/.exec(q.headers["content-type"])[1];let i=0;for(;;){const s=body.indexOf(bd,i);if(s<0)break;const h=body.indexOf("\r\n\r\n",s);if(h<0)break;const e=body.indexOf("\r\n"+bd,h);if(e<0)break;let p=body.subarray(h+4,e);const head=body.subarray(s,h).toString();if(/file_gzip/.test(head))p=require("zlib").gunzipSync(p);chunks.set(crypto.createHash("sha1").update(p).digest("hex"),p);i=e+2}return send({})}
+ if(u.endsWith("/artifactbundle/assemble/")||/\/releases\/.*\/assemble\//.test(u)){const j=JSON.parse(body);const miss=j.chunks.filter(c=>!chunks.has(c));if(process.env.FAIL)return send({detail:"no"},403);if(miss.length)return send({state:"not_found",missingChunks:miss});if(!done.has(j.checksum)){done.add(j.checksum);fs.writeFileSync(path.join(out,`bundle${++n}.zip`),Buffer.concat(j.chunks.map(c=>chunks.get(c))));log("  assembled "+JSON.stringify({version:j.version,projects:j.projects,dist:j.dist}))}return send({state:"created",missingChunks:[]})}
+ send({detail:"no permission"},process.env.ORG403?403:404)})}).listen(+portS,"127.0.0.1",()=>log("listening"));
