@@ -1,4 +1,14 @@
-import { and, eq, isNull, session, sql, stepUpCodes, user, verification } from "@receipt-ocr/db";
+import {
+  and,
+  eq,
+  isNull,
+  ne,
+  session,
+  sql,
+  stepUpCodes,
+  user,
+  verification,
+} from "@receipt-ocr/db";
 import { Effect } from "effect";
 import { transact } from "./audit";
 import { Db } from "./services";
@@ -14,6 +24,25 @@ export const isEmailOf = (email: string, userId?: string) =>
         .where(and(eq(user.email, email.toLowerCase()), userId ? eq(user.id, userId) : undefined))
         .limit(1);
       return Boolean(row);
+    }),
+  );
+
+/** The account an email-change link names, and whether another account has the new address now. */
+export const findEmailChange = (userId: string, newEmail: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use(async (db) => {
+      const [row] = await db
+        .select({ email: user.email, emailVerified: user.emailVerified })
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1);
+      if (!row) return null;
+      const [other] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(and(eq(user.email, newEmail), ne(user.id, userId)))
+        .limit(1);
+      return { ...row, taken: Boolean(other) };
     }),
   );
 

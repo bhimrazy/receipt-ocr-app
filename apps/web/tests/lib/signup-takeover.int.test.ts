@@ -632,7 +632,9 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       { requestType: "change-email-verification", userId: id },
     );
     const moved = await open(`${origin}/api/auth/verify-email?token=${link}`, jar);
-    expect(moved.headers.get("location")).toBe("/sign-in?error=INVALID_TOKEN");
+    expect(moved.headers.get("location")).toBe("/change-email");
+    const { inspectEmailChange } = await import("@/lib/change-email");
+    expect(await inspectEmailChange(link, { id, email })).toEqual({ state: "broken" });
     expect(await row(adminAddressTwo)).toBeUndefined();
 
     expect((await post("/reset-password", { newPassword: ownerPassword, token })).status).toBe(200);
@@ -681,13 +683,13 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     });
 
     /** Runs a sign-in, or a connect from Settings, up to where the callback sends the browser. */
-    async function google(profile: Profile, connectAs?: Jar) {
+    async function google(profile: Profile, connectAs?: Jar, callbackURL = "/app") {
       const jar = { ...connectAs };
       const started = await post(
         connectAs ? "/link-social" : "/sign-in/social",
         {
           provider: "google",
-          callbackURL: "/app",
+          callbackURL,
           errorCallbackURL: "/sign-in",
           disableRedirect: true,
         },
@@ -747,6 +749,26 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
       expect(await row(email)).toEqual(owner);
       expect(await providersOf(owner.id)).toEqual(["credential", "google"]);
       expect(await row(other)).toEqual(untouched);
+    });
+
+    it("creates and replaces nothing on the way to /change-email, and signs in who it is connected to", async () => {
+      const fresh = `${tag}-g-change@example.com`;
+      const waiting = `${tag}-g-change-waiting@example.com`;
+      await signUp(waiting, ownerPassword);
+      const before = await row(waiting);
+      const back = (profile: Profile) => google(profile, undefined, "/change-email");
+      for (const email of [fresh, waiting]) {
+        expect(await back({ sub: `${email}-sub`, email, email_verified: true })).toEqual(
+          refused("provider_account_unknown"),
+        );
+      }
+      expect(await row(fresh)).toBeUndefined();
+      expect(await row(waiting)).toEqual(before);
+
+      // Any other return page still signs up.
+      const profile = { sub: `${tag}-g-change`, email: fresh, email_verified: true };
+      expect(await google(profile)).toEqual(signedIn);
+      expect(await back(profile)).toEqual({ ...signedIn, path: "/change-email" });
     });
 
     it("replaces an unused unconfirmed account, not one with a session", async () => {

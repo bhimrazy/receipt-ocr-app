@@ -7,6 +7,14 @@ import { logger } from "./log";
 import { confirmationCallback, confirmationPage } from "./confirmation-return";
 import { cleanDisplayName } from "./display-name";
 import {
+  applyingEmailChange,
+  EMAIL_CHANGE_COOKIE,
+  emailChangeCookieOptions,
+  readEmailChangeToken,
+} from "./email-change-link";
+import { unverifiedClaims } from "./link-claims";
+import { CHANGE_EMAIL_PAGE } from "./redirect";
+import {
   confirmClaim,
   openSignUpProof,
   sealSignUpProof,
@@ -207,17 +215,6 @@ export async function proveSignUpBrowser(
   ctx.setCookie(cookie, sealed, options);
 }
 
-/** A link token's claims without checking its signature: never enough to allow anything. */
-export function unverifiedClaims(
-  token: string,
-): { email?: unknown; userId?: unknown; updateTo?: unknown; exp?: unknown } | null {
-  try {
-    return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
 /** Whether a verification token Better Auth made is for an email change (it carries `updateTo`). */
 export const isEmailChangeToken = (token: string): boolean =>
   Boolean(unverifiedClaims(token)?.updateTo);
@@ -225,9 +222,10 @@ export const isEmailChangeToken = (token: string): boolean =>
 /**
  * What the link Better Auth has just confirmed was for, in `afterEmailVerification`; null when that
  * can't be read. Better Auth has checked the token's signature by then. The hook gets only the
- * request, and the /confirm-email action has none: there, the claim says it took over a sign-up.
+ * request, and the /confirm-email and /change-email actions have none: there, their own store says.
  */
 export function confirmedLink(request: Request | undefined): "sign-up" | "email-change" | null {
+  if (applyingEmailChange.getStore()) return "email-change";
   if (confirmClaim.getStore()?.tookOver) return "sign-up";
   const token = request ? new URL(request.url).searchParams.get("token") : null;
   const claims = token ? unverifiedClaims(token) : null;
@@ -236,23 +234,22 @@ export function confirmedLink(request: Request | undefined): "sign-up" | "email-
 }
 
 /**
- * In `hooks.before` for /verify-email, while confirmation is required: an unconfirmed account keeps
- * its address until it is confirmed (/change-email refuses it too), so its email-change link is
- * answered as one that can't be used.
+ * In `hooks.before` for /verify-email: an email-change link goes into a cookie and on to
+ * /change-email, where the account's own session confirms it; an expired one too, so the page can say
+ * so. One that can't be used (not signed by us, or of no known type) clears the cookie instead, so
+ * the page never shows an earlier link.
  */
-export async function refuseUnconfirmedMove(
-  db: DbClient,
-  ctx: GenericEndpointContext,
-): Promise<void> {
+export async function holdEmailChangeLink(ctx: GenericEndpointContext): Promise<void> {
   const token = (ctx.query as { token?: unknown } | undefined)?.token;
-  const claims = typeof token === "string" ? unverifiedClaims(token) : null;
-  if (!claims?.updateTo || typeof claims.userId !== "string") return;
-  const [row] = await db
-    .select({ emailVerified: user.emailVerified })
-    .from(user)
-    .where(eq(user.id, claims.userId))
-    .limit(1);
-  if (row && !row.emailVerified) throw ctx.redirect("/sign-in?error=INVALID_TOKEN");
+  if (typeof token !== "string" || !isEmailChangeToken(token)) return;
+  if (applyingEmailChange.getStore() === token) return;
+  const link = await readEmailChangeToken(token, ctx.context.secret);
+  if (link === "broken") {
+    ctx.setCookie(EMAIL_CHANGE_COOKIE, "", { ...emailChangeCookieOptions, maxAge: 0 });
+  } else {
+    ctx.setCookie(EMAIL_CHANGE_COOKIE, token, emailChangeCookieOptions);
+  }
+  throw ctx.redirect(CHANGE_EMAIL_PAGE);
 }
 
 /**

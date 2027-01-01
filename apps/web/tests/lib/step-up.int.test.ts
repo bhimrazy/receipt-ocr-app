@@ -77,6 +77,15 @@ describe.skipIf(!enabled)(
       }
     };
 
+    /** Finishes an email-change link as the /change-email action does (email-change.int.test.ts). */
+    const applyLink = async (link: string, cookie: string) => {
+      const { applyingEmailChange } = await import("@/lib/email-change-link");
+      const token = new URL(link).searchParams.get("token")!;
+      await applyingEmailChange.run(token, () =>
+        auth.api.verifyEmail({ query: { token }, headers: new Headers({ cookie }) }),
+      );
+    };
+
     /** Through the HTTP handler, as the browser calls it (body parsed by Better Auth's router). */
     const post = (path: string, cookie: string, body: unknown) =>
       auth.handler(
@@ -336,13 +345,11 @@ describe.skipIf(!enabled)(
       expect(notice?.text).toContain(`from ${a.email} to ${newEmail}`);
       expect(sent.some((m) => m.to === newEmail)).toBe(false);
 
-      const open = (link: string) =>
-        auth.handler(new Request(link, { headers: { cookie: a.cookie } }));
-      expect((await open(lastLinkTo(a.email)!)).status).toBe(302);
+      await applyLink(lastLinkTo(a.email)!, a.cookie);
       const [stillOld] = await db.select({ email: user.email }).from(user).where(eq(user.id, a.id));
       expect(stillOld?.email).toBe(a.email);
 
-      expect((await open(lastLinkTo(newEmail)!)).status).toBe(302);
+      await applyLink(lastLinkTo(newEmail)!, a.cookie);
       const [changed] = await db.select({ email: user.email }).from(user).where(eq(user.id, a.id));
       expect(changed?.email).toBe(newEmail);
     });
@@ -355,10 +362,8 @@ describe.skipIf(!enabled)(
         headers: new Headers({ cookie: a.cookie }),
         body: { newEmail: movedAdmin, callbackURL: "/app/settings" },
       });
-      const open = (link: string) =>
-        auth.handler(new Request(link, { headers: { cookie: a.cookie } }));
-      expect((await open(lastLinkTo(a.email)!)).status).toBe(302);
-      expect((await open(lastLinkTo(movedAdmin)!)).status).toBe(302);
+      await applyLink(lastLinkTo(a.email)!, a.cookie);
+      await applyLink(lastLinkTo(movedAdmin)!, a.cookie);
       const [moved] = await db
         .select({ email: user.email, role: user.role })
         .from(user)

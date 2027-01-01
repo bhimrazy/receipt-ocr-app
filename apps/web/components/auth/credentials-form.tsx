@@ -77,6 +77,7 @@ export function CredentialsForm({
   entry,
   productUpdates = false,
   supportEmail,
+  signUpLink = true,
 }: {
   mode: "sign-in" | "sign-up";
   /** The free plan's saved daily limit, shown on sign-up. */
@@ -95,6 +96,8 @@ export function CredentialsForm({
   productUpdates?: boolean;
   /** Sign-up only: who to write to when an address is refused by mistake. */
   supportEmail?: string;
+  /** Sign-in only: false where a new account wouldn't help. */
+  signUpLink?: boolean;
 }) {
   const router = useRouter();
   const turnstile = useTurnstile();
@@ -487,15 +490,20 @@ export function CredentialsForm({
         </p>
       )}
 
-      <p className={authFooterClass}>
-        {isSignUp ? "Already have an account?" : "New to ReceiptOCR?"}{" "}
-        <Link
-          className={cn(authLinkClass, "inline-flex min-h-11 min-w-11 items-center justify-center")}
-          href={switchHref}
-        >
-          {isSignUp ? "Sign in" : "Create an account"}
-        </Link>
-      </p>
+      {isSignUp || signUpLink ? (
+        <p className={authFooterClass}>
+          {isSignUp ? "Already have an account?" : "New to ReceiptOCR?"}{" "}
+          <Link
+            className={cn(
+              authLinkClass,
+              "inline-flex min-h-11 min-w-11 items-center justify-center",
+            )}
+            href={switchHref}
+          >
+            {isSignUp ? "Sign in" : "Create an account"}
+          </Link>
+        </p>
+      ) : null}
     </div>
   );
 }

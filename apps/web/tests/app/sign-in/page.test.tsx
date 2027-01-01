@@ -84,6 +84,21 @@ describe("/sign-in after a confirmation link", () => {
     }
   });
 
+  it("asks for the current address, not a new account, on the way to /change-email", async () => {
+    const html = await page({ redirect: "/change-email" });
+    expect(html).toContain("Use your current address, not the new one.");
+    expect(html).toContain("Close this page and nothing changes.");
+    expect(html).not.toContain("/sign-up");
+    expect(await page({})).toContain('href="/sign-up"');
+    const refused = await page({
+      redirect: "/change-email",
+      error: "provider_account_unknown",
+      provider: "google",
+    });
+    expect(refused).toContain("That Google account isn&#x27;t connected");
+    expect(refused).not.toContain("/sign-up");
+  });
+
   it("explains a link that was already used", async () => {
     const html = await page({ link: "1" });
     expect(html).toContain("This email is already confirmed. Sign in to continue.");

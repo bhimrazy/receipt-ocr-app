@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { totpFromBase32 } from "../lib/totp";
@@ -82,6 +83,24 @@ export async function signIn(page: Page, email: string) {
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/app(\/|\?|$)/);
+}
+
+export async function query<T>(run: (sql: postgres.Sql) => Promise<T>) {
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
+  try {
+    return await run(sql);
+  } finally {
+    await sql.end();
+  }
+}
+
+/** An emailed link's token, signed as Better Auth signs it. */
+export function linkToken(claims: object, lifetime = 3600) {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const iat = Math.floor(Date.now() / 1000);
+  const body = `${part({ alg: "HS256" })}.${part({ ...claims, iat, exp: iat + lifetime })}`;
+  const signature = createHmac("sha256", process.env.BETTER_AUTH_SECRET!).update(body);
+  return `${body}.${signature.digest("base64url")}`;
 }
 
 /** Inserts receipts straight into Postgres for the user's personal workspace (no OCR involved). */

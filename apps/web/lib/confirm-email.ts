@@ -1,8 +1,7 @@
 import "server-only";
 import { findAccountForLink } from "@receipt-ocr/core";
-import { verifyJWT } from "better-auth/crypto";
 import { auth } from "./auth";
-import { unverifiedClaims } from "./auth-verify-email";
+import { readLinkClaims } from "./link-claims";
 import { runtime } from "./runtime";
 
 export type ConfirmationLink =
@@ -20,17 +19,8 @@ export async function inspectConfirmationLink(
   token: string | null | undefined,
 ): Promise<ConfirmationLink> {
   if (!token) return { state: "broken" };
-  const claims = await verifyJWT<{ email?: unknown; userId?: unknown; updateTo?: unknown }>(
-    token,
-    (await auth.$context).secret,
-  );
-  if (!claims) {
-    // A bad signature with a past expiry reads as expired; that reveals nothing either way.
-    const exp = unverifiedClaims(token)?.exp;
-    return typeof exp === "number" && exp * 1000 < Date.now()
-      ? { state: "expired" }
-      : { state: "broken" };
-  }
+  const claims = await readLinkClaims(token, (await auth.$context).secret);
+  if (typeof claims === "string") return { state: claims };
   if (claims.updateTo !== undefined) return { state: "broken" };
   if (typeof claims.email !== "string" || typeof claims.userId !== "string") {
     return { state: "broken" };

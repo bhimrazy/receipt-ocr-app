@@ -9,6 +9,7 @@ const setup = (over: Partial<Deps> = {}) => {
   const deps = {
     required: true,
     connecting: vi.fn(async () => false),
+    existingOnly: vi.fn(async () => false),
     findLink: vi.fn<Deps["findLink"]>(async () => null),
     replaceUnverified: vi.fn(async () => {}),
     ...over,
@@ -63,6 +64,26 @@ describe("socialProviderOptions", () => {
     await expect(options.getAccountFields({}, confirmed)).resolves.toBeUndefined();
     await expect(options.getAccountFields({}, unconfirmed)).rejects.toBeInstanceOf(APIError);
     expect(deps.replaceUnverified).not.toHaveBeenCalled();
+  });
+
+  it("creates no account on the way to finishing an email change, with confirmation on or off", async () => {
+    for (const required of [true, false]) {
+      const { deps, options } = setup({ required, existingOnly: async () => true });
+      for (const info of [confirmed, unconfirmed, { ...confirmed, providerAccountId: undefined }]) {
+        await expect(options.getAccountFields({}, info)).rejects.toMatchObject({
+          body: { code: "provider_account_unknown" },
+        });
+      }
+      expect(deps.replaceUnverified).not.toHaveBeenCalled();
+      const linked = setup({
+        required,
+        existingOnly: async () => true,
+        findLink: async () => ({ emailVerified: true }),
+      });
+      await expect(linked.options.getAccountFields({}, unconfirmed)).resolves.toBeUndefined();
+    }
+    const connecting = setup({ connecting: async () => true, existingOnly: async () => true });
+    await expect(connecting.options.getAccountFields({}, confirmed)).resolves.toBeUndefined();
   });
 
   it("does nothing while connecting from Settings or when confirmation isn't required", async () => {

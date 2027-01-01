@@ -53,6 +53,8 @@ export const accountLinking = {
 };
 
 export const PROVIDER_EMAIL_NOT_VERIFIED = "email_not_verified";
+/** A provider account nobody here uses, on a sign-in that must not create an account. */
+export const PROVIDER_ACCOUNT_UNKNOWN = "provider_account_unknown";
 
 type ProviderInfo = {
   email?: string | null;
@@ -64,6 +66,8 @@ interface ProviderDeps {
   required: boolean;
   /** Whether this callback connects a provider from Settings instead of signing in. */
   connecting: () => Promise<boolean>;
+  /** Whether this sign-in may only enter an account that exists, whatever `required` is. */
+  existingOnly: () => Promise<boolean>;
   /** The confirmed state of the user this provider account is linked to, or null. */
   findLink: (
     providerId: SocialProviderId,
@@ -83,6 +87,9 @@ interface ProviderDeps {
  * - with a confirmed address, replaces an unconfirmed account nobody has used
  *   (`replaceUnverified`), so Better Auth registers a fresh, confirmed one instead of refusing.
  *
+ * A sign-in on the way to finishing an email change never creates an account: it would take the new
+ * address. One whose provider account isn't linked here is refused before anything else.
+ *
  * Connecting from Settings is left to Better Auth's own checks and never replaces an account.
  *
  * `getAccountFields` is the hook Better Auth runs after reading the profile and before matching
@@ -98,8 +105,17 @@ export function socialProviderOptions(
   });
   const accountFieldsFor =
     (id: SocialProviderId) => async (_tokens: unknown, info: ProviderInfo) => {
-      if (!deps.required || (await deps.connecting())) return undefined;
+      if (await deps.connecting()) return undefined;
+      const existingOnly = await deps.existingOnly();
+      if (!deps.required && !existingOnly) return undefined;
       const link = info.providerAccountId ? await deps.findLink(id, info.providerAccountId) : null;
+      if (existingOnly && !link) {
+        throw new APIError("FORBIDDEN", {
+          code: PROVIDER_ACCOUNT_UNKNOWN,
+          message: "This sign-in is not connected to an account.",
+        });
+      }
+      if (!deps.required) return undefined;
       if (link?.emailVerified) return undefined;
       if (info.emailVerified !== true) {
         throw new APIError("FORBIDDEN", {
