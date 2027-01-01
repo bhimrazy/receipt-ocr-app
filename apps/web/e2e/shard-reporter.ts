@@ -8,14 +8,17 @@ import type { FullConfig, Reporter, Suite, TestCase, TestRun } from "@playwright
 
 /** Rough seconds a test of these specs takes in CI. Only the slow ones: the rest are about 2. */
 const SECONDS: Record<string, number> = {
-  "originals.spec.ts": 40,
-  "capture.spec.ts": 8,
-  "admin.spec.ts": 7,
-  "passkey.spec.ts": 7,
+  "originals.spec.ts": 38,
+  "capture.spec.ts": 7,
   "upload.spec.ts": 7,
-  "admin-ops.spec.ts": 6,
-  "history-bulk.spec.ts": 6,
-  "receipt-review.spec.ts": 6,
+  "admin.spec.ts": 6,
+  "passkey.spec.ts": 6,
+  "admin-ops.spec.ts": 5,
+  "history-bulk.spec.ts": 5,
+  "backups.spec.ts": 4,
+  "groups.spec.ts": 4,
+  "visitor-analytics.spec.ts": 4,
+  "receipt-review.spec.ts": 3,
 };
 export const secondsOf = (file: string) => SECONDS[path.basename(file)] ?? 2;
 
