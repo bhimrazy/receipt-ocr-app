@@ -1,6 +1,7 @@
 import { expect, test, type Browser } from "@playwright/test";
 import postgres from "postgres";
 import {
+  openHome,
   PASSWORD,
   signIn,
   signOut,
@@ -34,6 +35,7 @@ async function customer(browser: Browser, tag: string) {
   const page = await context.newPage();
   const email = uniqueEmail(tag);
   await signUp(page, email);
+  await openHome(page);
   await signOut(page);
   return { email, page, context };
 }

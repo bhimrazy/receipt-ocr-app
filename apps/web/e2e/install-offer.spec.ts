@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { seedReceipts, signUp, uniqueEmail } from "./helpers";
+import { openHome, seedReceipts, signUp, uniqueEmail } from "./helpers";
 
 // Playwright can't make Chrome fire a real `beforeinstallprompt`; a synthetic one with the same
 // shape goes through the same listener.
@@ -23,6 +23,7 @@ const card = (page: Page) => page.getByRole("complementary", { name: "Install Re
 test("the install card waits for a read receipt, and Not now snoozes it", async ({ page }) => {
   const email = uniqueEmail("install-card");
   await signUp(page, email);
+  await openHome(page);
   await offerInstall(page);
   // Never on the first visit to /app, even with Chrome's prompt in hand.
   await expect(page.getByRole("button", { name: "Add receipt photos or PDFs" })).toBeVisible();

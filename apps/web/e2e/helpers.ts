@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { totpFromBase32 } from "../lib/totp";
 
@@ -59,7 +59,28 @@ export async function waitForHydrated(locator: Locator) {
     .toBe(true);
 }
 
+/**
+ * A new account, signed in on this page's cookies. It opens nothing, so go to a page next: the
+ * public pages only know you're signed in after a visit to /app.
+ */
 export async function signUp(page: Page, email: string) {
+  await giveFreshClientIp(page);
+  const { origin } = new URL(test.info().project.use.baseURL!);
+  const response = await page.request.post(`${origin}/api/auth/sign-up/email`, {
+    headers: { origin },
+    data: { name: "E2E User", email, password: PASSWORD },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+/** Home on a desktop screen, once its menus answer a click. */
+export async function openHome(page: Page) {
+  await page.goto("/app");
+  await waitForHydrated(page.getByRole("button", { name: "Account menu" }));
+}
+
+/** The way a person signs up, ending in the app. For specs about that; others use `signUp`. */
+export async function signUpWithForm(page: Page, email: string) {
   await giveFreshClientIp(page);
   await page.goto("/sign-up");
   await waitForAuthForm(page);

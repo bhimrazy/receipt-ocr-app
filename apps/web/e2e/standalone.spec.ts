@@ -36,6 +36,7 @@ test.describe("installed app", () => {
     page,
   }) => {
     await signUp(page, uniqueEmail("standalone"));
+    await page.goto("/app");
     await page.goto("/");
     await expect(page).toHaveURL(/\/app$/);
 

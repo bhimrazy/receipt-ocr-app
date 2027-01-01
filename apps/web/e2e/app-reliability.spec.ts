@@ -2,6 +2,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
 import {
+  openHome,
   PASSWORD,
   seedReceipts,
   signUp,
@@ -32,6 +33,7 @@ test("a sign-in that never reaches the server says so and can be sent again", as
 
 test("a failed sign-out keeps the user signed in and says why", async ({ page }) => {
   await signUp(page, uniqueEmail("offline-sign-out"));
+  await openHome(page);
   await page.route("**/api/auth/sign-out", (route) => route.abort("internetdisconnected"));
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -48,6 +50,7 @@ test("a failed sign-out keeps the user signed in and says why", async ({ page })
 
 test("a double-click on sign-out sends one request", async ({ page }) => {
   await signUp(page, uniqueEmail("double-sign-out"));
+  await openHome(page);
   let requests = 0;
   await page.route("**/api/auth/sign-out", async (route) => {
     requests += 1;

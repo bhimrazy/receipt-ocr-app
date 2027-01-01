@@ -90,6 +90,7 @@ test("billing settings show the plan without a checkout while Pro is closed to t
 
 test("a signed-in visitor sees their plan marked on pricing", async ({ page }) => {
   await signUp(page, uniqueEmail("pricing-signed-in"));
+  await page.goto("/app");
   await page.goto("/pricing");
   const free = page.locator("div", {
     has: page.getByRole("heading", { name: "Free", exact: true }),

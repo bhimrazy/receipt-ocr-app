@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signUp, uniqueEmail } from "./helpers";
+import { openHome, signUp, uniqueEmail } from "./helpers";
 
 // Default build: no GA measurement id. The card and PostHog are in visitor-analytics.spec.ts.
 test.skip(Boolean(process.env.E2E_GA), "default build only");
@@ -45,6 +45,7 @@ test("Cookie settings in the account menu opens the dialog and Escape returns fo
   page,
 }) => {
   await signUp(page, uniqueEmail("cookie-menu"));
+  await openHome(page);
   const trigger = page.getByRole("button", { name: "Account menu" });
   await trigger.click();
   await page.getByRole("menuitem", { name: "Cookie settings" }).click();

@@ -4,7 +4,7 @@ import {
   giveFreshClientIp,
   PASSWORD,
   signIn,
-  signUp,
+  signUpWithForm,
   uniqueEmail,
   waitForAuthForm,
 } from "./helpers";
@@ -32,7 +32,7 @@ test("sign-up shows the password rule before submitting and can reveal the passw
 
 test("sign-up with a taken email points to sign in", async ({ page, browser }) => {
   const email = uniqueEmail("taken");
-  await signUp(page, email);
+  await signUpWithForm(page, email);
 
   const fresh = await browser.newPage();
   await fresh.goto("/sign-up");
@@ -106,7 +106,7 @@ test("an invited person signs up, confirms their email and joins the workspace",
   browser,
   baseURL,
 }) => {
-  await signUp(page, uniqueEmail("owner"));
+  await signUpWithForm(page, uniqueEmail("owner"));
   const invitee = uniqueEmail("invitee");
   const orgs = (await (await page.request.get("/api/auth/organization/list")).json()) as {
     id: string;

@@ -7,7 +7,7 @@ import {
   PASSWORD,
   seedReceipts,
   signOut,
-  signUp,
+  signUpWithForm,
   uniqueEmail,
   waitForAuthForm,
   waitForHydrated,
@@ -224,7 +224,7 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   test.setTimeout(60_000);
   const { sent, named, paths, started } = await collect(page);
   const email = uniqueEmail("visitor");
-  await signUp(page, email);
+  await signUpWithForm(page, email);
   const [receipt] = await seedReceipts(email, ["Cafe Merchant"]);
   await expect.poll(paths).toEqual(["/sign-up"]);
   await started();
@@ -247,7 +247,7 @@ test("sends nothing from the app, nor its titles and addresses after leaving it"
   // A full load whose referrer is an app page, as a new visitor: a known one keeps an earlier
   // referrer, which would hide this one.
   const second = uniqueEmail("visitor");
-  await signUp(page, second);
+  await signUpWithForm(page, second);
   const [another] = await seedReceipts(second, ["Cafe Merchant"]);
   await page.goto(`/app/receipts/${another}`);
   await page.context().clearCookies({ name: /^ph_/ });
@@ -328,7 +328,7 @@ test("a sign-up that ends in the app, or comes back from Google, starts a new vi
   await page.goto("/pricing");
   await started();
   const first = ids();
-  await signUp(page, uniqueEmail("visitor"));
+  await signUpWithForm(page, uniqueEmail("visitor"));
   expect(await isMarked(page)).toBe(false);
   await signOut(page);
   await expect.poll(() => paths().at(-1)).toBe("/");
@@ -614,7 +614,7 @@ test.describe("analytics cookies", () => {
     await page.goto("/");
     await started();
     await card(page).getByRole("button", { name: "Accept" }).click();
-    await signUp(page, uniqueEmail("withdraw"));
+    await signUpWithForm(page, uniqueEmail("withdraw"));
     // A full load, so PostHog's library isn't on the page.
     await page.goto("/app");
     expect(await visitorCookie(page)).toBeDefined();
@@ -787,7 +787,7 @@ test.describe("the consent card", () => {
     await page.goto("/reset-password?token=abc");
     await settle(page);
     await expect(card(page)).toHaveCount(0);
-    await signUp(page, uniqueEmail("card"));
+    await signUpWithForm(page, uniqueEmail("card"));
     for (const path of ["/app", "/app/settings", "/admin", "/accept-invitation/abc"]) {
       await page.goto(path);
       await settle(page);

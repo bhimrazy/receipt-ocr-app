@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { addScans, signUp, uniqueEmail } from "./helpers";
+import { addScans, openHome, signUp, uniqueEmail } from "./helpers";
 
 // The e2e stack runs Paddle's sandbox keys under `next start` (NODE_ENV=production), the live
 // site's state today: checkout is open to platform admins only, so only they see the upgrade
@@ -221,6 +221,7 @@ test("at the limit the banner shows on Receipts, not on Home or Upload", async (
 test("no offer without checkout for the viewer, or on Pro", async ({ page }) => {
   // A non-admin on sandbox keys under production: Pro isn't open to them.
   await signUp(page, uniqueEmail("upgrade-closed"));
+  await openHome(page);
   await expect(page.getByRole("meter", { name: /Scans used/ })).toBeVisible();
   await expect(meterButton(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Account menu" }).click();
