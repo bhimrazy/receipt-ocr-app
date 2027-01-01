@@ -22,6 +22,7 @@ beforeEach(() => {
   runPromise.mockReset();
   skipEvent.mockReset();
   logger.error.mockReset();
+  vi.unstubAllEnvs();
   vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "0123456789abcdef");
 });
 
