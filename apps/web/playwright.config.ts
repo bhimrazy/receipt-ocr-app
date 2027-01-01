@@ -82,6 +82,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "bun run start",
+    env: { NODE_OPTIONS: `--require ${path.join(import.meta.dirname, "e2e/tomorrow.cjs")}` },
     url: `${baseURL}/sign-in`,
     reuseExistingServer: !process.env.CI || Boolean(process.env.E2E_REUSE_SERVER),
     timeout: 120_000,
