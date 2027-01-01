@@ -87,6 +87,56 @@ for (const width of [1440, 390]) {
   });
 }
 
+test("a page that loads already scrolled shows the docked bar without animating it", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const ran: string[] = [];
+    Object.assign(window, { headerTransitions: ran });
+    document.addEventListener("transitionrun", (event) => {
+      const { className } = event.target as HTMLElement;
+      if (String(className).includes("site-header-")) ran.push(event.propertyName);
+    });
+  });
+  const ran = () =>
+    page.evaluate(() => (window as unknown as { headerTransitions: string[] }).headerTransitions);
+
+  await page.goto("/#faq");
+  await expect(siteHeader(page)).toHaveAttribute("data-docked");
+  await expect(siteHeader(page)).toHaveAttribute("data-animate");
+  expect(await ran()).toEqual([]);
+
+  // Retried: sections still being laid out above the anchor can move the page after one scroll.
+  await expect
+    .poll(async () => {
+      await scrollTo(page, 0);
+      return ran();
+    })
+    .toContain("clip-path");
+});
+
+test("the open menu hangs from a bar that is in place at once, and a wheel over the page closes it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/pricing");
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const menu = page.locator("#site-menu");
+  await expect(menu).toBeVisible();
+  await expect(page.locator(".site-header-dock")).toHaveCSS("transition-duration", "0s");
+  await page.mouse.move(195, 700);
+  await page.mouse.wheel(0, 200);
+  await expect(menu).toBeHidden();
+});
+
+test("the first Tab on the pricing page reaches the skip link", async ({ page }) => {
+  await page.goto("/pricing");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main-content")).toBeFocused();
+});
+
 test("section links land just under the header, from the page and from another one", async ({
   page,
 }) => {

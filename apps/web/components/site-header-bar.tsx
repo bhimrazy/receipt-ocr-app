@@ -12,7 +12,7 @@ import { useHoldBottom } from "@/lib/bottom-slot";
 import { hasSignedInHint } from "@/lib/signed-in-hint";
 
 const focusRing =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
 const noopSubscribe = () => () => {};
 
@@ -41,6 +41,7 @@ export function SiteHeaderBar({
   // Server and first client render show the signed-out buttons; a cookie hint then swaps the CTA.
   const session = useSyncExternalStore(noopSubscribe, hasSignedInHint, () => false);
   const [docked, setDocked] = useState(false);
+  const [animate, setAnimate] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const install = useSiteInstall();
@@ -57,7 +58,14 @@ export function SiteHeaderBar({
     const onScroll = () => setDocked((was) => window.scrollY > (was ? 4 : 16));
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // Two frames on, so a page that loads already scrolled is painted docked before anything animates.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setAnimate(true));
+    });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(() => {
@@ -86,6 +94,7 @@ export function SiteHeaderBar({
         "fixed inset-x-0 top-0 z-50",
         menuOpen ? "" : "[@media(height<28rem)]:absolute",
       )}
+      data-animate={animate || undefined}
       data-docked={docked || menuOpen || undefined}
       data-slot="site-header"
       onBlur={(event) => {
@@ -100,6 +109,8 @@ export function SiteHeaderBar({
           aria-hidden
           className="fixed inset-0 -z-10 touch-pinch-zoom bg-background/70 backdrop-blur-sm lg:hidden"
           onClick={() => closeMenu(false)}
+          // `touch-action` stops a drag from scrolling the page behind, but not a wheel.
+          onWheel={() => closeMenu(false)}
         />
       )}
       <div className="site-header-dock relative">
