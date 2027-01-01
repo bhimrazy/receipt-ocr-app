@@ -1,15 +1,15 @@
 import { expect, test, type Browser } from "@playwright/test";
 import postgres from "postgres";
 import {
-  openHome,
+  openPage,
   PASSWORD,
   signIn,
   signOut,
   signUp,
   uniqueEmail,
+  verifiedAdmin,
   waitForAuthForm,
   waitForHydrated,
-  verifiedAdmin,
 } from "./helpers";
 
 async function sql<T>(run: (db: postgres.Sql) => Promise<T>) {
@@ -35,7 +35,7 @@ async function customer(browser: Browser, tag: string) {
   const page = await context.newPage();
   const email = uniqueEmail(tag);
   await signUp(page, email);
-  await openHome(page);
+  await openPage(page, "/app");
   await signOut(page);
   return { email, page, context };
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signUp, uniqueEmail, uploadFromReview, waitForHydrated } from "./helpers";
+import { openPage, signUp, uniqueEmail, uploadFromReview } from "./helpers";
 
 // Runs in the `mobile-camera` project (touch, 390x844 Chromium with a fake camera; the camera
 // button is touch-only, see capture-desktop.spec.ts for desktop). Uploads need the
@@ -1328,13 +1328,12 @@ test("leaving the page with the browser's Back stops an upload that is being pre
 }) => {
   await signUp(page, uniqueEmail("preparing-left"));
   const uploaded = await recordUploads(page);
-  await page.goto("/app/receipts");
-  const home = page
+  await openPage(page, "/app/receipts");
+  await page
     .getByRole("link", { name: "Home", exact: true })
     .filter({ visible: true })
-    .last();
-  await waitForHydrated(home);
-  await home.press("Enter");
+    .last()
+    .press("Enter");
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.locator("[data-ready]")).toBeAttached({ timeout: 15_000 });
   await page
@@ -2018,9 +2017,8 @@ test("without getUserMedia, Take photos opens the phone's camera app", async ({ 
     Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true });
   });
   await signUp(page, uniqueEmail("fallback"));
-  await page.goto("/app");
+  await openPage(page, "/app");
   const chooser = page.waitForEvent("filechooser");
-  await waitForHydrated(page.getByRole("button", { name: "Take photos" }));
   await page.getByRole("button", { name: "Take photos" }).click();
   const camera = await chooser;
   // The camera input, not the plain picker that the drop zone opens.
@@ -2036,8 +2034,7 @@ test("when camera access is blocked, it says so and offers the camera app", asyn
       Promise.reject(new DOMException("blocked", "NotAllowedError"));
   });
   await signUp(page, uniqueEmail("denied"));
-  await page.goto("/app");
-  await waitForHydrated(page.getByRole("button", { name: "Take photos" }));
+  await openPage(page, "/app");
   await page.getByRole("button", { name: "Take photos" }).click();
   const camera = page.getByRole("dialog", { name: "Camera" });
   await expect(camera.getByRole("alert")).toContainText("Camera access was blocked");
@@ -2049,8 +2046,7 @@ test("when camera access is blocked, it says so and offers the camera app", asyn
 
 test("closing the camera stops it", async ({ page }) => {
   await signUp(page, uniqueEmail("camera-stop"));
-  await page.goto("/app");
-  await waitForHydrated(page.getByRole("button", { name: "Take photos" }));
+  await openPage(page, "/app");
   await page.getByRole("button", { name: "Take photos" }).click();
   const camera = page.getByRole("dialog", { name: "Camera" });
   await expect(camera.getByRole("button", { name: "Take photo" })).toBeEnabled({

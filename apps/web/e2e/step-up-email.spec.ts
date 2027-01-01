@@ -1,9 +1,8 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { markSteppedUp, PASSWORD, signUp, uniqueEmail, waitForHydrated } from "./helpers";
+import { markSteppedUp, openPage, PASSWORD, signUp, uniqueEmail } from "./helpers";
 
 async function changePassword(page: import("@playwright/test").Page, from: string, to: string) {
-  await waitForHydrated(page.getByLabel("Current password"));
   await page.getByLabel("Current password").fill(from);
   await page.getByLabel("New password").fill(to);
   await page.getByRole("button", { name: "Change password" }).click();
@@ -11,12 +10,11 @@ async function changePassword(page: import("@playwright/test").Page, from: strin
 
 test("each Settings password field can be shown and hidden", async ({ page }) => {
   await signUp(page, uniqueEmail("password-toggle"));
-  await page.goto("/app/settings");
+  await openPage(page, "/app/settings");
 
   for (const name of ["Current password", "New password"]) {
     const input = page.getByLabel(name, { exact: true });
     const toggle = input.locator("xpath=following-sibling::button");
-    await waitForHydrated(input);
     await input.fill("hunter22-test");
     await expect(input).toHaveAttribute("type", "password");
     await toggle.click();
@@ -33,7 +31,7 @@ test("without a second factor, a password change right after sign-up asks for th
 }) => {
   const email = uniqueEmail("email-stepup");
   await signUp(page, email);
-  await page.goto("/app/settings");
+  await openPage(page, "/app/settings");
 
   // Just signed up, yet the change still asks; the only way offered is the emailed code.
   await changePassword(page, PASSWORD, `${PASSWORD}-2`);
@@ -69,9 +67,8 @@ test("cancelling the check after picking a role returns to that member's role", 
   } finally {
     await sql.end();
   }
-  await page.goto("/app/settings/members");
+  await openPage(page, "/app/settings/members");
   const role = page.getByRole("combobox", { name: `Role for ${other}` });
-  await waitForHydrated(role);
   await role.click();
   await page.getByRole("option", { name: /^Owner/ }).click();
 

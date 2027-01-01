@@ -60,9 +60,8 @@ export async function waitForHydrated(locator: Locator) {
 }
 
 /**
- * A new account, signed in on this page's cookies. It opens nothing, so go to a page next: the
- * public pages only know you're signed in after a visit to /app. That first page loads with an
- * empty cache, so wait with `waitForHydrated` before the first click or typing.
+ * A new account, signed in on this page's cookies. It opens nothing, so go on with `openPage`. The
+ * public pages only know you're signed in after a visit to /app.
  */
 export async function signUp(page: Page, email: string) {
   await giveFreshClientIp(page);
@@ -74,10 +73,25 @@ export async function signUp(page: Page, email: string) {
   expect(response.ok(), await response.text()).toBe(true);
 }
 
-/** Home on a desktop screen, once its menus answer a click. */
-export async function openHome(page: Page) {
-  await page.goto("/app");
-  await waitForHydrated(page.getByRole("button", { name: "Account menu" }));
+/**
+ * Opens a page and waits until all of it answers a click or typing. The way in after `signUp`: that
+ * first page loads with an empty cache, so a plain `goto` and click can come before React hydrates.
+ */
+export async function openPage(page: Page, path: string) {
+  await page.goto(path);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const controls = document.querySelectorAll("a[href], button, input, select, textarea");
+          const waiting = [...controls].find(
+            (el) => !Object.keys(el).some((key) => key.startsWith("__reactProps$")),
+          );
+          return waiting?.outerHTML.slice(0, 200) ?? null;
+        }),
+      { message: `${path} still has a control React hasn't hydrated`, timeout: 15_000 },
+    )
+    .toBeNull();
 }
 
 /** The way a person signs up, ending in the app. For specs about that; others use `signUp`. */
@@ -201,10 +215,8 @@ export async function markSteppedUp(email: string) {
  */
 export async function enrolAuthenticator(page: Page, email: string) {
   await markSteppedUp(email);
-  await page.goto("/app/settings/security");
-  const setUp = page.getByRole("button", { name: "Set up authenticator app" });
-  await waitForHydrated(setUp);
-  await setUp.click();
+  await openPage(page, "/app/settings/security");
+  await page.getByRole("button", { name: "Set up authenticator app" }).click();
   await page.getByLabel("Your password").fill(PASSWORD);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();

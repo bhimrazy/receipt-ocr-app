@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
+import { openPage, seedReceipts, signUp, uniqueEmail } from "./helpers";
 
 test("a receipt that printed Bikram Sambat shows BS first, and its date can be corrected in either calendar", async ({
   page,
@@ -16,7 +16,7 @@ test("a receipt that printed Bikram Sambat shows BS first, and its date can be c
     await sql.end();
   }
 
-  await page.goto(`/app/receipts/${id}`);
+  await openPage(page, `/app/receipts/${id}`);
   const card = page.getByRole("region", { name: "Check before you use this" });
   await expect(card).toContainText("The dates printed on the receipt don't agree.");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Miti Test Shop");
@@ -24,7 +24,6 @@ test("a receipt that printed Bikram Sambat shows BS first, and its date can be c
   await expect(page.getByText("25 Jul 2023").first()).toBeVisible();
 
   // The editor opens in the receipt's calendar, with the AD day it stands for.
-  await waitForHydrated(page.getByRole("button", { name: "Edit details" }));
   await page.getByRole("button", { name: "Edit details" }).click();
   await expect(page.getByRole("radio", { name: "Bikram Sambat (BS)" })).toBeChecked();
   const date = page.getByLabel("Date", { exact: true });
@@ -57,8 +56,7 @@ test("an amount typed with a decimal comma saves, and one the server can't read 
   await signUp(page, email);
   const [id] = await seedReceipts(email, ["Comma Test Shop"]);
 
-  await page.goto(`/app/receipts/${id}`);
-  await waitForHydrated(page.getByRole("button", { name: "Edit details" }));
+  await openPage(page, `/app/receipts/${id}`);
   await page.getByRole("button", { name: "Edit details" }).click();
   await page.getByLabel("Tip", { exact: true }).fill("1,50");
   await page.getByLabel("Total", { exact: true }).fill("12,30");

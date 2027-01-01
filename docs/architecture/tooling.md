@@ -158,7 +158,8 @@ test:int` is every `*.int.test.ts` found by glob (no file list to keep in sync),
 - Unit tests: one Vitest run takes 60 to 95 s on a runner, about two thirds of it imports, so pool settings are left at
   the defaults.
 - E2E tests make their accounts through the API (`signUp` in [`helpers.ts`](../../apps/web/e2e/helpers.ts)); specs about
-  signing up use the form (`signUpWithForm`). Specs never share an account.
+  signing up use the form (`signUpWithForm`). Specs never share an account. After `signUp`, open the first page with
+  `openPage`, which waits until React has hydrated it.
 - E2E auth forms set `data-ready` once hydrated and the helpers wait for it. Typing before hydration is lost and an early
   submit reloads the page, which showed up as sign-up staying on `/sign-up`.
 

@@ -119,6 +119,15 @@ test("a page that loads already scrolled shows the docked bar without animating 
     .toContain("clip-path");
 });
 
+test("a page opened at an #anchor ends there under the docked bar", async ({ page }) => {
+  await page.goto("/#faq");
+  await expect
+    .poll(() => page.locator("#faq").evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+    .toBe(72);
+  await expect(siteHeader(page)).toHaveAttribute("data-docked");
+  await expect(siteHeader(page).locator(".site-header-edge")).toHaveCSS("clip-path", "inset(0px)");
+});
+
 test("the open menu hangs from a bar that is in place at once, and a wheel over the page closes it", async ({
   page,
 }) => {

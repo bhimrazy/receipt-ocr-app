@@ -1,15 +1,7 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import {
-  openHome,
-  PASSWORD,
-  seedReceipts,
-  signUp,
-  uniqueEmail,
-  waitForAuthForm,
-  waitForHydrated,
-} from "./helpers";
+import { openPage, PASSWORD, seedReceipts, signUp, uniqueEmail, waitForAuthForm } from "./helpers";
 
 const OFFLINE = "Couldn't reach the server. Check your connection and try again.";
 const receipt = path.join(import.meta.dirname, "../../../packages/bench/fixtures/npr-lakh.png");
@@ -33,7 +25,7 @@ test("a sign-in that never reaches the server says so and can be sent again", as
 
 test("a failed sign-out keeps the user signed in and says why", async ({ page }) => {
   await signUp(page, uniqueEmail("offline-sign-out"));
-  await openHome(page);
+  await openPage(page, "/app");
   await page.route("**/api/auth/sign-out", (route) => route.abort("internetdisconnected"));
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -50,7 +42,7 @@ test("a failed sign-out keeps the user signed in and says why", async ({ page })
 
 test("a double-click on sign-out sends one request", async ({ page }) => {
   await signUp(page, uniqueEmail("double-sign-out"));
-  await openHome(page);
+  await openPage(page, "/app");
   let requests = 0;
   await page.route("**/api/auth/sign-out", async (route) => {
     requests += 1;
@@ -66,9 +58,8 @@ test("a double-click on sign-out sends one request", async ({ page }) => {
 test("a delete link survives a request that never reaches the server", async ({ page }) => {
   await signUp(page, uniqueEmail("offline-delete"));
   await page.route("**/api/auth/delete-user**", (route) => route.abort("internetdisconnected"));
-  await page.goto(`/app/settings/delete-account?token=${"a".repeat(32)}`);
+  await openPage(page, `/app/settings/delete-account?token=${"a".repeat(32)}`);
   const remove = page.getByRole("button", { name: "Delete my account" });
-  await waitForHydrated(remove);
   await remove.click();
   await expect(page.getByText(OFFLINE)).toBeVisible();
   await expect(remove).toBeEnabled();
@@ -77,9 +68,8 @@ test("a delete link survives a request that never reaches the server", async ({ 
 
 test("a delete link isn't used up when the session has ended", async ({ page }) => {
   await signUp(page, uniqueEmail("signed-out-delete"));
-  await page.goto(`/app/settings/delete-account?token=${"a".repeat(32)}`);
+  await openPage(page, `/app/settings/delete-account?token=${"a".repeat(32)}`);
   const remove = page.getByRole("button", { name: "Delete my account" });
-  await waitForHydrated(remove);
   await page.context().clearCookies();
   await remove.click();
   await expect(page.getByText("You're signed out in this browser.")).toBeVisible();
@@ -168,9 +158,8 @@ test("switching workspace on a receipt page lands on the receipts list", async (
     await sql.end();
   }
 
-  await page.goto(`/app/receipts/${receiptId}`);
+  await openPage(page, `/app/receipts/${receiptId}`);
   await expect(page.getByRole("heading", { level: 1, name: "Corner Shop" })).toBeVisible();
-  await waitForHydrated(page.getByRole("button", { name: /Switch workspace$/ }));
   await page.getByRole("button", { name: /Switch workspace$/ }).click();
   await page.getByRole("menuitem", { name: "Shared books" }).click();
   await expect(page).toHaveURL(/\/app\/receipts$/);

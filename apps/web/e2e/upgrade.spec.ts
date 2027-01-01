@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { addScans, openHome, signUp, uniqueEmail, waitForHydrated } from "./helpers";
+import { addScans, openPage, signUp, uniqueEmail } from "./helpers";
 
 // The e2e stack runs Paddle's sandbox keys under `next start` (NODE_ENV=production), the live
 // site's state today: checkout is open to platform admins only, so only they see the upgrade
@@ -67,7 +67,7 @@ const homeCard = (page: Page) =>
 const monthLimit = async (page: Page) =>
   Number(await page.locator('[role="meter"]').first().getAttribute("aria-valuemax"));
 
-/** Scans this month up to `ratio` of the limit, so the meter reaches that level. */
+/** Scans this month up to `ratio` of the limit, read off the open page's meter. */
 async function spendShare(page: Page, email: string, ratio: number) {
   const limit = await monthLimit(page);
   const count = Math.ceil(limit * ratio);
@@ -81,6 +81,7 @@ test("below 80% nothing offers Pro; from 80% the meter links it and Home shows t
   page,
 }) => {
   test.skip(firstOfMonth(), "needs earlier days this month");
+  await stubPaddle(page);
   const email = await adminOwner(page, "upgrade-near");
   await spendShare(page, email, 0.5);
   await page.reload();
@@ -97,17 +98,20 @@ test("below 80% nothing offers Pro; from 80% the meter links it and Home shows t
   ).toBeVisible();
   await expect(page.getByRole("complementary").getByText(/ left · resets \d+ \w+$/)).toBeVisible();
   expect(limit).toBeGreaterThan(0);
+
+  await openPage(page, "/app");
+  await meterButton(page).click();
+  await expect(modal(page)).toBeVisible();
 });
 
 test("the meter button opens the modal, Escape closes it and focus returns", async ({ page }) => {
   const paddle = await stubPaddle(page);
   await useUpToday(await adminOwner(page, "upgrade-meter"));
   // At the limit, Receipts has an Upgrade banner of its own.
-  await page.goto("/app/upload");
+  await openPage(page, "/app/upload");
   // Paddle.js loads only once the modal opens.
   expect(paddle.requested()).toBe(0);
 
-  await waitForHydrated(meterButton(page));
   await meterButton(page).click();
   const dialog = modal(page);
   await expect(dialog).toBeVisible();
@@ -220,7 +224,7 @@ test("at the limit the banner shows on Receipts, not on Home or Upload", async (
 test("no offer without checkout for the viewer, or on Pro", async ({ page }) => {
   // A non-admin on sandbox keys under production: Pro isn't open to them.
   await signUp(page, uniqueEmail("upgrade-closed"));
-  await openHome(page);
+  await openPage(page, "/app");
   await expect(page.getByRole("meter", { name: /Scans used/ })).toBeVisible();
   await expect(meterButton(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Account menu" }).click();
@@ -247,8 +251,9 @@ test("at the monthly limit with checkout closed: when uploads open, in days, and
   test.skip(firstOfMonth(), "needs earlier days this month");
   const email = uniqueEmail("upgrade-closed-limit");
   await signUp(page, email);
+  await openPage(page, "/app");
   await spendShare(page, email, 1);
-  await page.goto("/app");
+  await page.reload();
   const main = page.locator("main");
   await expect(
     main.getByRole("heading", { name: "This workspace has reached its monthly limit" }),
@@ -290,8 +295,9 @@ test.describe("on a phone", () => {
     test.skip(firstOfMonth(), "needs earlier days this month");
     const email = uniqueEmail("upgrade-phone-near");
     await signUp(page, email);
+    await openPage(page, "/app");
     const { limit, count } = await spendShare(page, email, 0.85);
-    await page.goto("/app");
+    await page.reload();
     await expect(page.getByText(`${limit - count} scans left this month`)).toBeVisible();
   });
 
