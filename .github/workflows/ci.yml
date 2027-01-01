@@ -139,6 +139,29 @@ jobs:
             echo "Sentry code reached the browser bundle without a DSN (see the files above)." >&2
             exit 1
           fi
+      - name: TEMPORARY source map test
+        working-directory: apps/web
+        env:
+          SENTRY_AUTH_TOKEN: fake-token
+          SENTRY_ORG: test
+          SENTRY_PROJECT: test
+          SENTRY_DSN: https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/1
+          GIT_COMMIT_SHA: ${{ github.sha }}
+          VERCEL: "1"
+          VERCEL_ENV: production
+        run: |
+          count() { echo "MAPS $1 static=$(find .next/static -name '*.map' | wc -l) server=$(find .next/server -name '*.map' | wc -l) js=$(find .next/static -name '*.js' | wc -l) debugid=$(grep -rlE --include='*.js' 'debugId=|_debugIds' .next/static | wc -l) mapurl=$(grep -rl 'sourceMappingURL=' .next/static | wc -l) bytes=$(find .next/static -name '*.js' -exec cat {} + | wc -c)"; }
+          count before
+          rm -rf .next
+          bun run build
+          count after
+          grep -rhoE '[^"]+\.js\.map' .next/server --include='*.nft.json' | sort -u | wc -l
+          ls app/sentry-tunnel || echo "no tunnel route"
+          PORT=3999 node_modules/.bin/next start -p 3999 > /tmp/next.log 2>&1 & sleep 8
+          for p in "" pricing sentry-tunnel; do curl -s -o /dev/null -w "GET /$p %{http_code}\n" localhost:3999/$p; done
+          printf '{"dsn":"https://a@evil.example/1"}\n{"type":"event"}\n{}' | curl -s -w "\nPOST other dsn %{http_code}\n" -X POST -H 'content-type: application/x-sentry-envelope' --data-binary @- localhost:3999/sentry-tunnel
+          curl -s localhost:3999/ | grep -oE '<meta name="(sentry|baggage)[^>]*>' || echo "no sentry meta tags"
+          tail -5 /tmp/next.log
 
   # Migrations and the integration suites on both majors: Supabase runs 17, self-hosted Docker runs 18.
   integration:
