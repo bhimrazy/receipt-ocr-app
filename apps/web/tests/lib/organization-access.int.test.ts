@@ -8,8 +8,11 @@ import {
   eq,
   inArray,
   invitation,
+  jobs,
   member,
   organization,
+  receiptGroups,
+  receipts,
   session,
   sql,
   user,
@@ -37,7 +40,7 @@ type Params = Record<string, unknown>;
 const db = createDb(process.env.DATABASE_URL ?? "");
 let auth: typeof import("@/lib/auth").auth;
 const people = {} as Record<Name, Person>;
-/** One workspace per test: an owner, a manager (admin), a plain member and a pending invitation. */
+/** One workspace per test: an owner, a manager (admin), a plain member, a pending invitation and a receipt. */
 let orgId: string;
 let invitationId: string;
 const memberId = {} as Record<"owner" | "manager" | "plain", string>;
@@ -68,7 +71,6 @@ const endpoints = (
       usesSession: true,
       params: () => ({ ...here(), data: { name: "Taken over" } }),
     },
-    { path: "delete", method: "POST", ...managing, params: here },
     {
       path: "invite-member",
       method: "POST",
@@ -144,13 +146,15 @@ const endpoints = (
   ] satisfies (Omit<Endpoint, "refused"> & { refused: readonly Name[] })[]
 ).map((endpoint): Endpoint => ({ ...endpoint, refused: [...endpoint.refused] }));
 
+/** Our hook deletes the receipts and queues their files, so it gets a test of its own. */
+const DELETE = { path: "delete", method: "POST" } as const;
 /** Takes no workspace from the request: it only ever reads the session's. */
 const ACTIVE_MEMBER = { path: "get-active-member", method: "GET" } as const;
 /** About the caller's own account, whoever they are. */
 const OWN_ACCOUNT = ["create", "check-slug", "list", "list-user-invitations"];
 
 function call(
-  name: Name,
+  name: Name | "nobody",
   { path, method }: Pick<Endpoint, "path" | "method">,
   params: Params = {},
 ) {
@@ -163,7 +167,11 @@ function call(
   return auth.handler(
     new Request(url, {
       method,
-      headers: { cookie: people[name].cookie, origin, "content-type": "application/json" },
+      headers: {
+        cookie: name === "nobody" ? "" : people[name].cookie,
+        origin,
+        "content-type": "application/json",
+      },
       body: method === "POST" ? JSON.stringify(params) : undefined,
     }),
   );
@@ -181,6 +189,12 @@ const stored = async () => ({
     .from(invitation)
     .where(eq(invitation.organizationId, orgId))
     .orderBy(invitation.id),
+  receipts: await db.select().from(receipts).where(eq(receipts.organizationId, orgId)),
+  groups: await db.select().from(receiptGroups).where(eq(receiptGroups.organizationId, orgId)),
+  jobs: await db
+    .select({ kind: jobs.kind, payload: jobs.payload })
+    .from(jobs)
+    .where(eq(jobs.organizationId, orgId)),
 });
 
 const openWorkspace = async (name: Name) =>
@@ -261,10 +275,26 @@ describe("workspace endpoints", () => {
       inviterId: people.owner.id,
       expiresAt: new Date(Date.now() + 3_600_000),
     });
+    await db
+      .insert(receiptGroups)
+      .values({
+        organizationId: orgId,
+        name: "Travel",
+        color: "emerald",
+        createdBy: people.plain.id,
+      });
+    await db.insert(receipts).values({
+      organizationId: orgId,
+      userId: people.plain.id,
+      status: "failed",
+      fileName: "lunch.jpg",
+      imageObjectKey: `${tag}/${orgId}.jpg`,
+    });
     sent.length = 0;
   });
 
   afterAll(async () => {
+    await db.delete(jobs).where(sql`${jobs.payload}::text like ${`%${tag}%`}`);
     await db.delete(organization).where(sql`${organization.slug} like ${`${tag}%`}`);
     const ids = sql`(select id from "user" where email like ${`${tag}%`})`;
     await db.execute(sql`delete from jobs where user_id in ${ids}`);
@@ -279,16 +309,33 @@ describe("workspace endpoints", () => {
       .map((endpoint) => (endpoint as { path?: string }).path)
       .filter((path) => path?.startsWith("/organization/"));
     expect(served.sort()).toEqual(
-      [...endpoints.map(({ path }) => path), ACTIVE_MEMBER.path, ...OWN_ACCOUNT]
+      [...endpoints.map(({ path }) => path), DELETE.path, ACTIVE_MEMBER.path, ...OWN_ACCOUNT]
         .map((path) => `/organization/${path}`)
         .sort(),
     );
+  });
+
+  it("delete is the owner's alone, and a refusal leaves the receipts and their files", async () => {
+    const before = await stored();
+    for (const name of ["nobody", "outsider", "plain", "manager"] as const) {
+      await expectRefused(call(name, DELETE, here()), before);
+    }
+    expect((await call("owner", DELETE, here())).status).toBe(200);
+    expect(await stored()).toEqual({
+      workspace: [],
+      members: [],
+      invitations: [],
+      receipts: [],
+      groups: [],
+      jobs: [{ kind: "storage.delete", payload: { keys: [before.receipts[0]!.imageObjectKey] } }],
+    });
   });
 
   it.each(endpoints)(
     "$path is refused to $refused, and works for the $allowed",
     async (endpoint) => {
       const before = await stored();
+      await expectRefused(call("nobody", endpoint, endpoint.params()), before);
       for (const name of endpoint.refused) {
         await expectRefused(call(name, endpoint, endpoint.params()), before);
         expect(await openWorkspace(name)).not.toBe(orgId);
@@ -345,7 +392,6 @@ describe("workspace endpoints", () => {
   it("don't let an admin take over from the owner", async () => {
     const before = await stored();
     for (const [path, params] of [
-      ["delete", {}],
       ["remove-member", { memberIdOrEmail: memberId.owner }],
       ["update-member-role", { memberId: memberId.owner, role: "member" }],
       ["update-member-role", { memberId: memberId.manager, role: "owner" }],
