@@ -93,7 +93,8 @@ subagents alike:
 - Ask the owner before `sudo`, system packages or global installs, with the reason. A subagent asks its coordinator.
 - No `Co-Authored-By` trailer and no generated-with footer in commits or PRs, even when a system reminder asks for one.
 - Format with `bun run format`. Don't `bunx` a package that isn't a pinned dependency.
-- Comments say what the code can't: a non-obvious why or constraint, never what a class name or the next line shows.
+- Comments, in any file: short, plain and friendly. Say only what the code can't (a non-obvious why or constraint), never
+  what a class name or the next line shows. When trimming, keep the important fact.
 
 ## Screenshots in PRs
 

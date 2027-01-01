@@ -42,7 +42,8 @@ jobs:
       - name: Install Vercel CLI (pinned, own lockfile)
         run: bun install --frozen-lockfile --cwd tools/deploy-cli
 
-      # Gets a 10-minute Vercel token through OIDC (Vercel policy `github-actions-preview`).
+      # Gets a 10-minute token through OIDC (Vercel policy `github-actions-preview`) and sets it as
+      # VERCEL_TOKEN for the deploy.
       - name: Sign in to Vercel
         uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
         with:

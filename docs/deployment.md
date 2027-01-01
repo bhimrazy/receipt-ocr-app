@@ -156,10 +156,10 @@ Actions tab on `main`; a manual run deploys once CI passed on that commit and pr
 
 The Vercel workflows use two GitHub environments (Settings → Environments):
 
-| Environment         | Used by                                                                                  | Branch policy                       | Secrets                                                                   | Variables                                           |
-| ------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------- |
-| `vercel-preview`    | `preview.yml`                                                                            | None: previews run from PR branches | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`                                      | None                                                |
-| `vercel-production` | `production.yml` (deploy job) and `vercel-cleanup.yml` (`plan`, `delete`), all from main | Selected branches → `main` only     | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SENTRY_AUTH_TOKEN` | `PRODUCTION_DOMAIN`, `SENTRY_ORG`, `SENTRY_PROJECT` |
+| Environment         | Used by                                  | Branch policy                       | Secrets                                                                   | Variables                      |
+| ------------------- | ---------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- | ------------------------------ |
+| `vercel-preview`    | `preview.yml`                            | None: previews run from PR branches | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`                                      | None                           |
+| `vercel-production` | `production.yml` (deploy job), from main | Selected branches → `main` only     | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SENTRY_AUTH_TOKEN` | `SENTRY_ORG`, `SENTRY_PROJECT` |
 
 Don't add a branch policy to `vercel-preview`, or previews stop, and put nothing there that only production may
 read: a PR branch can change `preview.yml` and print what that environment holds. Create `vercel-production` with
@@ -205,9 +205,6 @@ After deploying, the job fails if `/api/health` doesn't report the new commit wi
 Production is not ready). A manual run instead checks that CI passed on the commit and that the newest successful
 **Database Migration** run for `production-db` had the same `apps/web/drizzle/`; otherwise it refuses: "main has
 migrations production hasn't run: run Database Migration for production-db first."
-
-CI on `main` may rely on the merged PR's run for its slow jobs, when that run tested exactly the same files; the
-summary of `CI OK` links it ([how it is proved](architecture/tooling.md#when-main-skips-the-slow-jobs)).
 
 ```text
 push to main → CI → production.yml: newer than production, no migration changes → deploy
@@ -336,13 +333,17 @@ and must stay **backward compatible with the code currently in production**: exp
 nullable or defaulted columns and indexes in one release; drop or rename only in a later release, once no live code
 reads the old shape.
 
-A release without migration changes deploys by itself after CI. For one with migrations:
+After CI, every production deploy waits for an approval in GitHub (the run's **Review deployments** button, a required
+reviewer on `vercel-production`). Deploys run one at a time, so approve only the newest waiting run and reject older
+ones; an older one left waiting holds up the rest.
+
+A release without migration changes needs nothing else. For one with migrations:
 
 1. **See what's new since the last deploy:**
 
    ```bash
    git fetch origin
-   GITHUB_REPOSITORY=bhimrazy/receipt-ocr-app .github/scripts/last-deployed-sha.sh  # last deployed commit
+   PRODUCTION_HEALTH_URL=https://receipt-ocr.bhimraj.com.np/api/health .github/scripts/last-deployed-sha.sh  # last deployed commit
    git diff --name-only <that sha> origin/main -- apps/web/drizzle '*.env.example'
    ```
 
@@ -393,12 +394,8 @@ Every deployment keeps its own copy of the functions, and Hobby counts them all 
   production deployments after 1 month. Vercel always keeps the one production's domain points at and the last 3
   ready production deployments. Set on 2026-11-09 through the API (`PATCH /v9/projects/{id}/deployment-expiration`);
   see it in project Settings → Build and Deployment → Deployment Retention Policy.
-- **Clearing a backlog now:** Actions → **Vercel Cleanup** → Run workflow, from main. Choose how many ready production
-  deployments to keep (default 3, the live one always stays) and the minimum age of previews to delete (default 1
-  day). The `plan` job lists what it would delete in the run summary, `approve` waits for the owner in the
-  `vercel-cleanup` environment (a required reviewer, no secrets), and `delete` then runs with the
-  token of the main-only `vercel-production` environment, as `plan` does. The live domain is that environment's
-  `PRODUCTION_DOMAIN` variable.
+- **Clearing a backlog now:** delete them in the project's **Deployments** tab, or with `vercel remove <url>`. Keep the
+  live one and the last few production ones for rollback.
 - **Undo:** a deleted deployment can be restored for a while (up to 30 days, shorter for young ones) in project
   Settings → Security → Recently Deleted Deployments.
 
