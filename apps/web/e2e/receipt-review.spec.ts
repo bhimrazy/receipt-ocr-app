@@ -419,7 +419,11 @@ test("on a phone the save bar and the keyboard leave the field and the page alon
   await signUp(page, email);
   const [id] = await seedReceipts(email, ["Phone Shop"]);
   const key = `e2e/${id}.png`;
-  await withSql((sql) => sql`update receipts set image_object_key = ${key} where id = ${id!}`);
+  await withSql(async (sql) => {
+    await sql`update receipts set image_object_key = ${key} where id = ${id!}`;
+    await sql`insert into receipt_items (receipt_id, name, unit_price, total_price, position)
+              values (${id!}, 'Second item', 5, 5, 1)`;
+  });
   await page.route(`**/${key}*`, (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -434,7 +438,26 @@ test("on a phone the save bar and the keyboard leave the field and the page alon
   const top = async (target: Locator) => (await target.boundingBox())!.y;
   const scrolled = () => page.evaluate(() => window.scrollY);
 
-  // A longer message makes the bar taller; the end of the form still clears it.
+  // A refused save makes the bar taller as it scrolls to the field, which ends up clear of it.
+  const amount = page.getByLabel("Amount", { exact: true });
+  const lines = [1, 2].map((n) => page.getByRole("button", { name: new RegExp(`^Line ${n}: `) }));
+  for (const line of lines) {
+    await line.click();
+    await amount.fill("abc");
+  }
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(bar).toContainText("2 lines need a fix before you can save.");
+  await expect(amount).toBeFocused();
+  await expect
+    .poll(async () => (await top(bar)) - (await top(amount)) - 44)
+    .toBeGreaterThanOrEqual(0);
+  await amount.fill("10");
+  await expect(bar).not.toContainText("need a fix");
+  await lines[1]!.click();
+  await amount.fill("5");
+
+  // A longer message makes it taller still; the end of the form clears it.
   await total.fill("99");
   await page.route(`**/api/receipts/${id}`, (route) =>
     route.fulfill({ status: 409, json: { error: "Changed. ".repeat(20), kind: "changed" } }),
