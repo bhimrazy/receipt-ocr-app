@@ -163,8 +163,9 @@ export function SupportWidgetClient({
         "fixed right-[max(0.5rem,env(safe-area-inset-right))] bottom-[calc(var(--site-bottom-inset,0px)+max(0.5rem+var(--app-bottom-inset,0px),env(safe-area-inset-bottom)))] z-40 flex flex-col items-end gap-3 transition motion-reduce:transition-none sm:right-5 sm:bottom-[calc(var(--site-bottom-inset,0px)+1.25rem)] md:bottom-5 max-lg:data-[over-hero]:pointer-events-none max-lg:data-[over-hero]:translate-y-2 max-lg:data-[over-hero]:opacity-0",
         // The note widens this column; the page beside the launcher stays tappable.
         nudge && !open && "pointer-events-none *:pointer-events-auto",
-        // Above the site header, which would cover the title and Close on a short window.
-        open && !menuOpen && "z-[55]",
+        // Above the site header, which would cover the title and Close on a short window. In the app,
+        // toasts and the impersonation banner stay on top.
+        open && !inApp && !menuOpen && "z-[55]",
       )}
     >
       {opened ? (

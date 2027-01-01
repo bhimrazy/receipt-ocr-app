@@ -117,6 +117,15 @@ test("on a short window the help panel opens over the header, and Close works", 
   // The click fails if the header is on top of the button.
   await dialog.getByRole("button", { name: "Close" }).click({ timeout: 5_000 });
   await expect(dialog).toBeHidden();
+
+  // The cookie card lifts the panel by its height; the panel gets shorter to stay on screen.
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty("--site-bottom-inset", "160px"),
+  );
+  await page.getByRole("button", { name: "Help and feedback" }).click();
+  await expect(dialog.getByText("Help and feedback")).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole("button", { name: "Close" }).click({ timeout: 5_000 });
+  await expect(dialog).toBeHidden();
 });
 
 test("on a wide screen the chat launcher shows beside the hero", async ({ page }) => {
