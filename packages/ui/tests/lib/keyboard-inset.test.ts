@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyboardInset, keyboardOpen } from "../../src/lib/keyboard-inset";
+import { keyboardHeight, keyboardInset } from "../../src/lib/keyboard-inset";
 
 describe("keyboardInset", () => {
   it("is 0 with no keyboard", () => {
@@ -20,13 +20,13 @@ describe("keyboardInset", () => {
   });
 });
 
-describe("keyboardOpen", () => {
-  it("stays true while iOS pans the page behind the keyboard", () => {
+describe("keyboardHeight", () => {
+  it("stays the same while iOS pans the page behind the keyboard", () => {
     for (const offsetTop of [0, 120, 300])
-      expect(keyboardOpen(844, { height: 508, offsetTop, scale: 1 })).toBe(true);
+      expect(keyboardHeight(844, { height: 508, offsetTop, scale: 1 })).toBe(336);
   });
   it("isn't the browser's own bar, or pinch zoom", () => {
-    expect(keyboardOpen(844, { height: 790, offsetTop: 0, scale: 1 })).toBe(false);
-    expect(keyboardOpen(844, { height: 422, offsetTop: 0, scale: 2 })).toBe(false);
+    expect(keyboardHeight(844, { height: 790, offsetTop: 0, scale: 1 })).toBe(0);
+    expect(keyboardHeight(844, { height: 422, offsetTop: 0, scale: 2 })).toBe(0);
   });
 });

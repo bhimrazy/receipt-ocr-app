@@ -1,10 +1,10 @@
 "use client";
 
 import { Button } from "@receipt-ocr/ui/components/button";
-import { useKeyboardInset, useKeyboardOpen } from "@receipt-ocr/ui/lib/keyboard-inset";
+import { useKeyboardHeight, useKeyboardInset } from "@receipt-ocr/ui/lib/keyboard-inset";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { CircleCheck, Loader2, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Verdict } from "@/lib/receipt-checks";
 
 /** Scrolls the field being edited into view; `under` the bar only if the bar covers it. */
@@ -16,6 +16,9 @@ function revealField(bar: HTMLElement, under = false) {
   // Nearest, past the scroll padding in styles.css.
   field.scrollIntoView({ block: "nearest" });
 }
+
+const measure = (bar: HTMLElement) =>
+  document.documentElement.style.setProperty("--save-bar-h", `${bar.offsetHeight}px`);
 
 /**
  * Under the edit form, always in view: whether the numbers add up, beside Save. On phones it takes the tab bar's place
@@ -38,28 +41,34 @@ export function SaveBar({
   children?: React.ReactNode;
 }) {
   const inset = useKeyboardInset();
-  const keyboard = useKeyboardOpen();
+  const keyboardHeight = useKeyboardHeight();
+  const keyboard = keyboardHeight > 0;
   const bar = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--keyboard-inset", `${inset}px`);
+    root.style.setProperty("--keyboard-h", `${keyboardHeight}px`);
     return () => {
       root.style.removeProperty("--keyboard-inset");
+      root.style.removeProperty("--keyboard-h");
     };
-  }, [inset]);
+  }, [inset, keyboardHeight]);
 
+  // With each render too: a refused save scrolls to a field as its message appears, before the observer runs.
+  useLayoutEffect(() => {
+    if (bar.current) measure(bar.current);
+  });
   useEffect(() => {
-    const { style } = document.documentElement;
     const observer = new ResizeObserver(() => {
       if (!bar.current) return;
-      style.setProperty("--save-bar-h", `${bar.current.offsetHeight}px`);
+      measure(bar.current);
       revealField(bar.current, true);
     });
     observer.observe(bar.current!, { box: "border-box" });
     return () => {
       observer.disconnect();
-      style.removeProperty("--save-bar-h");
+      document.documentElement.style.removeProperty("--save-bar-h");
     };
   }, []);
 
