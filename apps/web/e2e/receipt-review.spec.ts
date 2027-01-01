@@ -31,6 +31,7 @@ test("marking a receipt reviewed replaces its checks with who reviewed it, and U
   const saved = () =>
     page.waitForResponse((res) => res.request().method() === "PATCH" && res.url().includes(id!));
   const firstSave = saved();
+  await waitForHydrated(card.getByRole("button", { name: "Looks right" }));
   await card.getByRole("button", { name: "Looks right" }).click();
   await expect(card).toBeHidden();
   await expect(page.getByText("Reviewed by E2E User")).toBeVisible();
@@ -102,6 +103,7 @@ test("saving a correction marks the receipt reviewed and clears its line warning
   await expect(lineNote).toBeVisible();
 
   // The correction leaves the date empty: saving still vouches for the receipt.
+  await waitForHydrated(page.getByRole("button", { name: "Edit details" }));
   await page.getByRole("button", { name: "Edit details" }).click();
   await page.getByLabel("Merchant", { exact: true }).fill("Edit Review Shop Ltd");
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -139,6 +141,7 @@ test("the Details card leaves out optional fields the receipt doesn't have", asy
   await expect(page.getByText("Total", { exact: true })).toBeVisible();
 
   // The editor still offers every field.
+  await waitForHydrated(page.getByRole("button", { name: "Edit details" }));
   await page.getByRole("button", { name: "Edit details" }).click();
   await page.getByLabel("Tip", { exact: true }).fill("2.00");
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -176,6 +179,7 @@ test("a total that doesn't match shows the sum and the difference, and a queue o
   await expect(page.getByText("$10.80", { exact: true })).toBeVisible();
   await expect(page.getByText("$1.20", { exact: true })).toBeVisible();
 
+  await waitForHydrated(page.getByRole("button", { name: "Looks right" }));
   await page.getByRole("button", { name: "Looks right" }).click();
   const nextLink = page.getByRole("link", { name: "Review the next receipt" });
   await expect(nextLink).toHaveClass(/(^| )bg-primary( |$)/);
@@ -209,6 +213,7 @@ test("a correction that still doesn't add up says so when it is saved", async ({
   const [id] = await seedReceipts(email, ["Still Off Shop"]);
   await flagTotals([id!]);
   await page.goto(`/app/receipts/${id}`);
+  await waitForHydrated(page.getByRole("button", { name: "Correct details" }));
   await page.getByRole("button", { name: "Correct details" }).click();
   await page.getByLabel("Total", { exact: true }).fill("42.80");
   await expect(page.locator("#total-sum")).toContainText("Total is higher by$32.00");
@@ -234,6 +239,7 @@ test("Not a duplicate leads on to the next receipt, or to the checks this one st
   const settle = page.getByRole("button", { name: "Not a duplicate" });
 
   await page.goto(`/app/receipts/${copy}`);
+  await waitForHydrated(settle);
   await settle.click();
   await expect(page.locator("#review-status")).toBeFocused();
   await expect(page.getByRole("region", { name: "Possible duplicate" })).toHaveCount(0);
@@ -268,6 +274,7 @@ test("the edit form checks a field when it is left, and never drops changes with
   const tip = page.getByLabel("Tip", { exact: true });
 
   // Nothing changed: Escape closes at once and focus goes back to Edit.
+  await waitForHydrated(edit);
   await edit.click();
   await expect(tip).not.toHaveAttribute("placeholder");
   await expect(merchant).toBeFocused();
@@ -352,7 +359,9 @@ test("unsaved changes hold sign-out, a workspace switch, the phone's Back and a 
     await sql`update "user" set plan = 'pro' where email = ${email}`;
   });
   await page.goto("/app/receipts");
-  await page.getByRole("link", { name: "Held Shop" }).filter({ visible: true }).first().click();
+  const held = page.getByRole("link", { name: "Held Shop" }).filter({ visible: true }).first();
+  await waitForHydrated(held);
+  await held.click();
   await expect(page).toHaveURL(new RegExp(id!));
   const total = page.getByLabel("Total", { exact: true });
   const stay = page.getByRole("button", { name: "Keep editing" });
@@ -445,6 +454,7 @@ test("unsaved changes hold a link in the phone account sheet's usage card, and s
   // At the day's limit, where the card links the plans.
   await addScans(email, 20, "today");
   await page.goto(`/app/receipts/${id}`);
+  await waitForHydrated(page.getByRole("button", { name: "Receipt actions" }));
   await page.getByRole("button", { name: "Receipt actions" }).click();
   await page.getByRole("button", { name: "Edit details" }).click();
   const total = page.getByLabel("Total", { exact: true });
@@ -472,6 +482,7 @@ test("unsaved changes don't hold the Upgrade link, hold the modal's own links, a
   // Without Paddle.js the modal also links Billing's own checkout.
   await page.route("https://cdn.paddle.com/**", (route) => route.abort());
   await page.goto(`/app/receipts/${id}`);
+  await waitForHydrated(page.getByRole("button", { name: "Edit details" }));
   await page.getByRole("button", { name: "Edit details" }).click();
   await page.getByLabel("Total", { exact: true }).fill("99");
 
@@ -506,6 +517,7 @@ test("a receipt keeps its Possible duplicate notice honest after a correction", 
   await expect(notice).not.toContainText("deleted");
 
   // Correcting this one looks again, finds nothing and drops the flag.
+  await waitForHydrated(page.getByRole("button", { name: "Edit details" }));
   await page.getByRole("button", { name: "Edit details" }).click();
   await page.getByLabel("Merchant", { exact: true }).fill("Once Shop");
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -522,6 +534,7 @@ test("help stays reachable on receipt pages without the floating button", async 
 
   // Opened on Home, a half-written message survives moving to a receipt and closing there.
   await page.goto("/app");
+  await waitForHydrated(launcher);
   await launcher.click();
   await form.getByRole("textbox", { name: "Message" }).fill("Half a message");
   await page.getByRole("main").getByRole("link", { name: "Help Shop" }).click();

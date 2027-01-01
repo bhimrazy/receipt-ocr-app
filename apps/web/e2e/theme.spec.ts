@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signUp, uniqueEmail } from "./helpers";
+import { signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 // Records whether <html> already had `.light` when <body> was parsed, i.e. before the first paint.
 async function watchFirstPaint(page: Page, stored?: string) {
@@ -151,6 +151,7 @@ test("Settings › Appearance and the account menu set the theme", async ({ page
   await signUp(page, uniqueEmail("theme"));
   await page.goto("/app/settings");
   const appearance = page.getByRole("radiogroup", { name: "Appearance" });
+  await waitForHydrated(appearance.getByRole("radio", { name: "Light" }));
   await appearance.getByRole("radio", { name: "Light" }).click();
   await expect(html(page)).toHaveClass(/\blight\b/);
 

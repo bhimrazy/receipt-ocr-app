@@ -68,6 +68,7 @@ test("a delete link survives a request that never reaches the server", async ({ 
   await page.route("**/api/auth/delete-user**", (route) => route.abort("internetdisconnected"));
   await page.goto(`/app/settings/delete-account?token=${"a".repeat(32)}`);
   const remove = page.getByRole("button", { name: "Delete my account" });
+  await waitForHydrated(remove);
   await remove.click();
   await expect(page.getByText(OFFLINE)).toBeVisible();
   await expect(remove).toBeEnabled();
@@ -169,6 +170,7 @@ test("switching workspace on a receipt page lands on the receipts list", async (
 
   await page.goto(`/app/receipts/${receiptId}`);
   await expect(page.getByRole("heading", { level: 1, name: "Corner Shop" })).toBeVisible();
+  await waitForHydrated(page.getByRole("button", { name: /Switch workspace$/ }));
   await page.getByRole("button", { name: /Switch workspace$/ }).click();
   await page.getByRole("menuitem", { name: "Shared books" }).click();
   await expect(page).toHaveURL(/\/app\/receipts$/);

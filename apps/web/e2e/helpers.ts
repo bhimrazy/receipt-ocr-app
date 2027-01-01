@@ -61,7 +61,8 @@ export async function waitForHydrated(locator: Locator) {
 
 /**
  * A new account, signed in on this page's cookies. It opens nothing, so go to a page next: the
- * public pages only know you're signed in after a visit to /app.
+ * public pages only know you're signed in after a visit to /app. That first page loads with an
+ * empty cache, so wait with `waitForHydrated` before the first click or typing.
  */
 export async function signUp(page: Page, email: string) {
   await giveFreshClientIp(page);
@@ -201,7 +202,9 @@ export async function markSteppedUp(email: string) {
 export async function enrolAuthenticator(page: Page, email: string) {
   await markSteppedUp(email);
   await page.goto("/app/settings/security");
-  await page.getByRole("button", { name: "Set up authenticator app" }).click();
+  const setUp = page.getByRole("button", { name: "Set up authenticator app" });
+  await waitForHydrated(setUp);
+  await setUp.click();
   await page.getByLabel("Your password").fill(PASSWORD);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { addScans, openHome, signUp, uniqueEmail } from "./helpers";
+import { addScans, openHome, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 // The e2e stack runs Paddle's sandbox keys under `next start` (NODE_ENV=production), the live
 // site's state today: checkout is open to platform admins only, so only they see the upgrade
@@ -107,6 +107,7 @@ test("the meter button opens the modal, Escape closes it and focus returns", asy
   // Paddle.js loads only once the modal opens.
   expect(paddle.requested()).toBe(0);
 
+  await waitForHydrated(meterButton(page));
   await meterButton(page).click();
   const dialog = modal(page);
   await expect(dialog).toBeVisible();

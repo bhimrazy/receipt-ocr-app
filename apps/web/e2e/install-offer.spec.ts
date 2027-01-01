@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openHome, seedReceipts, signUp, uniqueEmail } from "./helpers";
+import { openHome, seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 // Playwright can't make Chrome fire a real `beforeinstallprompt`; a synthetic one with the same
 // shape goes through the same listener.
@@ -52,6 +52,7 @@ test("Settings and the account menu offer Install app only when the browser can 
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "App", exact: true })).toHaveCount(0);
 
+  await waitForHydrated(page.getByRole("button", { name: "Account menu" }));
   await offerInstall(page);
   await expect(page.getByRole("heading", { name: "App", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Install app" }).click();
@@ -89,6 +90,7 @@ test.describe("on iPhone Safari", () => {
   test("Install app in Settings opens the Add to Home Screen guide", async ({ page }) => {
     await signUp(page, uniqueEmail("install-ios"));
     await page.goto("/app/settings");
+    await waitForHydrated(page.getByRole("button", { name: "Install app" }));
     await page.getByRole("button", { name: "Install app" }).click();
     const guide = page.getByRole("dialog", { name: "Add ReceiptOCR to your Home Screen" });
     await expect(guide).toBeVisible();

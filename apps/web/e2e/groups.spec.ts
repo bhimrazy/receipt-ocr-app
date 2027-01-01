@@ -16,6 +16,7 @@ test("create a group from a selection, filter Receipts by it, export it, then ma
 
   // Tick two receipts and add them to a new group from the picker.
   await page.goto("/app/receipts");
+  await waitForHydrated(page.getByRole("checkbox", { name: "Select Café Berlin" }));
   await page.getByRole("checkbox", { name: "Select Café Berlin" }).check();
   await page.getByRole("checkbox", { name: "Select Hotel Berlin" }).check();
   const bar = page.getByRole("toolbar", { name: "Selected receipts" });
@@ -82,6 +83,7 @@ test("create a group from a selection, filter Receipts by it, export it, then ma
 test("group names are unique per workspace ignoring case", async ({ page }) => {
   await signUp(page, uniqueEmail("groups-dup"));
   await page.goto("/app/receipts/groups");
+  await waitForHydrated(page.getByLabel("Name"));
   await page.getByLabel("Name").fill("Taxes 2026");
   await page.getByRole("button", { name: "Create group" }).click();
   await expect(

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { seedReceipts, signUp, uniqueEmail } from "./helpers";
+import { seedReceipts, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 test("Help and feedback opens the support form from the launcher, Settings and the account menu", async ({
   page,
@@ -10,6 +10,7 @@ test("Help and feedback opens the support form from the launcher, Settings and t
 
   await page.goto("/app/settings");
   await expect(launcher).toHaveAccessibleName("Help and feedback");
+  await waitForHydrated(launcher);
   await launcher.click();
   await expect(dialog).toHaveAccessibleDescription(
     "Questions, bugs or ideas? We read every message.",
@@ -56,6 +57,7 @@ test("Report a problem opens the support form about that receipt, from the menu 
   await page.goto(`/app/receipts/${id}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Report Test Shop");
 
+  await waitForHydrated(page.getByRole("button", { name: "More actions" }));
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Report a problem" }).click();
   const dialog = page.getByRole("dialog", { name: "Help and feedback" });

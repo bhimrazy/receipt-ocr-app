@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
-import { markSteppedUp, PASSWORD, signUp, uniqueEmail } from "./helpers";
+import { markSteppedUp, PASSWORD, signUp, uniqueEmail, waitForHydrated } from "./helpers";
 
 async function changePassword(page: import("@playwright/test").Page, from: string, to: string) {
+  await waitForHydrated(page.getByLabel("Current password"));
   await page.getByLabel("Current password").fill(from);
   await page.getByLabel("New password").fill(to);
   await page.getByRole("button", { name: "Change password" }).click();
@@ -15,6 +16,7 @@ test("each Settings password field can be shown and hidden", async ({ page }) =>
   for (const name of ["Current password", "New password"]) {
     const input = page.getByLabel(name, { exact: true });
     const toggle = input.locator("xpath=following-sibling::button");
+    await waitForHydrated(input);
     await input.fill("hunter22-test");
     await expect(input).toHaveAttribute("type", "password");
     await toggle.click();
@@ -69,6 +71,7 @@ test("cancelling the check after picking a role returns to that member's role", 
   }
   await page.goto("/app/settings/members");
   const role = page.getByRole("combobox", { name: `Role for ${other}` });
+  await waitForHydrated(role);
   await role.click();
   await page.getByRole("option", { name: /^Owner/ }).click();
 
