@@ -112,6 +112,39 @@ describe("fromRecord", () => {
     expect(fromRecord(record({ ...upload, outcome: "replayed" }))).toBeNull();
   });
 
+  it("maps a delete to how many receipts went, and sends nothing when none did", () => {
+    const deleted = (fields: Record<string, unknown>) =>
+      fromRecord(
+        record({
+          unit: "request",
+          event: "receipt.delete",
+          user_id: "u_1",
+          organization_id: "org_1",
+          status_code: 200,
+          counts: { deleted: 1, failed: 1, needs_review: 0, recent: 1 },
+          ...fields,
+        }),
+      );
+    expect(deleted({})).toEqual({
+      name: "receipts_deleted",
+      userId: "u_1",
+      workspaceId: "org_1",
+      props: { count: 1, source: "receipt", failed: 1, needs_review: 0, recent: 1 },
+    });
+    const bulk = { event: "receipt.bulk_delete", count: 5, counts: { deleted: 3, skipped: 2 } };
+    expect(deleted({ ...bulk, mode: "ids" })?.props).toMatchObject({
+      count: 3,
+      source: "selection",
+    });
+    expect(deleted({ ...bulk, mode: "filter" })?.props).toMatchObject({
+      count: 3,
+      source: "filter",
+    });
+    expect(deleted({ ...bulk, counts: { deleted: 0, skipped: 5 } })).toBeNull();
+    expect(deleted({ status_code: 403, outcome: "StepUpRequired", counts: undefined })).toBeNull();
+    expect(deleted({ impersonated_by: "admin_1" })).toBeNull();
+  });
+
   it("maps a correction to the fields it changed, never their values", () => {
     const update = {
       unit: "request",

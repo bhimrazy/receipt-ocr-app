@@ -56,7 +56,7 @@ export function startPostHog(
 ): void {
   const send = (event: ProductEvent) => {
     // PostHog refuses a visitor id that already belongs to another user, so accounts never merge.
-    if (event.visitorId) {
+    if (event.visitorId && event.userId) {
       client.identify({
         distinctId: event.userId,
         properties: { $anon_distinct_id: event.visitorId },
@@ -64,7 +64,8 @@ export function startPostHog(
       });
     }
     client.capture({
-      distinctId: event.userId,
+      // Without one, the SDK makes a random id and tells PostHog to keep no person for it.
+      distinctId: event.userId ?? undefined,
       event: event.name,
       properties: { ...event.props, $geoip_disable: true },
       ...(event.workspaceId ? { groups: { workspace: event.workspaceId } } : {}),

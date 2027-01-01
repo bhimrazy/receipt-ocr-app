@@ -562,8 +562,19 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     const exists = async (organizationId: string) =>
       (await db.select().from(organization).where(eq(organization.id, organizationId))).length;
 
+    const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+    const events: unknown[] = [];
+    setProductEventSender((event) => events.push(event));
     const gone = await workspace("gone");
     await auth.api.deleteOrganization({ headers, body: { organizationId: gone.id } });
+    // The owner is on Pro in these tests.
+    const event = {
+      name: "workspace_deleted",
+      userId,
+      workspaceId: gone.id,
+      props: { plan: "pro", receipts: 1, workspace_id: gone.id },
+    };
+    expect(events).toEqual([event]);
     expect(await exists(gone.id)).toBe(0);
     expect(await deleteJobs(gone.id)).toEqual([{ payload: { keys: [gone.key] } }]);
 
@@ -584,9 +595,11 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
         auth.api.deleteOrganization({ headers, body: { organizationId: kept.id } }),
       ).rejects.toThrow();
     } finally {
+      setProductEventSender(undefined);
       await db.execute(sql.raw(`drop trigger if exists ${fn} on receipts`));
       await db.execute(sql.raw(`drop function if exists ${fn}()`));
     }
+    expect(events).toEqual([event]);
     expect(await exists(kept.id)).toBe(1);
     expect(await deleteJobs(kept.id)).toEqual([]);
     await db.delete(jobs).where(eq(jobs.organizationId, gone.id));
