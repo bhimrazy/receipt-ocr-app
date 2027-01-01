@@ -174,7 +174,15 @@ async function sha256File(path: string) {
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-async function encryptFile(from: string, to: string, recipients: readonly string[]) {
+/** The two post-quantum kinds age knows; it refuses to mix them with classic ones in one file. */
+export const isPostQuantum = (recipient: string) => /^age1(tag)?pq1/.test(recipient);
+
+/** Of the owner's kind, so age accepts it next to the owner's keys. */
+export function drillIdentityFor(recipients: readonly string[]) {
+  return recipients.some(isPostQuantum) ? generateHybridIdentity() : generateX25519Identity();
+}
+
+export async function encryptFile(from: string, to: string, recipients: readonly string[]) {
   const encrypter = new Encrypter();
   for (const recipient of recipients) encrypter.addRecipient(recipient);
   const encrypted = await encrypter.encrypt(
@@ -183,7 +191,7 @@ async function encryptFile(from: string, to: string, recipients: readonly string
   await pipeline(Readable.fromWeb(encrypted as never), createWriteStream(to, { mode: 0o600 }));
 }
 
-async function decryptToFile(ciphertext: Uint8Array, identity: string, to: string) {
+export async function decryptToFile(ciphertext: Uint8Array, identity: string, to: string) {
   const decrypter = new Decrypter();
   decrypter.addIdentity(identity);
   await writeFile(to, await decrypter.decrypt(ciphertext), { mode: 0o600 });
@@ -347,13 +355,8 @@ export const runBackup = (input: BackupRunnerInput) =>
       const dumpFile = join(dir, "backup.dump");
       const encryptedFile = join(dir, "backup.dump.age");
 
-      // A one-off key for this run's drill; its private half never leaves this process. Of the
-      // owner's kind, since age won't mix post-quantum and classic recipients in one file.
-      const drillIdentity = yield* stage("encrypt", () =>
-        input.recipients.some((r) => r.startsWith("age1pq1"))
-          ? generateHybridIdentity()
-          : generateX25519Identity(),
-      );
+      // A one-off key for this run's drill; its private half never leaves this process.
+      const drillIdentity = yield* stage("encrypt", () => drillIdentityFor(input.recipients));
       const encrypted = yield* stage("encrypt", async () => {
         const drillRecipient = await identityToRecipient(drillIdentity);
         await encryptFile(dumpFile, encryptedFile, [...input.recipients, drillRecipient]);

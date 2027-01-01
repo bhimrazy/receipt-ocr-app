@@ -28,7 +28,12 @@ import {
   ObjectNotFound,
   type S3StorageConfig,
 } from "@receipt-ocr/storage";
-import { Decrypter, generateX25519Identity, identityToRecipient } from "age-encryption";
+import {
+  Decrypter,
+  generateHybridIdentity,
+  generateX25519Identity,
+  identityToRecipient,
+} from "age-encryption";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -90,8 +95,9 @@ const runnerUrl = () => {
   return url.toString();
 };
 
-let ownerIdentity: string;
-let ownerRecipient: string;
+/** The scheduled run encrypts to two classic keys, the requested one to a post-quantum key. */
+let classicOwners: string[];
+let postQuantumOwner: string;
 let serverMajor: number;
 
 /** RustFS has no API in the SDK we use for buckets; the same signed PUT as CI's bucket step. */
@@ -114,20 +120,29 @@ function createBucket() {
   if (code !== "200" && code !== "409") throw new Error(`bucket create failed: HTTP ${code}`);
 }
 
-const runner = (input: { trigger: "schedule" | "manual"; requestedRunId?: string }) =>
-  Effect.runPromise(
+const runner = async (input: { trigger: "schedule" | "manual"; requestedRunId?: string }) => {
+  const owners = input.trigger === "schedule" ? classicOwners : [postQuantumOwner];
+  const recipients = await Promise.all(owners.map(identityToRecipient));
+  return Effect.runPromise(
     Effect.either(
       runBackup({
         db: createDb(runnerUrl(), { max: 2, queryTimeoutMs: 10 * 60_000 }),
         sourceUrl: runnerUrl(),
         bucket,
-        recipients: [ownerRecipient],
+        recipients,
         trigger: input.trigger,
         requestedRunId: input.requestedRunId ?? null,
         runnerUrl: null,
       }),
     ),
   );
+};
+
+async function decryptAs(identity: string, encrypted: Uint8Array) {
+  const decrypter = new Decrypter();
+  decrypter.addIdentity(identity);
+  return decrypter.decrypt(encrypted);
+}
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
@@ -143,8 +158,8 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
       BACKUP_GITHUB_REPOSITORY: "example/receipt-ocr",
     });
     createBucket();
-    ownerIdentity = await generateX25519Identity();
-    ownerRecipient = await identityToRecipient(ownerIdentity);
+    classicOwners = [await generateX25519Identity(), await generateX25519Identity()];
+    postQuantumOwner = await generateHybridIdentity();
 
     const db = appDb();
     const role = await readFile(join(__dirname, "../../../../scripts/db-backup-role.sql"), "utf8");
@@ -196,11 +211,16 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
     expect(await appDb().select().from(backupRuns)).toHaveLength(0);
   });
 
-  it("backs up on schedule once turned on, and restore-checks the copy", async () => {
+  it("backs up on schedule once turned on, restore-checks the copy, and each owner key opens it", async () => {
     await run(setBackupSchedule(true, audit));
     const result = await runner({ trigger: "schedule" });
     if (result._tag === "Left") throw result.left;
-    expect(result.right.outcome).toBe("succeeded");
+    if (result.right.outcome !== "succeeded") throw new Error("expected a backup");
+    const { object, dump } = result.right.manifest;
+    const encrypted = await getObject(bucket, object);
+    for (const owner of classicOwners) {
+      expect(sha256(await decryptAs(owner, encrypted))).toBe(dump.sha256);
+    }
 
     const [row] = await appDb().select().from(backupRuns);
     expect(row).toMatchObject({
@@ -249,9 +269,7 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
     const encrypted = new Uint8Array(await response.arrayBuffer());
     expect(sha256(encrypted)).toBe(manifest.encrypted.sha256);
 
-    const decrypter = new Decrypter();
-    decrypter.addIdentity(ownerIdentity);
-    const dump = await decrypter.decrypt(encrypted);
+    const dump = await decryptAs(postQuantumOwner, encrypted);
     expect(sha256(dump)).toBe(manifest.dump.sha256);
 
     const workDir = await mkdtemp(join(tmpdir(), "backup-restore-test-"));

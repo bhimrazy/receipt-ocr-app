@@ -974,7 +974,7 @@ time, the cutoff can land hours late and take live rows with it. Nobody has paid
 <summary><b>2. The encryption key</b> (on your own machine, never in the repo or a server)</summary>
 
 1. Install [age](https://age-encryption.org) and run `age-keygen -o receipt-ocr-backup.key`. It prints the public key
-   (`age1...`).
+   (`age1...`, or a much longer `age1pq1...` from age 1.4). To use more than one key, make them all the same kind.
 2. Keep `receipt-ocr-backup.key` in your password manager and a second copy offline (printed, or on a drive in a
    drawer). Losing it makes every backup unreadable; nobody else holds it.
 3. The public key is not secret; it goes into GitHub below.

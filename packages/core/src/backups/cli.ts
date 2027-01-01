@@ -20,16 +20,22 @@ import { isUuidV4 } from "../ids";
 import { logger } from "../telemetry/logger";
 import { errorFields } from "../telemetry/redact";
 import { loadBackupBucketConfig } from "./bucket";
-import { runBackup } from "./runner";
+import { isPostQuantum, runBackup } from "./runner";
 import { recordRunFailure } from "./runs";
 
 const env = (name: string) => process.env[name]?.trim() || undefined;
 
-/** age recipients: X25519 (`age1...`) or post-quantum hybrid (`age1pq1...`). */
+/** age recipients, all classic or all post-quantum: age refuses a mix. */
 export function parseRecipients(raw: string | undefined): string[] {
   const recipients = (raw ?? "").split(/[\s,]+/).filter(Boolean);
   if (recipients.length === 0 || recipients.some((r) => !/^age1[0-9a-z]+$/.test(r))) {
     throw new Error("BACKUP_ENCRYPTION_PUBLIC_KEYS must be age public keys (age1...).");
+  }
+  const postQuantum = recipients.filter(isPostQuantum);
+  if (postQuantum.length > 0 && postQuantum.length < recipients.length) {
+    throw new Error(
+      "BACKUP_ENCRYPTION_PUBLIC_KEYS can't mix post-quantum keys (age1pq1..., age1tagpq1...) with other age1... keys.",
+    );
   }
   return recipients;
 }
