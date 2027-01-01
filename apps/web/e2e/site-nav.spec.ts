@@ -11,7 +11,7 @@ test("every marketing page's header links the guides and use cases, and the home
   page,
 }) => {
   await page.goto("/");
-  expect(await hrefs(page)).toEqual(["#how", "/use-cases", "/guides", "#pricing", "#faq"]);
+  expect(await hrefs(page)).toEqual(["#how", "/use-cases", "/guides", "/pricing", "#faq"]);
 
   for (const path of ["/pricing", "/guides", "/guides/receipt-ocr", "/use-cases/bookkeeping"]) {
     await page.goto(path);
@@ -151,7 +151,6 @@ test("section links land just under the header, from the page and from another o
   await page.goto("/");
   for (const [name, id] of [
     ["How it works", "how"],
-    ["Pricing", "pricing"],
     ["FAQ", "faq"],
   ] as const) {
     await mainNav(page).getByRole("link", { name }).click();

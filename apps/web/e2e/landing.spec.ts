@@ -157,7 +157,7 @@ test("the header's section links come in the order of the sections on the page",
     .evaluateAll((links) =>
       links.map((link) => link.getAttribute("href")!).filter((href) => href.startsWith("#")),
     );
-  expect(hrefs).toEqual(["#how", "#pricing", "#faq"]);
+  expect(hrefs).toEqual(["#how", "#faq"]);
   const tops = await page.evaluate(
     (ids) => ids.map((id) => document.querySelector(id)!.getBoundingClientRect().top),
     hrefs,
