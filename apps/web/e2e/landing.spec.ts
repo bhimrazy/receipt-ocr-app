@@ -106,6 +106,19 @@ test("the hero names the job and reads its example as one caption, with invented
   await expect(checked).not.toContainText(/open source/i);
 });
 
+test("on a short window the help panel opens over the header, and Close works", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.goto("/pricing");
+  await page.getByRole("button", { name: "Help and feedback" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Name", { exact: true })).toBeFocused();
+  // The click fails if the header is on top of the button.
+  await dialog.getByRole("button", { name: "Close" }).click({ timeout: 5_000 });
+  await expect(dialog).toBeHidden();
+});
+
 test("on a wide screen the chat launcher shows beside the hero", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");

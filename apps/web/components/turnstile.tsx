@@ -10,6 +10,7 @@ const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render
 export const CAPTCHA_HEADER = "x-captcha-response";
 
 const WAIT_MESSAGE = "Wait for the security check to finish, then try again.";
+const ASK_MESSAGE = "Complete the security check, then try again.";
 const BROKEN_MESSAGE =
   "The security check didn't load. Turn off content blockers for this site, or reload the page.";
 
@@ -32,7 +33,7 @@ export interface TurnstileController {
   blocker: string | null;
   /** True when the script or widget failed: <Turnstile> already shows that error. */
   broken: boolean;
-  /** True while the first token is pending, for aria-busy on the submit button. */
+  /** True while a token is pending with nothing for the visitor to do, for aria-busy on the submit button. */
   pending: boolean;
   /** Spread into an `authClient` call's `fetchOptions`; `undefined` when there is no token. */
   fetchOptions: { headers: Record<string, string> } | undefined;
@@ -42,6 +43,7 @@ export interface TurnstileController {
   widget: {
     setToken: (token: string | null) => void;
     setBroken: (broken: boolean) => void;
+    setAsking: (asking: boolean) => void;
     attach: (widgetId: string | null) => void;
     broken: boolean;
   };
@@ -61,6 +63,8 @@ function subscribePageTheme(onChange: () => void) {
 export function useTurnstile(): TurnstileController {
   const [token, setToken] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
+  // The widget is on screen, waiting for the visitor.
+  const [asking, setAsking] = useState(false);
   const widgetId = useRef<string | null>(null);
 
   const attach = useCallback((id: string | null) => {
@@ -75,14 +79,15 @@ export function useTurnstile(): TurnstileController {
   return useMemo(
     () => ({
       enabled: Boolean(SITE_KEY),
-      blocker: !SITE_KEY || token ? null : broken ? BROKEN_MESSAGE : WAIT_MESSAGE,
+      blocker:
+        !SITE_KEY || token ? null : broken ? BROKEN_MESSAGE : asking ? ASK_MESSAGE : WAIT_MESSAGE,
       fetchOptions: token ? { headers: { [CAPTCHA_HEADER]: token } } : undefined,
       broken,
-      pending: Boolean(SITE_KEY) && !token && !broken,
+      pending: Boolean(SITE_KEY) && !token && !broken && !asking,
       reset,
-      widget: { setToken, setBroken, attach, broken },
+      widget: { setToken, setBroken, setAsking, attach, broken },
     }),
-    [token, broken, reset, attach],
+    [token, broken, asking, reset, attach],
   );
 }
 
@@ -111,13 +116,20 @@ export function Turnstile({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
-  const { setToken, setBroken, attach, broken } = controller.widget;
+  const { setToken, setBroken, setAsking, attach, broken } = controller.widget;
   const theme = useSyncExternalStore(subscribePageTheme, pageTheme, () => "dark" as const);
 
   useEffect(() => {
     const node = container.current;
     if (!SITE_KEY || !ready || !node || !window.turnstile) return;
     const turnstile = window.turnstile;
+    // Cloudflare retries after an error and may then show its check, which reports its own errors.
+    let shown = false;
+    const show = (on: boolean) => {
+      shown = on;
+      setAsking(on);
+      if (on) setBroken(false);
+    };
     const id = turnstile.render(node, {
       sitekey: SITE_KEY,
       theme,
@@ -131,16 +143,19 @@ export function Turnstile({
       "timeout-callback": () => setToken(null),
       "error-callback": () => {
         setToken(null);
-        setBroken(true);
+        if (!shown) setBroken(true);
       },
+      "before-interactive-callback": () => show(true),
+      "after-interactive-callback": () => show(false),
     });
     attach(id);
     return () => {
       turnstile.remove(id);
       attach(null);
       setToken(null);
+      setAsking(false);
     };
-  }, [ready, theme, setToken, setBroken, attach]);
+  }, [ready, theme, setToken, setBroken, setAsking, attach]);
 
   if (!SITE_KEY) return null;
   return (
