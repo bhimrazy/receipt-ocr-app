@@ -48,7 +48,7 @@ const memberId = {} as Record<"owner" | "manager" | "plain", string>;
 type Endpoint = {
   path: string;
   method: "GET" | "POST";
-  /** Who may make the call; the rest of `refused` may not. */
+  /** Makes the same call once the `refused` have been turned away. */
   allowed: Name;
   refused: Name[];
   params: () => Params;
