@@ -10,7 +10,7 @@ import { settleAction } from "@/lib/api-request";
 import { signOutAndClearHint } from "@/lib/auth-client";
 import type { EmailChangeView } from "@/lib/change-email";
 import { CHANGE_EMAIL_SIGN_IN, DEFAULT_REDIRECT } from "@/lib/redirect";
-import { AuthError, AuthMessage, authLinkClass } from "./auth-field";
+import { AuthError, authFooterClass, AuthMessage, authLinkClass } from "./auth-field";
 import { FocusHeading } from "./focus-heading";
 
 const EMAIL_SETTINGS = "/app/settings#email-heading";
@@ -31,14 +31,12 @@ const COPY = {
     body: "We'll then send a link to the new address to finish.",
     button: "Approve change",
     pending: "Approving…",
-    warning: "Didn't ask for this? Don't approve it.",
   },
   confirm: {
-    title: "Change your email?",
-    body: "You'll use the new address to sign in with email.",
+    title: "Finish changing your email?",
+    body: "This is the last step. After it, use the new address when you sign in with email.",
     button: "Change email",
     pending: "Changing…",
-    warning: "Didn't ask for this? Don't continue.",
   },
 } as const;
 
@@ -115,7 +113,7 @@ function Card({
             {view.state === "expired"
               ? "Links work for 1 hour."
               : "It may be incomplete or no longer needed."}{" "}
-            Check your email address in Settings, and start the change again if you still need it.
+            If your email hasn&apos;t changed, start again in Settings.
           </p>
         </AuthMessage>
       );
@@ -123,7 +121,7 @@ function Card({
 }
 
 const Address = ({ children }: { children: string }) => (
-  <span className="font-medium break-all text-foreground">{children}</span>
+  <span className="font-medium wrap-anywhere text-foreground">{children}</span>
 );
 
 function Confirm({
@@ -188,18 +186,22 @@ function Confirm({
         </>
       }
       footer={
-        <p className="mt-4 text-center text-sm leading-6 text-muted-foreground">
-          {copy.warning}{" "}
-          <Link className={cn(authLinkClass, "underline")} href="/app/settings#password-heading">
-            Change your password
-          </Link>
-          .
-        </p>
+        refusal ? null : (
+          <div className={authFooterClass}>
+            <p className="pt-2">Didn&apos;t ask for this? Choose Not now.</p>
+            <Link
+              className={cn(authLinkClass, "inline-flex min-h-11 items-center justify-center")}
+              href="/app/settings#password-heading"
+            >
+              Change your password
+            </Link>
+          </div>
+        )
       }
       icon={MailCheck}
       title={copy.title}
     >
-      <p>{copy.body}</p>
+      {refusal ? null : <p>{copy.body}</p>}
       <dl className="divide-y divide-border rounded-xl bg-background/50 ring-1 ring-inset ring-border">
         {[
           { label: "Current email", value: link.email },
@@ -210,7 +212,9 @@ function Confirm({
             key={label}
           >
             <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="font-mono text-xs break-all text-foreground sm:text-right">{value}</dd>
+            <dd className="font-mono text-sm wrap-anywhere text-foreground sm:text-right">
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
@@ -260,8 +264,8 @@ function OtherAccount({ signedInAs }: { signedInAs: string }) {
       tone="warning"
     >
       <p>
-        You are signed in as <Address>{signedInAs}</Address>. Nothing has changed. To continue, sign
-        out, then sign in to the account that is changing its email.
+        You are signed in as <Address>{signedInAs}</Address>. To continue, switch to the account
+        that is changing its email. Didn&apos;t ask for this? Ignore it and nothing changes.
       </p>
       {error ? <AuthError>{error}</AuthError> : null}
     </AuthMessage>

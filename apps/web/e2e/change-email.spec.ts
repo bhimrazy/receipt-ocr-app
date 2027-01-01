@@ -55,7 +55,7 @@ test("a link opened in another browser changes the email only after sign-in and 
 
   await fillSignIn(other, email);
   await expect(other).toHaveURL("/change-email");
-  await expect(other.getByRole("heading", { name: "Change your email?" })).toBeFocused();
+  await expect(other.getByRole("heading", { name: "Finish changing your email?" })).toBeFocused();
   await expect(other.getByText(newEmail, { exact: true })).toBeVisible();
   expect(await emailOf(id)).toBe(email);
 
@@ -91,6 +91,6 @@ test("a link opened while another account is signed in waits for the right one",
   await switchAccount.click();
   await expect(page).toHaveURL("/sign-in?redirect=%2Fchange-email");
   await fillSignIn(page, owner);
-  await expect(page.getByRole("heading", { name: "Change your email?" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Finish changing your email?" })).toBeFocused();
   expect(await emailOf(id)).toBe(owner);
 });

@@ -53,8 +53,7 @@ const verification: EmailDefinition = {
     const heading = "Confirm your new email address";
     const body = `Someone with a ${BRAND} account asked to change its email to this address. If that was you, confirm below. If you're asked to sign in, use your current address, not this one.`;
     const expiry = `This link expires in ${v.expiry}.`;
-    const note =
-      "Didn't ask for this? Ignore this email. Nothing changes unless someone signs in to that account and confirms.";
+    const note = "Didn't ask for this? Ignore this email and nothing changes.";
     const reason = `You're receiving this because this address was entered as the new email of a ${BRAND} account.`;
     return {
       html: (
@@ -415,7 +414,7 @@ const emailChange: EmailDefinition = {
     const help = contact(shared);
     const reason = `You're receiving this because this is the sign-in address of a ${BRAND} account.`;
     const tail =
-      "Approve it below, then open the link we send to the new address. If you're asked to sign in, use this address. It stays your sign-in address until both steps are done.";
+      "Approve it below, then open the link we send to the new address. Until both steps are done, keep signing in with this address.";
     return {
       html: (
         <Layout
@@ -426,11 +425,12 @@ const emailChange: EmailDefinition = {
         >
           <P>
             We got a request to change the email for your {BRAND} account from{" "}
-            <Strong>{v.currentEmail}</Strong> to <Strong>{v.newEmail}</Strong>. {tail}
+            <Strong>{v.currentEmail}</Strong> to <Strong>{v.newEmail}</Strong>.
           </P>
+          <P>{tail}</P>
           <Action label="Approve email change" url={v.url} urlLabel={v.urlLabel} expiry={expiry} />
           <Note>
-            Didn&apos;t ask for this? Don&apos;t open the link. Your address stays the same. Someone
+            Didn&apos;t ask for this? Don&apos;t approve it. Your address stays the same. Someone
             may have access to your account, so{" "}
             <InlineLink href={v.resetUrl}>reset your password</InlineLink> and {help.html}.
           </Note>
@@ -439,10 +439,11 @@ const emailChange: EmailDefinition = {
       text: plainText(shared, {
         heading,
         body: [
-          `We got a request to change the email for your ${BRAND} account from ${v.currentEmail} to ${v.newEmail}. ${tail}`,
+          `We got a request to change the email for your ${BRAND} account from ${v.currentEmail} to ${v.newEmail}.`,
+          tail,
         ],
         action: { label: "Approve email change", url: v.url, expiry },
-        note: `Didn't ask for this? Don't open the link. Your address stays the same. Someone may have access to your account, so reset your password (${v.resetUrl}) and ${help.text}.`,
+        note: `Didn't ask for this? Don't approve it. Your address stays the same. Someone may have access to your account, so reset your password (${v.resetUrl}) and ${help.text}.`,
         reason,
       }),
     };

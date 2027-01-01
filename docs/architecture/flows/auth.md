@@ -657,15 +657,15 @@ sequenceDiagram
 - The link opens our page rather than Better Auth's `GET /delete-user/callback`, which `hooks.before` answers with
   404 (it would delete on one navigation). So nothing is deleted by a mail scanner or a click alone, and a signed-out user is sent to sign in and back. The token must match the signed-in
   user; a mismatch spends it.
-- The email change has its own section [below](#changing-the-email-address). When the address changes, `forgetEmailProofs` (from the `user.update` hooks) deletes the user's pending reset and
-  deletion links, spends unused step-up codes and clears emailed-code step-ups on every session: the link that
-  completes the change is often opened in another browser, so the session that asked for it isn't known, and asking it
-  again costs one code sent to the new address. Trusted devices and step-ups with a factor stay, and a write of the
-  address the user already has changes nothing. A reset link, deletion link or code is sent only if the address is
-  still the user's (`isStillEmailOf`).
-  Neither link ever grants the admin role. With the new address already taken, Better Auth answers the
-  same and sends nothing, so the 3-per-hour cap per account address is counted in `hooks.before` on every attempt,
-  not per email sent: otherwise a free address would hit 429 while a taken one kept answering 200.
+- The email change has its own section [below](#changing-the-email-address). When the address changes,
+  `forgetEmailProofs` (from the `user.update` hooks) deletes the user's pending reset and deletion links, spends unused
+  step-up codes and clears emailed-code step-ups on every session: the link that completes the change is often opened
+  in another browser, so the session that asked for it isn't known, and asking it again costs one code sent to the new
+  address. Trusted devices and step-ups with a factor stay, and a write of the address the user already has changes
+  nothing. A reset link, deletion link or code is sent only if the address is still the user's (`isStillEmailOf`).
+  Neither link ever grants the admin role. With the new address already taken, Better Auth answers the same and sends
+  nothing, so the 3-per-hour cap per account address is counted in `hooks.before` on every attempt, not per email sent:
+  otherwise a free address would hit 429 while a taken one kept answering 200.
 - Notices are sent after the change and never fail the request; `auth.notice_sent` records whether one was delivered.
   Requests and completions are logged as `user.delete_requested`, `user.deleted`, `user.email_change_requested`,
   `user.email_change_approved`, `user.email_changed`, `user.password_changed` and `auth.step_up_required`, with the
@@ -707,7 +707,7 @@ sequenceDiagram
   holding the one token being applied, which no request can set. Sign-up links pass through as before.
 - **Links.** Each works for an hour. The cookie is `HttpOnly`, `Secure` and `SameSite=Lax` and lasts as long, so
   neither the token nor an address is in a page's URL. It is cleared when the change is applied or the link can't be
-  used. A token without one of the two known request types is a link that can't be used.
+  used. A token we didn't sign is never stored, and neither is one without a known request type.
 - **States** (`inspectEmailChange` in [`change-email.ts`](../../../apps/web/lib/change-email.ts)): ready, signed in to
   a different account (the link is kept), new address taken (told only to someone holding the new address's link), done
   already, expired and broken. An admin viewing as a user can't press the button.

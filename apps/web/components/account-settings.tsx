@@ -124,7 +124,7 @@ export type EmailChangeOutcome = "approved" | "done";
 
 const outcomeMessage = (outcome: EmailChangeOutcome, email: string) =>
   outcome === "approved"
-    ? "Change approved. Next, open the link we sent to your new address. It works for 1 hour."
+    ? "Approved. Now open the link we sent to your new address to finish. It works for 1 hour."
     : `Your email is now ${email}. Use it when you sign in with email.`;
 
 function EmailCard({
@@ -140,19 +140,22 @@ function EmailCard({
 }) {
   const [next, setNext] = useState("");
   const [pending, setPending] = useState(false);
-  const [ok, setOk] = useState(outcome ? outcomeMessage(outcome, email) : null);
+  // What the emailed link did, until a new change is asked for.
+  const [linkResult, setLinkResult] = useState(outcome ? outcomeMessage(outcome, email) : null);
+  const [ok, setOk] = useState<string | null>(null);
   const [error, setError] = useState<React.ReactNode>(null);
-  const okRef = useRef<HTMLParagraphElement>(null);
+  const linkResultRef = useRef<HTMLParagraphElement>(null);
 
   // Drop ?change= so a reload doesn't repeat the message.
   useEffect(() => {
     if (!outcome) return;
-    okRef.current?.focus();
+    linkResultRef.current?.focus();
     window.history.replaceState(null, "", "/app/settings#email-heading");
   }, [outcome]);
 
   async function request(newEmail: string) {
     setPending(true);
+    setLinkResult(null);
     setError(null);
     setOk(null);
     const { error: changeError } = await withStepUp(
@@ -204,6 +207,7 @@ function EmailCard({
           <p className="text-sm text-muted-foreground">
             Current address: <span className="break-all text-foreground">{email}</span>
           </p>
+          <Status error={null} ok={linkResult} okRef={linkResultRef} />
           <Field data-invalid={error ? true : undefined}>
             <FieldLabel htmlFor="new-email">New email address</FieldLabel>
             <Input
@@ -218,7 +222,7 @@ function EmailCard({
               value={next}
             />
           </Field>
-          <Status error={error} id="email-error" ok={ok} okRef={okRef} />
+          <Status error={error} id="email-error" ok={ok} />
           <div>
             <Button disabled={pending} type="submit">
               {pending ? (
