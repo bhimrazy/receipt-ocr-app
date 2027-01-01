@@ -1,9 +1,7 @@
 name: Vercel Preview Deployment
 
-# Deploys a PR once, when the `preview` label is added: the free Vercel plan allows 100 deployments a
-# day, production included. To refresh a preview, remove and re-add the label.
-# Previews use the staging database (Vercel's Preview settings) and never run migrations.
-# See docs/deployment.md, Staging and previews.
+# Add the `preview` label to deploy a PR once; remove and re-add it to refresh (the free Vercel plan
+# allows 100 deployments a day). Previews use the staging database and never run migrations.
 on:
   pull_request:
     types: [labeled]
@@ -14,8 +12,7 @@ permissions: {}
 jobs:
   deploy:
     name: Deploy preview
-    # Same-repo PRs only, never Dependabot's. Checked on the PR, not github.actor, which is whoever
-    # added the label.
+    # No forks or Dependabot. Checks the PR's author: github.actor is whoever added the label.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.label.name == 'preview' &&
@@ -23,7 +20,7 @@ jobs:
        github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    # Re-adding the label replaces the deploy in flight; any other label gets its own group.
+    # The label name is included so adding another label doesn't cancel a preview.
     concurrency:
       group: vercel-preview-${{ github.event.pull_request.number || github.ref }}-${{ github.event.label.name }}
       cancel-in-progress: true
@@ -41,18 +38,17 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      # Before signing in, so the install never sees the token.
+      # Runs before sign-in, so it never sees the token.
       - name: Install Vercel CLI (pinned, own lockfile)
         run: bun install --frozen-lockfile --cwd tools/deploy-cli
 
-      # Swaps GitHub's identity token (OIDC) for a Vercel token that lasts 10 minutes, under the Vercel
-      # policy `github-actions-preview`. Sets VERCEL_TOKEN and VERCEL_ORG_ID.
+      # Gets a 10-minute Vercel token through OIDC (Vercel policy `github-actions-preview`).
       - name: Sign in to Vercel
         uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
         with:
           team: ${{ secrets.VERCEL_ORG_ID }}
 
-      # Vercel builds it, so no app or package code runs in the job that holds the token.
+      # Vercel runs the build, so no app code runs next to the token.
       - name: Deploy
         id: deploy
         env:
