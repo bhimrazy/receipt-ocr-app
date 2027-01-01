@@ -315,7 +315,7 @@ describe.skipIf(!enabled)("database backups (integration)", () => {
     await db.execute(sql`alter role backup_runner nobypassrls`);
     try {
       const result = await runner({ trigger: "schedule" });
-      expect(result._tag).toBe("Left");
+      expect(result._tag).toBe("Failure");
       // Every app table has RLS on and no policies, so reads would come back empty, not fail.
       expect(result._tag === "Failure" && result.failure).toMatchObject({
         stage: "claim",
