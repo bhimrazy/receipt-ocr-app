@@ -6,6 +6,7 @@ import { ContactButton } from "@/components/contact-button";
 import { InterestQuestion } from "@/components/interest-question";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { SkipLink } from "@/components/skip-link";
 import { SupportWidget } from "@/components/support-widget";
 import { checkoutOpenToEveryone, getCheckoutConfig } from "@/lib/billing";
 import { newsletterListEnabled } from "@/lib/env";
@@ -113,8 +114,9 @@ export default async function PricingPage() {
 
   return (
     <div className="min-h-screen overflow-hidden bg-background text-foreground">
+      <SkipLink />
       <SiteHeader />
-      <main>
+      <main className="focus:outline-none" id="main-content" tabIndex={-1}>
         <section className="px-5 pb-20 pt-36 md:pt-40">
           <div className="mx-auto max-w-5xl">
             <div className="mx-auto mb-10 max-w-2xl text-center">

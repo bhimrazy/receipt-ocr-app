@@ -12,7 +12,7 @@ import { useHoldBottom } from "@/lib/bottom-slot";
 import { hasSignedInHint } from "@/lib/signed-in-hint";
 
 const focusRing =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
 const noopSubscribe = () => () => {};
 
@@ -42,6 +42,7 @@ export function SiteHeaderBar({
   const session = useSyncExternalStore(noopSubscribe, hasSignedInHint, () => false);
   const [docked, setDocked] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const install = useSiteInstall();
   const pathname = usePathname();
@@ -57,7 +58,15 @@ export function SiteHeaderBar({
     const onScroll = () => setDocked((was) => window.scrollY > (was ? 4 : 16));
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // Two frames on, so a page that loads already scrolled is painted docked before anything animates.
+    // Not state: a render here re-reads the sign-in hint and can swap a button as it's being pressed.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => headerRef.current?.setAttribute("data-animate", ""));
+    });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(() => {
@@ -80,6 +89,7 @@ export function SiteHeaderBar({
 
   return (
     <header
+      ref={headerRef}
       // A short window scrolls the header away, but not from under an open menu: that would leave
       // only the blurred page.
       className={join(
@@ -100,6 +110,11 @@ export function SiteHeaderBar({
           aria-hidden
           className="fixed inset-0 -z-10 touch-pinch-zoom bg-background/70 backdrop-blur-sm lg:hidden"
           onClick={() => closeMenu(false)}
+          // `touch-action` stops a drag from scrolling the page behind, but not a wheel. A trackpad
+          // pinch arrives as a wheel with ctrlKey.
+          onWheel={(event) => {
+            if (!event.ctrlKey) closeMenu(false);
+          }}
         />
       )}
       <div className="site-header-dock relative">
