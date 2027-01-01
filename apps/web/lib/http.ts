@@ -103,6 +103,10 @@ export function failureResponse(cause: Cause.Cause<AppError>, event?: WideEvent)
       { status },
     );
   }
+  // The client offers to load the latest version, which wouldn't help with other conflicts.
+  if (error._tag === "Conflict" && error.kind) {
+    return NextResponse.json({ error: message, kind: error.kind }, { status });
+  }
   return jsonError(status, message, headers);
 }
 

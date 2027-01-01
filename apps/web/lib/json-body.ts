@@ -63,5 +63,8 @@ export async function readJson<T>(
   return { data: parsed.data };
 }
 
-/** Receipt edits and contact messages: a few short fields, so 64 KB is generous. */
+/** Contact messages and sign-ups: a few short fields, so 64 KB is generous. */
 export const MAX_FORM_JSON_BYTES = 64 * 1024;
+
+/** A receipt edit: 300 lines with the longest names are about 310 KB. */
+export const MAX_RECEIPT_JSON_BYTES = 512 * 1024;

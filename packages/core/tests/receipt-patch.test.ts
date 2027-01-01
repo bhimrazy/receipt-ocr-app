@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseAmount } from "../src/receipt-fields";
+import { receiptExtractionSchema } from "@receipt-ocr/ai";
+import { storedExtraction } from "../src/extraction-fields";
+import { MAX_ITEM_QUANTITY, MAX_RECEIPT_ITEMS, parseAmount } from "../src/receipt-fields";
 import { parseReceiptPatch } from "../src/receipt-patch";
 
 describe("parseAmount", () => {
@@ -17,6 +19,8 @@ describe("parseAmount", () => {
     ["$ 12.00", "12.00"],
     ["५००", "500.00"],
     ["-3", "-3.00"],
+    ["\u22123", "-3.00"],
+    ["12.", "12.00"],
     ["0", "0.00"],
     ["-0", "0.00"],
     ["007.10", "7.10"],
@@ -41,7 +45,6 @@ describe("parseAmount", () => {
     "1.234,56",
     "abc",
     "1e12",
-    "12.",
     ",50",
     "1,2345",
     "1,234.567",
@@ -60,7 +63,10 @@ describe("parseAmount", () => {
 
   it("refuses an amount the column can't hold, and a negative one where it is not allowed", () => {
     expect(parseAmount("12345678901")).toEqual({ error: "too large" });
-    expect(parseAmount(1e12)).toEqual({ error: "too large" });
+    for (const huge of [1e12, 1e13, 1e19, 1e22, -1e300]) {
+      expect(parseAmount(huge)).toEqual({ error: "too large" });
+    }
+    expect(parseAmount(9_999_999_999.99)).toEqual({ value: "9999999999.99" });
     expect(parseAmount("-5", { negative: false })).toEqual({ error: "negative" });
   });
 });
@@ -126,5 +132,101 @@ describe("parseReceiptPatch", () => {
     [[1], "Send the changes as a JSON object."],
   ])("refuses %j: %s", (body, error) => {
     expect(parseReceiptPatch(body)).toEqual({ error });
+  });
+});
+
+describe("parseReceiptPatch items", () => {
+  const version = "2027-01-01T10:00:00.123Z";
+  const line = { name: "Tea", quantity: "1", unitPrice: null, totalPrice: "10" };
+
+  it("reads typed lines, with the version beside the patch", () => {
+    expect(
+      parseReceiptPatch({
+        total: "5",
+        items: [
+          { id: "a", name: " Apples ", quantity: "0,750", unitPrice: "120", totalPrice: "90.5" },
+          { name: "Discount", quantity: "", unitPrice: "", totalPrice: "-5" },
+        ],
+        version,
+      }),
+    ).toEqual({
+      patch: { total: "5.00" },
+      items: [
+        { id: "a", name: "Apples", quantity: 0.75, unitPrice: "120.00", totalPrice: "90.50" },
+        { name: "Discount", quantity: 1, unitPrice: null, totalPrice: "-5.00" },
+      ],
+      version: new Date(version),
+    });
+    expect(parseReceiptPatch({ items: [], version })).toMatchObject({ items: [] });
+    expect(parseReceiptPatch({ total: "5", version })).toEqual({
+      patch: { total: "5.00" },
+      version: new Date(version),
+    });
+  });
+
+  it.each<[unknown, string]>([
+    [{ ...line, name: "  " }, "Add a name, or remove this line."],
+    [{ ...line, name: "x".repeat(301) }, "Name can be at most 300 characters."],
+    [{ ...line, name: "a\0b" }, "Name must be text."],
+    [{ ...line, quantity: "0" }, "Quantity must be more than 0."],
+    [{ ...line, quantity: "1,250" }, "Use a dot for decimals, like 1.25."],
+    [{ ...line, unitPrice: "1.459" }, "Unit price can have at most 2 decimals."],
+    [{ ...line, totalPrice: "ten" }, "Amount must be a number, like 12.50."],
+    [{ ...line, totalPrice: "12345678901" }, "Amount is too large."],
+    [{ ...line, confidence: 1 }, "Unknown field: confidence"],
+    [{ ...line, totalPrice: undefined }, "totalPrice must be text or null."],
+    [{ ...line, id: 7 }, "id must be text."],
+  ])("refuses %j with its line number: %s", (bad, error) => {
+    expect(parseReceiptPatch({ items: [line, bad], version })).toEqual({
+      error: `Line 2: ${error}`,
+    });
+  });
+
+  it("refuses a list without a version, one that is too long, and a version it can't read", () => {
+    expect(parseReceiptPatch({ items: [line] })).toHaveProperty("error");
+    expect(parseReceiptPatch({ items: [line], version: "yesterday" })).toHaveProperty("error");
+    expect(parseReceiptPatch({ items: Array(MAX_RECEIPT_ITEMS + 1).fill(line), version })).toEqual({
+      error: "A receipt can have up to 300 lines.",
+    });
+  });
+
+  it("takes back every line the reader can store, unchanged", () => {
+    const edges = [
+      { quantity: 0.001, unitPrice: 9_999_999_999.99, totalPrice: -9_999_999_999.99 },
+      { quantity: MAX_ITEM_QUANTITY, unitPrice: -0.01, totalPrice: 0 },
+      { quantity: 1.2345, unitPrice: 1.459, totalPrice: 1e-7 },
+      { quantity: 0, unitPrice: 1e12, totalPrice: 1e12 },
+    ];
+    const extraction = receiptExtractionSchema.parse({
+      merchant: null,
+      receiptDate: null,
+      dates: [],
+      invoiceNumber: null,
+      merchantTaxId: null,
+      category: "Other",
+      currency: null,
+      subtotal: null,
+      discount: null,
+      serviceCharge: null,
+      tax: null,
+      tip: null,
+      total: null,
+      confidence: 1,
+      // The most lines and the longest names the reader's own schema lets through.
+      items: Array.from({ length: 300 }, (_, i) => ({
+        ...edges[i % edges.length]!,
+        name: "\u0915".repeat(300),
+        confidence: 1,
+      })),
+    });
+    const column = (value: string | null) => value && Number(value).toFixed(2);
+    const stored = storedExtraction(extraction, "2027-01-01").items.map((item) => ({
+      name: item.name,
+      quantity: item.quantity,
+      unitPrice: column(item.unitPrice),
+      totalPrice: column(item.totalPrice),
+    }));
+    const typed = stored.map((item) => ({ ...item, quantity: String(item.quantity) }));
+    expect(parseReceiptPatch({ items: typed, version })).toMatchObject({ items: stored });
   });
 });

@@ -15,7 +15,7 @@ export const REVIEW_REASONS = [
   "no_currency",
   "totals_mismatch",
   // The item list repeats the same lines many times in a row, as a model stuck in a loop writes it
-  // (`repeatedItemRun`). Set from the reply when the receipt is read; edits and the recheck job keep it.
+  // (`repeatedItemRun`). Set when the receipt is read or its items are edited; the recheck job keeps it.
   "repeated_items",
   "date_ambiguous",
   "date_conflict",
@@ -30,7 +30,9 @@ export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
 export const POSSIBLE_DUPLICATE = "possible_duplicate" satisfies ReviewReason;
 
-export const REPEATED_ITEMS = "repeated_items" satisfies ReviewReason;
+const REPEATED_ITEMS = "repeated_items" satisfies ReviewReason;
+
+export const TOTALS_MISMATCH = "totals_mismatch" satisfies ReviewReason;
 
 /**
  * From this many back-to-back repeats of one block, `repeated_items` is set. A shop that prints one line per
@@ -66,6 +68,10 @@ export function repeatedItemRun(items: readonly { name: string; totalPrice: Amou
   return most;
 }
 
+export const repeatedReasons = (
+  items: readonly { name: string; totalPrice: Amount }[],
+): ReviewReason[] => (repeatedItemRun(items) >= REPEATED_ITEMS_LIMIT ? [REPEATED_ITEMS] : []);
+
 const DATE_REASONS: readonly string[] = ["date_ambiguous", "date_conflict", "date_implausible"];
 
 export const isDateReason = (reason: string): reason is DateReason => DATE_REASONS.includes(reason);
@@ -92,6 +98,10 @@ function cents(value: Amount): number | null {
   const n = Number(value);
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 }
+
+/** Whether two sums in cents agree. A whole-number target may be rounded to the unit (NPR bills round to the rupee). */
+const agrees = (sum: number, target: number) =>
+  Math.abs(sum - target) <= (target % 100 === 0 ? 99 : 0);
 
 export type TotalsPart = {
   field: "subtotal" | "items" | "discount" | "serviceCharge" | "tax" | "tip";
@@ -148,9 +158,7 @@ export function totalsGap(fields: CheckedFields): TotalsGap | null {
       }),
     ),
   );
-  // A whole-number total may be rounded to the unit (NPR bills round to the rupee): any gap under 1.00 passes.
-  const slack = total % 100 === 0 ? 99 : 0;
-  if (sums.some(({ sum }) => Math.abs(sum - total) <= slack)) return null;
+  if (sums.some(({ sum }) => agrees(sum, total))) return null;
   // Lines without a price make the item sum too low to compare by, when there is a subtotal to use instead.
   const comparable =
     subtotal !== null && unpriced > 0
@@ -170,6 +178,53 @@ export function totalsGap(fields: CheckedFields): TotalsGap | null {
         : null,
     unpricedItems: subtotal === null ? unpriced : 0,
   };
+}
+
+export type LinesCheck = {
+  /** What the lines with an amount add up to. */
+  sum: number;
+  /** Lines without one, which `sum` can't include. */
+  unpriced: number;
+  /** Whether the lines add up to the subtotal, or to the total some way `totalsGap` allows; null with neither. */
+  match: boolean | null;
+  /**
+   * What the lines miss, and by how much (positive when they are more). Null when they match, and when the total also
+   * holds tax, a tip, a service charge or a discount without a subtotal: then no single difference is true.
+   */
+  off: { field: "subtotal" | "total"; amount: number; by: number } | null;
+};
+
+/**
+ * Whether the lines alone add up. `totalsGap` can't say: it passes as soon as the subtotal matches the total, however
+ * wrong the lines are. Without lines there is nothing to be wrong, so they match.
+ */
+export function linesCheck(fields: CheckedFields): LinesCheck {
+  const prices = fields.items.map((item) => cents(item.totalPrice));
+  const priced = prices.filter((price) => price !== null);
+  const sum = priced.reduce((total, price) => total + price, 0);
+  const subtotal = cents(fields.subtotal);
+  const total = cents(fields.total);
+  const counted = { sum: sum / 100, unpriced: prices.length - priced.length };
+  const base = subtotal ?? total;
+  if (base === null) return { ...counted, match: null, off: null };
+  const match =
+    prices.length === 0 ||
+    (subtotal !== null && agrees(sum, subtotal)) ||
+    (total !== null && totalsGap({ ...fields, subtotal: null }) === null);
+  const extras = [fields.discount, fields.serviceCharge, fields.tax, fields.tip].some((value) =>
+    Boolean(cents(value)),
+  );
+  if (match || (subtotal === null && extras)) return { ...counted, match, off: null };
+  const field = subtotal === null ? "total" : "subtotal";
+  return { ...counted, match, off: { field, amount: base / 100, by: (sum - base) / 100 } };
+}
+
+/** Whether the lines miss the subtotal, for telemetry. Undefined when it can't be said: no subtotal or lines, or one unpriced. */
+export function linesMismatch(fields: CheckedFields): boolean | undefined {
+  const { match, unpriced } = linesCheck(fields);
+  if (cents(fields.subtotal) === null || fields.items.length === 0 || unpriced > 0)
+    return undefined;
+  return match === false;
 }
 
 /** The sum in `totalsGap`: the closest the parts come to the total when they don't match it, else null. */
@@ -249,7 +304,7 @@ export function reviewReasons(
   return REVIEW_REASONS.filter((reason) => found.has(reason));
 }
 
-type EditableField = Exclude<keyof CheckedFields, "items"> | "receiptDateCalendar";
+type EditableField = keyof CheckedFields | "receiptDateCalendar";
 
 const AMOUNTS: EditableField[] = ["subtotal", "tax", "tip", "discount", "serviceCharge", "total"];
 
@@ -260,7 +315,8 @@ const DEPENDS_ON: Partial<Record<ReviewReason, readonly EditableField[]>> = {
   no_total: ["total"],
   zero_total: ["total"],
   no_currency: ["currency"],
-  totals_mismatch: AMOUNTS,
+  totals_mismatch: [...AMOUNTS, "items"],
+  repeated_items: ["items"],
 };
 
 const inOrder = (reasons: Iterable<string>) => {
@@ -279,11 +335,11 @@ const inOrder = (reasons: Iterable<string>) => {
  */
 export function editedReasons(
   previous: readonly string[],
-  fields: CheckedFields,
+  fields: CheckedFields & { items: readonly { name: string; totalPrice: Amount }[] },
   changed: ReadonlySet<string>,
 ): string[] {
   const dateSet = changed.has("receiptDate") || changed.has("receiptDateCalendar");
-  const now = new Set<string>(reviewReasons(fields));
+  const now = new Set<string>(reviewReasons(fields, repeatedReasons(fields.items)));
   const keep = (reason: string) => {
     if (isDateReason(reason)) return !dateSet;
     const fieldsRead = DEPENDS_ON[reason as ReviewReason];
@@ -311,7 +367,7 @@ export function recheckedReasons(
 ): string[] {
   const dates = dateReasons ?? previous.filter(isDateReason);
   const known = REVIEW_REASONS as readonly string[];
-  // Items are never edited, so the reply's repeated run still stands.
+  // Already worked out from these items, by the read or by the last edit of them.
   const repeated: ReviewReason[] = previous.includes(REPEATED_ITEMS) ? [REPEATED_ITEMS] : [];
   return inOrder([
     ...reviewReasons(fields, [...dates, ...repeated]),

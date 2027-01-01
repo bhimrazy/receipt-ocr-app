@@ -118,6 +118,21 @@ describe("failureResponse error reporting", () => {
   });
 });
 
+describe("failureResponse for a receipt changed since it was opened", () => {
+  it("says so in the answer and in the log", async () => {
+    const { Cause } = await import("effect");
+    const { Conflict } = await import("@receipt-ocr/core");
+    const event = { event: "receipt.update" } as Parameters<typeof failureResponse>[1] & object;
+    const res = failureResponse(
+      Cause.fail(new Conflict({ message: "Changed", kind: "changed" })),
+      event,
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "Changed", kind: "changed" });
+    expect(event).toMatchObject({ outcome: "Conflict", error: { kind: "changed" } });
+  });
+});
+
 describe("failureResponse for NotConfigured", () => {
   it("tells the user nothing about the server's configuration", async () => {
     const { Cause } = await import("effect");

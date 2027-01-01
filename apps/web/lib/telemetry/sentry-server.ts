@@ -38,11 +38,16 @@ const NO_DATA: Sentry.NodeOptions["dataCollection"] = {
   frameContextLines: 0,
 };
 
-/** Only the frames of a stack, so no message line (which can hold data) comes with them. */
+/**
+ * Only the frames of a stack. The message goes first, whole: it can hold data (a failed insert's item names), and one of
+ * its own lines can look like a frame.
+ */
 export function framesOf(error: unknown): string {
   try {
-    const stack = error instanceof Error ? error.stack : undefined;
-    return (stack ?? "")
+    if (!(error instanceof Error)) return "";
+    const { stack = "", message } = error;
+    const at = stack.indexOf(message);
+    return (at === -1 ? stack : stack.slice(at + message.length))
       .split("\n")
       .filter((line) => /^\s+at /.test(line))
       .slice(0, 50)

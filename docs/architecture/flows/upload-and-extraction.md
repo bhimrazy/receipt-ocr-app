@@ -409,6 +409,20 @@ How these rows become "used today" is in [core: quota ledger semantics](../core.
 any `review_reasons` (missing merchant, date, total or currency, totals that don't add up, an unclear date, a possible duplicate) is flagged "needs review" until someone marks it reviewed. Users correct fields through
 `PATCH /api/receipts/:id`; members may edit only their own uploads, owners and admins any.
 
+The same request takes the line items: `items` is the whole list, in order, and `version` is the receipt's `updatedAt`
+as loaded. The save then, in one transaction (`ReceiptRepo.update`):
+
+1. Locks the receipt. Answers 409 while it is being read, or with `kind: "changed"` when `updated_at` isn't `version`.
+   `version` is required with `items`, and checked when a save without them sends it.
+2. Matches the sent line ids against this receipt's lines only. An id it doesn't find makes a new line with a new id.
+3. Replaces the lines, works out the review reasons again and marks the receipt reviewed.
+4. Answers the new `version`, so a second save from the same form isn't refused.
+
+Printed totals are never recalculated, and numbers that don't add up never stop a save. A receipt holds up to 300 lines,
+as many as the reader returns; the body may be 512 KB, and a user may save 60 times a minute. `parseReceiptItem` in
+[`receipt-fields.ts`](../../../packages/core/src/receipt-fields.ts) reads a typed line for the server and the browser
+alike.
+
 ## Failure cases
 
 | What went wrong                                | What the user sees                                      | Receipt state                                             |

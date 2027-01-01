@@ -275,7 +275,7 @@ decided in `packages/core/src/review-reasons.ts`: `reviewReasons()` at completio
 `date_implausible`, and `possible_duplicate`. `zero_total` keeps a total read as 0 (some receipts are zero) but asks
 for a check, since a model may write 0 for a total it couldn't read. `repeated_items` is set when a block of one to
 four item lines repeats back to back across 12 lines or more (`repeatedItemRun`, by name and line total), as a model
-stuck in a loop writes them; items are never edited, so edits and the recheck job keep it. The totals check is exact to the cent, except that a whole-number total may be up to 0.99 off
+stuck in a loop writes them; editing the lines works it out again, and the recheck job keeps it. The totals check is exact to the cent, except that a whole-number total may be up to 0.99 off
 (bills rounded to the unit). An edit rechecks only the reasons that read a changed field; a changed date or calendar
 drops the date reasons, and a change to a field the duplicate match reads looks for an older copy again unless
 "Not a duplicate" was chosen. `low_confidence` was set only by migration `0003_receipt_fields`, on receipts below 0.9
@@ -289,6 +289,11 @@ per-workspace advisory lock (`LOCK_NAMESPACES.duplicates`, 7307) before it looks
 that finish reading together run one after the other and the second is flagged. An edit is refused (409) while the
 receipt is still being read, since completion writes every field. An edit to a stale round stores it as `failed`, the
 state it already reads as, so the edit doesn't make it look live again and block Retry.
+
+**Editing lines** replaces the whole list in the edit's transaction (`editedItems` in
+[`item-edits.ts`](../../packages/core/src/item-edits.ts)): a line keeps its id, and its `confidence` while nothing in it
+changed. `updated_at` is the receipt's version: [the save flow](flows/upload-and-extraction.md#6-showing-the-result)
+refuses an older one.
 
 **Recheck** (`receipt.recheck`, [`packages/core/src/recheck.ts`](../../packages/core/src/recheck.ts)) recomputes
 `review_reasons` for every completed receipt from its stored fields and items, with no model call: keyset batches of

@@ -44,6 +44,16 @@ describe("apiRequest", () => {
     expect(fetch.mock.calls[1]?.[1]).toMatchObject({ method: "DELETE", body: undefined });
   });
 
+  it("keeps the kind of a refusal, so the caller can offer the latest version", async () => {
+    const answer = Response.json({ error: "Changed", kind: "changed" }, { status: 409 });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer));
+    expect(await apiRequest("/x", "PATCH", {})).toEqual({
+      ok: false,
+      error: "Changed",
+      kind: "changed",
+    });
+  });
+
   it("keeps the code of a refusal, so the caller can ask for a fresh check", async () => {
     vi.stubGlobal(
       "fetch",

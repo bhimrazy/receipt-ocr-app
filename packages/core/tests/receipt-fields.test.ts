@@ -47,6 +47,7 @@ describe("parseQuantity", () => {
     for (const [input, value] of [
       ["2", 2],
       ["1.25", 1.25],
+      ["2.", 2],
       [" 0.750 ", 0.75],
       ["1.250", 1.25],
       ["0,75", 0.75],
@@ -78,7 +79,9 @@ describe("parseQuantity", () => {
       expect(parseQuantity(input)).toEqual({ error: "Quantity must be more than 0." });
     }
     expect(parseQuantity("1.2345")).toEqual({ error: "Quantity can have at most 3 decimals." });
-    expect(parseQuantity("1000000.5")).toEqual({ error: "Quantity is too large." });
+    for (const input of ["1000000.5", 1e19]) {
+      expect(parseQuantity(input)).toEqual({ error: "Quantity is too large." });
+    }
     for (const input of ["2 kg", "1e3", "1.2.3", "abc", ",", NaN, true, {}]) {
       expect(parseQuantity(input)).toEqual({ error: "Quantity must be a number, like 2 or 1.25." });
     }

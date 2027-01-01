@@ -2,11 +2,14 @@ import { parseCategory } from "@receipt-ocr/ai/categories";
 import { z } from "zod";
 import { RECEIPT_CALENDARS, type ReceiptCalendar } from "@receipt-ocr/calendar";
 import {
+  MAX_RECEIPT_ITEMS,
   parseAmountField,
   parseCurrencyField,
   parseReceiptDate,
+  parseReceiptItem,
   type AmountField,
   type Parsed,
+  type ReceiptItemEdit,
 } from "./receipt-fields";
 
 /** Fields a user may correct on an extracted receipt. Amounts are `numeric(12,2)` literals; null clears a field. */
@@ -24,6 +27,14 @@ export type ReceiptPatch = {
   discount?: string | null;
   serviceCharge?: string | null;
   total?: string | null;
+};
+
+/** What a save sends beside the fields. */
+export type ReceiptSave = {
+  /** The whole list of lines, in order: it replaces the stored one. */
+  items?: ReceiptItemEdit[];
+  /** The receipt's `updatedAt` when the caller loaded it; a save on a newer receipt is refused. */
+  version?: Date;
 };
 
 function text(input: unknown, max: number): Parsed<string | null> {
@@ -63,6 +74,25 @@ const limited = (label: string, max: number) =>
         : `${label} must be text.`,
   );
 
+const itemNumber = (key: string) =>
+  z.union([z.string(), z.number(), z.null()], `${key} must be text or null.`);
+
+// Every key is required, so a line sent without its amount can't clear it by accident.
+const itemSchema = z
+  .strictObject({
+    id: z.string("id must be text.").optional(),
+    name: z.string("name must be text."),
+    quantity: itemNumber("quantity"),
+    unitPrice: itemNumber("unitPrice"),
+    totalPrice: itemNumber("totalPrice"),
+  })
+  .transform(({ id, ...line }, ctx): ReceiptItemEdit => {
+    const parsed = parseReceiptItem(line);
+    if ("value" in parsed) return { ...(id === undefined ? {} : { id }), ...parsed.value };
+    ctx.addIssue(Object.values(parsed.errors)[0]!);
+    return z.NEVER;
+  });
+
 const receiptPatchSchema = z.strictObject({
   merchant: limited("Merchant", 200),
   receiptDate: field(
@@ -100,29 +130,43 @@ const receiptPatchSchema = z.strictObject({
   discount: amount("discount"),
   serviceCharge: amount("serviceCharge"),
   total: amount("total"),
+  items: z
+    .array(itemSchema, "items must be a list.")
+    .max(MAX_RECEIPT_ITEMS, `A receipt can have up to ${MAX_RECEIPT_ITEMS} lines.`)
+    .optional(),
+  version: z.iso.datetime("version must be the receipt's updatedAt.").optional(),
 });
 
 /**
- * A PATCH body as a `ReceiptPatch`, or the first problem in words. Unknown fields are refused, and a field that
+ * A PATCH body as a `ReceiptPatch`, with the lines and the version beside it, or the first problem in words (with its
+ * line number). Lines need a version: they replace the whole list. Unknown fields are refused, and a field that
  * doesn't parse is an error, never dropped. The date's upper bound (the upload day + 1) is checked by the
  * repository, which knows the upload time.
  */
-export function parseReceiptPatch(body: unknown): { patch: ReceiptPatch } | { error: string } {
+export function parseReceiptPatch(
+  body: unknown,
+): ({ patch: ReceiptPatch } & ReceiptSave) | { error: string } {
   const result = receiptPatchSchema.safeParse(body);
   if (result.success) {
+    const { items, version, ...fields } = result.data;
+    if (items && !version) return { error: "Send version, the receipt's updatedAt, with items." };
     return {
       patch: Object.fromEntries(
-        Object.entries(result.data).filter(([, value]) => value !== undefined),
+        Object.entries(fields).filter(([, value]) => value !== undefined),
       ) as ReceiptPatch,
+      ...(items ? { items } : {}),
+      ...(version ? { version: new Date(version) } : {}),
     };
   }
   const issue = result.error.issues[0]!;
+  const [, index] = issue.path;
+  const line = typeof index === "number" ? `Line ${index + 1}: ` : "";
   return {
     error:
       issue.code === "unrecognized_keys"
-        ? `Unknown field: ${issue.keys.join(", ")}`
-        : issue.code === "custom"
-          ? issue.message
+        ? `${line}Unknown field: ${issue.keys.join(", ")}`
+        : issue.path.length > 0
+          ? `${line}${issue.message}`
           : "Send the changes as a JSON object.",
   };
 }

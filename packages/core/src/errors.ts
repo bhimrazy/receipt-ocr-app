@@ -49,6 +49,8 @@ export class StepUpRequired extends Data.TaggedError("StepUpRequired")<{
 /** The receipt is not in a state that allows the action (e.g. retrying a completed one). */
 export class Conflict extends Data.TaggedError("Conflict")<{
   readonly message: string;
+  /** `changed`: someone saved it after the caller loaded it, so loading it again helps. */
+  readonly kind?: "changed";
 }> {}
 
 export class QuotaExceeded extends Data.TaggedError("QuotaExceeded")<{

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  linesCheck,
+  linesMismatch,
   editedReasons,
   isDateReason,
   REPEATED_ITEMS_LIMIT,
@@ -13,7 +15,10 @@ import {
   type CheckedFields,
 } from "../src/review-reasons";
 
-const fields = ({ lines = [], ...rest }: Partial<CheckedFields> & { lines?: string[] }) => ({
+const fields = ({
+  lines = [],
+  ...rest
+}: Partial<Omit<CheckedFields, "items">> & { lines?: string[] }) => ({
   merchant: "Test Shop",
   receiptDate: "2026-11-01",
   currency: "USD",
@@ -23,7 +28,7 @@ const fields = ({ lines = [], ...rest }: Partial<CheckedFields> & { lines?: stri
   discount: null,
   serviceCharge: null,
   total: null,
-  items: lines.map((totalPrice) => ({ totalPrice })),
+  items: lines.map((totalPrice, i) => ({ name: `Item ${i}`, totalPrice })),
   ...rest,
 });
 
@@ -186,6 +191,66 @@ describe("totalsGap", () => {
   });
 });
 
+describe("linesCheck", () => {
+  const bill = (fields: object, ...prices: (string | null)[]) => ({
+    merchant: "M",
+    receiptDate: "2026-09-14",
+    subtotal: null,
+    tax: null,
+    tip: null,
+    discount: null,
+    serviceCharge: null,
+    total: null,
+    currency: null,
+    ...fields,
+    items: prices.map((totalPrice) => ({ totalPrice })),
+  });
+
+  it("says how far the lines are from the subtotal, even when the subtotal matches the total", () => {
+    const off = bill({ subtotal: "90.17", total: "90.17" }, "50.00", "49.42");
+    expect(totalsGap(off)).toBeNull();
+    expect(linesCheck(off)).toEqual({
+      sum: 99.42,
+      unpriced: 0,
+      match: false,
+      off: { field: "subtotal", amount: 90.17, by: 9.25 },
+    });
+    expect(linesMismatch(off)).toBe(true);
+    expect(linesMismatch({ ...off, items: [{ totalPrice: "90.17" }] })).toBe(false);
+  });
+
+  it("compares with the total only when nothing else is added to it", () => {
+    expect(linesCheck(bill({ total: "35.50" }, "30.00", null))).toEqual({
+      sum: 30,
+      unpriced: 1,
+      match: false,
+      off: { field: "total", amount: 35.5, by: -5.5 },
+    });
+    expect(linesCheck(bill({ total: "35.50", tax: "3.00" }, "30.00"))).toMatchObject({
+      match: false,
+      off: null,
+    });
+  });
+
+  it("accepts a rounded subtotal, and lines that reach the total another way", () => {
+    expect(linesCheck(bill({ subtotal: "90", total: "90" }, "89.60")).match).toBe(true);
+    // The subtotal is before the discount, which is also one of the lines.
+    const discounted = bill(
+      { subtotal: "100.10", discount: "10.00", total: "90.10" },
+      "100.10",
+      "-10.00",
+    );
+    expect(linesCheck(discounted)).toMatchObject({ match: true, off: null });
+  });
+
+  it("has nothing to say without a subtotal or a total, and no mismatch to report", () => {
+    expect(linesCheck(bill({}, "5.00"))).toEqual({ sum: 5, unpriced: 0, match: null, off: null });
+    expect(linesMismatch(bill({ total: "9.10" }, "5.00"))).toBeUndefined();
+    expect(linesMismatch(bill({ subtotal: "9.10" }, "5.00", null))).toBeUndefined();
+    expect(linesMismatch(bill({ subtotal: "9.10" }))).toBeUndefined();
+  });
+});
+
 describe("reviewReasons", () => {
   it("is empty for a complete receipt that adds up", () => {
     expect(reviewReasons(fields({ lines: ["10.00"], total: "10.00" }))).toEqual([]);
@@ -261,6 +326,19 @@ describe("editedReasons", () => {
     expect(editedReasons(["zero_total"], base, new Set(["total"]))).toEqual([]);
     const zero = fields({ total: "0.00", subtotal: "0.00" });
     expect(editedReasons(["zero_total"], zero, new Set(["total"]))).toEqual(["zero_total"]);
+  });
+
+  it("rechecks the totals and the repeated lines when the items changed", () => {
+    const wrong = fields({ lines: ["10.00", "9.00"], total: "10.00" });
+    const items = new Set(["items"]);
+    expect(editedReasons(["totals_mismatch"], base, items)).toEqual([]);
+    expect(editedReasons([], wrong, items)).toEqual(["totals_mismatch"]);
+    expect(editedReasons(["repeated_items"], base, items)).toEqual([]);
+    expect(editedReasons(["repeated_items"], base, new Set(["total"]))).toEqual(["repeated_items"]);
+    const loop = Array.from({ length: 12 }, () => ({ name: "Tea", totalPrice: "1.00" }));
+    expect(editedReasons([], { ...base, items: loop, total: "12.00" }, items)).toEqual([
+      "repeated_items",
+    ]);
   });
 
   it("adds nothing for fields the edit didn't touch, so an old receipt isn't newly flagged", () => {
@@ -384,7 +462,7 @@ describe("recheckedReasons", () => {
     ).toEqual(once);
   });
 
-  it("keeps repeated_items, which only a new read can change", () => {
+  it("keeps repeated_items, which only a new read or an edit of the lines can change", () => {
     expect(recheckedReasons(["repeated_items"], clean, [], false)).toEqual(["repeated_items"]);
     expect(recheckedReasons([], clean, [], false)).toEqual([]);
   });
