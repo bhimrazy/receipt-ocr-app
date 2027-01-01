@@ -244,11 +244,39 @@ test("line items can be edited, added and removed, and saved again without losin
   await page.getByRole("button", { name: "Correct details" }).click();
   await expect(amount).toBeFocused();
   await expect(bar).toContainText("Lines are $3.00 more than the total");
+
+  // It opens there whatever part of it is pressed. Another line opens on its name only for a press on the name.
+  await page.keyboard.press("Escape");
+  await line("Tea").getByText("2 × 10.00", { exact: true }).click();
+  await expect(amount).toBeFocused();
   await page.getByRole("button", { name: "Use $20.00" }).click();
   await expect(amount).toHaveValue("20.00");
+  await expect(page.getByRole("button", { name: "Next line" })).toBeFocused();
+  const name = page.getByRole("textbox", { name: "Item", exact: true });
+  const row = (await line("Bread").boundingBox())!;
+  await line("Bread").click({ position: { x: row.width / 2, y: 20 } });
+  await expect(amount).toBeFocused();
+  await page.keyboard.press("Escape");
+  await line("Bread").getByText("Bread").click();
+  await expect(name).toBeFocused();
 
+  // A problem shows on the closed line even when the field left last is fine, and a rename claims no other change.
+  await amount.fill("abc");
+  await name.click();
   await line("Smudge").click();
-  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(line("Bread")).toHaveAccessibleName(/Amount must be a number/);
+  await line("Bread").click();
+  await amount.fill("5");
+  await name.fill("Rye bread");
+  await line("Smudge").click();
+  await expect(line("Rye bread")).toHaveAccessibleName("Line 2: Rye bread, $5.00. Edited. Edit");
+
+  const remove = page.getByRole("button", { name: "Remove", exact: true });
+  await remove.click();
+  await page.getByRole("button", { name: "Undo, put Smudge back" }).click();
+  await expect(line("Smudge")).toBeFocused();
+  await line("Smudge").click();
+  await remove.click();
   await expect(page.getByText("Removed Smudge")).toBeVisible();
 
   // A line that can't be saved is opened, with focus on what is missing.
@@ -256,7 +284,6 @@ test("line items can be edited, added and removed, and saved again without losin
   await amount.fill("5");
   await expect(bar).toContainText("Totals match");
   await save.click();
-  const name = page.getByRole("textbox", { name: "Item", exact: true });
   await expect(name).toBeFocused();
   await expect(name).toHaveAccessibleDescription("Add a name, or remove this line.");
   await name.fill("Milk");
@@ -285,7 +312,7 @@ test("line items can be edited, added and removed, and saved again without losin
 
   // Someone else changed it meanwhile: theirs stays, and the form starts over from it.
   await edit.click();
-  await line("Bread").click();
+  await line("Rye bread").click();
   await amount.fill("6");
   await withSql(
     (sql) =>
@@ -295,13 +322,167 @@ test("line items can be edited, added and removed, and saved again without losin
   await expect(page.getByText("This receipt was changed after you opened it")).toBeVisible();
   await page.getByRole("button", { name: "Load the latest" }).click();
   await expect(page.getByLabel("Merchant", { exact: true })).toHaveValue("Renamed Shop");
-  await line("Bread").click();
+  await line("Rye bread").click();
   await expect(amount).toHaveValue("5.00");
   await amount.fill("5.50");
   await save.click();
   await expect(save).toHaveCount(0);
   await page.reload();
   await expect(list.filter({ hasText: "Bread" })).toContainText("$5.50");
+});
+
+test("the edit form keeps to what it saved, and loads the latest over a page that already has it", async ({
+  page,
+}) => {
+  const email = uniqueEmail("edit-latest");
+  await signUp(page, email);
+  const [id] = await seedReceipts(email, ["First Shop"]);
+  const flagged = (sql: postgres.Sql) =>
+    sql`update receipts set review_reasons = '{possible_duplicate}' where id = ${id!}`;
+  await withSql(async (sql) => {
+    await flagged(sql);
+    await sql`update receipt_items set name = '' where receipt_id = ${id!}`;
+  });
+  const merchant = page.getByLabel("Merchant", { exact: true });
+  const save = page.getByRole("button", { name: "Save changes" });
+  const edit = page.getByRole("button", { name: "Edit details" });
+  await openPage(page, `/app/receipts/${id}`);
+
+  // Nothing typed during a save is taken, and the form is usable again when it fails.
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(
+    `**/api/receipts/${id}`,
+    async (route) => {
+      await answered;
+      await route.fulfill({ status: 500, json: { error: "Couldn't save your changes." } });
+    },
+    { times: 1 },
+  );
+  await edit.click();
+  await merchant.fill("Second Shop");
+  const sent = page.waitForRequest((request) => request.method() === "PATCH");
+  await merchant.press("Enter");
+  // The line without a name wasn't touched, so it isn't sent and doesn't stop the rest.
+  expect((await sent).postDataJSON()).toEqual({
+    merchant: "Second Shop",
+    version: expect.any(String),
+  });
+  await page.keyboard.type(" and more");
+  await expect(merchant).toHaveValue("Second Shop");
+  answer();
+  const failed = page.getByText("Couldn't save your changes.");
+  await expect(failed).toBeVisible();
+  await expect(save).toBeFocused();
+  await merchant.fill("Third Shop");
+  await expect(failed).toHaveCount(0);
+
+  // Edit waits for the saved receipt: the one on the page is out of date until then.
+  let refresh = () => {};
+  const refreshed = new Promise<void>((resolve) => (refresh = resolve));
+  await page.route(`**/app/receipts/${id}**`, async (route) => {
+    if (route.request().headers()["rsc"]) await refreshed;
+    await route.continue();
+  });
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await expect(edit).toBeDisabled();
+  refresh();
+  await expect(edit).toBeEnabled();
+  await page.unrouteAll({ behavior: "wait" });
+
+  // Someone else changes it, and the page loads that under the open form.
+  await withSql(flagged);
+  await openPage(page, `/app/receipts/${id}`);
+  await edit.click();
+  await merchant.fill("Mine");
+  await withSql(
+    (sql) => sql`update receipts set merchant = 'Theirs', updated_at = now() where id = ${id!}`,
+  );
+  await page.getByRole("button", { name: "Not a duplicate" }).click();
+  await expect(page.getByRole("heading", { name: "Theirs" })).toBeVisible();
+  await expect(merchant).toHaveValue("Mine");
+  await save.click();
+  await expect(page.getByText("Loading the latest replaces what you typed here.")).toBeVisible();
+  await page.getByRole("button", { name: "Load the latest" }).click();
+  await expect(merchant).toHaveValue("Theirs");
+  await merchant.fill("Ours");
+  await save.click();
+  await expect(save).toHaveCount(0);
+});
+
+test("on a phone the save bar and the keyboard leave the field and the page alone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const email = uniqueEmail("edit-phone");
+  await signUp(page, email);
+  const [id] = await seedReceipts(email, ["Phone Shop"]);
+  const key = `e2e/${id}.png`;
+  await withSql((sql) => sql`update receipts set image_object_key = ${key} where id = ${id!}`);
+  await page.route(`**/${key}*`, (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="2000"><rect width="400" height="2000" fill="#eee"/></svg>',
+    }),
+  );
+  await openPage(page, `/app/receipts/${id}`);
+  await page.getByRole("button", { name: "Receipt actions" }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  const total = page.getByLabel("Total", { exact: true });
+  const bar = page.getByRole("group", { name: "Save changes" });
+  const top = async (target: Locator) => (await target.boundingBox())!.y;
+  const scrolled = () => page.evaluate(() => window.scrollY);
+
+  // A longer message makes the bar taller; the end of the form still clears it.
+  await total.fill("99");
+  await page.route(`**/api/receipts/${id}`, (route) =>
+    route.fulfill({ status: 409, json: { error: "Changed. ".repeat(20), kind: "changed" } }),
+  );
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("button", { name: "Load the latest" })).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const add = (await page.getByRole("button", { name: "Add line" }).boundingBox())!;
+  expect(add.y + add.height).toBeLessThanOrEqual(await top(bar));
+
+  // The keyboard opens over the field, which is brought into view. Panning behind it, as iOS does, is left alone.
+  const keyboard = (offsetTop: number) =>
+    page.evaluate((offset) => {
+      const viewport = window.visualViewport!;
+      for (const [key, value] of Object.entries({ height: 500, offsetTop: offset }))
+        Object.defineProperty(viewport, key, { configurable: true, value });
+      viewport.dispatchEvent(new Event(offset ? "scroll" : "resize"));
+    }, offsetTop);
+  await total.focus();
+  await keyboard(0);
+  await expect
+    .poll(async () => (await top(bar)) - (await top(total)) - 44)
+    .toBeGreaterThanOrEqual(0);
+  await page.evaluate(() => window.scrollTo({ top: 200, behavior: "instant" }));
+  const at = await scrolled();
+  for (const offsetTop of [60, 200, 0]) {
+    await keyboard(offsetTop);
+    await expect(page.locator("html")).toHaveAttribute(
+      "style",
+      new RegExp(`--keyboard-inset: ${344 - offsetTop}px`),
+    );
+  }
+  expect(await scrolled()).toBe(at);
+
+  // The photo's close button stays while the photo scrolls.
+  await page.evaluate(() => {
+    for (const name of ["height", "offsetTop"])
+      Reflect.deleteProperty(window.visualViewport!, name);
+    window.visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  await page.getByRole("button", { name: "View photo" }).click();
+  const photo = page.getByRole("dialog", { name: "Photo" });
+  await photo.getByRole("img").evaluate((img) => img.scrollIntoView({ block: "end" }));
+  await expect.poll(() => top(photo.getByRole("img"))).toBeLessThan(0);
+  const close = photo.getByRole("button", { name: "Close" });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.click();
+  await expect(photo).toHaveCount(0);
 });
 
 test("Not a duplicate leads on to the next receipt, or to the checks this one still has", async ({
