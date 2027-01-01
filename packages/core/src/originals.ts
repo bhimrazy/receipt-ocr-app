@@ -10,7 +10,7 @@ import {
   type SQL,
 } from "@receipt-ocr/db";
 import { originalObjectKey } from "@receipt-ocr/storage";
-import { Effect, Either } from "effect";
+import { Effect, Result } from "effect";
 import { z } from "zod";
 import { transact, type Tx } from "./audit";
 import { MAX_BULK_DELETE } from "./bulk-limits";
@@ -136,14 +136,15 @@ export const keepOriginal = (input: {
     const objectKey = originalObjectKey(receiptId, crypto.randomUUID().slice(0, 8));
     const discard = storage.remove([objectKey]).pipe(
       // The orphan sweep finds what stays behind.
-      Effect.catchAll((error) =>
+      Effect.catch((error) =>
         Effect.logWarning("original.discard_failed", { error: errorFields(error) }),
       ),
     );
     yield* storage.put(objectKey, body, "image/jpeg").pipe(
-      Effect.timeoutFail({
+      Effect.timeoutOrElse({
         duration: PUT_TIMEOUT_MS,
-        onTimeout: () => new StorageError({ message: "Storing the original took too long" }),
+        orElse: () =>
+          Effect.fail(new StorageError({ message: "Storing the original took too long" })),
       }),
       // The store may have it all the same.
       Effect.tapError(() => discard),
@@ -172,8 +173,8 @@ export const keepOriginal = (input: {
     }).pipe(
       Effect.tapError((error) =>
         mayHaveCommitted(error)
-          ? Effect.flatMap(Effect.either(isRecorded(objectKey)), (recorded) =>
-              Either.isRight(recorded) && !recorded.right ? discard : Effect.void,
+          ? Effect.flatMap(Effect.result(isRecorded(objectKey)), (recorded) =>
+              Result.isSuccess(recorded) && !recorded.success ? discard : Effect.void,
             )
           : discard,
       ),

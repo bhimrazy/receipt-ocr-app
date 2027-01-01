@@ -204,7 +204,7 @@ export const refuseQuota = (verdict: QuotaVerdict, now = new Date()) =>
     if (verdict.window !== "pool" || poolReportedDay === day) return Effect.void;
     poolReportedDay = day;
     return Effect.logWarning("quota.pool_full");
-  }).pipe(Effect.zipRight(Effect.fail(quotaExceeded(verdict))));
+  }).pipe(Effect.andThen(Effect.fail(quotaExceeded(verdict))));
 
 const scans = (n: number) => `${n} ${n === 1 ? "scan" : "scans"}`;
 
