@@ -25,11 +25,17 @@ import { recordRunFailure } from "./runs";
 
 const env = (name: string) => process.env[name]?.trim() || undefined;
 
-/** age recipients: X25519 (`age1...`) or post-quantum hybrid (`age1pq1...`). */
+/** age recipients, all X25519 (`age1...`) or all post-quantum hybrid (`age1pq1...`): age refuses a mix. */
 export function parseRecipients(raw: string | undefined): string[] {
   const recipients = (raw ?? "").split(/[\s,]+/).filter(Boolean);
   if (recipients.length === 0 || recipients.some((r) => !/^age1[0-9a-z]+$/.test(r))) {
     throw new Error("BACKUP_ENCRYPTION_PUBLIC_KEYS must be age public keys (age1...).");
+  }
+  const postQuantum = recipients.filter((r) => r.startsWith("age1pq1"));
+  if (postQuantum.length > 0 && postQuantum.length < recipients.length) {
+    throw new Error(
+      "BACKUP_ENCRYPTION_PUBLIC_KEYS can't mix age1pq1... keys with other age1... keys.",
+    );
   }
   return recipients;
 }
