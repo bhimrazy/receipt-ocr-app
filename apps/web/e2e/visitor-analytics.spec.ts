@@ -132,8 +132,8 @@ const consoleLines = (page: Page) => {
 test("counts each public page once, without queries or a profile", async ({ page }, testInfo) => {
   const { sent, requests, named, paths, started } = await collect(page);
   const lines = consoleLines(page);
-  await page.goto("/?utm_source=newsletter&gclid=click-1&email=ada@example.com#pricing", {
-    referer: "https://news.example/story?reader=ada",
+  await page.goto("/?utm_source=newsletter&gclid=click-1&email=ada.lovelace@example.com#pricing", {
+    referer: "https://news.example/story?reader=lovelace",
   });
   await started();
 
@@ -161,7 +161,7 @@ test("counts each public page once, without queries or a profile", async ({ page
   await leave(page);
   await expect.poll(() => named("$pageleave").length).toBe(1);
   await settle(page);
-  expect(JSON.stringify(sent)).not.toMatch(/ada|click-1|gclid|\btitle\b|\$set/);
+  expect(JSON.stringify(sent)).not.toMatch(/lovelace|click-1|gclid|\btitle\b|\$set/);
   for (const url of requests) expect(url).toMatch(new RegExp(`^${HOST}/e/`));
 
   await expectListed(page);
