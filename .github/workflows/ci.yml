@@ -96,8 +96,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Exact pin, past the 7-day cooldown. The token turns on the online checks (known-vulnerable and
-      # impostor action commits).
+      # The token turns on the online checks: vulnerable actions and impostor commits.
       - run: pipx run --spec zizmor==1.33.1 zizmor --min-severity medium .github/
         env:
           GH_TOKEN: ${{ github.token }}

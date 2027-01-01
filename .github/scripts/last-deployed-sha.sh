@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Prints the full SHA of the commit production runs: the short `commit` the live site reports at
-# PRODUCTION_HEALTH_URL, resolved in this checkout (needs full history). Exits non-zero if it can't be
-# read or resolved. Not taken from the workflow runs: a run started by CI carries main's newest commit,
-# which can be newer than the one it deployed.
+# Prints the full SHA production runs, as reported by PRODUCTION_HEALTH_URL. Needs full git history.
+# Workflow runs can't tell: one started by CI carries main's newest commit, not the one it deployed.
 set -euo pipefail
 if short=$(curl -fsS --max-time 10 "$PRODUCTION_HEALTH_URL" |
   jq -er '.commit | select(type == "string" and test("^[0-9a-f]{7,40}$"))') &&

@@ -1,8 +1,7 @@
 name: Set up Bun
 description: Install the pinned Bun and the workspace dependencies from the frozen lockfile.
 
-# No package cache: restoring it takes longer than a cold install, and a deploy job would run whatever
-# an earlier job left in it.
+# No package cache: a cold install is faster, and deploys never run files an earlier job left behind.
 runs:
   using: composite
   steps:
