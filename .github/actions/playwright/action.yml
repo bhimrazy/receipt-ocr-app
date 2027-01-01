@@ -1,5 +1,5 @@
 name: Playwright Chromium
-description: Install Chromium and its system libraries, caching the browser download.
+description: Install Chromium, caching the browser download.
 
 runs:
   using: composite
@@ -14,11 +14,7 @@ runs:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ steps.version.outputs.v }}
 
-    # The browser download is cached; system libraries live outside the cache and are always installed.
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      run: bunx playwright install --with-deps chromium
-
-    - if: steps.cache.outputs.cache-hit == 'true'
-      shell: bash
-      run: bunx playwright install-deps chromium
+      # No --with-deps: the runner image already has Chromium's system libraries.
+      run: bunx playwright install chromium

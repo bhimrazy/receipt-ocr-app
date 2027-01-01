@@ -196,7 +196,7 @@ labels other than `preview` don't. Docs, Markdown, tests, `packages/bench/`, `sc
 count as shipping.
 
 All third-party actions are pinned to a commit SHA. [`.github/actions/setup-bun`](../../.github/actions/setup-bun/action.yml)
-installs the pinned Bun and runs `bun install --frozen-lockfile` with a cache. The Vercel and Sentry CLIs have
+installs the pinned Bun and runs `bun install --frozen-lockfile`. The Vercel and Sentry CLIs have
 their own pinned lockfile in [`tools/deploy-cli`](../../tools/deploy-cli), outside `.github/` because Dependabot opens
 PRs there only for GitHub Actions.
 
