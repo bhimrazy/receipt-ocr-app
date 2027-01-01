@@ -199,7 +199,7 @@ export type DeleteTarget =
 
 /** What the deleted receipts were like, as counts; one receipt can be in several. */
 export type DeletedBreakdown = {
-  /** Never read. */
+  /** Shown as Failed in the list, stuck ones included. */
   failed: number;
   needsReview: number;
   /** Added in the last 24 hours. */
@@ -1287,7 +1287,7 @@ export class ReceiptRepo extends Context.Service<
                 : await tx
                     .select({
                       id: receipts.id,
-                      failed: sql<boolean>`${receipts.status} = 'failed'`,
+                      failed: sql<boolean>`${effectiveStatus} = 'failed'`,
                       needsReview: sql<boolean>`(${needsReview})`,
                       recent: sql<boolean>`${receipts.createdAt} > now() - interval '24 hours'`,
                     })

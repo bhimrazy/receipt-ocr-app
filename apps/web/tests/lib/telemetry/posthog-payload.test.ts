@@ -58,7 +58,7 @@ it("asks PostHog to join the visitor to the user, in the field it reads", async 
 
 it("sends an event about nobody under a new random id, and asks PostHog to keep no person", async () => {
   sent.length = 0;
-  const event = { name: "account_deleted", userId: null, props: { plan: "free", age_days: 12 } };
+  const event = { name: "account_deleted", userId: null, props: { plan: "free", age: "month" } };
   track(event as ProductEvent);
   track(event as ProductEvent);
   await flushEventSinks();
@@ -67,7 +67,7 @@ it("sends an event about nobody under a new random id, and asks PostHog to keep 
   expect(sent[0]).toMatchObject({
     distinct_id: expect.stringMatching(VISITOR_ID),
     options: { process_person_profile: false },
-    properties: { plan: "free", age_days: 12 },
+    properties: { plan: "free", age: "month" },
   });
   expect(sent[0]!.distinct_id).not.toBe(sent[1]!.distinct_id);
 });

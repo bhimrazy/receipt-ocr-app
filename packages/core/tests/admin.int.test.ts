@@ -181,7 +181,7 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     const shared = await upload({ ...carol, organizationId: dave.organizationId, role: "member" });
 
     const result = await run(prepareUserDeletion(carol.userId));
-    expect(result).toEqual({ workspacesDeleted: 1, files: 1 });
+    expect(result).toEqual({ workspacesDeleted: 1, receipts: 1, files: 1 });
     await run(
       Effect.flatMap(Db, ({ use }) =>
         use((d) => d.delete(user).where(sql`${user.id} = ${carol.userId}`)),
@@ -383,7 +383,7 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
        where not exists (select 1 from member where id = '${tag}-m-joiner');`,
       () => run(prepareUserDeletion(stan.userId, auditor)),
     );
-    expect(result).toEqual({ workspacesDeleted: 1, files: 1 });
+    expect(result).toEqual({ workspacesDeleted: 1, receipts: 1, files: 1 });
     expect(await workspaceExists(stan.organizationId)).toBe(false);
     expect(await workspaceExists(joiner.organizationId)).toBe(true);
     expect(await auditRows("user.delete_started", stan.userId)).toMatchObject([
@@ -464,6 +464,7 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     );
     expect(await run(prepareUserDeletion(olga.userId))).toEqual({
       workspacesDeleted: 1,
+      receipts: MAX_BULK_DELETE + 1,
       files: MAX_BULK_DELETE + 1,
     });
     const sizes = (await deleteJobs(olga.organizationId)).map((job) => job.keys.length).sort();

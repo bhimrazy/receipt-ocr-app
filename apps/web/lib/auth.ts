@@ -5,6 +5,7 @@ import { countSignUp, rememberDeviceAccount } from "./account-counts";
 import { authRateLimitRules } from "./auth-rate-limit";
 import { SITE_NAME } from "./site";
 import {
+  accountPlan,
   countOtherAdmins,
   deleteUnusedUnverified,
   deleteWorkspace,
@@ -412,7 +413,11 @@ export async function deleteOwnData(userId: string) {
       event: "user.data_deleted",
       unit: "log",
       user_id: userId,
-      counts: { workspaces: exit.value.workspacesDeleted, files: exit.value.files },
+      counts: {
+        workspaces: exit.value.workspacesDeleted,
+        receipts: exit.value.receipts,
+        files: exit.value.files,
+      },
     });
     return exit.value;
   }
@@ -836,8 +841,9 @@ export const auth = betterAuth({
         logger.info({ event: "user.delete_requested", unit: "log", user_id: user.id });
       },
       beforeDelete: async (user) => {
-        await noteLeaver(user);
-        await deleteOwnData(user.id);
+        const plan = await planBeforeDelete(accountPlan(user.id));
+        const { receipts } = await deleteOwnData(user.id);
+        noteLeaver(user, { plan, receipts });
       },
       afterDelete: async (user) => {
         await endImpersonations(user.id);

@@ -59,7 +59,7 @@ const EVENTS = {
     recent: "int",
   },
   workspace_deleted: { plan: "token", receipts: "int" },
-  account_deleted: { plan: "token", age_days: "int" },
+  account_deleted: { plan: "token", age: "token", receipts: "int" },
   app_opened: { standalone: "bool" },
   plan_limit_hit: { limit: "token", plan: "token" },
   plan_changed: { from: "token", to: "token" },

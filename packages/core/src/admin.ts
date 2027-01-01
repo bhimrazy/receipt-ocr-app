@@ -353,7 +353,8 @@ const soloWorkspacesToDelete = async (tx: Tx, userId: string, decided: string[] 
 
 /**
  * The checks run once before the solo workspaces' receipts are deleted in batches, and again
- * under lock in the transaction that deletes the workspaces.
+ * under lock in the transaction that deletes the workspaces. The returned `receipts` leaves out any
+ * that arrived during the delete.
  */
 export const prepareUserDeletion = (userId: string, audit?: AuditActor) =>
   Effect.gen(function* () {
@@ -372,21 +373,24 @@ export const prepareUserDeletion = (userId: string, audit?: AuditActor) =>
       });
       return solo;
     });
-    const batched =
-      (yield* deleteReceiptsInBatches(checked)).files + (yield* deleteOriginalsOfUser(userId));
+    const deleted = yield* deleteReceiptsInBatches(checked);
+    const batched = {
+      receipts: deleted.receipts,
+      files: deleted.files + (yield* deleteOriginalsOfUser(userId)),
+    };
     return yield* finishUserDeletion(userId, checked, batched, audit);
   });
 
 const finishUserDeletion = (
   userId: string,
   decided: string[],
-  batched: number,
+  batched: { receipts: number; files: number },
   audit?: AuditActor,
 ) =>
   transact(async (tx) => {
     const solo = await soloWorkspacesToDelete(tx, userId, decided);
     const files =
-      batched +
+      batched.files +
       (solo.length > 0 ? await queueFileDeletes(tx, solo) : 0) +
       // Again, for one that arrived since the batches: once the user is gone, nothing links it to them.
       (await deleteOriginalBatchOfUser(tx, userId));
@@ -408,7 +412,7 @@ const finishUserDeletion = (
         metadata: { workspacesDeleted: solo.length, files },
       });
     }
-    return { workspacesDeleted: solo.length, files };
+    return { workspacesDeleted: solo.length, receipts: batched.receipts, files };
   });
 
 /** A workspace always keeps at least one owner. */

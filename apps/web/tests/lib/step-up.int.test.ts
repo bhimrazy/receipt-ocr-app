@@ -4,7 +4,17 @@
  * emailed code, and a recent sign-in never counts. Skipped unless INTEGRATION=1; run with `bun run --filter @receipt-ocr/web test:int` after `bun run db:migrate`,
  * with DATABASE_URL, BETTER_AUTH_URL and BETTER_AUTH_SECRET set.
  */
-import { createDb, eq, member, rateLimit, session, sql, user, verification } from "@receipt-ocr/db";
+import {
+  createDb,
+  eq,
+  member,
+  rateLimit,
+  receipts,
+  session,
+  sql,
+  user,
+  verification,
+} from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -218,6 +228,11 @@ describe.skipIf(!enabled)(
       const a = await newUser("confirm");
       const token = await requestDeletion(a);
       await expireStepUps(a.id);
+      const [own] = await db
+        .select({ organizationId: member.organizationId })
+        .from(member)
+        .where(eq(member.userId, a.id));
+      await db.insert(receipts).values({ organizationId: own!.organizationId, userId: a.id });
       const { setProductEventSender } = await import("@/lib/telemetry/analytics");
       const events: unknown[] = [];
       setProductEventSender((event) => events.push(event));
@@ -227,7 +242,7 @@ describe.skipIf(!enabled)(
       expect(await exists(a.id)).toBe(false);
       // Their own workspace went too, but the account is the one thing they deleted.
       expect(events).toEqual([
-        { name: "account_deleted", userId: null, props: { plan: "free", age_days: 0 } },
+        { name: "account_deleted", userId: null, props: { plan: "free", age: "day", receipts: 1 } },
       ]);
       // The browser's session cookie is cleared, so the confirm page can leave the app shell.
       expect(res.headers.getSetCookie().find((c) => c.includes("session_token="))).toMatch(

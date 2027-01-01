@@ -224,18 +224,20 @@ from the server, described here, and [visits to the public pages](#visitor-analy
 
 ### What a deletion sends
 
-| Event               | When                                    | Props                                                                                                                                                                                                                                                                                                     |
-| ------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `receipts_deleted`  | Once per request that deleted a receipt | `count`: really deleted, never what was asked for. `source`: `receipt` (the receipt page), `selection` (chosen in the list) or `filter` (everything matching). `failed` (never read), `needs_review` and `recent` (added in the last 24 hours) say how many were like that; one receipt can be in several |
-| `workspace_deleted` | The owner deleted a workspace           | `plan`, and `receipts`: how many went with it. These aren't in `receipts_deleted`                                                                                                                                                                                                                         |
-| `account_deleted`   | Someone deleted their own account       | `plan` and `age_days`. Their own workspaces go with it and send no `workspace_deleted`                                                                                                                                                                                                                    |
+| Event               | When                                    | Props                                                                                                                                                                                                                                                                                                                      |
+| ------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `receipts_deleted`  | Once per request that deleted a receipt | `count`: really deleted, never what was asked for. `source`: `receipt` (the receipt page), `selection` (chosen in the list) or `filter` (everything matching). `failed` (shown as Failed in the list), `needs_review` and `recent` (added in the last 24 hours) say how many were like that; one receipt can be in several |
+| `workspace_deleted` | The owner deleted a workspace           | `plan`, and `receipts`: how many went with it. These aren't in `receipts_deleted`                                                                                                                                                                                                                                          |
+| `account_deleted`   | Someone deleted their own account       | `plan`, `age` (`day`, `week`, `month` or `year`: younger than that; else `older`) and `receipts`: how many went with it, also not in `receipts_deleted`. Their own workspaces go too and send no `workspace_deleted`                                                                                                       |
 
 - All go out after the delete has committed. A refusal, a skip or a "Confirm it's you" sends nothing, and neither does
   what an admin does in the admin area.
 - The three counts come back with the rows `removeMany` locks anyway, so they cost no extra query.
 - **`account_deleted` is about nobody** (`userId: null`): the SDK gives each one a new random id and tells PostHog to keep
-  no person for it (`process_person_profile: false`). So it counts deletions, but can't be joined to what that person did
-  before; `age_days` and `plan` are there instead. A platform admin's own account isn't counted, because PostHog's
+  no person for it (`process_person_profile: false`). So it has no id that leads back to the person, and `age` is a rough
+  range because an exact age would give their sign-up day, to match with a `signed_up`. Matching is harder, not
+  impossible: `receipts` is exact (the delete ratio needs it), so an unusual number can still point to the one person who
+  uploaded that many. A platform admin's own account isn't counted, because PostHog's
   internal-user filter can't recognise it.
 - The plan is read just before the delete ([`deletions.ts`](../../../apps/web/lib/telemetry/deletions.ts)). If that fails
   or takes over 2 seconds, the delete goes on and the event has no `plan`.

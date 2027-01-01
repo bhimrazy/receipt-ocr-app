@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AppLayer, type AppServices } from "../src/index";
 import { JOB_REGISTRY, STORAGE_DELETE, tick } from "../src/jobs";
 import { deleteReceipts, ingestUpload, purgeReceiptFiles } from "../src/pipeline";
-import { MAX_BULK_DELETE, ReceiptRepo, type ReceiptScope } from "../src/repository";
+import { MAX_BULK_DELETE, ReceiptRepo, STALE_AFTER_MS, type ReceiptScope } from "../src/repository";
 import { Db, Storage } from "../src/services";
 import { ensurePersonalWorkspace } from "../src/workspace";
 
@@ -124,9 +124,12 @@ describe.skipIf(!enabled)("bulk delete against Postgres + S3", () => {
     );
   });
 
-  it("counts how many of the deleted receipts were unread, unreviewed or new", async () => {
+  it("counts how many of the deleted receipts had failed (stuck ones too), were unreviewed or new", async () => {
     const rows = [
       { status: "failed" as const, createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+      // The list shows it as Failed: nothing is reading it any more.
+      { status: "processing" as const, updatedAt: new Date(Date.now() - STALE_AFTER_MS - 60_000) },
+      { status: "processing" as const },
       { status: "completed" as const, reviewReasons: ["totals_mismatch"] },
       {
         status: "completed" as const,
@@ -150,8 +153,8 @@ describe.skipIf(!enabled)("bulk delete against Postgres + S3", () => {
       deleteReceipts({ scope: owner, target: { ids: ids.map((row) => row.id) } }),
     );
     expect(result).toMatchObject({
-      deleted: 3,
-      breakdown: { failed: 1, needsReview: 1, recent: 2 },
+      deleted: 5,
+      breakdown: { failed: 2, needsReview: 1, recent: 4 },
     });
   });
 
