@@ -24,9 +24,9 @@ sequenceDiagram
   GH->>PV: labeled: vercel deploy once, built on Vercel (Preview env: staging DB, no migration)
   PV->>GH: View deployment link on the PR
   Dev->>GH: squash-merge to main
-  GH->>CI: same jobs on the main commit, less what the PR's run proved for the same files
+  GH->>CI: every job again on the main commit
   CI-->>PR: workflow_run: CI completed with success on a push
-  PR->>PR: gate: diff apps/web/drizzle against the last successful deploy run
+  PR->>PR: gate: diff apps/web/drizzle against the commit production runs
   alt nothing that ships changed (docs, tests, CI only)
     PR->>GH: skip the deploy; summary says why
   else no migration changes
@@ -47,8 +47,6 @@ sequenceDiagram
   audit; `checks` runs typecheck, unit tests and build; `integration` applies every migration to an empty Postgres 17 and 18 database
   and runs the core and web integration suites on each; `e2e` runs Playwright with the fixture OCR provider in four
   shards, each with its own Postgres 17, RustFS, migrations and build; `e2e-turnstile` covers the builds with Turnstile and with analytics.
-  On `main` the slow jobs are skipped when the merged PR's run did them all on the same git tree
-  ([how that is proved](../tooling.md#when-main-skips-the-slow-jobs)).
 - **Previews** ([`preview.yml`](../../../.github/workflows/preview.yml)) are label-only, because the free Vercel plan
   allows 100 deployments a day, shared with production. The deploy runs once, when the `preview` label is added; to
   refresh it, remove and re-add the label. They run in the GitHub environment `vercel-preview` (no branch policy;
