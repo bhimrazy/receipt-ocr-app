@@ -238,7 +238,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
     const latest = new Date(row!.createdAt.getTime() + 86_400_000).toISOString().slice(0, 10);
     const update = (receiptDate: string) =>
       runExit(Effect.flatMap(ReceiptRepo, (r) => r.update(id, c, { receiptDate })));
-    expect(await update(latest)).toMatchObject({ _tag: "Success", value: true });
+    expect(await update(latest)).toMatchObject({ _tag: "Success", value: expect.any(Date) });
     expect((await repo((r) => r.get(id, c)))?.receiptDate).toBe(latest);
     for (const bad of ["2026-02-30", "1999-12-31", "2099-01-01"]) {
       const exit = await update(bad);
@@ -564,7 +564,7 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
         .set({ updatedAt: new Date(Date.now() - STALE_AFTER_MS - 1000) })
         .where(eq(receipts.id, reading)),
     );
-    expect(await edit()).toMatchObject({ _tag: "Success", value: true });
+    expect(await edit()).toMatchObject({ _tag: "Success", value: expect.any(Date) });
     // The edit stores it as failed, so it doesn't look live again: a second edit and Retry work.
     const saved = await run(Effect.flatMap(ReceiptRepo, (r) => r.get(reading, a)));
     expect([saved?.status, saved?.merchant]).toEqual(["failed", "Mine"]);
