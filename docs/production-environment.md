@@ -383,8 +383,8 @@ Add **both keys or neither** in each environment: with only one, the app refuses
 
 ## 7. Deploy and check
 
-1. GitHub → **Actions → Vercel Production Deployment → Run workflow** (branch `main`). For Preview, push to any pull
-   request.
+1. GitHub → **Actions → Vercel Production Deployment → Run workflow** (branch `main`), and approve it. For Preview, add the
+   `preview` label to a pull request.
 2. When it finishes, open `https://receipt-ocr.bhimraj.com.np/api/health/ready`. You should see
    `"database":"ok"` and `"storage":"ok"`.
 3. Sign in as an admin, open **Admin → Settings → Connections** and press **Check now**. Each AI provider, file

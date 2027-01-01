@@ -20,9 +20,9 @@ Operator tokens (`/ops`): `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN`, `VERCEL_ORG_I
 sync to Vercel (only `SENTRY_AUTH_TOKEN` is added there, by hand, for the production build). Infisical doesn't sync to Vercel on its own today: a new app variable (for example `DATABASE_SSL_CA`,
 added 2026-11-09) goes into both Infisical and Vercel.
 
-Build-time values (`NEXT_PUBLIC_*`, `SENTRY_DSN`, `POSTHOG_KEY`, `OTEL_EXPORTER_OTLP_ENDPOINT`) must stay
-**not Sensitive** in Vercel ([why](production-environment.md#how-to-add-a-variable)). Keep them in Infisical like the
-rest; the sync must not mark them Sensitive.
+Build-time values (`NEXT_PUBLIC_*`, `SENTRY_DSN`, `POSTHOG_KEY`, `OTEL_EXPORTER_OTLP_ENDPOINT`) aren't
+secret, so leave Sensitive off in Vercel and you can still check them
+([more](production-environment.md#how-to-add-a-variable)). Keep them in Infisical like the rest.
 
 ## One-time setup (about 30 minutes)
 

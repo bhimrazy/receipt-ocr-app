@@ -13,17 +13,13 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: vercel-production
-  cancel-in-progress: false
-
 env:
   # The commit CI tested, not whatever main points at now.
   SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   PRODUCTION_HEALTH_URL: https://receipt-ocr.bhimraj.com.np/api/health
 
 jobs:
-  # Runs before the approval, so you are only asked when a deploy can go ahead.
+  # Runs before the approval, so most runs that can't deploy never ask for one.
   check:
     name: Ready to deploy?
     if: >-
@@ -44,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ env.SHA }}
           fetch-depth: 0
           persist-credentials: false
       - name: Check CI passed
@@ -76,6 +72,10 @@ jobs:
     if: needs.check.outputs.deploy
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    # One deploy at a time.
+    concurrency:
+      group: vercel-production
+      cancel-in-progress: false
     environment:
       name: vercel-production
       url: https://receipt-ocr.bhimraj.com.np
@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ env.SHA }}
           fetch-depth: 0
           persist-credentials: false
       # Here and not in `check`, because re-running an old deploy skips that job. When the site can't say
@@ -93,7 +93,10 @@ jobs:
       - name: Check this is newer than production
         run: |
           if ! live=$(.github/scripts/last-deployed-sha.sh); then
-            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]
+            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || {
+              echo "::error::Can't read which commit production runs. Run this workflow by hand from main."
+              exit 1
+            }
           elif ! git merge-base --is-ancestor "$live" HEAD; then
             echo "::error::${SHA:0:7} is not newer than production (${live:0:7}). To roll back, see docs/runbook.md, Rollback."
             exit 1
@@ -123,7 +126,7 @@ jobs:
         run: |
           for try in $(seq 1 18); do
             body=$(curl -sS --max-time 10 "$PRODUCTION_HEALTH_URL/ready?commit=${SHA:0:7}&try=$try" || true)
-            if jq -e --arg sha "${SHA:0:7}" '.commit == $sha and .checks.database == "ok" and .checks.storage == "ok"' <<< "$body"; then
+            if jq -e --arg sha "${SHA:0:7}" '.commit == $sha and .checks.database == "ok" and .checks.storage == "ok"' <<< "$body" > /dev/null 2>&1; then
               exit 0
             fi
             sleep 10

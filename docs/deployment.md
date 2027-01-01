@@ -176,6 +176,9 @@ Anyone who can push a branch here can use the preview access, and it covers prod
 no preview-only permission. A production build reads the production secrets, so give push access only to people you
 would trust with those. Fork and Dependabot runs can't use it.
 
+**Vercel project settings.** Root Directory `apps/web`, Node 24.x, and no connected Git repository: with one, Vercel would
+deploy every push by itself, without the approval.
+
 **Build settings** are in `apps/web/vercel.json`. Vercel's own default is `turbo run build`, which hides every variable
 not listed in `turbo.json`, so keep `buildCommand`. The build sees the real production values, secrets included: never
 print them there, and never add `--logs` to the deploy, because this repository's Actions logs are public. `lib/env.ts` still treats a malformed runtime-only secret as unset during `next build` and refuses it
@@ -328,9 +331,8 @@ and must stay **backward compatible with the code currently in production**: exp
 nullable or defaulted columns and indexes in one release; drop or rename only in a later release, once no live code
 reads the old shape.
 
-After CI, every production deploy waits for an approval in GitHub (the run's **Review deployments** button, a required
-reviewer on `vercel-production`). Deploys run one at a time, so approve only the newest waiting run and reject older
-ones; an older one left waiting holds up the rest.
+After CI, every deploy from `production.yml` waits for an approval in GitHub: open the run and press **Review
+deployments**. If more than one run is waiting, approve the newest and reject the older ones.
 
 A release without migration changes needs nothing else. For one with migrations:
 

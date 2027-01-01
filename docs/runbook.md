@@ -259,7 +259,8 @@ Don't run `db:migrate` from a laptop against production unless Actions is down.
 
 Open the newest **Vercel Production Deployment** run:
 
-- **Waiting**: it needs your approval (**Review deployments**). Approve only the newest run and reject older waiting ones.
+- **Waiting**: it needs your approval (**Review deployments**). If more than one waits, approve the newest and reject the
+  older ones.
 - **Green, `deploy` skipped**: nothing that ships changed (docs, tests, CI or Docker only). The next real change deploys it.
 - **Red at "Check production has the migrations"**: run **Database Migration** for `staging-db`, then `production-db`
   (a no-op when up to date), then this workflow by hand on `main`. See deployment.md, Every release.
@@ -267,7 +268,9 @@ Open the newest **Vercel Production Deployment** run:
 - **Red at "Check this is newer than production"**: an old run was re-run, so start a new one from `main`. If the log says
   it couldn't read the live commit, `/api/health` is down: run the workflow by hand, which deploys anyway. To go back on
   purpose, see [Rollback](#rollback).
-- **Red at "Deploy"**: the Vercel build failed. Open the deployment the log links.
+- **Red at "Sign in to Vercel"**: the OIDC policy `github-actions-production` is missing or doesn't match this repository,
+  environment or branch ([deployment.md](deployment.md#5-deploy)).
+- **Red at "Deploy"**: the Vercel build failed, and production is unchanged. Open the deployment the log links.
 
 ### Production did not move
 
@@ -590,8 +593,8 @@ postgres:17-alpine`.
 - **Code on Vercel:** Deployments, pick the last good production deployment, **Promote to Production**. Then revert
   the bad commit on `main` with `git revert` so the next deploy doesn't bring it back.
 - **After a Vercel rollback, promote the fix.** A rollback turns off Vercel's automatic assignment of the production
-  domain, so the fix-forward deploy builds but doesn't go live (the workflow fails at **Check production serves this
-  commit**). Promote it with `vercel promote <deployment-url>`, or **Manage** on the project's production deployment
+  domain, so the fix-forward deploy builds but doesn't go live (the workflow fails at **Check production serves
+  it**). Promote it with `vercel promote <deployment-url>`, or **Manage** on the project's production deployment
   tile in Vercel; either turns automatic assignment back on for later deploys.
 - **Code on Docker:** run the previous image tag.
 - **Database:** migrations only go forward, and old code runs against the newer schema, so a code rollback normally

@@ -55,8 +55,8 @@ sequenceDiagram
   The app's origin on a preview is its own host (`VERCEL_BRANCH_URL`, else `VERCEL_URL`) unless `BETTER_AUTH_URL` is
   set, and both preview hosts stay trusted either way ([`lib/env.ts`](../../../apps/web/lib/env.ts)). Dependabot and fork PRs are skipped.
 - **Production** ([`production.yml`](../../../.github/workflows/production.yml)) runs only after CI succeeded on a
-  push to `main` from this repository, or by hand from `main`, one run at a time, on the commit CI tested. What each job
-  checks is in [deployment.md](../../deployment.md#migrations). The owner approves every deploy.
+  push to `main` from this repository, or by hand from `main`, one deploy at a time, on the commit CI tested. What each job
+  checks is in [deployment.md](../../deployment.md#migrations). The owner approves each one.
 - **Vercel access.** Both workflows swap GitHub's identity token (OIDC) for a Vercel token that lasts 10 minutes
   ([policies](../../deployment.md#5-deploy)). Vercel does the builds, so no app code runs in those jobs. Deploys upload
   one archive (`--archive=tgz`) to stay under the free plan's file-upload quota.
@@ -73,18 +73,6 @@ run has the same migrations), checks out the commit, installs with the frozen lo
 (`db-migrate-<environment>`, never cancelled while running; a newer queued run replaces a waiting one) keeps two runs
 off the same database. `drizzle-kit` applies all pending files in one transaction, so a failed run changes nothing
 ([runbook](../../runbook.md#migration-failed)).
-
-```mermaid
-flowchart LR
-  merge["merge to main, CI green"] --> ship{"any shipped file changed<br/>since the last deploy?"}
-  ship -- "no (docs, tests, CI)" --> none["skip: nothing to deploy"]
-  ship -- yes --> gate{"production-db ran<br/>these migrations?"}
-  gate -- yes --> d["approve, then deploy"]
-  gate -- no --> s["Database Migration:<br/>staging-db"]
-  s --> p["Database Migration:<br/>production-db (approve)"]
-  p --> m["production.yml by hand"]
-  m --> d
-```
 
 The order is **migrate, then deploy**, because:
 

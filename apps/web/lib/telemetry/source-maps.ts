@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 
-const TIMEOUT_MS = 3 * 60_000;
+// Two uploads and the build must fit in the deploy's 10-minute token.
+const TIMEOUT_MS = 60_000;
 
 /** Only what the CLI needs: the build's environment also holds the production secrets. */
 function cliEnv(): NodeJS.ProcessEnv {
@@ -43,8 +44,10 @@ export async function uploadSourceMaps({
           env: cliEnv(),
         },
       );
-    } catch {
-      process.stderr.write(`Warning: source maps in ${path.basename(dir)} didn't reach Sentry.\n`);
+    } catch (error) {
+      process.stderr.write(
+        `Warning: release ${release}'s source maps in ${path.basename(dir)} didn't reach Sentry: ${String(error)}\n`,
+      );
     }
     for (const file of await readdir(dir, { recursive: true })) {
       if (file.endsWith(".map")) await rm(path.join(dir, file));

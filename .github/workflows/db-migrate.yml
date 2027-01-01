@@ -2,8 +2,8 @@ name: Database Migration
 
 # Applies apps/web/drizzle migrations to one database. The only way migrations reach staging or
 # production: run it by hand from main (Actions → Database Migration → Run workflow), staging-db
-# first, then production-db (needs the owner's approval). production.yml never runs it, and skips
-# its automatic deploy when a release changes migrations. PR previews never run it.
+# first, then production-db (needs the owner's approval). production.yml never runs it, and stops
+# until production-db has this release's migrations. PR previews never run it.
 #
 # The run name is what production.yml and the production-db preflight look up: keep it stable.
 run-name: Migrate ${{ inputs.environment }}
