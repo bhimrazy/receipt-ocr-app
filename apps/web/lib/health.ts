@@ -5,7 +5,7 @@ import { runtime } from "./runtime";
 
 /** Short commit SHA of the running build (Vercel sets the first; Docker can pass the second). */
 export function commitSha(): string | null {
-  const sha = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GIT_COMMIT_SHA;
+  const sha = process.env.GIT_COMMIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA;
   return sha ? sha.slice(0, 7) : null;
 }
 

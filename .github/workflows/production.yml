@@ -115,11 +115,14 @@ jobs:
         uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
         with:
           team: ${{ secrets.VERCEL_ORG_ID }}
-      # Vercel runs the build, so no app code runs next to the token.
+      # Vercel runs the build, so no app code runs next to the token. It doesn't know the commit (no
+      # connected repository), so this passes it: /api/health and Sentry report it.
       - name: Deploy
         env:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        run: tools/deploy-cli/node_modules/.bin/vercel deploy --prod --yes --archive=tgz
+        run: |
+          tools/deploy-cli/node_modules/.bin/vercel deploy --prod --yes --archive=tgz \
+            --env GIT_COMMIT_SHA="$SHA" --build-env GIT_COMMIT_SHA="$SHA"
       # After a rollback in Vercel, a deploy succeeds without going live, and a wrong setting first shows
       # here. The queue isn't checked: the deploy that repairs it must pass.
       - name: Check production serves it
