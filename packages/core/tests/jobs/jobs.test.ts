@@ -18,7 +18,11 @@ import {
   EXTRACTION_TIMED_OUT_MESSAGE,
   finalFailureMessage,
 } from "../../src/jobs/kinds/receipt-extract";
-import { receiptExtractJob, receiptExtractPayload } from "../../src/jobs/receipt-extract-job";
+import {
+  extractPriority,
+  receiptExtractJob,
+  receiptExtractPayload,
+} from "../../src/jobs/receipt-extract-job";
 import { JOB_REGISTRY } from "../../src/jobs/registry";
 
 const policy = { baseMs: 10_000, capMs: 600_000 };
@@ -324,6 +328,15 @@ describe("receipt.extract job", () => {
       receiptId: payload.receiptId,
       userId: "user",
     });
+  });
+
+  it("puts single receipts ahead of batches, and Pro ahead of Free in each", () => {
+    expect([
+      extractPriority("pro", false),
+      extractPriority("free", false),
+      extractPriority("pro", true),
+      extractPriority("free", true),
+    ]).toEqual([0, 1, 4, 5]);
   });
 
   it("rejects malformed payloads, which the runner sends straight to dead", () => {

@@ -78,14 +78,14 @@ are merged and the rest follows in small batches.
 
 Open PRs (2027-01-01):
 
-- [#470](https://github.com/bhimrazy/receipt-ocr-app/pull/470): Effect 4.
-- [#472](https://github.com/bhimrazy/receipt-ocr-app/pull/472): Base UI 1.10. [#471](https://github.com/bhimrazy/receipt-ocr-app/pull/471): `age-encryption` 0.4, before the backup key is created.
-- [#479](https://github.com/bhimrazy/receipt-ocr-app/pull/479): AI SDK 7.1. [#474](https://github.com/bhimrazy/receipt-ocr-app/pull/474): Sentry CLI 4.
-- [#481](https://github.com/bhimrazy/receipt-ocr-app/pull/481), [#482](https://github.com/bhimrazy/receipt-ocr-app/pull/482), [#484](https://github.com/bhimrazy/receipt-ocr-app/pull/484): simpler CI; previews and production build on Vercel, with OIDC and no stored token.
-- [#483](https://github.com/bhimrazy/receipt-ocr-app/pull/483): Pro scans run before Free ones when scans are waiting.
+- [#476](https://github.com/bhimrazy/receipt-ocr-app/pull/476): Vercel CLI update (Dependabot).
 
 Merged since 2026-12-19, by area:
 
+- CI and deploys: simpler workflows, and previews and production built on Vercel with OIDC and no stored token ([#481](https://github.com/bhimrazy/receipt-ocr-app/pull/481),
+  [#482](https://github.com/bhimrazy/receipt-ocr-app/pull/482), [#484](https://github.com/bhimrazy/receipt-ocr-app/pull/484)); source maps go up through Sentry's Next.js config ([#485](https://github.com/bhimrazy/receipt-ocr-app/pull/485)).
+- Scans: Pro receipts are read before Free ones when scans are waiting ([#483](https://github.com/bhimrazy/receipt-ocr-app/pull/483)).
+- Packages: Effect 4 ([#470](https://github.com/bhimrazy/receipt-ocr-app/pull/470)), Base UI 1.10 ([#472](https://github.com/bhimrazy/receipt-ocr-app/pull/472)), AI SDK 7.1 ([#479](https://github.com/bhimrazy/receipt-ocr-app/pull/479)) and `age-encryption` 0.4 ([#471](https://github.com/bhimrazy/receipt-ocr-app/pull/471)).
 - Camera and photo review: finds the receipt's edges on the phone and crops only when two methods agree ([#351](https://github.com/bhimrazy/receipt-ocr-app/pull/351), [#354](https://github.com/bhimrazy/receipt-ocr-app/pull/354)),
   with a small margin ([#442](https://github.com/bhimrazy/receipt-ocr-app/pull/442)); 5 MP photos and no black frames ([#439](https://github.com/bhimrazy/receipt-ocr-app/pull/439)); recovers when the phone interrupts the
   camera ([#434](https://github.com/bhimrazy/receipt-ocr-app/pull/434)); the review opens on the finished receipts, and an unsure photo stays whole with a one-tap crop ([#441](https://github.com/bhimrazy/receipt-ocr-app/pull/441)); no flash of the
@@ -214,7 +214,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
    members see each other's usage; admin access to receipt photos (recommended: hidden, logged "Show photo").
 4. Default OCR chain: decided 2026-11-08. Claude Haiku 5.5, then Gemini 3.5 Flash-Lite, then Qwen 3.8 27B on Groq; steps
    without an API key are skipped ([ai.md](architecture/ai.md#default-chain)). Groq zero data retention must be on first.
-5. ~~PostHog: server-only first or browser too~~ Decided 2026-12-29: both ([decisions](decisions.md)). Still open: Sentry tracing off; source-map upload approach.
+5. ~~PostHog: server-only first or browser too~~ Decided 2026-12-29: both ([decisions](decisions.md)). Still open: Sentry tracing off.
 6. ~~Members: free seats 3 or 5~~ Decided 2026-11-14: Free 2, Pro 5 members per workspace, pending invites count,
    admin-editable in the plan limits. Still open: single owner + transfer ([members plan](archive/plans/2026-11-06-members-admin-plan.md)).
 7. ~~Branch protection on `main` requiring CI~~ Done: a repository ruleset requires CI.

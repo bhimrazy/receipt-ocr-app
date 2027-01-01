@@ -26,6 +26,7 @@ import { OcrError } from "../../src/errors";
 import { Ocr, withoutCooling } from "../../src/ocr";
 import {
   claimRetry,
+  ingestIdempotent,
   ingestUpload,
   purgeReceiptFiles,
   runExtraction,
@@ -867,6 +868,61 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
     const next = await queue((q) => q.claim({ worker: `${tag}-fair`, kinds, n: 5, ownerCap: 2 }));
     expect(next.map((j) => j.userId)).toEqual([heavy]);
     await db((d) => d.delete(jobs).where(inArray(jobs.userId, [heavy, light])));
+  });
+
+  it("claims single receipts before batches, and Pro before Free in each", async () => {
+    const owner = await createUser("priority");
+    const enqueue = async (plan: "free" | "pro", batch: boolean) => {
+      const uploaded = await run(
+        ingestIdempotent({
+          scope: owner,
+          fileName: "r.jpg",
+          body: JPEG,
+          limits: { ...limits, plan },
+          batch,
+        }),
+      );
+      if (uploaded.replayed) throw new Error("expected a new receipt");
+      return uploaded.jobId;
+    };
+    // Oldest first is the worst level first, so age alone would claim them backwards.
+    const ids = [
+      await enqueue("free", true),
+      await enqueue("pro", true),
+      await enqueue("free", false),
+      await enqueue("pro", false),
+    ];
+    const lease = [{ kind: "receipt.extract", leaseSeconds: 90 }];
+    const claimed: { id: string; priority: number }[] = [];
+    for (let i = 0; i < ids.length; i++) {
+      const [job] = await queue((q) =>
+        q.claim({ worker: `${tag}-priority`, kinds: lease, n: 1, ownerCap: 9, ids }),
+      );
+      claimed.push({ id: job!.id, priority: job!.priority });
+    }
+    expect(claimed).toEqual([0, 1, 4, 5].map((priority, i) => ({ id: ids[3 - i], priority })));
+    await db((d) => d.delete(jobs).where(inArray(jobs.id, ids)));
+  });
+
+  it("a user's retry takes the single level of their plan as it is now", async () => {
+    const owner = await createUser("priority-retry");
+    const uploaded = await run(
+      ingestIdempotent({ scope: owner, fileName: "r.jpg", body: JPEG, limits, batch: true }),
+    );
+    if (uploaded.replayed) throw new Error("expected a new receipt");
+    const receiptId = uploaded.receipt.id;
+    for (const [plan, priority] of [
+      ["pro", 0],
+      ["free", 1],
+    ] as const) {
+      await db((d) =>
+        d.update(receipts).set({ status: "failed" }).where(eq(receipts.id, receiptId)),
+      );
+      await run(claimRetry({ receiptId, scope: owner, limits: { ...limits, plan } }));
+      const live = (await jobsOf(receiptId)).filter((job) => job.state === "queued");
+      expect(live).toMatchObject([{ priority }]);
+    }
+    await db((d) => d.delete(jobs).where(eq(jobs.receiptId, receiptId)));
   });
 
   it("a stale or zombie attempt can't overwrite a newer round", async () => {
