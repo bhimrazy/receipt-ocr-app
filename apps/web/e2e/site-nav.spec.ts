@@ -120,6 +120,7 @@ test("the open menu hangs from a bar that is in place at once, and a wheel over 
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/pricing");
+  await expect(siteHeader(page)).toHaveAttribute("data-animate");
   await page.getByRole("button", { name: "Open menu" }).click();
   const menu = page.locator("#site-menu");
   await expect(menu).toBeVisible();

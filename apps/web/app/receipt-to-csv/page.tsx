@@ -14,6 +14,7 @@ import { notFound } from "next/navigation";
 import { ReceiptToCsvBoundary, ReceiptToCsvTool } from "@/components/receipt-to-csv/tool";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { SkipLink } from "@/components/skip-link";
 import { getPlanTable } from "@/lib/plan-limits";
 import { scansLine } from "@/lib/plan-copy";
 import { receiptToCsvEnabled, RECEIPT_TO_CSV_PATH } from "@/lib/receipt-to-csv/enabled";
@@ -61,12 +62,7 @@ export default async function ReceiptToCsvPage() {
 
   return (
     <div className="min-h-screen overflow-x-clip bg-background text-foreground">
-      <a
-        className="sr-only rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus-visible:ring-2 focus-visible:ring-ring"
-        href="#reader"
-      >
-        Skip to the reader
-      </a>
+      <SkipLink href="#reader">Skip to the reader</SkipLink>
       {jsonLd.map((data) => (
         <script
           dangerouslySetInnerHTML={{ __html: jsonLdScript(data) }}

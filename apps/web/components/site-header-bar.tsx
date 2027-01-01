@@ -109,8 +109,11 @@ export function SiteHeaderBar({
           aria-hidden
           className="fixed inset-0 -z-10 touch-pinch-zoom bg-background/70 backdrop-blur-sm lg:hidden"
           onClick={() => closeMenu(false)}
-          // `touch-action` stops a drag from scrolling the page behind, but not a wheel.
-          onWheel={() => closeMenu(false)}
+          // `touch-action` stops a drag from scrolling the page behind, but not a wheel. A trackpad
+          // pinch arrives as a wheel with ctrlKey.
+          onWheel={(event) => {
+            if (!event.ctrlKey) closeMenu(false);
+          }}
         />
       )}
       <div className="site-header-dock relative">
