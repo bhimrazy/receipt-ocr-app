@@ -56,6 +56,17 @@ describe("editedItems", () => {
     });
   });
 
+  it("doesn't count a name as changed when only its line breaks and spaces went", () => {
+    const wrapped = line("w", "Basmati rice\n  5 kg");
+    const form = { ...sent(wrapped), name: "Basmati rice 5 kg" };
+    expect(editedItems([wrapped], [form])).toBeNull();
+    const priced = editedItems([wrapped], [{ ...form, totalPrice: "12.00" }]);
+    expect(priced?.rows[0]).toMatchObject({ name: wrapped.name, totalPrice: "12.00" });
+    expect(priced?.edits).toMatchObject({ lines_name: 0, lines_amount: 1 });
+    const renamed = editedItems([wrapped], [{ ...form, name: "Basmati rice 10 kg" }]);
+    expect(renamed?.rows[0]?.name).toBe("Basmati rice 10 kg");
+  });
+
   it("never keeps an id it didn't find, or uses one twice", () => {
     const result = editedItems([tea], [sent(tea), sent(tea), { ...sent(tea), id: "elsewhere" }]);
     expect(result?.rows.map((row) => row.id)).toEqual(["a", undefined, undefined]);

@@ -25,6 +25,9 @@ export type LineEdits = {
   lines_amount: number;
 };
 
+/** The reader stores a name as printed, line breaks included; a form field sends it back on one line. */
+const oneLine = (name: string) => name.replace(/\s+/g, " ").trim();
+
 /**
  * The rows that replace `stored`, or null when `sent` is the same list. A line keeps its id, and while nothing in it
  * changed its confidence too. An id that isn't in `stored` (another receipt's, or one used twice) makes a new line with
@@ -52,8 +55,7 @@ export function editedItems<T extends StoredLine>(
       return { ...values, id: undefined, position, confidence: null };
     }
     left.delete(before.id);
-    // The reader doesn't trim names, so a stray space isn't an edit.
-    const name = values.name !== before.name.trim();
+    const name = oneLine(values.name) !== oneLine(before.name);
     const quantity = values.quantity !== before.quantity;
     const unitPrice = values.unitPrice !== before.unitPrice;
     const amount = values.totalPrice !== before.totalPrice;
@@ -63,7 +65,13 @@ export function editedItems<T extends StoredLine>(
     edits.lines_quantity += Number(quantity);
     edits.lines_unit_price += Number(unitPrice);
     edits.lines_amount += Number(amount);
-    return { ...values, id: before.id, position, confidence: null };
+    return {
+      ...values,
+      name: name ? values.name : before.name,
+      id: before.id,
+      position,
+      confidence: null,
+    };
   });
   edits.lines_removed = left.size;
   const edited = edits.lines_changed + edits.lines_added + edits.lines_removed > 0;
