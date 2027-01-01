@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { appSettings, backupRuns, createDb, eq } from "@receipt-ocr/db";
 import { getObject, putObject, type S3StorageConfig } from "@receipt-ocr/storage";
 import { generateX25519Identity, identityToRecipient } from "age-encryption";
-import { Effect } from "effect";
+import { Cause, Effect, Either, Exit, Option } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostgresTools } from "../../src/backups/postgres-tools";
 import {
@@ -79,22 +79,26 @@ const fakeTools =
 
 let recipient: string;
 
-const backup = (overrides: Partial<BackupRunnerInput>) =>
-  Effect.runPromise(
-    Effect.either(
-      runBackup({
-        db: db(),
-        sourceUrl: databaseUrl,
-        bucket,
-        recipients: [recipient],
-        trigger: "schedule",
-        requestedRunId: null,
-        runnerUrl: null,
-        tools: fakeTools(),
-        ...overrides,
-      }),
-    ),
+/** Read the way cli.ts reads it: a typed failure counts even when a defect came with it. */
+const backup = async (overrides: Partial<BackupRunnerInput>) => {
+  const exit = await Effect.runPromiseExit(
+    runBackup({
+      db: db(),
+      sourceUrl: databaseUrl,
+      bucket,
+      recipients: [recipient],
+      trigger: "schedule",
+      requestedRunId: null,
+      runnerUrl: null,
+      tools: fakeTools(),
+      ...overrides,
+    }),
   );
+  if (Exit.isSuccess(exit)) return Either.right(exit.value);
+  const failure = Cause.failureOption(exit.cause);
+  if (Option.isNone(failure)) throw Cause.squash(exit.cause);
+  return Either.left(failure.value);
+};
 
 const onlyRun = async () => {
   const rows = await db().select().from(backupRuns);
