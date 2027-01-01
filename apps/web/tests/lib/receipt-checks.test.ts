@@ -249,8 +249,12 @@ describe("totalsVerdict", () => {
     expect(said({ subtotal: "10.00" }, "8.50", null)).toEqual([
       "warn",
       "Lines are $1.50 less than the subtotal",
-      "2 lines add up to $8.50, subtotal says $10.00 · 1 isn't counted",
+      "2 lines add up to $8.50, subtotal says $10.00. 1 line isn't counted.",
     ]);
+    const off = said({ subtotal: "10.00", tax: "0.80", total: "12.00" }, "10.00", null, null);
+    expect(off[2]).toBe(
+      "Lines match the subtotal. Check the tax and total. 2 lines aren't counted.",
+    );
   });
 
   it("turns to the total once the lines match", () => {
@@ -326,6 +330,9 @@ describe("firstToCorrect", () => {
       firstToCorrect({ ...receipt({}), items, reviewReasons } as ReceiptWithItems);
     expect(first("totals_mismatch")).toEqual({ line: "b" });
     expect(first("totals_mismatch", "no_date")).toBe("receiptDate");
+    // The total is what's missing, whatever the line says.
+    expect(first("no_total")).toBe("total");
+    expect(first("zero_total")).toBe("total");
   });
 });
 

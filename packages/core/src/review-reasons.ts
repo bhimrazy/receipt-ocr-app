@@ -259,7 +259,8 @@ function amount(value: Amount): number | null {
 /**
  * Whether a line's own numbers disagree: its total is missing, or quantity × unit price differs from the total by
  * more than rounding. The allowance is half the currency's minor unit, scaled up for quantities above 1 because a
- * printed unit price is itself rounded. A line without a unit price can't be checked beyond having a total.
+ * printed unit price is itself rounded. Amounts are stored with two decimals, so a currency with three (KWD) gets the
+ * allowance of one with two. A line without a unit price can't be checked beyond having a total.
  * Never reads the model's confidence, and never compares lines with the subtotal (`totals_mismatch` does).
  * A quantity that uses its third decimal may have been rounded to it, so that rounding is allowed for too.
  */
@@ -272,7 +273,7 @@ export function lineNeedsCheck(
   const unit = amount(item.unitPrice);
   if (unit === null) return false;
   const { quantity } = item;
-  const minor = 10 ** -minorUnitDigits(currency);
+  const minor = 10 ** -Math.min(2, minorUnitDigits(currency));
   const quantityRounding = Math.round(quantity * 1000) % 10 === 0 ? 0 : 0.0005 * Math.abs(unit);
   const allowance = 0.5 * Math.max(1, quantity) * minor + quantityRounding;
   return Math.abs(quantity * unit - total) > allowance + 1e-9;

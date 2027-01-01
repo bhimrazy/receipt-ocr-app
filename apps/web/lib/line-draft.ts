@@ -112,7 +112,7 @@ export function valuesOf(line: LineDraft): LineValues {
 }
 
 /** Whether a field reads differently from what was loaded: `345` typed over `345.00` doesn't. */
-function fieldChanged({ loaded, ...line }: LineDraft, field: LineField): boolean {
+export function fieldChanged({ loaded, ...line }: LineDraft, field: LineField): boolean {
   if (!loaded || line[field] === loaded.typed[field]) return false;
   const [now, then] = [line[field], loaded.typed[field]];
   if (field === "name") return oneLine(now) !== then;
@@ -153,6 +153,15 @@ export function lineProblems(line: LineDraft): Partial<Record<LineField, string>
     { value: Omit<ReceiptItemEdit, "id"> } | { errors: Partial<Record<LineField, string>> } =
     parseReceiptItem(toSend(line));
   return "errors" in parsed ? parsed.errors : {};
+}
+
+/** The problems to show: those of the fields that were left. */
+export function shownProblems(line: LineDraft): { field: LineField; message: string }[] {
+  const problems = lineProblems(line);
+  return LINE_FIELDS.flatMap((field) => {
+    const message = line.left.has(field) ? problems[field] : undefined;
+    return message ? [{ field, message }] : [];
+  });
 }
 
 const problemFields = (line: LineDraft) => Object.keys(lineProblems(line)) as LineField[];
@@ -213,6 +222,19 @@ export const plainAmount = (value: string, currency: string | null) =>
     ? (formatAmount(value) ?? value).replace(/\.00$/, "")
     : (formatAmount(value) ?? value)
   ).replace("-", "−");
+
+/** What was done to a line; `was` is the amount it had, when that changed. */
+export function lineNote(
+  line: LineDraft,
+  currency: string | null,
+): { text: string; was: string | null } | null {
+  if (!line.loaded) return { text: "Added", was: null };
+  if (!isChanged(line)) return null;
+  if (!fieldChanged(line, "totalPrice")) return { text: "Edited", was: null };
+  const { totalPrice } = line.loaded.item;
+  const was = totalPrice === null ? null : plainAmount(totalPrice, currency);
+  return { text: `Edited, was ${was ?? "empty"}`, was };
+}
 
 /** "2 × 345.00", or "× 2" without a unit price; empty when it says no more than the amount does. */
 export function calculation(

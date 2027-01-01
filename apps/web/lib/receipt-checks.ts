@@ -164,9 +164,12 @@ export function totalsVerdict(amounts: TotalsInput, money: Money): Verdict {
   const { match, off, unpriced } = lines;
   const n = amounts.items.length;
   const sum = linesSum(amounts.items, money);
-  const uncounted =
-    unpriced > 0 ? ` · ${unpriced} ${plural(unpriced, "isn't", "aren't")} counted` : "";
-  const plain = { about: null, detail: sum + uncounted, still: null };
+  /** Adds how many lines have no amount, as a sentence of its own. */
+  const counted = (detail: string) =>
+    unpriced > 0
+      ? `${detail.replace(/\.$/, "")}. ${unpriced} ${plural(unpriced, "line isn't", "lines aren't")} counted.`
+      : detail;
+  const plain = { about: null, detail: counted(sum), still: null };
 
   if (match === null) {
     const title = n > 0 ? "No subtotal or total to compare with" : "Nothing to add up yet";
@@ -179,7 +182,7 @@ export function totalsVerdict(amounts: TotalsInput, money: Money): Verdict {
       kind: "warn",
       about: "lines",
       title: `${plural(n, "The line is", "Lines are")} ${than}`,
-      detail: `${sum}, ${off.field} says ${money(off.amount.toFixed(2))}${uncounted}`,
+      detail: counted(`${sum}, ${off.field} says ${money(off.amount.toFixed(2))}`),
       still: `${plural(n, "The line is", "The lines are")} still ${than}.`,
     };
   }
@@ -202,7 +205,7 @@ export function totalsVerdict(amounts: TotalsInput, money: Money): Verdict {
       kind: "warn",
       about: "total",
       title: "The total doesn't match yet",
-      detail: `${n > 0 ? "Lines match the subtotal. " : ""}Check the ${check}.${uncounted}`,
+      detail: counted(`${n > 0 ? "Lines match the subtotal. " : ""}Check the ${check}.`),
       still: stillOff(gap, money),
     };
   }
@@ -220,7 +223,7 @@ export function totalsVerdict(amounts: TotalsInput, money: Money): Verdict {
       ...plain,
       kind: "ok",
       title: "Totals match after rounding",
-      detail: `${sum}, ${base} says ${money(amounts[base])}${uncounted}`,
+      detail: counted(`${sum}, ${base} says ${money(amounts[base])}`),
     };
   return { ...plain, kind: "ok", title: "Totals match" };
 }
@@ -273,13 +276,15 @@ export const TOTALS_MARK = "Doesn't match the other amounts";
 export type FirstToCorrect = Exclude<MarkedField, "items"> | "items" | { line: string } | undefined;
 
 /**
- * The first thing a reason is about, in the form's order. When the total is the reason, a line whose own numbers
- * disagree is the likelier mistake, so it comes first.
+ * The first thing a reason is about, in the form's order. When the total doesn't match, a line whose own numbers
+ * disagree is the likelier mistake, so it comes first; a total that is missing or zero comes before it.
  */
 export function firstToCorrect(receipt: CheckedReceipt): FirstToCorrect {
   const marks = fieldMarks(receipt);
   const field = (["merchant", "receiptDate", "currency"] as const).find((key) => marks[key]);
   if (field) return field;
+  if (receipt.reviewReasons.some((reason) => reason === "no_total" || reason === "zero_total"))
+    return "total";
   const line = receipt.items.find((item) => item.needsCheck);
   if (line) return { line: line.id };
   return marks.items ? "items" : marks.total ? "total" : undefined;

@@ -79,11 +79,15 @@ export function formatMoney(
   return `${currency.toUpperCase()} ${amount.toFixed(2)}`;
 }
 
+const amountFormatter = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 /** An amount with no currency symbol, for a receipt whose currency was not read. */
 export function formatAmount(value: string | number | null | undefined): string | null {
   const amount = toNumber(value);
-  if (amount === null) return null;
-  return amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return amount === null ? null : amountFormatter.format(amount);
 }
 
 /**

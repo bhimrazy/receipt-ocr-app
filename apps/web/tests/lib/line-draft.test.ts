@@ -8,12 +8,15 @@ import {
   isChanged,
   keptLines,
   lineMark,
+  lineNote,
   lineProblems,
   linesChanged,
   linesFrom,
   linesToSend,
   newLine,
+  plainAmount,
   revertLine,
+  shownProblems,
   showProblems,
   suggestedAmount,
   typeInLine,
@@ -145,6 +148,37 @@ describe("what a line says", () => {
     const thirds = values({ quantity: 3, unitPrice: "0.33", totalPrice: "1.00" });
     expect(lineMark(thirds, "NPR")).toBeNull();
   });
+
+  it("never suggests the amount that is already there", () => {
+    expect(lineMark(values({ quantity: 1.5, unitPrice: "0.33", totalPrice: "0.50" }), "KWD")).toBe(
+      null,
+    );
+    for (const currency of ["NPR", "KWD", "JPY", null])
+      for (const quantity of [1, 1.5, 3, 0.333, 2.675])
+        for (let cents = 1; cents < 150; cents += 7)
+          for (const by of [-1, 0, 1]) {
+            const unitPrice = (cents / 100).toFixed(2);
+            const totalPrice = ((Math.round(quantity * cents) + by) / 100).toFixed(2);
+            const line = { name: "Tea", quantity, unitPrice, totalPrice };
+            const suggested = suggestedAmount(line, currency);
+            if (suggested !== null)
+              expect(plainAmount(suggested, currency)).not.toBe(plainAmount(totalPrice, currency));
+          }
+  });
+
+  it("says what was done to a line, and the old amount only when that changed", () => {
+    // As the database gives them: without their last zeros.
+    const line = one({ unitPrice: "345", totalPrice: "690" });
+    expect(lineNote(line, "NPR")).toBeNull();
+    expect(lineNote(type(line, "name", "Flour"), "NPR")).toEqual({ text: "Edited", was: null });
+    expect(lineNote(type(line, "totalPrice", "790"), "NPR")).toEqual({
+      text: "Edited, was 690.00",
+      was: "690.00",
+    });
+    const empty = one({ unitPrice: null, totalPrice: null });
+    expect(lineNote(type(empty, "totalPrice", "5"), "NPR")?.text).toBe("Edited, was empty");
+    expect(lineNote(type(newLine("n"), "name", "Salt"), "NPR")?.text).toBe("Added");
+  });
 });
 
 describe("problems", () => {
@@ -162,5 +196,13 @@ describe("problems", () => {
     const lines = [one({ name: "" }), { ...type(one(), "quantity", "x"), key: "b" }];
     expect(foldLine(lines, "b").map((line) => [...line.left])).toEqual([[], ["quantity"]]);
     expect(showProblems(lines).map((line) => [...line.left])).toEqual([["name"], ["quantity"]]);
+  });
+
+  it("show on a field that was left, and not behind another one that is fine", () => {
+    const line = type(one(), "totalPrice", "abc");
+    expect(shownProblems(line)).toEqual([]);
+    expect(shownProblems({ ...line, left: new Set<LineField>(["name", "totalPrice"]) })).toEqual([
+      { field: "totalPrice", message: "Amount must be a number, like 12.50." },
+    ]);
   });
 });
