@@ -6,7 +6,7 @@
       "entry": ["vitest.server-only.ts", "scripts/*.{ts,mjs}"]
     },
     "apps/web": {
-      "ignoreDependencies": ["tailwindcss"]
+      "ignoreDependencies": ["tailwindcss", "@sentry/cli"]
     },
     "packages/bench": {
       "entry": ["*.{ts,mjs}", "load/*.mjs"]
