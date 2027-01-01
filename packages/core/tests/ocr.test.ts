@@ -1,8 +1,18 @@
 import { FIXTURE_RECEIPTS, type ModelId, type OcrFailureKind } from "@receipt-ocr/ai";
-import { ConfigProvider, Duration, Effect, Exit, Layer, TestClock, TestContext } from "effect";
-import { describe, expect, it } from "vitest";
+import {
+  ConfigProvider,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  TestClock,
+  TestContext,
+} from "effect";
+import { describe, expect, it, vi } from "vitest";
 import {
   activeChain,
+  extractCall,
   Ocr,
   OCR_DEADLINE_MS,
   receiptReaders,
@@ -10,6 +20,15 @@ import {
   type ExtractCall,
 } from "../src/ocr";
 import { Settings, type OcrStep } from "../src/settings";
+
+const extractReceipt = vi.hoisted(() => vi.fn());
+vi.mock("@receipt-ocr/ai", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@receipt-ocr/ai")>();
+  return {
+    ...original,
+    extractReceipt: extractReceipt.mockImplementation(original.extractReceipt),
+  };
+});
 
 const step = (model: ModelId, timeoutMs = 30_000, enabled = true): OcrStep => ({
   model,
@@ -271,6 +290,34 @@ describe("runChain", () => {
     const { call } = fakeCall({});
     const exit = await run(runChain([], call));
     expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("NotConfigured");
+  });
+});
+
+describe("a model call past its time limit", () => {
+  it("is aborted before the next model is called", async () => {
+    const log: string[] = [];
+    extractReceipt
+      .mockImplementationOnce(({ abortSignal }: { abortSignal: AbortSignal }) => {
+        log.push("first call");
+        return new Promise(() => abortSignal.addEventListener("abort", () => log.push("abort")));
+      })
+      .mockImplementationOnce(async () => {
+        log.push("second call");
+        return { usage: USAGE, model: B };
+      });
+    const exit = await run(
+      Effect.gen(function* () {
+        const call = extractCall({ data: new Uint8Array(), mediaType: "image/jpeg" }, {});
+        const fiber = yield* Effect.fork(runChain([step(A, 5_000), step(B)], call));
+        yield* TestClock.adjust("7 seconds");
+        return yield* Fiber.join(fiber);
+      }),
+    );
+    expect(log).toEqual(["first call", "abort", "second call"]);
+    expect(Exit.isSuccess(exit) && exit.value.attempts).toMatchObject([
+      { model: A, kind: "timeout", usage: null },
+      { model: B, kind: "ok" },
+    ]);
   });
 });
 

@@ -10,7 +10,7 @@ import { appSettings, backupRuns, createDb, eq } from "@receipt-ocr/db";
 import { getObject, putObject, type S3StorageConfig } from "@receipt-ocr/storage";
 import { generateX25519Identity, identityToRecipient } from "age-encryption";
 import { Effect } from "effect";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostgresTools } from "../../src/backups/postgres-tools";
 import {
   BACKUP_EXCLUDED_TABLE_DATA,
@@ -18,6 +18,17 @@ import {
   TABLES_STATEMENT,
   type BackupRunnerInput,
 } from "../../src/backups/runner";
+
+/** Makes the next removal of a work directory fail. */
+const removal = vi.hoisted(() => ({ fails: false }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:fs/promises")>();
+  const rm: typeof original.rm = async (...args) => {
+    await original.rm(...args);
+    if (removal.fails) throw Object.assign(new Error("busy"), { code: "EBUSY" });
+  };
+  return { ...original, rm };
+});
 
 const enabled = process.env.INTEGRATION === "1";
 const databaseUrl = process.env.DATABASE_URL ?? "";
@@ -141,6 +152,24 @@ describe.skipIf(!enabled)("backup failures (integration)", () => {
     });
     expect(workDirs).toHaveLength(1);
     expect(existsSync(workDirs[0]!)).toBe(false);
+  });
+
+  it("still reports the failed step when the work directory can't be removed either", async () => {
+    removal.fails = true;
+    try {
+      const result = await backup({
+        objects: {
+          put: async () => {
+            throw new Error("down");
+          },
+          get: getObject,
+        },
+      });
+      expect(result._tag === "Left" && result.left).toMatchObject({ stage: "upload" });
+    } finally {
+      removal.fails = false;
+    }
+    expect(await onlyRun()).toMatchObject({ status: "failed", failedStage: "upload" });
   });
 
   it("records a changed object at verify, keeping its key until it expires", async () => {
