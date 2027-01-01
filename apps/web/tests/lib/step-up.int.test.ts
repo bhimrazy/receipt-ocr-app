@@ -282,6 +282,34 @@ describe.skipIf(!enabled)(
       expect(await exists(a.id)).toBe(false);
     });
 
+    it("an impersonation session can't use the link, and it still works for the user", async () => {
+      const a = await newUser("viewed");
+      const token = await requestDeletion(a);
+      const other = await auth.api.signInEmail({
+        body: { email: a.email, password },
+        returnHeaders: true,
+      });
+      const cookie = sessionCookie(other.headers);
+      const viewing = await auth.api.getSession({ headers: new Headers({ cookie }) });
+      await db
+        .update(session)
+        .set({ impersonatedBy: `${tag}-admin` })
+        .where(eq(session.id, viewing!.session.id));
+
+      const { setProductEventSender } = await import("@/lib/telemetry/analytics");
+      const events: unknown[] = [];
+      setProductEventSender((event) => events.push(event));
+      const refused = await post("/delete-user", cookie, { token });
+      setProductEventSender(undefined);
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as { code?: string }).code).toBe("IMPERSONATING");
+      expect(events).toEqual([]);
+      expect(await exists(a.id)).toBe(true);
+
+      expect((await post("/delete-user", a.cookie, { token })).status).toBe(200);
+      expect(await exists(a.id)).toBe(false);
+    });
+
     it("a link is single use: once spent (here by another account) it no longer deletes", async () => {
       const owner = await newUser("owner");
       const other = await newUser("other");

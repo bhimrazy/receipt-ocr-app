@@ -140,7 +140,8 @@ sequenceDiagram
 
 While it lasts, the session is read-only: every write route and server action answers `403` through
 `readOnlyRefusal` in [`lib/read-only.ts`](../../../apps/web/lib/read-only.ts) (uploads, edits, deletes, retries,
-groups, exports), and Better Auth's account and workspace endpoints are refused in `stepUpGate`. Reads work.
+groups, exports), and Better Auth's account and workspace endpoints are refused in `stepUpGate`
+(an emailed account-deletion link, in `hooks.before`). Reads work.
 
 The session ends after one hour whatever the browser sends: a `session.update.before` hook in
 [`lib/auth.ts`](../../../apps/web/lib/auth.ts) keeps Better Auth's refresh from moving `expires_at` past

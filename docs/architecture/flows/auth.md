@@ -619,7 +619,8 @@ These use the same ["Confirm it's you"](#confirm-its-you-step-up) gate as every 
 `hooks.before` in [`lib/auth.ts`](../../../apps/web/lib/auth.ts) calls `stepUpGate` first, answering
 `403 STEP_UP_REQUIRED`, and only then runs the sole-owner check and the per-address caps, so a refused request sends
 nothing and counts nothing. A `/delete-user` call carrying the emailed token is exempt: opening the link proves the
-inbox. That call carries only the token; with a password as well it is refused (400). Settings wraps
+inbox. It is refused while impersonating (`IMPERSONATING`), with the token kept. That call carries only the token; with a
+password as well it is refused (400). Settings wraps
 each call in `withStepUp`. With a factor, the dialog asks for it; without one, it sends an emailed code. Better Auth's own `session.freshAge` is 0 (off): it would refuse a passkey
 registration that already passed step-up, and `/unlink-account`, its only other guarded write, needs step-up.
 
@@ -641,7 +642,7 @@ sequenceDiagram
   BA-->>B: "Verification email sent", Settings says check your email
   B->>B: open the link (signs in first if needed), press Delete
   B->>BA: deleteUser({ token })
-  BA->>H: hooks.before: still the only owner of a shared workspace? then 400, token kept
+  BA->>H: hooks.before: impersonating (403) or still the only owner of a shared workspace (400)? token kept
   BA->>DB: consume the token (gone even if the next steps refuse)
   BA->>H: beforeDelete: deleteOwnData
   BA->>DB: delete user, sessions, accounts

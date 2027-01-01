@@ -78,6 +78,7 @@ import {
   forgetTrustAfter,
   guardPasskeyName,
   hideSessionTokens,
+  refuseImpersonation,
   rememberRemovedPasskey,
   replaceSessionOnSignIn,
   signOutOthersAfter,
@@ -715,6 +716,7 @@ export const auth = betterAuth({
         // Better Auth spends the token before beforeDelete can refuse; check first so it survives.
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
+        refuseImpersonation(current);
         const refusal = await deletionRefusal(current.user.id, "open this link again");
         if (refusal) throw refusal;
         return;
