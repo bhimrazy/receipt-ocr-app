@@ -1,5 +1,4 @@
-import { Effect, FiberRef } from "effect";
-import { globalValue } from "effect/GlobalValue";
+import { Context, Effect } from "effect";
 import type { WideEvent, WideEventFields } from "./schema";
 
 /**
@@ -8,8 +7,9 @@ import type { WideEvent, WideEventFields } from "./schema";
  * code deeper down adds to it with `annotateEvent` instead of logging lines
  * of its own or passing a logger around. Child fibers inherit it.
  */
-export const CurrentWideEvent = globalValue(Symbol.for("@receipt-ocr/core/CurrentWideEvent"), () =>
-  FiberRef.unsafeMake<WideEvent | null>(null),
+export const CurrentWideEvent = Context.Reference<WideEvent | null>(
+  "@receipt-ocr/core/CurrentWideEvent",
+  { defaultValue: () => null },
 );
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -27,7 +27,7 @@ export function mergeFields(event: WideEventFields, fields: WideEventFields): vo
 
 /** Adds fields to the current wide event. A no-op outside one. */
 export const annotateEvent = (fields: WideEventFields): Effect.Effect<void> =>
-  Effect.flatMap(FiberRef.get(CurrentWideEvent), (event) =>
+  Effect.flatMap(CurrentWideEvent, (event) =>
     event ? Effect.sync(() => mergeFields(event, fields)) : Effect.void,
   );
 
@@ -35,4 +35,4 @@ export const annotateEvent = (fields: WideEventFields): Effect.Effect<void> =>
 export const withWideEvent =
   (event: WideEvent) =>
   <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.locally(self, CurrentWideEvent, event);
+    Effect.provideService(self, CurrentWideEvent, event);

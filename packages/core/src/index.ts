@@ -7,6 +7,7 @@ import { SupportNotifyMailer } from "./jobs/kinds/support-notify";
 import { WelcomeMailer } from "./jobs/kinds/welcome-email";
 import { JobQueue } from "./jobs/queue";
 import { NewsletterGateway } from "./newsletter";
+import { EnvConfigLive } from "./config";
 import { ReceiptRepo } from "./repository";
 import { Ocr } from "./ocr";
 import { Db, Storage } from "./services";
@@ -66,7 +67,11 @@ export const makeAppLayer = (
     BackupDispatcher.Live,
     WideEventLoggerLive,
     mailers,
-  ).pipe(Layer.provideMerge(Settings.Live), Layer.provideMerge(Db.Live));
+  ).pipe(
+    Layer.provideMerge(Settings.Live),
+    Layer.provideMerge(Db.Live),
+    Layer.provideMerge(EnvConfigLive),
+  );
 
 /** For tests only: mailers that send nothing; the web app passes the real ones to `makeAppLayer`. */
 export const AppLayer = makeAppLayer(
@@ -78,7 +83,7 @@ export const AppLayer = makeAppLayer(
   ),
 );
 
-export type AppServices = Layer.Layer.Success<typeof AppLayer>;
+export type AppServices = Layer.Success<typeof AppLayer>;
 export * from "./admin";
 export * from "./audit";
 export * from "./admin-queries";
