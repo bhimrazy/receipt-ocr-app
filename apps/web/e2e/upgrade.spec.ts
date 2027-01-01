@@ -23,7 +23,7 @@ const makeAdmin = (email: string) =>
  * On the 1st (UTC) "earlier this month" is today, where the day limit would block these. Only tests
  * of the month's own levels need it: `useUpToday` puts Upgrade on the meter on any date.
  */
-const firstOfMonth = () => false;
+const firstOfMonth = () => new Date().getUTCDate() === 1;
 
 /** Clicks a dismiss button and waits for its server action, so a reload can't cut it off. */
 async function dismissWith(page: Page, button: ReturnType<Page["getByRole"]>) {
