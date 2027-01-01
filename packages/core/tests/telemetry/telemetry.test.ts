@@ -348,6 +348,28 @@ describe("errorFields", () => {
   });
 });
 
+/** What a caller outside Effect logs when `runtime.runPromise` rejects. */
+describe("errorFields of a rejected runPromise", () => {
+  const rejected = (effect: Effect.Effect<unknown, unknown>) =>
+    Effect.runPromise(effect).then(
+      () => undefined,
+      (error: unknown) => errorFields(error),
+    );
+
+  it("names only Effect's wrapper, never the message", async () => {
+    const driver = Object.assign(new Error("params: jane@example.com"), { code: "23505" });
+    expect(
+      await rejected(
+        Effect.fail(new DbError({ message: "Database request failed", cause: driver })),
+      ),
+    ).toEqual({ class: "FiberFailureImpl", code: undefined });
+    expect(await rejected(Effect.die(new TypeError("TOTAL 9.50")))).toEqual({
+      class: "FiberFailureImpl",
+      code: undefined,
+    });
+  });
+});
+
 describe("sampling", () => {
   const config = { rate: 0.1, slowMs: 1000 };
   const fast: WideEvent = { event: "page.render", duration_ms: 40, outcome: "ok" };

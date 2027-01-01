@@ -47,6 +47,7 @@ import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins/admin";
 import { captcha } from "better-auth/plugins/captcha";
 import { organization as organizationPlugin } from "better-auth/plugins/organization";
+import { Cause, Option } from "effect";
 import { isBootstrapAdmin } from "./admin-bootstrap";
 import { refuseAdminWriteOverHttp } from "./admin-http";
 import {
@@ -378,7 +379,7 @@ async function deleteOwnWorkspace(organizationId: string) {
     });
     return;
   }
-  const failure = exit.cause._tag === "Fail" ? exit.cause.error : null;
+  const failure = Option.getOrNull(Cause.failureOption(exit.cause));
   if (failure?._tag === "Conflict") {
     // Core's message is worded for admins; the subscription check says it for the owner.
     await assertNoLiveSubscription(organizationId);
@@ -405,7 +406,7 @@ export async function deleteOwnData(userId: string) {
     });
     return exit.value;
   }
-  const failure = exit.cause._tag === "Fail" ? exit.cause.error : null;
+  const failure = Option.getOrNull(Cause.failureOption(exit.cause));
   if (failure?._tag === "Conflict") {
     // Core's message is worded for admins; name the workspaces for the user instead.
     const refusal = await deletionRefusal(userId, "request a new link").catch(() => null);

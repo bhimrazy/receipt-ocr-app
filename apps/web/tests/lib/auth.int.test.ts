@@ -592,6 +592,60 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     await db.delete(jobs).where(eq(jobs.organizationId, gone.id));
   });
 
+  it("words the refusal for the owner when a subscription starts while the workspace is being deleted", async () => {
+    const headers = new Headers({ cookie });
+    await db
+      .update(session)
+      .set({ stepUpAt: new Date(), stepUpMethod: "email" })
+      .where(eq(session.userId, userId));
+    const id = crypto.randomUUID();
+    await db
+      .insert(organization)
+      .values({ id, name: "late", slug: `${tag}-late`, createdAt: new Date() });
+    await db.insert(member).values({
+      id: crypto.randomUUID(),
+      organizationId: id,
+      userId,
+      role: "owner",
+      createdAt: new Date(),
+    });
+    const { runtime } = await import("@/lib/runtime");
+    const original = runtime.runPromiseExit;
+    const exits: string[] = [];
+    // The first check has passed by the time core deletes.
+    const spy = vi.spyOn(runtime, "runPromiseExit").mockImplementation(async (effect, options) => {
+      await db
+        .insert(billingSubscriptions)
+        .values({
+          organizationId: id,
+          userId,
+          provider: "paddle",
+          providerSubscriptionId: `sub_${tag}_late`,
+          providerCustomerId: `ctm_${tag}_late`,
+          status: "active",
+          plan: "pro",
+          providerUpdatedAt: new Date(),
+        })
+        .onConflictDoNothing();
+      const exit = await original.call(runtime, effect, options);
+      exits.push(exit._tag);
+      return exit as never;
+    });
+    try {
+      await expect(
+        auth.api.deleteOrganization({ headers, body: { organizationId: id } }),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        body: { message: expect.stringMatching(/^Cancel this workspace's Pro subscription/) },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(exits).toEqual(["Failure"]);
+    await db.delete(billingSubscriptions).where(eq(billingSubscriptions.organizationId, id));
+    await db.delete(organization).where(eq(organization.id, id));
+  });
+
   const verifiedUser = async (name: string) => {
     const created = await auth.api.signUpEmail({
       body: { email: `${tag}-${name}@example.com`, password, name },

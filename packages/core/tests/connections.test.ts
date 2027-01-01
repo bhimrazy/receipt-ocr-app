@@ -1,4 +1,4 @@
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Fiber, Layer, TestClock, TestContext } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkAiProviders, checkStorage, storageHint } from "../src/connections";
 import { NotConfigured, StorageError } from "../src/errors";
@@ -101,5 +101,27 @@ describe("checkStorage", () => {
   it("fails when the object read back differs", async () => {
     const { layer } = memoryStorage({ get: () => Effect.succeed(new Uint8Array([1])) } as never);
     expect((await run(layer)).status).toBe("failed");
+  });
+
+  it("aborts a write past its time limit before deleting the probe", async () => {
+    const log: string[] = [];
+    const { layer } = memoryStorage({
+      put: () =>
+        Effect.tryPromise({
+          try: (signal) =>
+            new Promise<void>(() => signal.addEventListener("abort", () => log.push("abort"))),
+          catch: () => new StorageError({ message: "put" }),
+        }),
+      remove: () => Effect.sync(() => void log.push("remove")),
+    } as never);
+    const row = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.fork(checkStorage);
+        yield* TestClock.adjust("11 seconds");
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(layer), Effect.provide(TestContext.TestContext)),
+    );
+    expect(row).toMatchObject({ status: "failed", hint: storageHint("failed", "request") });
+    expect(log).toEqual(["abort", "remove"]);
   });
 });
