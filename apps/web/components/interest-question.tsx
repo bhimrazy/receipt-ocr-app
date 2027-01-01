@@ -169,17 +169,17 @@ export function InterestQuestion({
           <>
             {/* Shown after a form post without JavaScript, when the route redirects here. */}
             <Thanks
-              className="peer/thanks mt-4 hidden scroll-mt-28 target:flex"
+              className="peer/thanks mt-4 hidden scroll-mt-6 target:flex"
               id="interest-thanks"
             />
             <p
-              className="mt-4 hidden scroll-mt-28 text-sm leading-6 text-destructive target:block"
+              className="mt-4 hidden scroll-mt-6 text-sm leading-6 text-destructive target:block"
               id="interest-failed"
             >
               {FAILED}
             </p>
             <p
-              className="mt-4 hidden scroll-mt-28 text-sm leading-6 text-destructive target:block"
+              className="mt-4 hidden scroll-mt-6 text-sm leading-6 text-destructive target:block"
               id="interest-limited"
             >
               {LIMITED}
@@ -233,7 +233,7 @@ export function InterestQuestion({
 
               {reasonOpen ? (
                 <fieldset
-                  className="mt-6 scroll-mt-28 rounded-xl border border-border p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
+                  className="mt-6 scroll-mt-6 rounded-xl border border-border p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
                   id={`${ids}-reason`}
                   ref={reasonRef}
                   tabIndex={-1}

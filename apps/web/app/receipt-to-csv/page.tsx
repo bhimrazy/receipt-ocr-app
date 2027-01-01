@@ -95,11 +95,7 @@ export default async function ReceiptToCsvPage() {
           </div>
         </section>
 
-        <section
-          aria-label="Receipt reader"
-          className="scroll-mt-20 px-4 pb-16 sm:px-5"
-          id="reader"
-        >
+        <section aria-label="Receipt reader" className="px-4 pb-16 sm:px-5" id="reader">
           <ReceiptToCsvBoundary>
             <ReceiptToCsvTool batchMax={free.batchMax} />
           </ReceiptToCsvBoundary>
@@ -107,7 +103,7 @@ export default async function ReceiptToCsvPage() {
 
         <section
           aria-labelledby="how-title"
-          className="scroll-mt-20 border-t border-border px-4 py-16 sm:px-5 md:py-20"
+          className="border-t border-border px-4 py-16 sm:px-5 md:py-20"
           id="how"
         >
           <div className="mx-auto max-w-3xl">
@@ -175,7 +171,7 @@ export default async function ReceiptToCsvPage() {
 
         <section
           aria-labelledby="privacy-title"
-          className="scroll-mt-20 border-t border-border px-4 py-16 sm:px-5 md:py-20"
+          className="border-t border-border px-4 py-16 sm:px-5 md:py-20"
           id="privacy"
         >
           <div className="mx-auto max-w-3xl">
@@ -217,7 +213,7 @@ export default async function ReceiptToCsvPage() {
 
         <section
           aria-labelledby="faq-title"
-          className="scroll-mt-20 border-t border-border px-4 py-16 sm:px-5 md:py-20"
+          className="border-t border-border px-4 py-16 sm:px-5 md:py-20"
           id="faq"
         >
           <div className="mx-auto max-w-3xl">
