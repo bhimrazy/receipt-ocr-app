@@ -1,0 +1,367 @@
+/**
+ * Every workspace endpoint Better Auth serves, called over HTTP by people who shouldn't get in,
+ * against real Postgres. Each refused call is followed by one from someone who may make it, so a
+ * request that is only malformed can't pass for a refusal.
+ */
+import {
+  createDb,
+  eq,
+  inArray,
+  invitation,
+  member,
+  organization,
+  session,
+  sql,
+  user,
+} from "@receipt-ocr/db";
+import type { SendEmailInput } from "@receipt-ocr/email";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const sent: SendEmailInput[] = [];
+vi.mock("@receipt-ocr/email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@receipt-ocr/email")>()),
+  sendEmail: async (_config: unknown, input: SendEmailInput) => {
+    sent.push(input);
+    return { delivered: true };
+  },
+}));
+
+const tag = `int-orgaccess-${Date.now()}`;
+const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+
+const NAMES = ["owner", "manager", "plain", "outsider", "invitee"] as const;
+type Name = (typeof NAMES)[number];
+type Person = { id: string; email: string; cookie: string };
+type Params = Record<string, unknown>;
+
+const db = createDb(process.env.DATABASE_URL ?? "");
+let auth: typeof import("@/lib/auth").auth;
+const people = {} as Record<Name, Person>;
+/** One workspace per test: an owner, a manager (admin), a plain member and a pending invitation. */
+let orgId: string;
+let invitationId: string;
+const memberId = {} as Record<"owner" | "manager" | "plain", string>;
+
+type Endpoint = {
+  path: string;
+  method: "GET" | "POST";
+  /** Who may make the call; the rest of `refused` may not. */
+  allowed: Name;
+  refused: Name[];
+  params: () => Params;
+  /** Acts on the session's workspace when the request names none. */
+  usesSession?: boolean;
+  /** Also takes `organizationSlug`. */
+  takesSlug?: boolean;
+};
+const managing = { allowed: "owner", refused: ["outsider", "plain"] } as const;
+const belonging = { allowed: "plain", refused: ["outsider"] } as const;
+const invited = { allowed: "invitee", refused: ["outsider", "plain"] } as const;
+const here = () => ({ organizationId: orgId });
+
+const endpoints = (
+  [
+    {
+      path: "update",
+      method: "POST",
+      ...managing,
+      usesSession: true,
+      params: () => ({ ...here(), data: { name: "Taken over" } }),
+    },
+    { path: "delete", method: "POST", ...managing, params: here },
+    {
+      path: "invite-member",
+      method: "POST",
+      ...managing,
+      usesSession: true,
+      params: () => ({ ...here(), email: `${tag}-friend@example.com`, role: "member" }),
+    },
+    {
+      path: "cancel-invitation",
+      method: "POST",
+      ...managing,
+      params: () => ({ invitationId }),
+    },
+    {
+      path: "remove-member",
+      method: "POST",
+      ...managing,
+      usesSession: true,
+      params: () => ({ ...here(), memberIdOrEmail: memberId.manager }),
+    },
+    {
+      path: "update-member-role",
+      method: "POST",
+      ...managing,
+      usesSession: true,
+      params: () => ({ ...here(), memberId: memberId.manager, role: "member" }),
+    },
+    { path: "list-invitations", method: "GET", ...managing, usesSession: true, params: here },
+    {
+      path: "get-organization",
+      method: "GET",
+      ...belonging,
+      usesSession: true,
+      takesSlug: true,
+      params: here,
+    },
+    {
+      path: "get-full-organization",
+      method: "GET",
+      ...belonging,
+      usesSession: true,
+      takesSlug: true,
+      params: here,
+    },
+    {
+      path: "list-members",
+      method: "GET",
+      ...belonging,
+      usesSession: true,
+      takesSlug: true,
+      params: here,
+    },
+    {
+      path: "get-active-member-role",
+      method: "GET",
+      ...belonging,
+      usesSession: true,
+      takesSlug: true,
+      params: () => ({ ...here(), userId: people.owner.id }),
+    },
+    {
+      path: "has-permission",
+      method: "POST",
+      ...belonging,
+      usesSession: true,
+      params: () => ({ ...here(), permissions: { organization: ["update"] } }),
+    },
+    { path: "set-active", method: "POST", ...belonging, takesSlug: true, params: here },
+    { path: "leave", method: "POST", ...belonging, params: here },
+    { path: "get-invitation", method: "GET", ...invited, params: () => ({ id: invitationId }) },
+    { path: "accept-invitation", method: "POST", ...invited, params: () => ({ invitationId }) },
+    { path: "reject-invitation", method: "POST", ...invited, params: () => ({ invitationId }) },
+  ] satisfies (Omit<Endpoint, "refused"> & { refused: readonly Name[] })[]
+).map((endpoint): Endpoint => ({ ...endpoint, refused: [...endpoint.refused] }));
+
+/** Takes no workspace from the request: it only ever reads the session's. */
+const ACTIVE_MEMBER = { path: "get-active-member", method: "GET" } as const;
+/** About the caller's own account, whoever they are. */
+const OWN_ACCOUNT = ["create", "check-slug", "list", "list-user-invitations"];
+
+function call(
+  name: Name,
+  { path, method }: Pick<Endpoint, "path" | "method">,
+  params: Params = {},
+) {
+  const url = new URL(`${origin}/api/auth/organization/${path}`);
+  if (method === "GET") {
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+  }
+  return auth.handler(
+    new Request(url, {
+      method,
+      headers: { cookie: people[name].cookie, origin, "content-type": "application/json" },
+      body: method === "POST" ? JSON.stringify(params) : undefined,
+    }),
+  );
+}
+
+const stored = async () => ({
+  workspace: await db.select().from(organization).where(eq(organization.id, orgId)),
+  members: await db
+    .select()
+    .from(member)
+    .where(eq(member.organizationId, orgId))
+    .orderBy(member.id),
+  invitations: await db
+    .select()
+    .from(invitation)
+    .where(eq(invitation.organizationId, orgId))
+    .orderBy(invitation.id),
+});
+
+const openWorkspace = async (name: Name) =>
+  (
+    await db
+      .select({ id: session.activeOrganizationId })
+      .from(session)
+      .where(eq(session.userId, people[name].id))
+  )[0]?.id;
+const open = (name: Name, organizationId: string) =>
+  db
+    .update(session)
+    .set({ activeOrganizationId: organizationId })
+    .where(eq(session.userId, people[name].id));
+
+/** Refused for who is asking (400, 401 or 403: Better Auth uses all three), with nothing changed. */
+async function expectRefused(
+  response: Promise<Response>,
+  before: Awaited<ReturnType<typeof stored>>,
+) {
+  const { status } = await response;
+  expect([400, 401, 403]).toContain(status);
+  expect(await stored()).toEqual(before);
+  expect(sent).toEqual([]);
+}
+
+describe("workspace endpoints", () => {
+  beforeAll(async () => {
+    ({ auth } = await import("@/lib/auth"));
+    for (const name of NAMES) {
+      const email = `${tag}-${name}@example.com`;
+      const { headers, response } = await auth.api.signUpEmail({
+        body: { email, password: "int-password-123", name },
+        returnHeaders: true,
+      });
+      const cookie = headers
+        .getSetCookie()
+        .map((c) => c.split(";")[0]!)
+        .filter((c) => c.includes("session_token=") && !c.endsWith("="))
+        .join("; ");
+      people[name] = { id: response.user.id, email, cookie };
+    }
+    const ids = NAMES.map((name) => people[name].id);
+    await db.update(user).set({ emailVerified: true, plan: "pro" }).where(inArray(user.id, ids));
+    // Everyone has just confirmed it's them, so that check can't be what refuses a call.
+    await db
+      .update(session)
+      .set({ stepUpAt: new Date(), stepUpMethod: "email" })
+      .where(inArray(session.userId, ids));
+  }, 60_000);
+
+  beforeEach(async () => {
+    orgId = crypto.randomUUID();
+    invitationId = crypto.randomUUID();
+    await db
+      .insert(organization)
+      .values({ id: orgId, name: "Books", slug: `${tag}-${orgId}`, createdAt: new Date() });
+    for (const [name, role] of [
+      ["owner", "owner"],
+      ["manager", "admin"],
+      ["plain", "member"],
+    ] as const) {
+      memberId[name] = crypto.randomUUID();
+      await db.insert(member).values({
+        id: memberId[name],
+        organizationId: orgId,
+        userId: people[name].id,
+        role,
+        createdAt: new Date(),
+      });
+    }
+    await db.insert(invitation).values({
+      id: invitationId,
+      organizationId: orgId,
+      email: people.invitee.email,
+      role: "member",
+      status: "pending",
+      inviterId: people.owner.id,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    sent.length = 0;
+  });
+
+  afterAll(async () => {
+    await db.delete(organization).where(sql`${organization.slug} like ${`${tag}%`}`);
+    const ids = sql`(select id from "user" where email like ${`${tag}%`})`;
+    await db.execute(sql`delete from jobs where user_id in ${ids}`);
+    await db.execute(
+      sql`delete from organization where id in (select organization_id from member where user_id in ${ids})`,
+    );
+    await db.delete(user).where(sql`${user.email} like ${`${tag}%`}`);
+  });
+
+  it("are all listed here, so a new one needs a decision", () => {
+    const served = Object.values(auth.api)
+      .map((endpoint) => (endpoint as { path?: string }).path)
+      .filter((path) => path?.startsWith("/organization/"));
+    expect(served.sort()).toEqual(
+      [...endpoints.map(({ path }) => path), ACTIVE_MEMBER.path, ...OWN_ACCOUNT]
+        .map((path) => `/organization/${path}`)
+        .sort(),
+    );
+  });
+
+  it.each(endpoints)(
+    "$path is refused to $refused, and works for the $allowed",
+    async (endpoint) => {
+      const before = await stored();
+      for (const name of endpoint.refused) {
+        await expectRefused(call(name, endpoint, endpoint.params()), before);
+        expect(await openWorkspace(name)).not.toBe(orgId);
+      }
+      const allowed = await call(endpoint.allowed, endpoint, endpoint.params());
+      expect(allowed.status).toBe(200);
+    },
+  );
+
+  it("don't open a workspace to an outsider who knows its slug", async () => {
+    const before = await stored();
+    const organizationSlug = before.workspace[0]!.slug;
+    for (const endpoint of endpoints.filter(({ takesSlug }) => takesSlug)) {
+      await expectRefused(call("outsider", endpoint, { organizationSlug }), before);
+      expect((await call("plain", endpoint, { organizationSlug })).status).toBe(200);
+    }
+    expect(await openWorkspace("outsider")).not.toBe(orgId);
+  });
+
+  it("refuse a removed member whose session still has the workspace open", async () => {
+    await open("plain", orgId);
+    expect((await call("plain", ACTIVE_MEMBER)).status).toBe(200);
+    const removal = { organizationId: orgId, memberIdOrEmail: memberId.plain };
+    const remove = endpoints.find(({ path }) => path === "remove-member")!;
+    expect((await call("owner", remove, removal)).status).toBe(200);
+
+    const before = await stored();
+    const bySession = endpoints.filter(({ usesSession }) => usesSession);
+    for (const endpoint of [{ ...ACTIVE_MEMBER, params: here }, ...bySession]) {
+      // A refusal may also close it, so each call starts from the same place.
+      await open("plain", orgId);
+      const { organizationId: _, ...params } = endpoint.params();
+      await expectRefused(call("plain", endpoint, params), before);
+    }
+  });
+
+  it("don't let the owner of another workspace reach a member here by naming their own", async () => {
+    const before = await stored();
+    const [own] = await db
+      .select({ organizationId: member.organizationId })
+      .from(member)
+      .where(eq(member.userId, people.outsider.id));
+    for (const [path, params] of [
+      ["remove-member", { memberIdOrEmail: memberId.plain }],
+      ["update-member-role", { memberId: memberId.plain, role: "admin" }],
+    ] as const) {
+      await expectRefused(
+        call("outsider", { path, method: "POST" }, { ...own, ...params }),
+        before,
+      );
+    }
+  });
+
+  it("don't let an admin take over from the owner", async () => {
+    const before = await stored();
+    for (const [path, params] of [
+      ["delete", {}],
+      ["remove-member", { memberIdOrEmail: memberId.owner }],
+      ["update-member-role", { memberId: memberId.owner, role: "member" }],
+      ["update-member-role", { memberId: memberId.manager, role: "owner" }],
+      ["invite-member", { email: `${tag}-friend@example.com`, role: "owner" }],
+    ] as const) {
+      await expectRefused(
+        call("manager", { path, method: "POST" }, { ...here(), ...params }),
+        before,
+      );
+    }
+  });
+
+  it("show a plain member no invitations, whose ids are the links to accept them", async () => {
+    const full = { path: "get-full-organization", method: "GET" } as const;
+    const invitations = async (name: Name) =>
+      ((await (await call(name, full, here())).json()) as { invitations: { id: string }[] })
+        .invitations;
+    expect((await invitations("owner")).map(({ id }) => id)).toEqual([invitationId]);
+    expect(await invitations("plain")).toEqual([]);
+  });
+});
