@@ -39,7 +39,7 @@ sequenceDiagram
   end
   Dev->>PR: owner approves the deploy
   PR->>V: vercel deploy --prod, built on Vercel
-  V->>V: next build, source maps to Sentry, then deleted
+  V->>V: next build, source maps to Sentry, browser ones deleted
   PR->>V: wait for /api/health/ready to report the new commit
 ```
 

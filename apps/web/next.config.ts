@@ -1,4 +1,5 @@
 import path from "node:path";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 import {
   ANALYTICS_PATH_LIST,
@@ -9,7 +10,6 @@ import { buildContentSecurityPolicy } from "./lib/csp";
 import { PRODUCTION_HOST, nonProductionRobotsHeader, onProductionHost } from "./lib/seo-hosts";
 import { parsePostHog } from "./lib/telemetry/posthog-config";
 import { parseSentryDsn, sentryEnvironment, sentryRelease } from "./lib/telemetry/sentry-config";
-import { uploadSourceMaps } from "./lib/telemetry/source-maps";
 
 // Browser error reporting is built in only with a valid SENTRY_DSN (a DSN is public by design).
 // Always defined, so with none the browser code is `if ("")` and is dropped at build.
@@ -26,9 +26,6 @@ const visitorPostHogEnv = {
   VISITOR_POSTHOG_KEY: postHog?.key ?? "",
   VISITOR_POSTHOG_HOST: postHog?.host ?? "",
 };
-
-// Only Vercel's production builds have the token. Previews and Docker make no source maps.
-const emitSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
 const contentSecurityPolicy = buildContentSecurityPolicy(
   process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
@@ -94,18 +91,10 @@ const nextConfig: NextConfig = {
     "@receipt-ocr/vision",
   ],
   poweredByHeader: false,
-  productionBrowserSourceMaps: emitSourceMaps,
-  compiler: emitSourceMaps
-    ? {
-        runAfterProductionCompile: (build) =>
-          uploadSourceMaps({ ...build, release: sentryRelease(process.env) }),
-      }
-    : undefined,
   env: { ...sentryBrowserEnv, ...visitorPostHogEnv },
   // Loaded only when SENTRY_DSN is set; kept out of the bundle, as Sentry's Node SDK expects.
   serverExternalPackages: ["@sentry/node"],
   experimental: {
-    serverSourceMaps: emitSourceMaps,
     // Tab switches within 30 s reuse the page already fetched instead of rendering it again on the
     // server. Mutations call router.refresh() or a Server Action, which drop the whole client
     // cache, so edits show at once. Server-side auth checks are untouched: only what the browser
@@ -168,4 +157,17 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// With SENTRY_AUTH_TOKEN (only Vercel's production builds have it), makes source maps, sends them to
+// Sentry and deletes the browser ones, so none is public. A failed upload doesn't stop the build.
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  release: { name: sentryRelease(process.env) },
+  silent: !process.env.CI,
+  telemetry: false,
+  // For tracing, which is off: Sentry gets errors only.
+  buildTimeInstrumentation: false,
+  routeManifestInjection: false,
+  suppressOnRouterTransitionStartWarning: true,
+});

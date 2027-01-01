@@ -574,14 +574,17 @@ rejections, dead jobs, and browser errors outside or inside error boundaries. Er
 Feedback or Logs. Each event is rebuilt from an allowlist (see [observability](architecture/flows/observability.md#sentry)).
 
 Source maps (security plan M11): add `SENTRY_AUTH_TOKEN` (Sensitive), `SENTRY_ORG` and `SENTRY_PROJECT` in Vercel, for
-**Production** only. With the token set, the build makes browser and server maps, sends them to Sentry with the Sentry CLI
-and deletes them, so none is public ([`source-maps.ts`](../apps/web/lib/telemetry/source-maps.ts)). Each bundle gets a debug
-ID that matches it to its map, and the release is the 7-character commit. `*-manifest.*` files are never sent:
-`server-reference-manifest.js` holds the Server Actions encryption key.
+**Production** only. `withSentryConfig` in [`next.config.ts`](../apps/web/next.config.ts) does the rest, as
+[Sentry recommends for Next.js](https://docs.sentry.io/platforms/javascript/guides/nextjs/sourcemaps/): the build makes the
+maps, sends them to Sentry and deletes the browser ones, so none is public. Server maps stay with the server code, which
+isn't served. Each bundle gets a debug ID that matches it to its map, and the release is the 7-character commit. It never
+sends `server-reference-manifest.js`, which holds the Server Actions encryption key.
+
+On Vercel it also adds `/sentry-tunnel`, which passes Sentry events on to our own DSN only. The app doesn't use it.
 
 If the upload fails, the build log shows a warning and the deploy goes on, with minified stack traces for that release. The
 token can only upload; its scope and rotation are in [secrets.md](secrets.md#operator-tokens-how-to-create-each-one).
-Previews and Docker builds emit no maps. Docker: pass `--build-arg SENTRY_DSN=...` and
+Previews and Docker builds publish no maps. Docker: pass `--build-arg SENTRY_DSN=...` and
 `--build-arg GIT_COMMIT_SHA=$(git rev-parse HEAD)` to `docker/Dockerfile.prod` for browser reporting and the release;
 `SENTRY_DSN` in the container's environment alone turns on server reporting only.
 
