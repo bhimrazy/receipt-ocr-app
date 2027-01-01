@@ -103,7 +103,7 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
     const event = events.at(-1);
     expect(event?.name).toBe("signed_up");
     const { device_accounts, network_sign_ups_today } = event!.props!;
-    return { id: event!.userId, counts: [device_accounts, network_sign_ups_today] };
+    return { id: event!.userId!, counts: [device_accounts, network_sign_ups_today] };
   }
 
   it("counts a second sign-up from one browser and one network", async () => {

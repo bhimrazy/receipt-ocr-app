@@ -5,6 +5,7 @@ import { countSignUp, rememberDeviceAccount } from "./account-counts";
 import { authRateLimitRules } from "./auth-rate-limit";
 import { SITE_NAME } from "./site";
 import {
+  accountPlan,
   countOtherAdmins,
   deleteUnusedUnverified,
   deleteWorkspace,
@@ -18,6 +19,7 @@ import {
   findProviderLink,
   releaseMemberGroups,
   takeOverUnverified,
+  workspacePlan,
   type TakeOverInput,
 } from "@receipt-ocr/core";
 import { and, createDb, eq, member, schema, user as userTable } from "@receipt-ocr/db";
@@ -77,6 +79,7 @@ import {
   forgetTrustAfter,
   guardPasskeyName,
   hideSessionTokens,
+  refuseImpersonation,
   rememberRemovedPasskey,
   replaceSessionOnSignIn,
   signOutOthersAfter,
@@ -141,6 +144,7 @@ import { CHANGE_EMAIL_PAGE, safeRedirect } from "./redirect";
 import { runtime } from "./runtime";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
 import { noteCaller, signUpMethod, track } from "./telemetry/analytics";
+import { noteLeaver, planBeforeDelete, trackAccountDeleted } from "./telemetry/deletions";
 import { markVisitsLinked, signUpVisitor } from "./telemetry/visit-link";
 import {
   DELETE_TOKEN_SECONDS,
@@ -368,14 +372,21 @@ const takeOver = (input: Omit<TakeOverInput, "grantAdmin">) =>
  * Deletes the workspace through core, which queues its stored files' deletion in the same
  * transaction. Better Auth's own delete runs after this hook and finds nothing left to delete.
  */
-async function deleteOwnWorkspace(organizationId: string) {
+async function deleteOwnWorkspace(organizationId: string, userId: string) {
+  const plan = await planBeforeDelete(workspacePlan(organizationId));
   const exit = await runtime.runPromiseExit(deleteWorkspace(organizationId));
   if (exit._tag === "Success") {
     logger.info({
       event: "workspace.deleted",
       unit: "log",
       organization_id: organizationId,
-      counts: { files: exit.value.files },
+      counts: { receipts: exit.value.receipts, files: exit.value.files },
+    });
+    track({
+      name: "workspace_deleted",
+      userId,
+      workspaceId: organizationId,
+      props: { plan, receipts: exit.value.receipts },
     });
     return;
   }
@@ -402,7 +413,11 @@ export async function deleteOwnData(userId: string) {
       event: "user.data_deleted",
       unit: "log",
       user_id: userId,
-      counts: { workspaces: exit.value.workspacesDeleted, files: exit.value.files },
+      counts: {
+        workspaces: exit.value.workspacesDeleted,
+        receipts: exit.value.receipts,
+        files: exit.value.files,
+      },
     });
     return exit.value;
   }
@@ -706,6 +721,7 @@ export const auth = betterAuth({
         // Better Auth spends the token before beforeDelete can refuse; check first so it survives.
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
+        refuseImpersonation(current);
         const refusal = await deletionRefusal(current.user.id, "open this link again");
         if (refusal) throw refusal;
         return;
@@ -825,11 +841,14 @@ export const auth = betterAuth({
         logger.info({ event: "user.delete_requested", unit: "log", user_id: user.id });
       },
       beforeDelete: async (user) => {
-        await deleteOwnData(user.id);
+        const plan = await planBeforeDelete(accountPlan(user.id));
+        const { receipts } = await deleteOwnData(user.id);
+        noteLeaver(user, { plan, receipts });
       },
       afterDelete: async (user) => {
         await endImpersonations(user.id);
         logger.info({ event: "user.deleted", unit: "log", user_id: user.id });
+        trackAccountDeleted(user);
       },
     },
     changeEmail: {
@@ -1014,9 +1033,9 @@ export const auth = betterAuth({
         // Workspace owners remove members through Better Auth, not the admin path.
         afterRemoveMember: ({ member: removed, organization }) =>
           releaseGroups(organization.id, removed.userId),
-        beforeDeleteOrganization: async ({ organization }) => {
+        beforeDeleteOrganization: async ({ organization, user }) => {
           await assertNoLiveSubscription(organization.id);
-          await deleteOwnWorkspace(organization.id);
+          await deleteOwnWorkspace(organization.id, user.id);
         },
       },
       // The ownership cap (Free 1, Pro 2) is checked in beforeCreateOrganization,

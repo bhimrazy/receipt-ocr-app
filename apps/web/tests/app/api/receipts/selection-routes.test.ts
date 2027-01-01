@@ -1,5 +1,7 @@
+import type { EventRecord } from "@receipt-ocr/core/telemetry";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fromRecord } from "@/lib/telemetry/analytics";
 
 type Scope = { organizationId: string; userId: string; role: string; impersonatedBy?: string };
 const state = vi.hoisted(() => ({ scope: null as Scope | null, zone: "Asia/Kathmandu" }));
@@ -9,6 +11,7 @@ const repo = vi.hoisted(() => ({
   exportRows: vi.fn(),
 }));
 const kickJob = vi.hoisted(() => vi.fn());
+const emit = vi.hoisted(() => vi.fn());
 const requireStepUp = vi.hoisted(() => vi.fn());
 const limiter = vi.hoisted(() => ({ calls: [] as unknown[][], allowed: true }));
 const after = vi.hoisted(() => vi.fn((task: () => unknown) => void task()));
@@ -22,7 +25,7 @@ vi.mock("@/lib/env", () => ({
 }));
 vi.mock("@/lib/log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/log")>()),
-  logger: { emit: vi.fn(), error: vi.fn(), info: vi.fn() },
+  logger: { emit, error: vi.fn(), info: vi.fn() },
 }));
 vi.mock("@receipt-ocr/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@receipt-ocr/core")>()),
@@ -98,14 +101,17 @@ beforeEach(() => {
 });
 
 describe("POST /api/receipts/delete", () => {
-  const deleted = (n: number, jobId: string | null = "job-1") =>
+  const deleted = (n: number, skipped = 0) =>
     Effect.succeed({
       kind: "deleted",
       deleted: Array.from({ length: n }, (_, i) => `r${i}`),
-      skipped: 0,
+      skipped,
       notFound: 0,
-      jobId,
+      jobId: n > 0 ? "job-1" : null,
+      breakdown: { failed: n, needsReview: 0, recent: 1 },
     });
+  /** The product event this request's log line stands for. */
+  const productEvent = () => fromRecord(emit.mock.lastCall![0] as unknown as EventRecord);
 
   it("is 401 without a workspace, 403 cross-origin and 403 while impersonating", async () => {
     state.scope = null;
@@ -153,6 +159,30 @@ describe("POST /api/receipts/delete", () => {
     expect(res).toEqual({ status: 200, body: { deleted: 1, skipped: 0, notFound: 0 } });
     expect(repo.removeMany).toHaveBeenCalledWith(owner, { ids: [A] }, false);
     expect(kickJob).toHaveBeenCalledWith("job-1", expect.objectContaining({ trigger: "delete" }));
+  });
+
+  it("counts for analytics what was deleted, not what was asked for", async () => {
+    repo.removeMany.mockReturnValue(deleted(2, 1));
+    await remove.POST(post("/api/receipts/delete", { organizationId: ORG, ids: many(3) }));
+    expect(productEvent()).toEqual({
+      name: "receipts_deleted",
+      userId: "user-1",
+      workspaceId: ORG,
+      props: { count: 2, source: "selection", failed: 2, needs_review: 0, recent: 1 },
+    });
+
+    await remove.POST(
+      post("/api/receipts/delete", { organizationId: ORG, filter: "status=failed", expected: 3 }),
+    );
+    expect(productEvent()?.props).toMatchObject({ count: 2, source: "filter" });
+
+    repo.removeMany.mockReturnValue(deleted(0, 3));
+    await remove.POST(post("/api/receipts/delete", { organizationId: ORG, ids: many(3) }));
+    expect(productEvent()).toBeNull();
+
+    repo.removeMany.mockReturnValue(Effect.succeed({ kind: "unchecked" }));
+    await remove.POST(post("/api/receipts/delete", { organizationId: ORG, ids: many(3) }));
+    expect(productEvent()).toBeNull();
   });
 
   it("passes cleaned filters and the confirmed count; a changed list is 409", async () => {
@@ -339,9 +369,7 @@ describe("/api/receipts/export", () => {
     const query = "q=1%2C180.50&category=Meals&from=2026-01-01";
     repo.exportRows.mockReturnValue(Effect.succeed({ rows: [], leftOut: 0 }));
     repo.matchingIds.mockReturnValue(Effect.succeed([]));
-    repo.removeMany.mockReturnValue(
-      Effect.succeed({ kind: "deleted", deleted: [], skipped: 0, notFound: 0, jobId: null }),
-    );
+    repo.removeMany.mockReturnValue(Effect.succeed({ kind: "changed", matched: 0 }));
     await exporter.GET(get(`/api/receipts/export?${query}`));
     await ids.GET(get(`/api/receipts/ids?org=${ORG}&${query}`));
     await remove.POST(
