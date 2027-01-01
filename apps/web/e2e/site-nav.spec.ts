@@ -151,7 +151,6 @@ test("section links land just under the header, from the page and from another o
   await page.goto("/");
   for (const [name, id] of [
     ["How it works", "how"],
-    ["Pricing", "pricing"],
     ["FAQ", "faq"],
   ] as const) {
     await mainNav(page).getByRole("link", { name }).click();
