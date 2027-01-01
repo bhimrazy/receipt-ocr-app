@@ -1,8 +1,8 @@
-import { Effect, Exit, ManagedRuntime } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { backupDispatchConfigured } from "../src/backups/dispatch";
 import { loadBackupBucketConfig } from "../src/backups/bucket";
-import { loadCheckoutConfig, loadProPriceIds } from "../src/billing/service";
+import { loadCheckoutConfig, loadPaddleConfig, loadProPriceIds } from "../src/billing/service";
 import { loadDailyOcrCap, loadOrphanSweepDelete, loadStorageConfig } from "../src/config";
 import { AppLayer, type AppServices } from "../src/index";
 import { providerKeys } from "../src/ocr";
@@ -13,8 +13,14 @@ import { providerAvailability } from "../src/settings";
 vi.stubEnv("DATABASE_URL", "postgres://u:p@localhost:1/none");
 const runtime = ManagedRuntime.make(AppLayer);
 const run = <A, E>(effect: Effect.Effect<A, E, AppServices>) => runtime.runPromise(effect);
-const fails = async <A, E>(effect: Effect.Effect<A, E, AppServices>) =>
-  Exit.isFailure(await runtime.runPromiseExit(effect));
+/** The typed error's tag; a crash has none, so it can't pass for a refusal. */
+const tagOf = <E extends { readonly _tag: string }>(exit: Exit.Exit<unknown, E>) =>
+  Exit.isFailure(exit)
+    ? (Option.getOrNull(Cause.failureOption(exit.cause))?._tag ?? "crashed")
+    : "succeeded";
+const failure = async <A, E extends { readonly _tag: string }>(
+  effect: Effect.Effect<A, E, AppServices>,
+) => tagOf(await runtime.runPromiseExit(effect));
 
 const set = (values: Record<string, string | undefined>) => {
   for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value);
@@ -36,7 +42,7 @@ describe("OCR_DAILY_CAP", () => {
   /** Whether the first upload of the day is let through. */
   const uploads = async () => {
     const exit = await runtime.runPromiseExit(quotaGate({ perMinute: 10, perDay: 10 }));
-    if (Exit.isFailure(exit)) return "refused: not configured";
+    if (Exit.isFailure(exit)) return `refused: ${tagOf(exit)}`;
     const verdict = exit.value.decide(noUsage as never);
     return verdict.allowed ? "allowed" : `refused: ${verdict.window}`;
   };
@@ -57,7 +63,7 @@ describe("OCR_DAILY_CAP", () => {
     "refuses uploads when it isn't a whole number (%j)",
     async (value) => {
       set({ OCR_DAILY_CAP: value });
-      expect(await uploads()).toBe("refused: not configured");
+      expect(await uploads()).toBe("refused: NotConfigured");
     },
   );
 
@@ -106,7 +112,7 @@ describe("storage settings", () => {
     async (name) => {
       for (const value of [undefined, "", "  "]) {
         set({ ...storage, [name]: value });
-        expect(await fails(loadStorageConfig)).toBe(true);
+        expect(await failure(loadStorageConfig)).toBe("NotConfigured");
       }
     },
   );
@@ -116,7 +122,7 @@ describe("storage settings", () => {
     expect(await run(loadStorageConfig)).toMatchObject({ endpoint: undefined, region: "" });
     for (const value of ["", "false\n", "TRUE"]) {
       set({ ...storage, S3_FORCE_PATH_STYLE: value });
-      expect(await fails(loadStorageConfig)).toBe(true);
+      expect(await failure(loadStorageConfig)).toBe("NotConfigured");
     }
     set({ ...storage, S3_FORCE_PATH_STYLE: "false" });
     expect(await run(loadStorageConfig)).toMatchObject({ forcePathStyle: false });
@@ -154,9 +160,19 @@ describe("backup settings", () => {
     set(backup);
     expect(await run(loadBackupBucketConfig)).toMatchObject({ bucket: "backups", region: "auto" });
     set({ ...backup, BACKUP_S3_ENDPOINT: "" });
-    expect(await fails(loadBackupBucketConfig)).toBe(true);
+    expect(await failure(loadBackupBucketConfig)).toBe("NotConfigured");
     set({ ...backup, BACKUP_S3_BUCKET: " " });
-    expect(await fails(loadBackupBucketConfig)).toBe(true);
+    expect(await failure(loadBackupBucketConfig)).toBe("NotConfigured");
+  });
+
+  it("reads the bucket the same way outside the runtime, as the runner does", async () => {
+    const read = () => Effect.runPromiseExit(loadBackupBucketConfig);
+    set(backup);
+    expect(await read()).toMatchObject({ value: { bucket: "backups", endpoint: undefined } });
+    set({ ...backup, BACKUP_S3_ENDPOINT: "https://store.example" });
+    expect(await read()).toMatchObject({ value: { endpoint: "https://store.example" } });
+    set({ ...backup, BACKUP_S3_ENDPOINT: "" });
+    expect(tagOf(await read())).toBe("NotConfigured");
   });
 
   it("can start a backup only with a token and an owner/name repository", async () => {
@@ -190,6 +206,17 @@ describe("billing and model settings", () => {
     expect([...(await run(loadProPriceIds))]).toEqual(["pri_month", "pri_year"]);
     set({ ...paddle, NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "" });
     expect(await run(loadCheckoutConfig)).toBeNull();
+  });
+
+  it("reads the server's billing settings outside the runtime, as the billing page does", async () => {
+    const read = () => Effect.runPromiseExit(loadPaddleConfig);
+    const server = { ...paddle, PADDLE_API_KEY: "test_key", PADDLE_WEBHOOK_SECRET: "test_secret" };
+    set(server);
+    expect(await read()).toMatchObject({
+      value: { _tag: "Some", value: { environment: "sandbox" } },
+    });
+    set({ ...server, PADDLE_WEBHOOK_SECRET: "" });
+    expect(await read()).toMatchObject({ value: { _tag: "None" } });
   });
 
   it("trims a model key, and counts a blank one as missing", async () => {
