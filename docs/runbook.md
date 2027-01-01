@@ -22,7 +22,7 @@ Production runs on Vercel (app), Supabase (Postgres), Cloudflare R2 (receipt fil
    `s3:ListBucket` for a missing key to return 404.
 
 2. Check the commit. `commit` in the health response is the short SHA of the running build (from
-   `VERCEL_GIT_COMMIT_SHA`, or `GIT_COMMIT_SHA` on Docker). Compare it with the last merge to `main`. If the problem
+   `GIT_COMMIT_SHA`, which the production workflow and Docker set). Compare it with the last merge to `main`. If the problem
    started with that deploy, roll back first and investigate after (see [Rollback](#rollback)).
 
 3. Read the logs. Every unit of work writes one JSON line ([wide events](architecture/flows/observability.md)): each

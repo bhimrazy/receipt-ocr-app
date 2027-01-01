@@ -35,6 +35,13 @@ describe("GET /api/health", () => {
     // An uptime pinger's answers aren't logged.
     expect(skipEvent).toHaveBeenCalledTimes(1);
   });
+
+  it("reports the commit the deploy passed when Vercel's own is empty", async () => {
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "");
+    vi.stubEnv("GIT_COMMIT_SHA", "fedcba9876543210");
+    const res = await live.GET(new Request("https://app.example/api/health"));
+    expect(await res.json()).toEqual({ ok: true, commit: "fedcba9" });
+  });
 });
 
 describe("GET /api/health/ready", () => {
