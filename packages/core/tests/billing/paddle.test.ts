@@ -4,12 +4,15 @@ import { describe, expect, it } from "vitest";
 import {
   cancelPaddleSubscription,
   createPaddleCheckoutTransaction,
+  createPaddleCustomer,
   createPaddlePortalSession,
+  findPaddleCustomer,
   PaddleApiError,
   PADDLE_ERROR_CODES,
   paddleErrorCode,
   parsePaddleEvent,
   SIGNATURE_TOLERANCE_SECONDS,
+  updatePaddleCustomerEmail,
   verifyPaddleSignature,
 } from "../../src/billing/paddle";
 
@@ -392,31 +395,76 @@ const scripted = (...answers: Response[]) => {
   return { calls, fake };
 };
 
+describe("Paddle customers", () => {
+  const options = { environment: "sandbox" as const, apiKey: "pdl_sdbx_apikey_test" };
+  const conflict = () =>
+    Response.json({ error: { code: "customer_already_exists" } }, { status: 409 });
+
+  it("finds a customer by email, or nobody", async () => {
+    const { calls, fake } = scripted(
+      Response.json({ data: [{ id: "ctm_1" }] }),
+      Response.json({ data: [] }),
+    );
+    const email = "a+b@example.com";
+    expect(await findPaddleCustomer({ ...options, email }, fake)).toBe("ctm_1");
+    expect(await findPaddleCustomer({ ...options, email }, fake)).toBeNull();
+    expect(calls[0]).toEqual({
+      url: "https://sandbox-api.paddle.com/customers?email=a%2Bb%40example.com",
+      method: "GET",
+      body: undefined,
+    });
+  });
+
+  it("creates a customer, and names the conflict when the address has one", async () => {
+    const { calls, fake } = scripted(
+      Response.json({ data: { id: "ctm_new" } }, { status: 201 }),
+      conflict(),
+    );
+    const email = "a@example.com";
+    expect(await createPaddleCustomer({ ...options, email }, fake)).toBe("ctm_new");
+    expect(calls[0]).toEqual({
+      url: "https://sandbox-api.paddle.com/customers",
+      method: "POST",
+      body: { email },
+    });
+    await expect(createPaddleCustomer({ ...options, email }, fake)).rejects.toMatchObject({
+      status: 409,
+      code: "customer_already_exists",
+    });
+  });
+
+  it("changes only a customer's email, and names the conflict when another has it", async () => {
+    const { calls, fake } = scripted(Response.json({ data: { id: "ctm_1" } }), conflict());
+    const change = { ...options, customerId: "ctm_1", email: "new@example.com" };
+    await updatePaddleCustomerEmail(change, fake);
+    expect(calls).toEqual([
+      {
+        url: "https://sandbox-api.paddle.com/customers/ctm_1",
+        method: "PATCH",
+        body: { email: "new@example.com" },
+      },
+    ]);
+    await expect(updatePaddleCustomerEmail(change, fake)).rejects.toMatchObject({
+      code: "customer_already_exists",
+    });
+  });
+});
+
 describe("createPaddleCheckoutTransaction", () => {
   const options = {
     environment: "sandbox" as const,
     apiKey: "pdl_sdbx_apikey_test",
     priceId: "pri_month",
-    email: "a+b@example.com",
-    customerId: null,
+    customerId: "ctm_1",
     customData: { workspaceId: "org_1", userId: "user_1" },
   };
 
-  it("reuses the customer with that email and creates the transaction with our price and custom data", async () => {
+  it("creates the transaction with our price, customer and custom data", async () => {
     const { calls, fake } = scripted(
-      Response.json({ data: [{ id: "ctm_1" }] }),
       Response.json({ data: { id: "txn_1", status: "draft" } }, { status: 201 }),
     );
-    expect(await createPaddleCheckoutTransaction(options, fake)).toEqual({
-      transactionId: "txn_1",
-      customerId: "ctm_1",
-    });
+    expect(await createPaddleCheckoutTransaction(options, fake)).toBe("txn_1");
     expect(calls).toEqual([
-      {
-        url: "https://sandbox-api.paddle.com/customers?email=a%2Bb%40example.com",
-        method: "GET",
-        body: undefined,
-      },
       {
         url: "https://sandbox-api.paddle.com/transactions",
         method: "POST",
@@ -429,36 +477,7 @@ describe("createPaddleCheckoutTransaction", () => {
     ]);
   });
 
-  it("uses the buyer's stored customer without looking anyone up by email", async () => {
-    const { calls, fake } = scripted(
-      Response.json({ data: { id: "txn_3", status: "draft" } }, { status: 201 }),
-    );
-    expect(
-      await createPaddleCheckoutTransaction({ ...options, customerId: "ctm_stored" }, fake),
-    ).toEqual({ transactionId: "txn_3", customerId: "ctm_stored" });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({
-      url: "https://sandbox-api.paddle.com/transactions",
-      body: { customer_id: "ctm_stored" },
-    });
-  });
-
-  it("creates the customer when none has that email, and throws on an error status", async () => {
-    const first = scripted(
-      Response.json({ data: [] }),
-      Response.json({ data: { id: "ctm_new" } }, { status: 201 }),
-      Response.json({ data: { id: "txn_2" } }, { status: 201 }),
-    );
-    expect(await createPaddleCheckoutTransaction(options, first.fake)).toEqual({
-      transactionId: "txn_2",
-      customerId: "ctm_new",
-    });
-    expect(first.calls[1]).toMatchObject({
-      url: "https://sandbox-api.paddle.com/customers",
-      body: { email: "a+b@example.com" },
-    });
-    expect(first.calls[2]?.body).toMatchObject({ customer_id: "ctm_new" });
-
+  it("throws on an error status", async () => {
     const failing = scripted(new Response("{}", { status: 500 }));
     await expect(createPaddleCheckoutTransaction(options, failing.fake)).rejects.toBeInstanceOf(
       PaddleApiError,
@@ -480,7 +499,6 @@ describe("Paddle error codes", () => {
 
   it("keeps the code from the error body on the thrown error", async () => {
     const { fake } = scripted(
-      Response.json({ data: [{ id: "ctm_1" }] }),
       Response.json(errorBody("transaction_default_checkout_url_not_set"), { status: 400 }),
     );
     const error = await createPaddleCheckoutTransaction(
@@ -488,8 +506,7 @@ describe("Paddle error codes", () => {
         environment: "sandbox",
         apiKey: "k",
         priceId: "pri_m",
-        email: "a@example.com",
-        customerId: null,
+        customerId: "ctm_1",
         customData: { workspaceId: "org_1", userId: "user_1" },
       },
       fake,

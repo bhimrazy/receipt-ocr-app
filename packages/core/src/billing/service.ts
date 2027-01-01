@@ -21,13 +21,18 @@ import {
   NotFound,
   type DbError,
 } from "../errors";
-import { billingApplyJob, refundWaitCheckJob } from "../jobs/billing-apply-job";
+import {
+  billingApplyJob,
+  billingCustomerEmailJob,
+  refundWaitCheckJob,
+} from "../jobs/billing-apply-job";
 import { enqueueJob } from "../jobs/queue";
 import { LOCK_NAMESPACES } from "../locks";
 import { DEFAULT_PLAN, policyFor, type PlanId, type PlanPolicy } from "../plans";
 import { Db } from "../services";
 import { Settings } from "../settings";
 import { annotateEvent } from "../telemetry/current";
+import { logger } from "../telemetry/logger";
 import type { Queryable } from "../usage";
 import {
   DEPLOY_ENV_KEYS,
@@ -57,10 +62,13 @@ import {
 import {
   cancelPaddleSubscription,
   createPaddleCheckoutTransaction,
+  createPaddleCustomer,
   createPaddlePortalSession,
+  findPaddleCustomer,
   PADDLE,
   PaddleApiError,
   parsePaddleEvent,
+  updatePaddleCustomerEmail,
   verifyPaddleSignature,
 } from "./paddle";
 import {
@@ -1175,6 +1183,14 @@ export const providerFailureKind = (cause: unknown) =>
 export const providerErrorCode = (error: unknown): string | undefined =>
   error instanceof BillingProviderError ? error.providerCode : undefined;
 
+/** The provider turned the request itself down, so trying again as is won't help. */
+export const refusedRequest = ({ cause }: BillingProviderError) =>
+  cause instanceof PaddleApiError &&
+  cause.reason === "status" &&
+  cause.status >= 400 &&
+  cause.status < 500 &&
+  ![401, 403, 429].includes(cause.status);
+
 /** A failed provider call as a typed error, with its loggable kind and the provider's code. */
 export const providerFailure = (message: string, cause: unknown) =>
   new BillingProviderError({
@@ -1203,6 +1219,53 @@ export const BUYER_GONE =
 /** The checkout refusal while the buyer's email address isn't verified. */
 export const UNVERIFIED_EMAIL = "Verify your email address before upgrading.";
 
+/** The checkout refusal when the buyer's address has a Paddle customer that can't be theirs. */
+export const CUSTOMER_UNAVAILABLE =
+  "The checkout couldn't start for your email address. Try again in a minute, or use the support button for help.";
+
+/** The portal refusal when the subscription's customer isn't the buyer's alone. */
+export const PORTAL_UNAVAILABLE =
+  "This subscription can't be managed here. Use the support button for help.";
+
+/**
+ * Why a provider customer wasn't used for a user: recorded for a deleted account (`owner_gone`) or
+ * for several (`shared`); its account has no verified email to move it to (`owner_unverified`); the
+ * provider refused that move (`move_refused`); the address has a customer our lookup doesn't return,
+ * such as an archived one (`email_taken`); or another account was recorded for it first (`raced`).
+ */
+export type CustomerRefusal =
+  "owner_gone" | "shared" | "owner_unverified" | "move_refused" | "email_taken" | "raced";
+
+/** Everyone a customer is recorded for, on a checkout or a subscription. Null is a deleted account. */
+async function customerOwners(db: Queryable, customerId: string): Promise<(string | null)[]> {
+  const { rows } = await db.execute<{ user_id: string | null }>(sql`
+    select user_id from billing_checkouts
+      where provider = ${PADDLE} and provider_customer_id = ${customerId}
+    union
+    select user_id from billing_subscriptions
+      where provider = ${PADDLE} and provider_customer_id = ${customerId}`);
+  return rows.map((row) => row.user_id);
+}
+
+/** The customers recorded for this user and nobody else, the last used first. */
+async function customersOf(db: Queryable, userId: string): Promise<string[]> {
+  const { rows } = await db.execute<{ id: string }>(sql`
+    with own as (
+      select provider_customer_id as id, created_at from billing_checkouts
+        where provider = ${PADDLE} and user_id = ${userId}
+      union all
+      select provider_customer_id, created_at from billing_subscriptions
+        where provider = ${PADDLE} and user_id = ${userId}
+    )
+    select id from own
+    where not exists (select 1 from billing_checkouts c where c.provider = ${PADDLE}
+        and c.provider_customer_id = own.id and c.user_id <> ${userId})
+      and not exists (select 1 from billing_subscriptions s where s.provider = ${PADDLE}
+        and s.provider_customer_id = own.id and s.user_id is distinct from ${userId})
+    group by id order by max(created_at) desc`);
+  return rows.map((row) => row.id);
+}
+
 export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
   Billing,
   {
@@ -1228,10 +1291,12 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
      * Creates a checkout transaction for one workspace's Pro at the configured
      * price for `interval`, with the workspace and buyer in its custom data,
      * and records it in `billing_checkouts` before returning its id. The
-     * customer is the one on the buyer's last checkout, else found or created
-     * by their email, which must be verified. The caller has checked the user
-     * is an owner; this checks again. Conflict while the workspace is on Pro
-     * or has a subscription that can still charge (`blocksCheckout`).
+     * customer is the one already recorded for the buyer, else found or created
+     * by their email, which must be verified; one recorded for another account
+     * is never used. The caller has checked the user is an owner; this checks
+     * again. Conflict while the workspace is on Pro or has a subscription that
+     * can still charge (`blocksCheckout`), or when the address's customer can't
+     * be used (`CustomerRefusal`).
      */
     readonly createCheckout: (
       request: CheckoutRequest,
@@ -1239,6 +1304,13 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
       { transactionId: string },
       NotConfigured | Forbidden | Conflict | BillingProviderError | DbError
     >;
+    /**
+     * Gives the customers recorded for this user alone the account's verified
+     * email as it is now, and returns how many were updated.
+     */
+    readonly syncCustomerEmail: (
+      userId: string,
+    ) => Effect.Effect<number, NotConfigured | BillingProviderError | DbError>;
     /** Cancels a subscription with the provider at once (after a chargeback or full refund). */
     readonly cancelNow: (
       subscriptionId: string,
@@ -1254,6 +1326,104 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
       const off = new NotConfigured({ message: "Billing is not configured" });
       const withDeps = <A, E>(effect: Effect.Effect<A, E, Db | Settings>) =>
         effect.pipe(Effect.provideService(Db, db), Effect.provideService(Settings, settings));
+
+      const refusedCustomer = (
+        reason: CustomerRefusal,
+        fields: { userId: string; customerId?: string },
+      ) =>
+        Effect.sync(() =>
+          logger.warn({
+            event: "billing.customer_refused",
+            unit: "log",
+            user_id: fields.userId,
+            billing: { customer_refused: reason, customer_id: fields.customerId },
+          }),
+        );
+      const refuseCheckout = (...args: Parameters<typeof refusedCustomer>) =>
+        Effect.zipRight(
+          refusedCustomer(...args),
+          Effect.fail(new Conflict({ message: CUSTOMER_UNAVAILABLE })),
+        );
+
+      /**
+       * Gives a customer its user's verified email; false when they have none. Reads the email again
+       * after each update, so an address that changed meanwhile isn't left behind.
+       */
+      const followEmail = (
+        paddle: NonNullable<typeof config>,
+        customerId: string,
+        userId: string,
+      ) =>
+        Effect.gen(function* () {
+          let sent: string | undefined;
+          for (;;) {
+            const [row] = yield* db.use((d) =>
+              d
+                .select({ email: user.email })
+                .from(user)
+                .where(and(eq(user.id, userId), eq(user.emailVerified, true)))
+                .limit(1),
+            );
+            if (!row || row.email === sent) return sent !== undefined;
+            const { email } = row;
+            yield* providerCall("Paddle customer update failed", (signal) =>
+              updatePaddleCustomerEmail({
+                environment: paddle.environment,
+                apiKey: Redacted.value(paddle.apiKey),
+                customerId,
+                email,
+                signal,
+              }),
+            );
+            sent = email;
+          }
+        });
+
+      /**
+       * The customer for a buyer with none on record. Paddle allows one per address, so when this
+       * address's customer belongs to another account, which has changed its email since, that
+       * customer first moves to the account's current email.
+       */
+      const customerForEmail = (
+        paddle: NonNullable<typeof config>,
+        userId: string,
+        email: string,
+      ) =>
+        Effect.gen(function* () {
+          const api = {
+            environment: paddle.environment,
+            apiKey: Redacted.value(paddle.apiKey),
+            email,
+          };
+          const found = yield* providerCall("Paddle customer lookup failed", (signal) =>
+            findPaddleCustomer({ ...api, signal }),
+          );
+          if (found) {
+            const owners = yield* db.use((d) => customerOwners(d, found));
+            const [owner] = owners;
+            if (owner === undefined) return found;
+            const refused = { userId, customerId: found };
+            if (owners.includes(null)) return yield* refuseCheckout("owner_gone", refused);
+            if (owner === null || owners.length > 1)
+              return yield* refuseCheckout("shared", refused);
+            const moved = yield* followEmail(paddle, found, owner).pipe(
+              Effect.catchIf(
+                (error) => error._tag === "BillingProviderError" && refusedRequest(error),
+                () => refuseCheckout("move_refused", refused),
+              ),
+            );
+            if (!moved) return yield* refuseCheckout("owner_unverified", refused);
+          }
+          return yield* providerCall("Paddle customer request failed", (signal) =>
+            createPaddleCustomer({ ...api, signal }),
+          ).pipe(
+            Effect.catchIf(
+              (error) => error.providerCode === "customer_already_exists",
+              () => refuseCheckout("email_taken", { userId }),
+            ),
+          );
+        });
+
       return {
         receiveWebhook: (rawBody, signature) => {
           if (!config) return Effect.fail(off);
@@ -1315,10 +1485,12 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
                 .limit(1),
             );
             if (bound.length === 0) {
-              return yield* new Forbidden({
-                message:
-                  "This subscription can't be managed here. Use the support button for help.",
-              });
+              return yield* new Forbidden({ message: PORTAL_UNAVAILABLE });
+            }
+            const owners = yield* db.use((d) => customerOwners(d, row.providerCustomerId));
+            if (owners.some((owner) => owner !== userId)) {
+              yield* refusedCustomer("shared", { userId, customerId: row.providerCustomerId });
+              return yield* new Forbidden({ message: PORTAL_UNAVAILABLE });
             }
             return yield* providerCall("Paddle portal request failed", (signal) =>
               createPaddlePortalSession({
@@ -1365,42 +1537,64 @@ export class Billing extends Context.Tag("@receipt-ocr/core/Billing")<
               return yield* new Conflict({ message: "This workspace is already on Pro." });
             }
             if (blocked) return yield* new Conflict({ message: ALREADY_SUBSCRIBED });
-            const [last] = yield* use((d) =>
-              d
-                .select({ customerId: billingCheckouts.providerCustomerId })
-                .from(billingCheckouts)
-                .where(
-                  and(
-                    eq(billingCheckouts.provider, PADDLE),
-                    eq(billingCheckouts.userId, request.userId),
-                  ),
-                )
-                .orderBy(desc(billingCheckouts.createdAt))
-                .limit(1),
-            );
+            const [recorded] = yield* use((d) => customersOf(d, request.userId));
+            const customerId = recorded ?? (yield* customerForEmail(config, request.userId, email));
             const priceId = config.prices[request.interval];
-            const created = yield* providerCall("Paddle checkout request failed", (signal) =>
+            const transactionId = yield* providerCall("Paddle checkout request failed", (signal) =>
               createPaddleCheckoutTransaction({
                 environment: config.environment,
                 apiKey: Redacted.value(config.apiKey),
                 priceId,
-                email,
-                customerId: last?.customerId ?? null,
+                customerId,
                 customData: { workspaceId: request.organizationId, userId: request.userId },
                 signal,
               }),
             );
-            yield* use((d) =>
-              d.insert(billingCheckouts).values({
-                provider: PADDLE,
-                providerTransactionId: created.transactionId,
-                organizationId: request.organizationId,
-                userId: request.userId,
-                providerCustomerId: created.customerId,
-                priceId,
+            // Under a lock per customer, so of two accounts racing for one only the first gets it.
+            const kept = yield* use((d) =>
+              d.transaction(async (tx) => {
+                await tx.execute(
+                  sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.billingCustomer}, hashtext(${customerId}))`,
+                );
+                const owners = await customerOwners(tx, customerId);
+                if (owners.some((owner) => owner !== request.userId)) return false;
+                await tx.insert(billingCheckouts).values({
+                  provider: PADDLE,
+                  providerTransactionId: transactionId,
+                  organizationId: request.organizationId,
+                  userId: request.userId,
+                  providerCustomerId: customerId,
+                  priceId,
+                });
+                // Locked, so an email change either shows here or its own job finds this checkout.
+                const [now] = await tx
+                  .select({ email: user.email })
+                  .from(user)
+                  .where(eq(user.id, request.userId))
+                  .for("share");
+                // A customer already on record may have missed an email change: its job can be lost.
+                if (recorded || now?.email !== email) {
+                  await enqueueJob(tx, billingCustomerEmailJob(request.userId));
+                }
+                return true;
               }),
             );
-            return { transactionId: created.transactionId };
+            if (!kept) {
+              return yield* refuseCheckout("raced", { userId: request.userId, customerId });
+            }
+            return { transactionId };
+          });
+        },
+
+        syncCustomerEmail: (userId) => {
+          if (!config) return Effect.fail(off);
+          return Effect.gen(function* () {
+            const customers = yield* db.use((d) => customersOf(d, userId));
+            let updated = 0;
+            for (const customerId of customers) {
+              if (yield* followEmail(config, customerId, userId)) updated += 1;
+            }
+            return updated;
           });
         },
 

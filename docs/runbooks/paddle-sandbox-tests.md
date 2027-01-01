@@ -33,6 +33,25 @@ adding a second one.
 - [ ] **Full refund.** Paddle → Transactions → the checkout transaction → Refund, full. The workspace drops to Free at
       once and the subscription turns `canceled` shortly after.
 
+## Email change
+
+Needs two test accounts whose inboxes you can open, A and B, and a spare address for A. Not run yet: note the result of
+each step here.
+
+- [ ] **The customer follows the account.** A subscribes, then changes the account's email to the spare address (both
+      links). In Admin → Jobs `billing.customer_email` is `succeeded`, and in Paddle → Customers the same customer id has
+      the spare address. Billing → Manage still opens A's portal. Note whether past invoices show the old or the new
+      address, and that a sign-in to Paddle's portal by email works with the new one only.
+- [ ] **The next account at that address gets its own.** B takes A's old address (sign up with it) and subscribes. Paddle
+      shows a new customer, and B's portal lists only B's invoices.
+- [ ] **A customer that didn't follow moves at checkout.** In Paddle, set A's customer back to A's old address by hand
+      (change B's customer first, Paddle allows one per address), then start a checkout from a new account at that
+      address. A's customer moves to A's current address and the checkout opens.
+- [ ] **A used address is refused.** In Paddle, try to change a customer's email to another customer's, and to an archived
+      one's. Both should be refused with `customer_already_exists` (HTTP 409); the code relies on it.
+- [ ] **A deleted account's address.** Cancel and delete A's account, sign up again with the same address and start a
+      checkout: "The checkout couldn't start for your email address", and `billing.customer_refused` logs `owner_gone`.
+
 ## Subscription changes from the dashboard
 
 Start from an active monthly subscription. If its cancel is scheduled, step 1 removes it. Each step's events and the

@@ -773,7 +773,7 @@ settings, products, keys or destinations. Menu names are the ones in Paddle's
    "account setting". They must match `PRO_PRICE` in `apps/web/lib/pricing.ts` and what `/pricing` prints: the website
    review checks that the site's prices match the catalog.
 6. **API key.** **My account → Settings → Authentication → API keys**. Permissions, and nothing more:
-   `customer.write` (find the buyer by email and create them; write includes read), `transaction.write` (the checkout),
+   `customer.write` (find the buyer by email, create them and keep their email current; write includes read), `transaction.write` (the checkout),
    `customer_portal_session.write` (portal links) and `subscription.write` (cancel after a refund or chargeback). Never
    `notification_setting.write`.
    - **Expiry.** Paddle's default is **90 days** and the maximum is one year

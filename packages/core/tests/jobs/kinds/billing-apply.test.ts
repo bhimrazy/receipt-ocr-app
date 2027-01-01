@@ -29,6 +29,7 @@ const cancelWith = (
           receiveWebhook: unused,
           portalLinks: unused,
           createCheckout: unused,
+          syncCustomerEmail: unused,
           cancelNow: () =>
             answer === "ok"
               ? Effect.void

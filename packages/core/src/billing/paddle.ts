@@ -286,7 +286,7 @@ export const PADDLE_ERROR_CODES = [
   "not_found",
   "entity_archived",
   "transaction_price_not_found",
-  // Finding or creating the customer.
+  // Finding, creating or updating the customer.
   "customer_email_invalid",
   "customer_email_domain_not_allowed",
   "customer_already_exists",
@@ -344,7 +344,7 @@ export type PaddleApiOptions = {
 /** One Paddle API call: JSON in and out, the body read through `schema`. */
 async function paddleRequest<T>(
   options: PaddleApiOptions,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH",
   path: string,
   body: unknown,
   schema: z.ZodType<T>,
@@ -397,58 +397,67 @@ export async function createPaddlePortalSession(
 const customerList = z.object({ data: z.array(z.object({ id: z.string().min(1) })) });
 const created = z.object({ data: z.object({ id: z.string().min(1) }) });
 
+/** The active customer with that email (`GET /customers?email=`), or null. Paddle keeps one per address. */
+export async function findPaddleCustomer(
+  options: PaddleApiOptions & { email: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  const path = `/customers?email=${encodeURIComponent(options.email)}`;
+  const found = await paddleRequest(options, "GET", path, undefined, customerList, fetchImpl);
+  return found.data[0]?.id ?? null;
+}
+
+/** Creates a customer (`POST /customers`): `customer_already_exists` when the address has one, archived included. */
+export async function createPaddleCustomer(
+  options: PaddleApiOptions & { email: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const body = { email: options.email };
+  return (await paddleRequest(options, "POST", "/customers", body, created, fetchImpl)).data.id;
+}
+
+/** Changes a customer's email (`PATCH /customers/{id}`): `customer_already_exists` when another has it. */
+export async function updatePaddleCustomerEmail(
+  options: PaddleApiOptions & { customerId: string; email: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await paddleRequest(
+    options,
+    "PATCH",
+    `/customers/${encodeURIComponent(options.customerId)}`,
+    { email: options.email },
+    z.unknown(),
+    fetchImpl,
+  );
+}
+
 /**
  * Creates the checkout's transaction on the server (`POST /transactions`), so
  * the price, the customer and the custom data are ours, not the browser's.
- * The customer is `customerId` when the buyer already has one on record, else
- * found by email (`GET /customers?email=`) or created (`POST /customers`), so
- * the checkout opens with the address filled in. Paddle.js opens the returned
- * `txn_…` id; the subscription it creates copies `custom_data` and the customer.
+ * Paddle.js opens the returned `txn_…` id; the subscription it creates copies
+ * `custom_data` and the customer.
  */
 export async function createPaddleCheckoutTransaction(
   options: PaddleApiOptions & {
     priceId: string;
-    email: string;
-    customerId: string | null;
+    customerId: string;
     customData: { workspaceId: string; userId: string };
   },
   fetchImpl: typeof fetch = fetch,
-): Promise<{ transactionId: string; customerId: string }> {
-  const customerId =
-    options.customerId ??
-    (
-      await paddleRequest(
-        options,
-        "GET",
-        `/customers?email=${encodeURIComponent(options.email)}`,
-        undefined,
-        customerList,
-        fetchImpl,
-      )
-    ).data[0]?.id ??
-    (
-      await paddleRequest(
-        options,
-        "POST",
-        "/customers",
-        { email: options.email },
-        created,
-        fetchImpl,
-      )
-    ).data.id;
+): Promise<string> {
   const transaction = await paddleRequest(
     options,
     "POST",
     "/transactions",
     {
       items: [{ price_id: options.priceId, quantity: 1 }],
-      customer_id: customerId,
+      customer_id: options.customerId,
       custom_data: options.customData,
     },
     created,
     fetchImpl,
   );
-  return { transactionId: transaction.data.id, customerId };
+  return transaction.data.id;
 }
 
 /**
