@@ -1,5 +1,7 @@
 import { createTransport, flush } from "@sentry/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DbError } from "@receipt-ocr/core";
+import { createDb, receiptItems } from "@receipt-ocr/db";
 import { errorFields, flushEventSinks, logger } from "@receipt-ocr/core/telemetry";
 import { reportError, setErrorReporter } from "@/lib/telemetry/errors";
 import { REPEAT_AFTER_MS, RETRY_AFTER_MS } from "@/lib/telemetry/sentry-log-issues";
@@ -95,6 +97,22 @@ describe("Sentry on the server", () => {
     expect(syntheticError({ error, fields: { type: "DbError", code: "23505" } }).message).toBe(
       "23505",
     );
+  });
+
+  it("keeps a failed insert's item names out, even one that reads like a frame", async () => {
+    const database = createDb("postgres://u:p@127.0.0.1:1/x"); // nothing listens there
+    const name = "Jane Smith\n    at Smith Clinic (secret:1:2)";
+    const error = await database
+      .insert(receiptItems)
+      .values({ receiptId: "r1", name })
+      .catch((caught: unknown) => caught);
+    expect((error as Error).stack).toContain("Smith Clinic");
+    for (const sent of [error, new DbError({ message: "Database request failed", cause: error })]) {
+      reportError({ error: sent, fields: errorFields(sent), tags: {} });
+    }
+    await flush();
+    expect(envelopes.length).toBeGreaterThan(0);
+    expect(envelopes.join()).not.toContain("Smith");
   });
 
   it("sends an error event as one issue by name, with its codes and nothing it dropped", async () => {
