@@ -9,6 +9,7 @@ import { buildContentSecurityPolicy } from "./lib/csp";
 import { PRODUCTION_HOST, nonProductionRobotsHeader, onProductionHost } from "./lib/seo-hosts";
 import { parsePostHog } from "./lib/telemetry/posthog-config";
 import { parseSentryDsn, sentryEnvironment, sentryRelease } from "./lib/telemetry/sentry-config";
+import { uploadSourceMaps } from "./lib/telemetry/source-maps";
 
 // Browser error reporting is built in only with a valid SENTRY_DSN (a DSN is public by design).
 // Always defined, so with none the browser code is `if ("")` and is dropped at build.
@@ -26,9 +27,8 @@ const visitorPostHogEnv = {
   VISITOR_POSTHOG_HOST: postHog?.host ?? "",
 };
 
-// Set only by the production workflow, which uploads the maps to Sentry and deletes them before
-// deploy. Other builds (previews, Docker) ship none: browser maps are served as static files.
-const emitSourceMaps = process.env.UPLOAD_SOURCE_MAPS === "1";
+// Only Vercel's production builds have the token. Previews and Docker make no source maps.
+const emitSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
 const contentSecurityPolicy = buildContentSecurityPolicy(
   process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
@@ -95,6 +95,12 @@ const nextConfig: NextConfig = {
   ],
   poweredByHeader: false,
   productionBrowserSourceMaps: emitSourceMaps,
+  compiler: emitSourceMaps
+    ? {
+        runAfterProductionCompile: (build) =>
+          uploadSourceMaps({ ...build, release: sentryRelease(process.env) }),
+      }
+    : undefined,
   env: { ...sentryBrowserEnv, ...visitorPostHogEnv },
   // Loaded only when SENTRY_DSN is set; kept out of the bundle, as Sentry's Node SDK expects.
   serverExternalPackages: ["@sentry/node"],

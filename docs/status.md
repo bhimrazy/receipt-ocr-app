@@ -18,9 +18,8 @@ How the system is built (every app and package, the main flows and the data mode
 Steps are in [deployment.md](deployment.md).
 
 - Migrations roll out by hand: run **Database Migration** on `staging-db`, then `production-db` (the owner approves),
-  then run **Vercel Production Deployment** by hand. Production deploys automatically after CI passes on a push to
-  `main`, but skips any release that changes `apps/web/drizzle/` since the last successful production deploy. Manual
-  runs are allowed only from `main` and need a successful `production-db` run with the same migrations.
+  then run **Vercel Production Deployment** by hand. Other releases wait only for
+  the owner's approval after CI ([deployment.md](deployment.md#every-release)).
 - Point Vercel's Preview variables at `receipt-ocr-staging`, leave `BETTER_AUTH_URL` unset there and turn on Deployment
   Protection for previews ([deployment.md](deployment.md#staging-and-previews)).
 - **By 2027-04-14: update the Bikram Sambat table for 2084.** That day the guard test in
@@ -39,7 +38,7 @@ Steps are in [deployment.md](deployment.md).
      [Paddle docs review](archive/reviews/2026-11-09-paddle-docs-review.md)). Its other follow-ups (F4 to F7) don't block live.
   2. Test a sandbox checkout, submit Paddle's website review once `/pricing` and `/refunds` are live, finish live
      account verification, and switch to live values. `PADDLE_API_KEY` and `PADDLE_WEBHOOK_SECRET` are Sensitive; the
-     other four `PADDLE_*` variables are read at build time, when `vercel pull` returns Sensitive values empty.
+     other four `PADDLE_*` variables are read at build time, so redeploy after changing one.
      `PADDLE_ENV` must match the account the secrets come from.
   3. Not built yet: scan packs ([where they fit](architecture/flows/billing.md#how-scan-packs-will-fit)).
   4. Commitment: before any Pro price change, email current subscribers ahead of their next renewal at the new price
@@ -52,13 +51,10 @@ Steps are in [deployment.md](deployment.md).
 - Support inbox: delete the contact notification emails from before 2026-11-14 (they hold the full message text) from
   the support mailbox, and confirm or change the "usually within 2 business days" promise in the contact auto-reply.
 - Renew the GitHub token used for workflow dispatch.
-- `vercel-preview` environment (review P2-1): previews use it, so its `VERCEL_TOKEN`, which can deploy to production,
-  reaches same-repo PR runs; it can't get a `main`-only policy without breaking previews. Production and cleanup use
-  the main-only `vercel-production`, which alone holds `SENTRY_AUTH_TOKEN`. Both tokens are team-scoped for now (owner
-  to replace them with separate ones). Mitigations: every production secret is stored as Vercel Sensitive (`vercel
-pull` can't read them back), and the repository has no outside collaborators. The full fix is a separate Vercel
-  project for previews, with its own token.
-- Keep every new production secret Sensitive in Vercel; the build tolerates their placeholders.
+- Preview access can also deploy to production, for anyone who can push a branch here; today only the owner can
+  ([deployment.md](deployment.md#5-deploy)). Before adding a collaborator, require an approval on `vercel-preview` or move
+  previews to their own Vercel project.
+- Keep every new production secret Sensitive in Vercel.
 - Product updates signup: built but off until you create a Resend segment (Audiences are now "segments"), set
   `RESEND_NEWSLETTER_SEGMENT_ID`, and use a **full-access** `RESEND_API_KEY` (a sending-only key cannot add
   contacts). Details and limits: [plan](archive/plans/2026-11-08-newsletter.md). The pricing page question's "Email me if
@@ -84,8 +80,9 @@ Open PRs (2027-01-01):
 
 - [#470](https://github.com/bhimrazy/receipt-ocr-app/pull/470): Effect 4.
 - [#472](https://github.com/bhimrazy/receipt-ocr-app/pull/472): Base UI 1.10. [#471](https://github.com/bhimrazy/receipt-ocr-app/pull/471): `age-encryption` 0.4, before the backup key is created.
-- Still to do from the package updates: the `ai` and `@ai-sdk/*` packages wait for an OCR benchmark run, and
-  `@sentry/cli` 4 needs a matching change in `production.yml`.
+- [#479](https://github.com/bhimrazy/receipt-ocr-app/pull/479): AI SDK 7.1. [#474](https://github.com/bhimrazy/receipt-ocr-app/pull/474): Sentry CLI 4.
+- [#481](https://github.com/bhimrazy/receipt-ocr-app/pull/481), [#482](https://github.com/bhimrazy/receipt-ocr-app/pull/482), [#484](https://github.com/bhimrazy/receipt-ocr-app/pull/484): simpler CI; previews and production build on Vercel, with OIDC and no stored token.
+- [#483](https://github.com/bhimrazy/receipt-ocr-app/pull/483): Pro scans run before Free ones when scans are waiting.
 
 Merged since 2026-12-19, by area:
 
@@ -277,7 +274,7 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
 3. Observability: wide events (#52), then OTLP export to Axiom (#135), Sentry errors (#139) and server PostHog (#141), all
    off unless their env is set; provider privacy settings done 2026-11-08
    ([§9e](production-environment.md#9e-provider-privacy-and-alert-settings); its quota, alert and dashboard
-   steps are still to do). Source-map upload is built (`production.yml`).
+   steps are still to do). Source maps go to Sentry from the production build.
    Browser PostHog counts visits to the public pages
    ([observability](architecture/flows/observability.md#visitor-analytics-in-the-browser)). Next: PostHog `groupIdentify` for the workspace plan once billing lands
    ([observability](archive/plans/2026-11-06-observability.md)) with the [security requirements](archive/reviews/2026-11-06-security-plan.md).
@@ -395,7 +392,6 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
     them out as the cause. Restoring them found two smaller faults in Back, both fixed: a double tap stepped back
     twice, and every Back froze for its full 300 ms wait because `requestAnimationFrame` never fires inside a view
     transition's update callback. e2e covers a double tap, Back while loading, a reload and no View Transitions API.
-  - Sentry source maps: upload built (`production.yml`); needs the `vercel-production` environment ([deployment.md](deployment.md#5-deploy)), and the first deploy proves it.
   - `db.pool_error` is only logged once core's Db layer is built; a process that has only built the auth pool logs
     nothing for an idle-client error.
   - A CI job against a real PgBouncer in transaction mode.

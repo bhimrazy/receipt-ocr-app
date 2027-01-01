@@ -26,21 +26,21 @@ sequenceDiagram
   Dev->>GH: squash-merge to main
   GH->>CI: every job again on the main commit
   CI-->>PR: workflow_run: CI completed with success on a push
-  PR->>PR: gate: diff apps/web/drizzle against the commit production runs
+  PR->>PR: check: what ships, and did production-db run its migrations
   alt nothing that ships changed (docs, tests, CI only)
-    PR->>GH: skip the deploy; summary says why
-  else no migration changes
-    PR->>V: vercel pull, vercel build --prod, vercel deploy --prebuilt --prod
-  else migrations changed, or no previous deploy
-    PR->>GH: skip the deploy; summary says to run Database Migration
+    PR->>PR: stop, green
+  else migrations not applied
+    PR->>GH: stop, red: run Database Migration
     Dev->>M: run by hand on main: staging-db
     M->>SDB: bun run db:migrate with DIRECT_URL
     Dev->>M: run by hand on main: production-db (owner approves)
     M->>DB: bun run db:migrate with DIRECT_URL
     Dev->>PR: run by hand on main
-    PR->>PR: gate: CI passed on the commit, production-db ran the same migrations
-    PR->>V: vercel pull, vercel build --prod, vercel deploy --prebuilt --prod
   end
+  Dev->>PR: owner approves the deploy
+  PR->>V: vercel deploy --prod, built on Vercel
+  V->>V: next build, source maps to Sentry, then deleted
+  PR->>V: wait for /api/health/ready to report the new commit
 ```
 
 - **CI jobs** ([`ci.yml`](../../../.github/workflows/ci.yml)): `static` runs format, lint, dependency pins, knip and
@@ -55,19 +55,13 @@ sequenceDiagram
   The app's origin on a preview is its own host (`VERCEL_BRANCH_URL`, else `VERCEL_URL`) unless `BETTER_AUTH_URL` is
   set, and both preview hosts stay trusted either way ([`lib/env.ts`](../../../apps/web/lib/env.ts)). Dependabot and fork PRs are skipped.
 - **Production** ([`production.yml`](../../../.github/workflows/production.yml)) runs only after CI succeeded on a
-  push to `main` from this repository, or when started by hand from `main` (a manual run on another branch is
-  skipped). It runs one at a time (`cancel-in-progress: false`) and builds the commit CI tested rather than whatever
-  `main` points at by then. Its `gate` job skips the automatic deploy when `apps/web/drizzle/` differs from the
-  commit production runs (found with `last-deployed-sha.sh`: the `commit` from the live `/api/health`; the gate skips if it can't be read; no git tag); it also skips when no file that ships changed since that commit
-  (`shipped-files.sh` ignores docs, Markdown, tests, benchmarks, repo scripts and CI config, but counts the deploy CLIs
-  in `tools/deploy-cli`); a manual run deploys only if CI passed on its commit and the newest
-  successful `production-db` migration run had the same `apps/web/drizzle/`. After the deploy the run stays red unless
-  the live site reports the new commit and `/api/health/ready` reports the database and storage working.
-- Previews store no Vercel token. Vercel's official action swaps GitHub's identity token (OIDC) for a Vercel token that
-  lasts 10 minutes ([policies](../../deployment.md#5-deploy)), and Vercel does the build, so no app code runs in that
-  job. Production still builds in GitHub with a stored token, given only to the `pull` and `deploy` steps. Production builds with source maps; the next step uploads them to Sentry with the pinned Sentry CLI and
-  `SENTRY_AUTH_TOKEN` (best effort: a failure warns and the deploy goes on), and every map is deleted before
-  `vercel deploy`, which fails the job if one is left ([production-environment.md](../../production-environment.md#9c-sentry)). Deploys upload one archive (`--archive=tgz`) to stay under the free plan's file-upload quota.
+  push to `main` from this repository, or by hand from `main`, one deploy at a time, on the commit CI tested. What each job
+  checks is in [deployment.md](../../deployment.md#migrations). The owner approves each one.
+- **Vercel access.** Both workflows swap GitHub's identity token (OIDC) for a Vercel token that lasts 10 minutes
+  ([policies](../../deployment.md#5-deploy)). Vercel does the builds, so no app code runs in those jobs. Deploys upload
+  one archive (`--archive=tgz`) to stay under the free plan's file-upload quota.
+- **Source maps** go to Sentry from inside the production build and are deleted before Vercel publishes it
+  ([production-environment.md](../../production-environment.md#9c-sentry)).
 
 ## Migrations run by hand, first
 
@@ -79,19 +73,6 @@ run has the same migrations), checks out the commit, installs with the frozen lo
 (`db-migrate-<environment>`, never cancelled while running; a newer queued run replaces a waiting one) keeps two runs
 off the same database. `drizzle-kit` applies all pending files in one transaction, so a failed run changes nothing
 ([runbook](../../runbook.md#migration-failed)).
-
-```mermaid
-flowchart LR
-  merge["merge to main, CI green"] --> ship{"any shipped file changed<br/>since the last deploy?"}
-  ship -- "no (docs, tests, CI)" --> none["skip: nothing to deploy"]
-  ship -- yes --> gate{"apps/web/drizzle changed<br/>since the last deploy run?"}
-  gate -- no --> d["deploy"]
-  gate -- "yes, or no previous deploy" --> skip["skip deploy"]
-  skip --> s["Database Migration:<br/>staging-db"]
-  s --> p["Database Migration:<br/>production-db (approve)"]
-  p --> m["production.yml by hand"]
-  m --> d
-```
 
 The order is **migrate, then deploy**, because:
 
@@ -138,6 +119,3 @@ start the new image. Off Vercel the app refuses to start in production without `
 After boot, `onRequestError` in the same file logs any render, route or action failure as `request.error` with the
 message (database params redacted) and digest only, and [`app/global-error.tsx`](../../../apps/web/app/global-error.tsx)
 renders the last-resort error page.
-
-**Planned:** branch protection on `main` requiring CI (decision 7 in [STATUS](../../status.md)), and source-map upload
-in `production.yml` with the [observability plan](../../archive/plans/2026-11-06-observability.md).

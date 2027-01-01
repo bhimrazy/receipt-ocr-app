@@ -482,11 +482,10 @@ for the steps.
 | `PADDLE_API_KEY`                  | Sensitive   | Request only      | Server API key: checkout transactions, portal sessions, cancels. Expires (Paddle default 90 days) |
 | `PADDLE_WEBHOOK_SECRET`           | Sensitive   | Request only      | Secret of the webhook destination                                                                 |
 
-**Build time sees no secrets.** Production builds in GitHub Actions after `vercel pull`, which returns Sensitive values
-empty. So whatever is decided at build or prerender time (`/pricing` showing the checkout link, the CSP) uses only the
-plain values: `loadCheckoutConfig` reads `PADDLE_PUBLIC_KEYS`. The API key and webhook secret are read only at request
-time (server actions, the webhook route, the dynamic billing page). `config.test.ts` pins that the build-time check
-passes with the secrets empty.
+**The build uses no Paddle secret.** Whatever is decided at build or prerender time (`/pricing` showing the checkout link,
+the CSP) uses only the plain values: `loadCheckoutConfig` reads `PADDLE_PUBLIC_KEYS`. The API key and webhook secret are
+read only at request time (server actions, the webhook route, the dynamic billing page). `config.test.ts` pins that the
+build-time check passes with the secrets empty.
 
 ## Runbook
 

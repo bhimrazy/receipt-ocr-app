@@ -41,8 +41,7 @@ export const adminMfaEnforced =
     : process.env.ADMIN_MFA_ENFORCE !== "false";
 
 /**
- * `next build` runs with NODE_ENV=production but without runtime secrets: on Vercel they are stored
- * as Sensitive, so `vercel pull` in CI gets empty or placeholder values for them.
+ * `next build` runs with NODE_ENV=production, and CI and Docker builds have no runtime secrets.
  */
 const isBuild = process.env.NEXT_PHASE === "phase-production-build";
 

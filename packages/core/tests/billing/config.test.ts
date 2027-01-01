@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parsePaddleConfig, parsePublicPaddleConfig } from "../../src/billing/config";
 import { loadCheckoutConfig } from "../../src/billing/service";
 
-/** What `vercel pull` gives a CI build: Sensitive values (the API key, the webhook secret) empty. */
+/** A build without the secrets (the API key, the webhook secret), such as CI's. */
 const buildEnv = {
   PADDLE_ENV: "production",
   NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "live_client_token",
