@@ -25,10 +25,7 @@ export function parseSentryDsn(value: string | undefined): SentryDsn | null {
   return { dsn: raw, ingestOrigin: url.origin };
 }
 
-/**
- * The short commit SHA, so an issue names the build that threw. `GIT_COMMIT_SHA` comes first: the
- * production workflow sets it at build to the commit whose source maps it uploads.
- */
+/** The short commit SHA, so an issue names the build that threw. Docker builds set `GIT_COMMIT_SHA`. */
 export function sentryRelease(env: Record<string, string | undefined>): string | undefined {
   const sha = env.GIT_COMMIT_SHA || env.VERCEL_GIT_COMMIT_SHA;
   return sha ? sha.slice(0, 7) : undefined;
