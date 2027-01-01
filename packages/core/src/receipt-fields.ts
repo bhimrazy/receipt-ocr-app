@@ -99,8 +99,11 @@ export function parseAmount(input: unknown, { negative = true } = {}): Parsed<st
 /** A JSON number is already a value, never read through the grouping rules. */
 function fromNumber(value: number, negative: boolean): Parsed<string | null> {
   if (!Number.isFinite(value)) return { error: "invalid" };
+  // Past this, cents stop being exact and print as `1e+21`.
+  if (Math.abs(value) >= 1e13) return { error: "too large" };
   const cents = Math.round(value * 100);
-  if (Math.abs(value * 100 - cents) > 1e-6) return { error: "invalid" };
+  // Large amounts pick up float noise when multiplied, so they are compared after dividing back.
+  if (Math.abs(value * 100 - cents) > 1e-6 && cents / 100 !== value) return { error: "invalid" };
   const digits = String(Math.abs(cents)).padStart(3, "0");
   return literal(cents < 0 ? "-" : "", digits.slice(0, -2), digits.slice(-2), negative);
 }

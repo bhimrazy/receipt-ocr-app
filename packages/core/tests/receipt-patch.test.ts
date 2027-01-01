@@ -63,7 +63,10 @@ describe("parseAmount", () => {
 
   it("refuses an amount the column can't hold, and a negative one where it is not allowed", () => {
     expect(parseAmount("12345678901")).toEqual({ error: "too large" });
-    expect(parseAmount(1e12)).toEqual({ error: "too large" });
+    for (const huge of [1e12, 1e13, 1e19, 1e22, -1e300]) {
+      expect(parseAmount(huge)).toEqual({ error: "too large" });
+    }
+    expect(parseAmount(9_999_999_999.99)).toEqual({ value: "9999999999.99" });
     expect(parseAmount("-5", { negative: false })).toEqual({ error: "negative" });
   });
 });
