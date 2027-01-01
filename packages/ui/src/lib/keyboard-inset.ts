@@ -14,6 +14,15 @@ export function keyboardInset(layoutHeight: number, viewport: VisualViewportLike
   return hidden >= 1 ? Math.round(hidden) : 0;
 }
 
+/** Below this something other than a keyboard covers the page's end, such as the browser's own bar. */
+const KEYBOARD_PX = 80;
+
+/** Whether the on-screen keyboard is up. Unlike the inset it stays true while iOS pans the page behind the keyboard. */
+export function keyboardOpen(layoutHeight: number, viewport: VisualViewportLike): boolean {
+  const { height, scale } = viewport;
+  return keyboardInset(layoutHeight, { height, scale, offsetTop: 0 }) > KEYBOARD_PX;
+}
+
 function subscribe(onChange: () => void) {
   const viewport = window.visualViewport;
   if (!viewport) return () => {};
@@ -25,12 +34,24 @@ function subscribe(onChange: () => void) {
   };
 }
 
-function snapshot() {
+const layoutHeight = () => document.documentElement.clientHeight;
+
+function insetNow() {
   const viewport = window.visualViewport;
-  return viewport ? keyboardInset(document.documentElement.clientHeight, viewport) : 0;
+  return viewport ? keyboardInset(layoutHeight(), viewport) : 0;
+}
+
+function openNow() {
+  const viewport = window.visualViewport;
+  return viewport ? keyboardOpen(layoutHeight(), viewport) : false;
 }
 
 /** The current keyboardInset in px, kept live while the calling component is mounted. */
 export function useKeyboardInset(): number {
-  return useSyncExternalStore(subscribe, snapshot, () => 0);
+  return useSyncExternalStore(subscribe, insetNow, () => 0);
+}
+
+/** keyboardOpen, kept live while the calling component is mounted. */
+export function useKeyboardOpen(): boolean {
+  return useSyncExternalStore(subscribe, openNow, () => false);
 }

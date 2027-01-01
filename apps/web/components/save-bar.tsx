@@ -1,43 +1,72 @@
 "use client";
 
 import { Button } from "@receipt-ocr/ui/components/button";
-import { useKeyboardInset } from "@receipt-ocr/ui/lib/keyboard-inset";
+import { useKeyboardInset, useKeyboardOpen } from "@receipt-ocr/ui/lib/keyboard-inset";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { CircleCheck, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Verdict } from "@/lib/receipt-checks";
 
-/** Below this something other than a keyboard covers the page's end, such as the browser's own bar. */
-const KEYBOARD_PX = 80;
+/** Scrolls the field being edited into view; `under` the bar only if the bar covers it. */
+function revealField(bar: HTMLElement, under = false) {
+  const field = document.activeElement;
+  if (!field || field === document.body || bar.contains(field)) return;
+  const [at, over] = [field.getBoundingClientRect(), bar.getBoundingClientRect()];
+  if (under && (at.bottom <= over.top || at.top >= over.bottom)) return;
+  // Nearest, past the scroll padding in styles.css.
+  field.scrollIntoView({ block: "nearest" });
+}
 
 /**
  * Under the edit form, always in view: whether the numbers add up, beside Save. On phones it takes the tab bar's place
- * (styles.css), and sits above the keyboard without its buttons while that is up.
+ * (styles.css), and sits above the keyboard without its buttons while that is up. Its height changes with what it says,
+ * so it is measured for the page to keep clear of it.
  */
 export function SaveBar({
   verdict,
   saving,
+  savable = true,
   onCancel,
   children,
 }: {
   verdict: Verdict;
   saving: boolean;
+  /** False when saving again would fail, so something above is the button to press. */
+  savable?: boolean;
   onCancel: () => void;
   /** What went wrong, above the rest. */
   children?: React.ReactNode;
 }) {
   const inset = useKeyboardInset();
-  const keyboard = inset > KEYBOARD_PX;
+  const keyboard = useKeyboardOpen();
+  const bar = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--keyboard-inset", `${inset}px`);
-    // The keyboard may have covered the field it was opened for.
-    if (keyboard) document.activeElement?.scrollIntoView({ block: "nearest" });
     return () => {
       root.style.removeProperty("--keyboard-inset");
     };
-  }, [inset, keyboard]);
+  }, [inset]);
+
+  useEffect(() => {
+    const { style } = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      if (!bar.current) return;
+      style.setProperty("--save-bar-h", `${bar.current.offsetHeight}px`);
+      revealField(bar.current, true);
+    });
+    observer.observe(bar.current!, { box: "border-box" });
+    return () => {
+      observer.disconnect();
+      style.removeProperty("--save-bar-h");
+    };
+  }, []);
+
+  // Only as the keyboard opens, over the field it was opened for: after that the page is the person's to scroll.
+  useEffect(() => {
+    if (keyboard && bar.current) revealField(bar.current);
+  }, [keyboard]);
 
   const Icon = verdict.kind === "ok" ? CircleCheck : verdict.kind === "warn" ? TriangleAlert : null;
   return (
@@ -45,6 +74,7 @@ export function SaveBar({
       aria-label="Save changes"
       className="z-50 border-border bg-background py-2.5 max-md:fixed max-md:inset-x-0 max-md:bottom-(--keyboard-inset,0px) max-md:border-t max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(0.625rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:sticky md:bottom-[calc(1rem+var(--keyboard-inset,0px))] md:rounded-xl md:border md:bg-popover/95 md:pr-2.5 md:pl-4 md:shadow-2xl md:backdrop-blur"
       data-slot="save-bar"
+      ref={bar}
       role="group"
     >
       {children}
@@ -72,7 +102,13 @@ export function SaveBar({
             keyboard && "max-md:hidden",
           )}
         >
-          <Button className="max-md:flex-1" disabled={saving} id={SAVE_ID} type="submit">
+          <Button
+            className="max-md:flex-1"
+            disabled={saving}
+            id={SAVE_ID}
+            type="submit"
+            variant={savable ? "default" : "outline"}
+          >
             {saving ? (
               <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
             ) : null}
