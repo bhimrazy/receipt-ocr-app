@@ -52,6 +52,8 @@ async function collect(page: Page) {
   const requests: string[] = [];
   await page.route(`${HOST}/**`, async (route) => {
     requests.push(route.request().url());
+    // The site's address only: a path can hold a token or a receipt's id.
+    expect.soft(route.request().headers().referer).toMatch(/^https?:\/\/[^/]+\/$/);
     const events = decode(route.request());
     sent.push(...events);
     expect.soft(events.flatMap(unlisted)).toEqual([]);
