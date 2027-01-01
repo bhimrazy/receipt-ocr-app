@@ -94,6 +94,19 @@ describe("ReceiptResult", () => {
     }
   });
 
+  it("shows a weight as a decimal and a count as a whole number", () => {
+    const html = render(
+      receipt({
+        items: [
+          { ...item, quantity: 0.75 },
+          { ...item, id: "i2" },
+        ],
+      }),
+    );
+    expect(html).toContain("× 0.75<");
+    expect(html).toContain("× 1<");
+  });
+
   it("marks lines whose numbers disagree until the receipt is reviewed", () => {
     const off = { ...item, totalPrice: "20.00", needsCheck: true };
     const imageUrl = "https://files.test/r1.jpg";

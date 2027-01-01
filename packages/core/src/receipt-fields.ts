@@ -54,14 +54,11 @@ export function storableAmount(value: number | null | undefined): string | null 
 /** Largest item quantity kept; anything above is a misread. */
 export const MAX_ITEM_QUANTITY = 1_000_000;
 
-/**
- * An item quantity in whole units for `receipt_items.quantity`: at least 1, and
- * 1 (none printed) for a missing or implausible value, so it always fits `int4`.
- */
+/** An item quantity as `receipt_items.quantity` holds it, to 3 decimals; 1 when missing or implausible. */
 export function storableQuantity(value: number | null | undefined): number {
-  if (value == null || !Number.isFinite(value)) return 1;
-  const units = Math.round(value);
-  return units > MAX_ITEM_QUANTITY ? 1 : Math.max(1, units);
+  if (value == null) return 1;
+  const quantity = Math.round(value * 1000) / 1000;
+  return quantity > 0 && quantity <= MAX_ITEM_QUANTITY ? quantity : 1;
 }
 
 /** An ISO 4217-shaped code in upper case, else null (shown as USD, as before). */
@@ -117,6 +114,28 @@ function literal(
   if (value === "0.00") return { value };
   if (sign && !negative) return { error: "negative" };
   return { value: `${sign}${value}` };
+}
+
+/**
+ * A typed item quantity, 1 for an empty field, or the problem as a sentence. Not `parseAmount`, which reads `0,750`
+ * as 750: here `0,750` and `1,25` are decimals, and `1,250`, which could be either, is refused.
+ */
+export function parseQuantity(input: unknown): Parsed<number> {
+  if (input === null || input === undefined) return { value: 1 };
+  const invalid = { error: "Quantity must be a number, like 2 or 1.25." };
+  if (typeof input !== "string" && typeof input !== "number") return invalid;
+  let text = asciiDigits(String(input)).replace(/\s/g, "");
+  if (text === "") return { value: 1 };
+  text = text.replace(/^-?(?=[.,]\d)/, "$&0"); // `.5` is 0.5
+  if (/^-?(0,\d{1,3}|\d+,\d{1,2})$/.test(text)) text = text.replace(",", ".");
+  if (/^-?\d[\d.]*,[\d.,]*$/.test(text)) return { error: "Use a dot for decimals, like 1.25." };
+  const match = /^-?\d+(?:\.(\d+))?$/.exec(text);
+  if (!match) return invalid;
+  if ((match[1] ?? "").length > 3) return { error: "Quantity can have at most 3 decimals." };
+  const value = Number(text);
+  if (value <= 0) return { error: "Quantity must be more than 0." };
+  if (value > MAX_ITEM_QUANTITY) return { error: "Quantity is too large." };
+  return { value };
 }
 
 /** The amounts a person can correct, in the order a receipt adds them. */
