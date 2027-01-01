@@ -125,6 +125,7 @@ sequenceDiagram
 
   It comes from the plan the scan was charged to. Automatic retries and admin re-runs keep it, as do queued jobs
   when a plan changes; a user's retry reads the plan again. It orders the queue, it doesn't make a read faster.
+  A Free batch waits while any higher level is due.
 
 - **Heartbeat** renews the lease every third of it. It touches no indexed column, so it is a HOT update. If it
   matches no row (reaped, cancelled), the handler is interrupted; its `AbortSignal` stops the model call.

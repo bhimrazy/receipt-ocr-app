@@ -441,7 +441,7 @@ export const jobs = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     kind: text("kind").notNull(),
     state: jobState("state").notNull().default("queued"),
-    /** Lower runs first: 0-1 one receipt, 4-5 batch (Pro first in each), 9 maintenance. */
+    /** Lower runs first: 0-1 one receipt, 4-5 batch (Pro first in each), 9-10 maintenance and mail. */
     priority: smallint("priority").notNull().default(0),
     payload: jsonb("payload").notNull(),
     idempotencyKey: text("idempotency_key"),

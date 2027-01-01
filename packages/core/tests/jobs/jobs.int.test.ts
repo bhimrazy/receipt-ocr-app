@@ -922,6 +922,7 @@ describe.skipIf(!enabled)("job queue against Postgres", () => {
       const live = (await jobsOf(receiptId)).filter((job) => job.state === "queued");
       expect(live).toMatchObject([{ priority }]);
     }
+    await db((d) => d.delete(jobs).where(eq(jobs.receiptId, receiptId)));
   });
 
   it("a stale or zombie attempt can't overwrite a newer round", async () => {
