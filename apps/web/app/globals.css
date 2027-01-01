@@ -24,6 +24,67 @@ body {
   padding-bottom: var(--site-bottom-inset, 0px);
 }
 
+/* The public site header. The pill is a clip of a full-width surface: an edge layer and a fill 1px
+   inside it, so the ring widens with the pill and ends as the bar's hairline. Only the clip and the
+   transform change, which needs no layout. */
+[data-slot="site-header"] {
+  /* The page's px-5 plus the body's safe-area padding, which a fixed header doesn't get. */
+  --side: calc(1.25rem + max(env(safe-area-inset-left), env(safe-area-inset-right)));
+  --gap: max(var(--side) - 0.75rem, (100% - 72rem) / 2 - 0.75rem);
+}
+.site-header-dock {
+  transform: translateY(0.75rem);
+}
+.site-header-edge,
+.site-header-fill {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3.5rem;
+  pointer-events: none;
+}
+.site-header-edge {
+  background: var(--border);
+  clip-path: inset(0 var(--gap) round 1.75rem);
+}
+.site-header-fill {
+  background: var(--card);
+  clip-path: inset(1px calc(var(--gap) + 1px) round calc(1.75rem - 1px));
+}
+[data-docked] > .site-header-dock {
+  transform: none;
+}
+[data-docked] .site-header-edge {
+  clip-path: inset(0 0 round 0px);
+}
+[data-docked] .site-header-fill {
+  clip-path: inset(0 0 1px round 0px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-header-dock {
+    transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .site-header-edge,
+  .site-header-fill {
+    transition: clip-path 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  /* The menu is full width from its first frame, so the bar it hangs from has to be too. */
+  .site-header-dock:has(> #site-menu) > :is(.site-header-edge, .site-header-fill) {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .site-header-edge {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+/* Keeps focused controls and #anchors clear of the bar. Shorter windows scroll the bar away. */
+@media (height >= 28rem) {
+  :root:has([data-slot="site-header"]) {
+    scroll-padding-top: 4.5rem;
+  }
+}
+
 .grid-mask {
   mask-image: radial-gradient(ellipse 60% 50% at 50% 40%, black 20%, transparent 72%);
 }
