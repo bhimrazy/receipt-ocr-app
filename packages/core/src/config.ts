@@ -7,10 +7,14 @@ import { NotConfigured } from "./errors";
  * key only disables extraction: history, receipt pages and export keep working.
  */
 
-const required = (name: string) =>
+/** A setting that must be there and not blank. */
+export const requiredSetting = (name: string) =>
   Config.string(name).pipe(
     Config.validate({ message: `${name} must not be empty`, validation: (v) => v.trim() !== "" }),
   );
+
+/** `requiredSetting` for a secret: redacted when printed. */
+export const requiredSecret = (name: string) => Config.map(requiredSetting(name), Redacted.make);
 
 const optional = (name: string) =>
   Config.option(Config.string(name)).pipe(
@@ -18,14 +22,14 @@ const optional = (name: string) =>
     Config.map(Option.getOrUndefined),
   );
 
-export const DatabaseUrl = Config.redacted(required("DATABASE_URL"));
+export const DatabaseUrl = requiredSecret("DATABASE_URL");
 
 const storageConfig = Config.all({
   endpoint: optional("S3_ENDPOINT"),
   region: Config.string("S3_REGION").pipe(Config.withDefault("auto")),
-  bucket: required("S3_BUCKET"),
-  accessKeyId: required("S3_ACCESS_KEY_ID"),
-  secretAccessKey: Config.redacted(required("S3_SECRET_ACCESS_KEY")),
+  bucket: requiredSetting("S3_BUCKET"),
+  accessKeyId: requiredSetting("S3_ACCESS_KEY_ID"),
+  secretAccessKey: requiredSecret("S3_SECRET_ACCESS_KEY"),
   forcePathStyle: Config.boolean("S3_FORCE_PATH_STYLE").pipe(Config.withDefault(true)),
 });
 
