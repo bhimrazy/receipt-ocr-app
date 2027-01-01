@@ -12,6 +12,7 @@ What to read for what. Start with [status.md](status.md) when picking the work u
 | Release, migrate or roll back                                | [deployment.md](deployment.md)                                                                       |
 | Handle something broken in production                        | [runbook.md](runbook.md)                                                                             |
 | Find or rotate a secret                                      | [secrets.md](secrets.md)                                                                             |
+| Set up the live Paddle account                               | [Paddle live setup](runbooks/paddle-live-setup.md)                                                   |
 | Test checkout and billing                                    | [testing-payments.md](testing-payments.md), [Paddle sandbox tests](runbooks/paddle-sandbox-tests.md) |
 | Read the design for user-owned keys (not built)              | [byok-key-management.md](byok-key-management.md), then the [plan](plans/2026-11-07-byok.md)          |
 | Pick up unfinished work                                      | [plans/](plans), [reviews/](reviews)                                                                 |

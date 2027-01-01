@@ -842,7 +842,8 @@ payment recovery doesn't run there, so failed-renewal emails can't be checked in
 
 ### 10c. Switch from sandbox to live
 
-Run the [Paddle sandbox tests](runbooks/paddle-sandbox-tests.md) first.
+Steps 1 to 4 are written out click by click in [Set up the live Paddle account](runbooks/paddle-live-setup.md) and can
+start any time. Run the [Paddle sandbox tests](runbooks/paddle-sandbox-tests.md) before step 5.
 
 1. **Verify the account**: Paddle → **Get started** (an account administrator: your date of birth, home address, legal
    name, the website and what you sell), then **Business account → Payouts → Payout settings**. The automated review
