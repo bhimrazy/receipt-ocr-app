@@ -409,6 +409,19 @@ How these rows become "used today" is in [core: quota ledger semantics](../core.
 any `review_reasons` (missing merchant, date, total or currency, totals that don't add up, an unclear date, a possible duplicate) is flagged "needs review" until someone marks it reviewed. Users correct fields through
 `PATCH /api/receipts/:id`; members may edit only their own uploads, owners and admins any.
 
+### Correcting a receipt
+
+One form ([`receipt-editor.tsx`](../../../apps/web/components/receipt-editor.tsx)) holds the details and the line items.
+A line opens in place, one at a time; a removed one can be put back until the save. The bar under the form says whether
+the lines add up, with core's `linesCheck` and `totalsGap`, so it agrees with the review reasons.
+
+- The lines are sent only when one changed, and then all of them, with their ids. A field nobody changed goes back as it
+  was loaded.
+- A line the server would refuse is opened, with focus on the field to fix, and nothing is sent.
+- After a save, Edit waits until the page has loaded the receipt again, so the next save has the new `version`.
+- When the receipt was changed elsewhere, **Load the latest** reads it again and starts the form over. The edits are
+  lost; nothing is merged.
+
 The same request takes the line items: `items` is the whole list, in order, and `version` is the receipt's `updatedAt`
 as loaded. The save then, in one transaction (`ReceiptRepo.update`):
 
