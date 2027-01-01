@@ -516,7 +516,7 @@ describe("runExtraction", () => {
     const h = harness();
     const { id, exit } = await ingestAndExtract(h);
     expect(Exit.isSuccess(exit) && exit.value.kind === "completed" && exit.value.costMicroUsd).toBe(
-      1125,
+      2250,
     );
     expect(h.calls).toEqual([
       expect.objectContaining({
@@ -535,8 +535,8 @@ describe("runExtraction", () => {
         cacheWriteTokens: 0,
         outputTokens: 100,
         reasoningTokens: 40,
-        // 1000 × 0.75 + 100 × 3.75; reasoning is inside output.
-        costMicroUsd: 1125,
+        // 1000 × 1.5 + 100 × 7.5; reasoning is inside output.
+        costMicroUsd: 2250,
       }),
     ]);
   });
@@ -555,9 +555,9 @@ describe("runExtraction", () => {
     expect(
       h.calls.map((c) => [c.with, c.jobAttempt, c.step, c.status, c.costMicroUsd, c.priceFrom]),
     ).toEqual([
-      ["record", 1, 0, "invalid-output", 1125, "2026-11-06"],
+      ["record", 1, 0, "invalid-output", 2250, "2027-01-01"],
       ["record", 1, 1, "provider-error", null, null],
-      ["record", 2, 0, "invalid-output", 1125, "2026-11-06"],
+      ["record", 2, 0, "invalid-output", 2250, "2027-01-01"],
       ["record", 2, 1, "provider-error", null, null],
     ]);
   });
