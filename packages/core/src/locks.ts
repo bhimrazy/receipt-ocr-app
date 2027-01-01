@@ -14,4 +14,6 @@ export const LOCK_NAMESPACES = {
   duplicates: 7_307,
   /** One owner's Free allowance, by `ocr_rounds.allowance_key`. */
   allowance: 7_308,
+  /** Which user a payment provider customer belongs to. */
+  billingCustomer: 7_309,
 } as const;

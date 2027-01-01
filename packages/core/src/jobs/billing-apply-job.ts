@@ -17,6 +17,24 @@ export const billingApplyJob = (payload: BillingApplyPayload): NewJob => ({
   idempotencyKey: `billing:event:${payload.eventId}`,
 });
 
+/** Gives a user's provider customer the account's current email. */
+export const BILLING_CUSTOMER_EMAIL = "billing.customer_email";
+
+export const billingCustomerEmailPayload = z.object({ userId: z.string().min(1) });
+
+export type BillingCustomerEmailPayload = z.infer<typeof billingCustomerEmailPayload>;
+
+/**
+ * No idempotency key: it would drop a second change made while the first one's job is running.
+ * Repeats are harmless, since each run reads the email itself.
+ */
+export const billingCustomerEmailJob = (userId: string): NewJob => ({
+  kind: BILLING_CUSTOMER_EMAIL,
+  payload: { userId } satisfies BillingCustomerEmailPayload,
+  maxAttempts: 8,
+  userId,
+});
+
 /** Checks, once, whether a full refund kept waiting for its transaction ever resolved. */
 export const BILLING_REFUND_WAIT_CHECK = "billing.refund_wait_check";
 

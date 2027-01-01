@@ -476,7 +476,7 @@ erDiagram
   are null until the job has run. `organization_id` has no foreign key, so the log outlives a deleted workspace.
 - `billing_checkouts` holds every checkout transaction the server created. A new subscription links only to one of
   these, for the same workspace, buyer and customer, and the portal opens only for a customer recorded here for the
-  buyer. The rows go with their workspace or buyer.
+  buyer and for no other existing account, here or in `billing_subscriptions`. The rows go with their workspace or buyer.
 - An admin comp is not a row here: it is `user.plan = 'pro'`.
 
 ## Background jobs

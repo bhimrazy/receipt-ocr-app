@@ -2,9 +2,12 @@
  * What stops counting when a sign-in factor, an email or a password changes, and how requested
  * emails are capped, against real Postgres. Skipped unless INTEGRATION=1 (see auth.int.test.ts).
  */
+import { BILLING_CUSTOMER_EMAIL } from "@receipt-ocr/core";
 import {
+  and,
   createDb,
   eq,
+  jobs,
   passkey,
   rateLimit,
   session,
@@ -542,6 +545,14 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
           .where(eq(verification.value, userId))
       ).map((row) => row.id);
 
+    const billingEmailJobs = async (userId: string) =>
+      (
+        await db
+          .select({ payload: jobs.payload })
+          .from(jobs)
+          .where(and(eq(jobs.kind, BILLING_CUSTOMER_EMAIL), eq(jobs.userId, userId)))
+      ).map((job) => job.payload);
+
     let editors = 0;
     const changes: Record<
       string,
@@ -583,6 +594,8 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
       const [row] = await db.select().from(user).where(eq(user.id, account.id));
       expect(row?.email).toBe(newEmail);
 
+      // The payment provider's copy follows, by a job that names no address.
+      expect(await billingEmailJobs(account.id)).toEqual([{ userId: account.id }]);
       expect(await pending(account.id)).toEqual([`${tag}-${name}-trust`]);
       const reset = (token: string) =>
         status(auth.api.resetPassword({ body: { token, newPassword: `${password}-2` } }));
@@ -635,6 +648,7 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
       const proofs = await withEmailProofs(account);
       await changes["by an admin"]!(account, account.email.toUpperCase());
       await auth.api.updateUser({ headers: account.headers, body: { name: "New Name" } });
+      expect(await billingEmailJobs(account.id)).toEqual([]);
       expect(await pending(account.id)).toHaveLength(3);
       expect(await proofs.methods()).toEqual(["email", "totp"]);
       expect(await proofs.useCode()).toEqual({ ok: true });

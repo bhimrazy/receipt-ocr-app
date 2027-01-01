@@ -59,7 +59,12 @@ import {
   socialProviderOptions,
   withoutProviderTokens,
 } from "./auth-accounts";
-import { forgetEmailProofsOnChange, isStillEmailOf, noteEmailChange } from "./auth-email-change";
+import {
+  forgetEmailProofsOnChange,
+  isStillEmailOf,
+  noteEmailChange,
+  queueBillingEmailOnChange,
+} from "./auth-email-change";
 import {
   adminTargetId,
   authMethodOf,
@@ -907,6 +912,7 @@ export const auth = betterAuth({
         },
         after: async (user, ctx) => {
           await forgetEmailProofsOnChange(user, ctx);
+          await queueBillingEmailOnChange(user, ctx);
           await twoFactorUserUpdated(deliver)(user, ctx);
         },
       },
