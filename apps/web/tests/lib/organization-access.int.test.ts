@@ -275,14 +275,12 @@ describe("workspace endpoints", () => {
       inviterId: people.owner.id,
       expiresAt: new Date(Date.now() + 3_600_000),
     });
-    await db
-      .insert(receiptGroups)
-      .values({
-        organizationId: orgId,
-        name: "Travel",
-        color: "emerald",
-        createdBy: people.plain.id,
-      });
+    await db.insert(receiptGroups).values({
+      organizationId: orgId,
+      name: "Travel",
+      color: "emerald",
+      createdBy: people.plain.id,
+    });
     await db.insert(receipts).values({
       organizationId: orgId,
       userId: people.plain.id,
