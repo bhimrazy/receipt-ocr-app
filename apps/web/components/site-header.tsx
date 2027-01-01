@@ -25,12 +25,12 @@ export function SiteHeader({ links = marketingLinks() }: { links?: NavLink[] }) 
     <SiteHeaderBar
       ghostClass={cn(
         buttonVariants({ variant: "ghost" }),
-        "h-11 min-w-11 px-2.5 sm:px-4 lg:h-10 lg:pointer-coarse:h-11",
+        "h-11 min-w-11 px-2.5 focus-visible:ring-offset-card sm:px-4 lg:h-10 lg:pointer-coarse:h-11",
       )}
       links={links}
       primaryClass={cn(
         buttonVariants(),
-        "h-11 px-3.5 shadow-none hover:shadow-none sm:px-4 lg:h-10 lg:pointer-coarse:h-11",
+        "h-11 px-3.5 shadow-none hover:shadow-none focus-visible:ring-offset-card sm:px-4 lg:h-10 lg:pointer-coarse:h-11",
       )}
     />
   );

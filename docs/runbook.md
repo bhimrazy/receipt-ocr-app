@@ -483,7 +483,8 @@ before it is closed. Run the SQL as `postgres`.
    - Bans, role changes and other admin changes: **Admin, Audit log**, the `user.*` actions.
    - Password changes: `user.password_changed` in the logs. The old password, perhaps a leaked one, works again.
 4. **Get the copy.** Download it (the page's **Download**, or the bucket), check `shasum -a 256` against the page's
-   SHA-256, then decrypt: `age -d -i receipt-ocr-backup.key -o restore.dump <file>.dump.age`.
+   SHA-256, then decrypt: `age -d -i receipt-ocr-backup.key -o restore.dump <file>.dump.age`. If the public key
+   starts with `age1pq1`, this needs age 1.3 or later (`age --version`).
 5. **Create the new database and close it while it is empty** (Supabase: a new project or a branch; never restore over
    the live one). Supabase only: switch the Data API off and enforce SSL ([deployment.md, step 1](deployment.md#1-database)),
    then take away what its API roles get on every new table. The app's own migration for this, `0010_data_api_grants`,

@@ -60,15 +60,16 @@ body {
   clip-path: inset(0 0 1px round 0px);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .site-header-dock {
+  [data-animate] > .site-header-dock {
     transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .site-header-edge,
-  .site-header-fill {
+  [data-animate] .site-header-edge,
+  [data-animate] .site-header-fill {
     transition: clip-path 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  /* The menu is full width from its first frame, so the bar it hangs from has to be too. */
-  .site-header-dock:has(> #site-menu) > :is(.site-header-edge, .site-header-fill) {
+  /* The menu opens in place, so the bar it hangs from has to be there from the first frame. */
+  [data-animate] > .site-header-dock:has(> #site-menu),
+  [data-animate] > .site-header-dock:has(> #site-menu) > :is(.site-header-edge, .site-header-fill) {
     transition: none;
   }
 }

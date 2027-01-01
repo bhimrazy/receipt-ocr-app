@@ -14,6 +14,7 @@ import { notFound } from "next/navigation";
 import { ReceiptToCsvBoundary, ReceiptToCsvTool } from "@/components/receipt-to-csv/tool";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { SkipLink } from "@/components/skip-link";
 import { getPlanTable } from "@/lib/plan-limits";
 import { scansLine } from "@/lib/plan-copy";
 import { receiptToCsvEnabled, RECEIPT_TO_CSV_PATH } from "@/lib/receipt-to-csv/enabled";
@@ -61,12 +62,7 @@ export default async function ReceiptToCsvPage() {
 
   return (
     <div className="min-h-screen overflow-x-clip bg-background text-foreground">
-      <a
-        className="sr-only rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus-visible:ring-2 focus-visible:ring-ring"
-        href="#reader"
-      >
-        Skip to the reader
-      </a>
+      <SkipLink href="#reader">Skip to the reader</SkipLink>
       {jsonLd.map((data) => (
         <script
           dangerouslySetInnerHTML={{ __html: jsonLdScript(data) }}
@@ -77,7 +73,7 @@ export default async function ReceiptToCsvPage() {
       <SiteHeader links={links} />
 
       <main>
-        <section className="relative px-4 pt-24 pb-6 text-center sm:px-5 md:pt-32 md:pb-8">
+        <section className="relative px-5 pt-24 pb-6 text-center md:pt-32 md:pb-8">
           <div className="grid-mask pointer-events-none absolute inset-0 opacity-25">
             <div className="receipt-grid absolute -inset-1" />
           </div>
@@ -103,7 +99,7 @@ export default async function ReceiptToCsvPage() {
 
         <section
           aria-labelledby="how-title"
-          className="border-t border-border px-4 py-16 sm:px-5 md:py-20"
+          className="border-t border-border px-5 py-16 md:py-20"
           id="how"
         >
           <div className="mx-auto max-w-3xl">
@@ -171,7 +167,7 @@ export default async function ReceiptToCsvPage() {
 
         <section
           aria-labelledby="privacy-title"
-          className="border-t border-border px-4 py-16 sm:px-5 md:py-20"
+          className="border-t border-border px-5 py-16 md:py-20"
           id="privacy"
         >
           <div className="mx-auto max-w-3xl">
@@ -213,7 +209,7 @@ export default async function ReceiptToCsvPage() {
 
         <section
           aria-labelledby="faq-title"
-          className="border-t border-border px-4 py-16 sm:px-5 md:py-20"
+          className="border-t border-border px-5 py-16 md:py-20"
           id="faq"
         >
           <div className="mx-auto max-w-3xl">
@@ -238,7 +234,7 @@ export default async function ReceiptToCsvPage() {
           </div>
         </section>
 
-        <section className="px-4 pb-16 sm:px-5 md:pb-20">
+        <section className="px-5 pb-16 md:pb-20">
           <div className="mx-auto flex max-w-3xl flex-col items-center gap-5 rounded-2xl border border-primary/20 bg-primary/6 px-6 py-10 text-center">
             <h2 className="text-balance text-2xl font-bold tracking-tight">
               Want every field and line item?
@@ -253,7 +249,7 @@ export default async function ReceiptToCsvPage() {
 
         <section
           aria-labelledby="notices-title"
-          className="border-t border-border px-4 py-8 sm:px-5"
+          className="border-t border-border px-5 py-8"
           id="notices"
         >
           <div className="mx-auto max-w-3xl text-xs leading-6 text-muted-foreground">
