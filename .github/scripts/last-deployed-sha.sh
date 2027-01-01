@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prints the full SHA production runs, as reported by PRODUCTION_HEALTH_URL. Needs full git history.
+# Prints the full SHA production runs, as reported by PRODUCTION_HEALTH_URL. Needs full git history;
+# exits non-zero when it can't tell.
 # Workflow runs can't tell: one started by CI carries main's newest commit, not the one it deployed.
 set -euo pipefail
 if short=$(curl -fsS --max-time 10 "$PRODUCTION_HEALTH_URL" |

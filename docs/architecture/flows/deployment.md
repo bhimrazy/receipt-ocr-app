@@ -21,12 +21,12 @@ sequenceDiagram
   Dev->>GH: open or update a PR
   GH->>CI: static, checks, e2e jobs
   Dev->>GH: add the preview label (optional)
-  GH->>PV: labeled: vercel pull, build, deploy once (Preview env: staging DB, no migration)
-  PV->>GH: comment with the preview URL
+  GH->>PV: labeled: vercel deploy once, built on Vercel (Preview env: staging DB, no migration)
+  PV->>GH: View deployment link on the PR
   Dev->>GH: squash-merge to main
   GH->>CI: every job again on the main commit
   CI-->>PR: workflow_run: CI completed with success on a push
-  PR->>PR: gate: diff apps/web/drizzle against the last successful deploy run
+  PR->>PR: gate: diff apps/web/drizzle against the commit production runs
   alt nothing that ships changed (docs, tests, CI only)
     PR->>GH: skip the deploy; summary says why
   else no migration changes
@@ -47,14 +47,13 @@ sequenceDiagram
   audit; `checks` runs typecheck, unit tests and build; `integration` applies every migration to an empty Postgres 17 and 18 database
   and runs the core and web integration suites on each; `e2e` runs Playwright with the fixture OCR provider in four
   shards, each with its own Postgres 17, RustFS, migrations and build; `e2e-turnstile` covers the builds with Turnstile and with analytics.
-- **Previews** ([`preview.yml`](../../../.github/workflows/preview.yml)) are label-only until launch, because the free Vercel plan
-  allows 100 deployments a day, shared with production. A PR gets one only when it carries the `preview` label, and the
-  deploy runs once, when the label is added; later pushes don't redeploy. To refresh, remove and re-add the label. The
-  repository variable `PREVIEW_MODE=auto` also deploys pushes to ready-for-review PRs that change something the app
-  ships, and a push to the `preview` branch always deploys the fixed preview domains. They run in the GitHub environment `vercel-preview` (no branch policy; production uses the main-only `vercel-production`), and use the Vercel project's preview environment,
+- **Previews** ([`preview.yml`](../../../.github/workflows/preview.yml)) are label-only, because the free Vercel plan
+  allows 100 deployments a day, shared with production. The deploy runs once, when the `preview` label is added; to
+  refresh it, remove and re-add the label. They run in the GitHub environment `vercel-preview` (no branch policy;
+  production uses the main-only `vercel-production`), and use the Vercel project's preview environment,
   which points at the staging database. They never migrate it, so a PR's own migration isn't there until it merges.
   The app's origin on a preview is its own host (`VERCEL_BRANCH_URL`, else `VERCEL_URL`) unless `BETTER_AUTH_URL` is
-  set, and both preview hosts stay trusted either way ([`lib/env.ts`](../../../apps/web/lib/env.ts)). Dependabot PRs are skipped because they get no secrets.
+  set, and both preview hosts stay trusted either way ([`lib/env.ts`](../../../apps/web/lib/env.ts)). Dependabot and fork PRs are skipped.
 - **Production** ([`production.yml`](../../../.github/workflows/production.yml)) runs only after CI succeeded on a
   push to `main` from this repository, or when started by hand from `main` (a manual run on another branch is
   skipped). It runs one at a time (`cancel-in-progress: false`) and builds the commit CI tested rather than whatever
@@ -64,8 +63,9 @@ sequenceDiagram
   in `tools/deploy-cli`); a manual run deploys only if CI passed on its commit and the newest
   successful `production-db` migration run had the same `apps/web/drizzle/`. After the deploy the run stays red unless
   the live site reports the new commit and `/api/health/ready` reports the database and storage working.
-- The Vercel token is given only to the `pull` and `deploy` steps. The build step runs repository code and gets no
-  token. Production builds with source maps; the next step uploads them to Sentry with the pinned Sentry CLI and
+- Previews store no Vercel token. Vercel's official action swaps GitHub's identity token (OIDC) for a Vercel token that
+  lasts 10 minutes ([policies](../../deployment.md#5-deploy)), and Vercel does the build, so no app code runs in that
+  job. Production still builds in GitHub with a stored token, given only to the `pull` and `deploy` steps. Production builds with source maps; the next step uploads them to Sentry with the pinned Sentry CLI and
   `SENTRY_AUTH_TOKEN` (best effort: a failure warns and the deploy goes on), and every map is deleted before
   `vercel deploy`, which fails the job if one is left ([production-environment.md](../../production-environment.md#9c-sentry)). Deploys upload one archive (`--archive=tgz`) to stay under the free plan's file-upload quota.
 
