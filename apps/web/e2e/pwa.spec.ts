@@ -214,7 +214,9 @@ test("a share says how many of its files were left out", async ({ page }) => {
     { name: "notes.txt", type: "text/plain" },
   );
   await expect(sharedNotice(page)).toContainText("1 file shared from another app");
-  await expect(sharedNotice(page)).toContainText("1 file was left out.");
+  await expect(sharedNotice(page)).toContainText(
+    "1 file was left out: too big, or not a photo or PDF.",
+  );
 });
 
 test("at the daily limit, a share says its files weren't added", async ({ page }) => {

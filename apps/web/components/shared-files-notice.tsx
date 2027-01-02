@@ -33,15 +33,15 @@ export function SharedFilesNotice({ input }: { input: RefObject<HTMLInputElement
                 </li>
               ))}
             </ul>
-            {leftOut > 0 ? (
-              <p className="mt-2">
-                {leftOut === 1 ? "1 file was left out." : `${leftOut} files were left out.`} You can
-                share photos and PDFs up to 10 MB each.
-              </p>
-            ) : null}
             <p className="mt-2 text-muted-foreground">
               They were shared to ReceiptOCR on this device. Keep them only if you shared them.
             </p>
+            {leftOut > 0 ? (
+              <p className="mt-2 text-muted-foreground">
+                {leftOut === 1 ? "1 file was" : `${leftOut} files were`} left out: too big, or not a
+                photo or PDF.
+              </p>
+            ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button onClick={keep} size="sm">
                 Keep
