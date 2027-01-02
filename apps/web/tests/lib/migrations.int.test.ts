@@ -152,6 +152,9 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
       "support_messages_source_check",
       "support_messages_status_check",
     ]);
+    const unvalidated =
+      await db`select conname from pg_constraint where contype = 'c' and not convalidated`;
+    expect(unvalidated.map((r) => r.conname)).toEqual([]);
   });
 
   it("refuses a support message closed before it was sent", async () => {
@@ -165,6 +168,36 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     await expect(insert("2026-01-02T00:00:00Z")).resolves.toBeDefined();
   });
 
+  it("refuses a subscription without a plan", async () => {
+    await expect(db`insert into billing_subscriptions (provider, provider_subscription_id,
+      provider_customer_id, status, price_id, provider_updated_at)
+      values ('paddle', 'sub_1', 'ctm_1', 'active', 'pri_1', now())`).rejects.toMatchObject({
+      code: "23502",
+      column_name: "plan",
+    });
+  });
+
+  it("deletes a checkout with its buyer, and with its workspace", async () => {
+    await db`insert into "user" (id, name, email) values
+      ('buyer', 'Test', 'buyer@example.com'), ('other', 'Test', 'other@example.com')`;
+    await db`insert into organization (id, name, slug) values
+      ('kept', 'Test', 'kept'), ('deleted', 'Test', 'deleted')`;
+    await db`insert into billing_checkouts
+      (provider, provider_transaction_id, organization_id, user_id, provider_customer_id, price_id)
+      values ('paddle', 'txn_1', 'kept', 'buyer', 'ctm_1', 'pri_1'),
+        ('paddle', 'txn_2', 'deleted', 'other', 'ctm_2', 'pri_1'),
+        ('paddle', 'txn_3', 'kept', 'other', 'ctm_2', 'pri_1')`;
+    const left = async () =>
+      (
+        await db`select provider_transaction_id as id from billing_checkouts
+          order by provider_transaction_id`
+      ).map((r) => r.id);
+    await db`delete from "user" where id = 'buyer'`;
+    expect(await left()).toEqual(["txn_2", "txn_3"]);
+    await db`delete from organization where id = 'deleted'`;
+    expect(await left()).toEqual(["txn_3"]);
+  });
+
   it("keeps the partial and expression indexes the queue, groups and purges rely on", async () => {
     const rows = await db`select indexname, indexdef from pg_indexes where schemaname = 'public'`;
     const def = (name: string) => rows.find((r) => r.indexname === name)?.indexdef ?? "";
@@ -176,7 +209,7 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     expect(def("ocr_calls_receipt_round_attempt_step_idx")).toMatch(/UNIQUE/);
     expect(def("ocr_calls_receipt_round_step_idx")).toBe("");
     expect(def("rate_limit_key_idx")).toMatch(/UNIQUE.*\(key\)$/);
-    // One stored row per provider event and per provider subscription.
+    // One stored row per provider event and per provider subscription; one checkout per transaction and subscription.
     expect(def("billing_events_provider_event_idx")).toMatch(
       /UNIQUE.*\(provider, provider_event_id\)/,
     );
@@ -185,6 +218,9 @@ describe.skipIf(!enabled)("baseline migration on an empty database", () => {
     );
     expect(def("billing_checkouts_provider_transaction_idx")).toMatch(
       /UNIQUE.*\(provider, provider_transaction_id\)/,
+    );
+    expect(def("billing_checkouts_provider_subscription_idx")).toMatch(
+      /UNIQUE.*\(provider, provider_subscription_id\)/,
     );
     // A retried support form submission stores one message.
     expect(def("support_messages_submission_idx")).toMatch(/UNIQUE.*\(submission_id\)/);
