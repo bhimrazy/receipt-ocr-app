@@ -13,9 +13,7 @@ type SupportSender = {
  * A failed session lookup also gives null: the message is still stored, just not linked.
  * `impersonatedBy` is set when an admin is signed in as someone, with or without a workspace.
  */
-export async function supportSender(
-  event: WideEvent,
-): Promise<SupportSender> {
+export async function supportSender(event: WideEvent): Promise<SupportSender> {
   try {
     const session = await getSession();
     const scope = session && (await getActiveScope(session));

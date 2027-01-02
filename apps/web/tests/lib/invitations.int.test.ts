@@ -292,6 +292,20 @@ describe.skipIf(!enabled)("workspace invitations and leaving", () => {
     await expect(invite(owner, other, "member", true)).rejects.toMatchObject(tooMany);
   });
 
+  it("keeps the pending invitation when the workspace has no room for another", async () => {
+    const first = await invite(owner, guest.email);
+    const full = { status: "FORBIDDEN", body: { message: expect.stringMatching(/member/i) } };
+    await db.update(user).set({ plan: "free" }).where(eq(user.id, owner.id));
+    try {
+      await expect(invite(owner, guest.email)).rejects.toMatchObject(full);
+      expect((await stored(first.id))?.status).toBe("pending");
+      // Someone outside the workspace gets Better Auth's answer, not how full it is.
+      await expect(invite(guest, `${tag}-other@example.com`)).rejects.not.toMatchObject(full);
+    } finally {
+      await db.update(user).set({ plan: "pro" }).where(eq(user.id, owner.id));
+    }
+  });
+
   it("resends as a new invitation from whoever resends it", async () => {
     const first = await invite(manager, guest.email);
     await db.delete(member).where(eq(member.id, (await memberOf(manager))!.id));

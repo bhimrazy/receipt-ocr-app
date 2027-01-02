@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
-import { SHARED_AT_HEADER, SHARED_CACHE, SHARED_TTL_MS } from "@/lib/share-target";
+import {
+  SHARED_AT_HEADER,
+  SHARED_CACHE,
+  SHARED_LEFT_OUT_HEADER,
+  SHARED_TTL_MS,
+} from "@/lib/share-target";
 
 // Runs the real public/sw.js against a fake worker scope and posts real multipart bodies to it.
 const source = readFileSync(path.join(import.meta.dirname, "../../public/sw.js"), "utf8");
@@ -59,6 +64,15 @@ describe("public/sw.js share POST", () => {
     const { location, worker } = await share([png]);
     expect(location).toBe(`${ORIGIN}/app/upload?shared=1`);
     expect(worker.stores.get(SHARED_CACHE)?.size).toBe(1);
+  });
+
+  it("counts the files it left out on each one it kept", async () => {
+    const text = new File(["hello"], "note.txt", { type: "text/plain" });
+    const big = new File([new Uint8Array(11 * 1024 * 1024)], "big.png", { type: "image/png" });
+    const { location, worker } = await share([png, text, big]);
+    expect(location).toBe(`${ORIGIN}/app/upload?shared=1`);
+    const stored = [...worker.stores.get(SHARED_CACHE)!.values()];
+    expect(stored.map((file) => file.headers.get(SHARED_LEFT_OUT_HEADER))).toEqual(["2"]);
   });
 
   it("accepts the Android app referrer but drops a web page on another site", async () => {

@@ -7,11 +7,13 @@ import {
   SHARE_TARGET_PATH,
   SHARED_AT_HEADER,
   SHARED_CACHE,
+  SHARED_LEFT_OUT_HEADER,
   SHARED_NAME_HEADER,
   SHARED_TTL_MS,
   SHARED_TYPE_HEADER,
   clearSharedFiles,
   fileName,
+  hasSharedFiles,
   takeSharedFiles,
 } from "@/lib/share-target";
 
@@ -37,12 +39,15 @@ function fakeCaches() {
   };
 }
 
-function shared(body: string, name: string, type: string, sharedAt: number) {
+const NONE = { files: [], leftOut: 0 };
+
+function shared(body: string, name: string, type: string, sharedAt: number, leftOut = 0) {
   return new Response(body, {
     headers: {
       [SHARED_TYPE_HEADER]: type,
       [SHARED_NAME_HEADER]: encodeURIComponent(name),
       [SHARED_AT_HEADER]: String(sharedAt),
+      [SHARED_LEFT_OUT_HEADER]: String(leftOut),
     },
   });
 }
@@ -50,22 +55,28 @@ function shared(body: string, name: string, type: string, sharedAt: number) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("takeSharedFiles", () => {
-  it("returns the shared files with their names and types, then clears them", async () => {
+  it("returns the shared files and how many were left out, then clears them", async () => {
     const fake = fakeCaches();
     vi.stubGlobal("caches", fake.api);
     const now = 1_000_000;
     const cache = await fake.api.open(SHARED_CACHE);
-    await cache.put("/share-target/file/0", shared("img", "Café receipt.jpg", "image/jpeg", now));
-    await cache.put("/share-target/file/1", shared("%PDF", "bill.pdf", "application/pdf", now));
+    await cache.put(
+      "/share-target/file/0",
+      shared("img", "Café receipt.jpg", "image/jpeg", now, 2),
+    );
+    await cache.put("/share-target/file/1", shared("%PDF", "bill.pdf", "application/pdf", now, 2));
 
-    const files = await takeSharedFiles(now + 1000);
+    expect(await hasSharedFiles(now + 1000)).toBe(true);
+    const { files, leftOut } = await takeSharedFiles(now + 1000);
+    expect(leftOut).toBe(2);
     expect(files.map((f) => [f.name, f.type])).toEqual([
       ["Café receipt.jpg", "image/jpeg"],
       ["bill.pdf", "application/pdf"],
     ]);
     expect(await files[1]!.text()).toBe("%PDF");
     expect(fake.stores.has(SHARED_CACHE)).toBe(false);
-    expect(await takeSharedFiles(now + 2000)).toEqual([]);
+    expect(await hasSharedFiles(now + 2000)).toBe(false);
+    expect(await takeSharedFiles(now + 2000)).toEqual(NONE);
   });
 
   it("keeps an empty type empty, so the upload panel goes by the extension", async () => {
@@ -73,7 +84,9 @@ describe("takeSharedFiles", () => {
     vi.stubGlobal("caches", fake.api);
     const cache = await fake.api.open(SHARED_CACHE);
     await cache.put("/share-target/file/0", shared("img", "scan.heic", "", 5));
-    const [file] = await takeSharedFiles(10);
+    const {
+      files: [file],
+    } = await takeSharedFiles(10);
     expect([file!.name, file!.type]).toEqual(["scan.heic", ""]);
   });
 
@@ -84,14 +97,17 @@ describe("takeSharedFiles", () => {
     await cache.put("/share-target/file/0", shared("img", "old.jpg", "image/jpeg", 0));
     await cache.put("/share-target/file/1", shared("img", "bad.jpg", "image/jpeg", Number.NaN));
 
-    expect(await takeSharedFiles(SHARED_TTL_MS + 1)).toEqual([]);
+    expect(await hasSharedFiles(SHARED_TTL_MS + 1)).toBe(false);
+    expect(await takeSharedFiles(SHARED_TTL_MS + 1)).toEqual(NONE);
     expect(fake.stores.has(SHARED_CACHE)).toBe(false);
   });
 
   it("returns nothing without Cache Storage or when it fails", async () => {
-    expect(await takeSharedFiles()).toEqual([]);
+    expect(await takeSharedFiles()).toEqual(NONE);
+    expect(await hasSharedFiles()).toBe(false);
     vi.stubGlobal("caches", { has: () => Promise.reject(new Error("SecurityError")) });
-    expect(await takeSharedFiles()).toEqual([]);
+    expect(await takeSharedFiles()).toEqual(NONE);
+    expect(await hasSharedFiles()).toBe(false);
   });
 });
 
@@ -131,6 +147,7 @@ describe("public/sw.js", () => {
       SHARED_NAME_HEADER,
       SHARED_TYPE_HEADER,
       SHARED_AT_HEADER,
+      SHARED_LEFT_OUT_HEADER,
     })) {
       expect(sw).toContain(`const ${name} = "${value}";`);
     }
