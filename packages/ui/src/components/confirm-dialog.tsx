@@ -38,16 +38,25 @@ type ConfirmDialogProps = {
   focusAfterConfirm?: React.RefObject<HTMLElement | null>;
 };
 
-const straightQuotes = (text: string) => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+/**
+ * The text as someone would retype it from the screen: accents and spaces in one form, straight
+ * quotes (phone keyboards type curly ones), and no characters that draw nothing.
+ */
+const typeable = (text: string) =>
+  text
+    .normalize("NFKC")
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .replace(/[‘’\u02bc]/g, "'")
+    .replace(/[“”]/g, '"')
+    .trim();
 
-/** Phone keyboards type curly quotes, so "Pat’s" counts as "Pat's". */
 export const confirmTextMatches = (typed: string, confirmText: string) =>
-  straightQuotes(typed.trim()) === straightQuotes(confirmText);
+  typeable(typed) === typeable(confirmText);
 
 /**
  * Confirmation for destructive or privileged actions. Focus starts on Cancel
- * so Enter never confirms by accident; Escape and focus return come from
- * the Base UI AlertDialog.
+ * so Enter never confirms by accident, or on the text to type; Escape and focus
+ * return come from the Base UI AlertDialog.
  */
 function ConfirmDialog({
   open,
@@ -58,9 +67,21 @@ function ConfirmDialog({
 }: ConfirmDialogProps) {
   const cancelRef = React.useRef<HTMLButtonElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
+  const popupRef = React.useRef<HTMLDivElement>(null);
   // Read only by the close guard below, so a ref is enough.
   const pendingRef = React.useRef(false);
   const confirmedRef = React.useRef(false);
+
+  function initialFocus() {
+    if (confirmText === undefined) return cancelRef.current;
+    const popup = popupRef.current;
+    const overflows = popup !== null && popup.scrollHeight > popup.clientHeight;
+    // Focusing the field opens a phone's keyboard, or scrolls a dialog that doesn't fit, and hides
+    // what is about to happen. Start at the top there.
+    const fromTop = overflows || window.matchMedia("(pointer: coarse)").matches;
+    return fromTop ? titleRef.current : inputRef.current;
+  }
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pendingRef.current && onOpenChange(next)}>
@@ -72,7 +93,8 @@ function ConfirmDialog({
           queueMicrotask(() => target.focus({ preventScroll: true }));
           return false;
         }}
-        initialFocus={confirmText !== undefined ? inputRef : cancelRef}
+        initialFocus={initialFocus}
+        ref={popupRef}
       >
         {/* Mounts only while open, so typed text, errors and pending reset on every open. */}
         <ConfirmBody
@@ -83,6 +105,7 @@ function ConfirmDialog({
           inputRef={inputRef}
           onClose={() => onOpenChange(false)}
           pendingRef={pendingRef}
+          titleRef={titleRef}
         />
       </AlertDialogContent>
     </AlertDialog>
@@ -92,6 +115,7 @@ function ConfirmDialog({
 type ConfirmBodyProps = Omit<ConfirmDialogProps, "open" | "onOpenChange" | "focusAfterConfirm"> & {
   cancelRef: React.RefObject<HTMLButtonElement | null>;
   inputRef: React.RefObject<HTMLInputElement | null>;
+  titleRef: React.RefObject<HTMLHeadingElement | null>;
   pendingRef: React.RefObject<boolean>;
   confirmedRef: React.RefObject<boolean>;
   onClose: () => void;
@@ -107,6 +131,7 @@ function ConfirmBody({
   onConfirm,
   cancelRef,
   inputRef,
+  titleRef,
   pendingRef,
   confirmedRef,
   onClose,
@@ -153,7 +178,9 @@ function ConfirmBody({
   return (
     <>
       <AlertDialogHeader>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogTitle className="outline-none" ref={titleRef} tabIndex={-1}>
+          {title}
+        </AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>
       </AlertDialogHeader>
       {confirmText !== undefined ? (

@@ -155,7 +155,9 @@ function useBackupActions() {
     // Not window.open: after an await, popup blockers stop it. The response is an attachment,
     // so the page stays where it is.
     if ("url" in result) window.location.assign(result.url);
-    notify.success("Download started. The file is encrypted; decrypt it with the owner key.");
+    notify.success("Download started", {
+      description: "The file is encrypted; decrypt it with the owner key.",
+    });
   };
 
   const copy = async (row: BackupRow) => {

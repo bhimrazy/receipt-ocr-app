@@ -226,7 +226,8 @@ function ToastList() {
       <ToastContent>
         <ToastIcon type={toastItem.type} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <ToastTitle />
+          {/* A title can hold a name as long as 80 characters. An error is always shown in full. */}
+          <ToastTitle className={toastItem.type === "error" ? undefined : "line-clamp-2"} />
           <ToastDescription />
         </div>
         <ToastAction />
