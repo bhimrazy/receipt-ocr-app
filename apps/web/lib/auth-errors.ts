@@ -106,6 +106,8 @@ export function authErrorMessage(error: AuthErrorLike | null | undefined): strin
   if (!error) return FALLBACK;
   const code = error.code?.toUpperCase();
   const said = error.message?.trim();
+  // A 429 that always waits 15 minutes, whatever the header says.
+  if (code === "ACCOUNT_TEMPORARILY_LOCKED") return messages[code]!;
   if (error.status === 429 && error.retryAfterSeconds) {
     // Our own limits say what there was too much of, and end in AGAIN_LATER.
     const limit = said?.endsWith(` ${AGAIN_LATER}`) ? said : `Too many attempts. ${AGAIN_LATER}`;

@@ -116,10 +116,12 @@ export async function assertInviteRoom(
   inviter: { user: { id: string }; session: Record<string, unknown> },
   body: unknown,
 ): Promise<void> {
-  const { email, organizationId = inviter.session.activeOrganizationId } = (body ?? {}) as {
+  const { email, organizationId: asked } = (body ?? {}) as {
     email?: unknown;
     organizationId?: unknown;
   };
+  // `||` as Better Auth does: an empty id means the active workspace too.
+  const organizationId = asked || inviter.session.activeOrganizationId;
   if (typeof email !== "string" || typeof organizationId !== "string") return;
   const asMember = { id: "new", inviterId: inviter.user.id, role: "member" };
   const canInvite = await runtime.runPromise(usableInvitations(organizationId, [asMember]));

@@ -90,9 +90,9 @@ describe("two-step sign-in errors", () => {
     expect(authErrorMessage({ code: "INVALID_TWO_FACTOR_COOKIE", status: 401 })).toBe(
       "This sign-in has ended.",
     );
-    expect(authErrorMessage({ code: "ACCOUNT_TEMPORARILY_LOCKED", status: 429 })).toMatch(
-      /15 minutes/,
-    );
+    const locked = { code: "ACCOUNT_TEMPORARILY_LOCKED", status: 429 };
+    expect(authErrorMessage(locked)).toMatch(/15 minutes/);
+    expect(authErrorMessage({ ...locked, retryAfterSeconds: 60 })).toMatch(/15 minutes/);
     expect(authErrorMessage({ code: "STEP_UP_REQUIRED", status: 403 })).toMatch(/Confirm it's you/);
   });
 

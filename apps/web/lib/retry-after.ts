@@ -8,5 +8,10 @@ export async function withRetryAfter(response: Response): Promise<Response> {
   const retryAfterSeconds = Number(headers.get("retry-after") ?? headers.get("x-retry-after"));
   if (!(retryAfterSeconds > 0)) return response;
   const body = (await response.json().catch(() => null)) as object | null;
-  return Response.json({ ...body, retryAfterSeconds }, { status, statusText });
+  // Not `Response.json`, which Safari has only since 17.
+  return new Response(JSON.stringify({ ...body, retryAfterSeconds }), {
+    status,
+    statusText,
+    headers: { "content-type": "application/json" },
+  });
 }
