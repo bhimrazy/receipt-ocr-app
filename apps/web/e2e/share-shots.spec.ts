@@ -27,7 +27,7 @@ test("temporary: screenshots of the share notices", async ({ page, browser }) =>
       });
       await context.addInitScript((value) => localStorage.setItem("theme", value), theme);
       const view = await context.newPage();
-      await view.goto("/app/upload");
+      await view.goto("/app/settings");
       await view.evaluate(async () => {
         const cache = await caches.open("receiptocr-shared");
         const files = [
