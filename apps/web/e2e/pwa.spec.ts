@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { PASSWORD, signOut, signUp, signUpWithForm, uniqueEmail } from "./helpers";
+import { addScans, PASSWORD, signOut, signUp, signUpWithForm, uniqueEmail } from "./helpers";
 
 // Runs against `next build && next start`: the service worker registers only in production builds.
 
@@ -26,9 +26,9 @@ async function controlledBySw(page: Page) {
 }
 
 /** What the Android share sheet sends: a multipart POST navigation to the manifest's action. */
-async function shareFile(page: Page, name: string, type = "image/png") {
+async function shareFiles(page: Page, ...files: { name: string; type: string }[]) {
   await page.evaluate(
-    ({ bytes, name, type }) => {
+    ({ bytes, files }) => {
       const form = Object.assign(document.createElement("form"), {
         method: "post",
         action: "/share-target",
@@ -37,17 +37,22 @@ async function shareFile(page: Page, name: string, type = "image/png") {
       const input = Object.assign(document.createElement("input"), {
         type: "file",
         name: "receipts",
+        multiple: true,
       });
       const transfer = new DataTransfer();
-      transfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
+      for (const { name, type } of files) {
+        transfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
+      }
       input.files = transfer.files;
       form.append(input);
       document.body.append(form);
       form.submit();
     },
-    { bytes: [...RECEIPT], name, type },
+    { bytes: [...RECEIPT], files },
   );
 }
+const shareFile = (page: Page, name: string, type = "image/png") =>
+  shareFiles(page, { name, type });
 
 // Kept photos open the review sheet instead of joining the list; nothing uploads until Scan.
 const review = (page: Page) => page.getByRole("dialog", { name: "Review photos" });
@@ -197,6 +202,32 @@ test("a shared receipt waits for Keep, then for Upload in the review sheet, and 
   await expect(page.getByRole("button", { name: "Add receipt photos or PDFs" })).toBeVisible();
   await expect(sharedNotice(page)).toHaveCount(0);
   await expect(review(page)).toHaveCount(0);
+});
+
+test("a share says how many of its files were left out", async ({ page }) => {
+  await signUp(page, uniqueEmail("share-mixed"));
+  await page.goto("/app");
+  await controlledBySw(page);
+  await shareFiles(
+    page,
+    { name: "lunch.png", type: "image/png" },
+    { name: "notes.txt", type: "text/plain" },
+  );
+  await expect(sharedNotice(page)).toContainText("1 file shared from another app");
+  await expect(sharedNotice(page)).toContainText(
+    "1 file was left out: too big, or not a photo or PDF.",
+  );
+});
+
+test("at the daily limit, a share says its files weren't added", async ({ page }) => {
+  const email = uniqueEmail("share-limit");
+  await signUp(page, email);
+  await page.goto("/app");
+  await controlledBySw(page);
+  await addScans(email, 20, "today");
+  await shareFile(page, "lunch.png");
+  await expect(page.getByText("The files you shared weren't added.")).toBeVisible();
+  await expect(sharedNotice(page)).toHaveCount(0);
 });
 
 test("Discard drops a shared receipt without queueing it", async ({ page }) => {

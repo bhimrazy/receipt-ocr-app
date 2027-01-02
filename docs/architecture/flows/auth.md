@@ -533,7 +533,7 @@ sequenceDiagram
 
   I->>BA: organization.inviteMember(email, role)
   BA->>BA: rate limit 20 per hour per IP
-  BA->>DB: hooks.before: 10 per hour per inviter, 3 to one mailbox (app_rate_limits)
+  BA->>DB: hooks.before: 10 per hour per inviter, 3 to one mailbox (app_rate_limits), and room on the plan
   BA->>DB: cancel the older pending invite to this email
   BA->>BA: beforeCreateInvitation: role must be exactly owner, admin or member, and room on the plan
   BA->>DB: insert invitation (7 days)
@@ -559,8 +559,9 @@ the address is invited again. Invitations go with their sender's account when it
 
 The hourly caps (`limitInvitations`) count every attempt once, resends included, in `hooks.before`: Better Auth cancels
 the older invite before its invitation hook runs, and logs and drops an error thrown while sending the email, so a
-refusal in either place would come too late. Better Auth's `resend` flag is turned off there as well, so a resend is a
-normal invite: the same checks, a new link, and whoever sends it as the inviter.
+refusal in either place would come too late. The member limit is checked there for the same reason
+(`assertInviteRoom`), only for someone who may invite; `beforeCreateInvitation` checks it again. Better Auth's `resend`
+flag is turned off there as well, so a resend is a normal invite: the same checks, a new link, and whoever sends it as the inviter.
 
 When a member is removed or leaves, the groups they made stay but no longer name them as creator
 (`releaseMemberGroups`): in `afterRemoveMember` for a removal, and in `hooks.after` for a leave, which runs no

@@ -56,8 +56,11 @@ const RECEIPT = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const SUBMISSION = "6f1c2b9e-1d1a-4c7e-9a43-1b2f0a7c5d10";
 const sender = vi.hoisted(() => ({
   current: null as { userId: string; organizationId: string } | null,
+  impersonatedBy: undefined as string | undefined,
 }));
-vi.mock("@/lib/support-sender", () => ({ supportSender: async () => sender.current }));
+vi.mock("@/lib/support-sender", () => ({
+  supportSender: async () => ({ sender: sender.current, impersonatedBy: sender.impersonatedBy }),
+}));
 const specs = vi.hoisted(() => [] as unknown[]);
 const events = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock("@/lib/http", () => ({
@@ -103,6 +106,7 @@ beforeEach(() => {
   store.result = null;
   store.fail = false;
   sender.current = null;
+  sender.impersonatedBy = undefined;
   allowContactReply.mockReset();
   allowContactReply.mockResolvedValue(true);
   env.turnstile = { ok: true };
@@ -197,6 +201,15 @@ describe("POST /api/contact", () => {
       receiptId: RECEIPT,
     });
     expect(lastEvent()).toMatchObject({ has_receipt: true, receipt_id: RECEIPT });
+  });
+
+  it("stores and sends nothing while an admin is signed in as a user", async () => {
+    sender.current = { userId: "u1", organizationId: "o1" };
+    sender.impersonatedBy = "admin1";
+    expect((await post(valid)).status).toBe(403);
+    expect(submitted).toEqual([]);
+    expect(enqueued).toEqual([]);
+    expect(lastEvent()).toMatchObject({ outcome: "impersonating" });
   });
 
   it("ignores a receipt sent with another topic", async () => {

@@ -34,6 +34,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 
+const { verificationSend } = await import("@/lib/email-limits");
 const actions = await import("@/app/admin/actions");
 
 const calls: [string, () => Promise<unknown>][] = [
@@ -144,6 +145,26 @@ describe("admin server actions for an admin", () => {
     });
     expect(runPromiseExit).toHaveBeenCalledTimes(1); // the target lookup only
     for (const fn of Object.values(authApi)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("says when the hourly limit held back a verification email, and records it", async () => {
+    runPromiseExit.mockResolvedValue(
+      Exit.succeed({ id: "u", email: "u@x.com", role: "user", emailVerified: false }),
+    );
+    recordAudit.mockReset();
+    const resend = () => actions.resendVerificationAction({ userId: "u" });
+    authApi.sendVerificationEmail!.mockResolvedValue({ status: true });
+    expect(await resend()).toEqual({ ok: true });
+    expect(recordAudit).toHaveBeenCalledTimes(1);
+
+    authApi.sendVerificationEmail!.mockImplementation(async () => {
+      verificationSend.getStore()!.suppressed = true;
+      return { status: true };
+    });
+    expect(await resend()).toEqual({ ok: false, error: expect.stringMatching(/^Not sent: /) });
+    expect(recordAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "user.verification_resend_failed" }),
+    );
   });
 
   it("refuses to demote the last admin, and demotes when another remains", async () => {

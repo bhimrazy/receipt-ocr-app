@@ -110,8 +110,9 @@ import {
   assertBuyerStays,
   assertInviterCanInvite,
   assertNoLiveSubscription,
-  assertOwnerStays,
+  assertInviteRoom,
   assertMemberRoom,
+  assertOwnerStays,
   assertWorkspaceRole,
   limitInvitations,
   validateWorkspaceName,
@@ -189,7 +190,7 @@ export { deliver as deliverEmail };
  * For emails a signed-in user asked for (deletion, email change). Unlike sign-up and reset,
  * refusing says nothing about whether an address has an account, so the user is told.
  */
-const SIGN_IN_LIMITED_MESSAGE = "Too many sign-in attempts. Try again in a few minutes.";
+const SIGN_IN_LIMITED_MESSAGE = "Too many sign-in attempts. Try again in 15 minutes.";
 
 function signInEmail(body: unknown): string | null {
   const email = (body as { email?: unknown } | undefined)?.email;
@@ -739,6 +740,7 @@ export const auth = betterAuth({
           current.user.id,
           (ctx.body as { email?: unknown } | undefined)?.email,
         );
+        await assertInviteRoom(current, ctx.body);
         // Without Better Auth's flag a resend is a normal invite: the same checks, a new link, and
         // whoever sends it now as the inviter.
         return { context: { body: { ...ctx.body, resend: false } } };

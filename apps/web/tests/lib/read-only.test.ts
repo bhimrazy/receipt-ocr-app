@@ -129,7 +129,6 @@ const ROUTES_EXEMPT: Record<string, string> = {
   "POST /api/auth/[...all]": "Better Auth: stepUpGate refuses account and workspace writes",
   "POST /api/billing/paddle/webhook": "Paddle's signed webhook, no session",
   "POST /api/consent": "a cookie for the visitor's own browser",
-  "POST /api/contact": "public contact form, no session",
   "POST /api/csp-report": "browser reports, no session",
   "POST /api/interest": "anonymous answer, no caller ids",
   "POST /api/jobs/drain": "cron secret, no session",

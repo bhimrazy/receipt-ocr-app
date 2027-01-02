@@ -66,10 +66,7 @@ export function InviteForm({
     );
     setInviting(false);
     if (inviteError || !data) {
-      // A 429 is usually our hourly cap, whose message says so; the shared copy promises a minute.
-      setError(
-        (inviteError?.status === 429 && inviteError.message) || authErrorMessage(inviteError),
-      );
+      setError(authErrorMessage(inviteError));
       return;
     }
     setLink(inviteUrl(data.id));

@@ -9,6 +9,7 @@ import { clientIp, crossOriginResponse, withRequestEvent } from "@/lib/http";
 import { ipLimiterKey } from "@/lib/ip-limiter-key";
 import { MAX_FORM_JSON_BYTES, readJson } from "@/lib/json-body";
 import { errorFields, logger, type WideEvent } from "@/lib/log";
+import { readOnlyRefusal } from "@/lib/read-only";
 import { runtime } from "@/lib/runtime";
 import { supportSender } from "@/lib/support-sender";
 import { reportError } from "@/lib/telemetry/errors";
@@ -129,7 +130,13 @@ async function submit(request: Request, _context: unknown, event: WideEvent) {
   const submissionId = isUuid(data.submissionId) ? data.submissionId : randomUUID();
   const kind = topicKind(topic);
   event.kind = kind;
-  const sender = await supportSender(event);
+  const { sender, impersonatedBy } = await supportSender(event);
+  const refused = readOnlyRefusal({ impersonatedBy });
+  if (refused) {
+    event.status_code = 403;
+    event.outcome = "impersonating";
+    return refused;
+  }
   let stored;
   try {
     stored = await runtime.runPromise(

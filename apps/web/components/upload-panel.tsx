@@ -48,7 +48,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 import { useOnline } from "@/lib/use-online";
 import { UploadLeaveGuard } from "@/components/upload-leave-guard";
 import { ACCEPT, UPLOAD_LIMIT_BYTES, acceptedType, prepareFile } from "@/lib/upload-prep";
-import { SharedFilesNotice } from "@/components/shared-files-notice";
+import { SharedFilesNotice, SharedFilesWaiting } from "@/components/shared-files-notice";
 import { UpgradeTrigger } from "@/components/upgrade/upgrade-trigger";
 import type { PlanId, PlanPolicy } from "@/lib/plans";
 import {
@@ -577,10 +577,22 @@ export function UploadPanel({
     [queue, router, release],
   );
 
-  if (usage?.blocked) return <LimitReached plan={plan} resetsIn={resetsIn} usage={usage} />;
+  if (usage?.blocked) {
+    return (
+      <>
+        <SharedFilesWaiting again="when uploads open" />
+        <LimitReached plan={plan} resetsIn={resetsIn} usage={usage} />
+      </>
+    );
+  }
   const storageFull = usage?.storage !== undefined && storageIsFull(usage.storage);
   if (usage && storageFull && items.length === 0 && reviewing.length === 0) {
-    return <StorageFull plan={plan} usage={usage} />;
+    return (
+      <>
+        <SharedFilesWaiting again="once there's room" />
+        <StorageFull plan={plan} usage={usage} />
+      </>
+    );
   }
 
   const remaining = usage ? usageRemaining(usage) : null;

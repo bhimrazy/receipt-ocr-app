@@ -108,6 +108,27 @@ export async function assertMemberRoom(
 }
 
 /**
+ * `assertMemberRoom` for `hooks.before`, so that a full workspace refuses while the address's
+ * pending invitation still stands. Someone who can't invite here is left for Better Auth to
+ * refuse, without learning how full the workspace is.
+ */
+export async function assertInviteRoom(
+  inviter: { user: { id: string }; session: Record<string, unknown> },
+  body: unknown,
+): Promise<void> {
+  const { email, organizationId: asked } = (body ?? {}) as {
+    email?: unknown;
+    organizationId?: unknown;
+  };
+  // `||` as Better Auth does: an empty id means the active workspace too.
+  const organizationId = asked || inviter.session.activeOrganizationId;
+  if (typeof email !== "string" || typeof organizationId !== "string") return;
+  const asMember = { id: "new", inviterId: inviter.user.id, role: "member" };
+  const canInvite = await runtime.runPromise(usableInvitations(organizationId, [asMember]));
+  if (canInvite.size > 0) await assertMemberRoom(organizationId, { kind: "invite", email });
+}
+
+/**
  * Better Auth organization hook: refuses a workspace past the creator's
  * ownership cap (Free 1, Pro 2) with a message that says why. This is the
  * server-side check; the switcher only hides the button.

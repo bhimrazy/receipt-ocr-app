@@ -42,10 +42,27 @@ describe("authErrorMessage", () => {
     );
   });
 
-  it("explains rate limits whatever the code", () => {
-    expect(authErrorMessage({ status: 429, message: "Too many requests." })).toBe(
-      "Too many attempts. Wait 1 minute and try again.",
+  it.each([
+    [20, "1 minute"],
+    [60, "1 minute"],
+    [15 * 60, "15 minutes"],
+    [59 * 60 + 1, "1 hour"],
+    [60 * 60, "1 hour"],
+    [3 * 60 * 60, "3 hours"],
+  ])("turns a %i second wait into %s", (retryAfterSeconds, wait) => {
+    const message = "Too many requests. Please try again later.";
+    expect(authErrorMessage({ status: 429, message, retryAfterSeconds })).toBe(
+      `Too many attempts. Wait ${wait} and try again.`,
     );
+  });
+
+  it("keeps what a limit says it is for, and never guesses the wait", () => {
+    const message = "Too many invitations to this address. Try again later.";
+    expect(authErrorMessage({ status: 429, message, retryAfterSeconds: 1800 })).toBe(
+      "Too many invitations to this address. Wait 30 minutes and try again.",
+    );
+    expect(authErrorMessage({ status: 429, message })).toBe(message);
+    expect(authErrorMessage({ status: 429 })).toBe("Too many attempts. Try again later.");
   });
 
   it("says a session that ended needs a new sign-in, but not for a wrong password", () => {
@@ -73,9 +90,9 @@ describe("two-step sign-in errors", () => {
     expect(authErrorMessage({ code: "INVALID_TWO_FACTOR_COOKIE", status: 401 })).toBe(
       "This sign-in has ended.",
     );
-    expect(authErrorMessage({ code: "ACCOUNT_TEMPORARILY_LOCKED", status: 429 })).toMatch(
-      /15 minutes/,
-    );
+    const locked = { code: "ACCOUNT_TEMPORARILY_LOCKED", status: 429 };
+    expect(authErrorMessage(locked)).toMatch(/15 minutes/);
+    expect(authErrorMessage({ ...locked, retryAfterSeconds: 60 })).toMatch(/15 minutes/);
     expect(authErrorMessage({ code: "STEP_UP_REQUIRED", status: 403 })).toMatch(/Confirm it's you/);
   });
 

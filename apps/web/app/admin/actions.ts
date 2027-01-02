@@ -41,6 +41,7 @@ import { z } from "zod";
 import { twoFactorDisabledEmail } from "@receipt-ocr/email";
 import { emailContext, resetPasswordUrl } from "@/lib/env";
 import { auth, deliverEmail } from "@/lib/auth";
+import { verificationSend } from "@/lib/email-limits";
 import { clientIp } from "@/lib/http";
 import { errorFields, logger } from "@/lib/log";
 import { revalidatePlanCopy } from "@/lib/plan-limits";
@@ -350,7 +351,17 @@ export async function resendVerificationAction(input: { userId: string }) {
         targetId: userId,
         targetLabel: target.email,
       },
-      () => auth.api.sendVerificationEmail({ body: { email: target.email, callbackURL: "/app" } }),
+      async () => {
+        const report = { suppressed: false };
+        await verificationSend.run(report, async () =>
+          auth.api.sendVerificationEmail({ body: { email: target.email, callbackURL: "/app" } }),
+        );
+        if (report.suppressed) {
+          throw new ActionError(
+            "Not sent: this address already got several of these emails in the last hour. Try again later.",
+          );
+        }
+      },
     );
     touchUser(userId);
   });
