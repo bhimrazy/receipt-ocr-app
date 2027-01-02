@@ -21,6 +21,7 @@ import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -81,6 +82,7 @@ describe.skipIf(!enabled)("credential lifecycle", { timeout: 30_000 }, () => {
   beforeAll(async () => {
     // Read once when lib/env.ts loads, so it is set before the first import.
     vi.stubEnv("ADMIN_MFA_ENFORCE", "true");
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
     ({ applyingEmailChange } = await import("@/lib/email-change-link"));
     ({ loadAdminAccess } = await import("@/lib/step-up-check"));

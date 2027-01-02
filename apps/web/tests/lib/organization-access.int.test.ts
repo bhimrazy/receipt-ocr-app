@@ -19,6 +19,7 @@ import {
 } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cheapPasswords } from "../cheap-passwords";
 
 const sent: SendEmailInput[] = [];
 vi.mock("@receipt-ocr/email", async (importOriginal) => ({
@@ -223,6 +224,7 @@ async function expectRefused(
 
 describe("workspace endpoints", () => {
   beforeAll(async () => {
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
     for (const name of NAMES) {
       const email = `${tag}-${name}@example.com`;

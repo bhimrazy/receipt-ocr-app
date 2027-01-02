@@ -6,6 +6,7 @@ import { createDb, eq, session, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProductEvent } from "@/lib/telemetry/analytics";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -48,6 +49,7 @@ describe.skipIf(!enabled)("account counts on signed_up", () => {
     vi.stubEnv("VISITOR_POSTHOG_KEY", POSTHOG_KEY);
     vi.stubEnv("GOOGLE_CLIENT_ID", "test-client");
     vi.stubEnv("GOOGLE_CLIENT_SECRET", "test-secret");
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
     analytics = await import("@/lib/telemetry/analytics");
     analytics.setProductEventSender((event) => events.push(event));
