@@ -532,8 +532,8 @@ Carried over from plans and reviews when they were archived, each checked agains
 - Per-receipt "wrong reading" flag with a reason, and an admin view of edit rate per field and model ([review](archive/reviews/2026-11-07-review-state-and-flagging.md)).
 - Bulk "Mark reviewed" and a next-to-check step from a receipt ([design critique](archive/reviews/2026-11-12-design-critique.md)).
 - Receipt search doesn't cover the seller's tax ID ([data review](archive/reviews/2026-11-14-receipt-data-review.md)).
-- Members can't leave a workspace from the app; the server route exists ([members plan](archive/plans/2026-11-06-members-admin-plan.md)).
-- Owners can't rename a workspace from the app; the server route exists ([design critique](archive/reviews/2026-11-12-design-critique.md)).
+- Two owners who leave a workspace at the same moment could leave it without one; an admin can make someone else an owner.
+- Nobody is emailed when a shared workspace is deleted; the dialog asks the owner to tell the others first.
 - Users can't see their signed-in devices or sign one out; only admins can ([passkeys plan](archive/plans/2026-11-06-passkeys-2fa.md)).
 - No self-serve export of original files and account data; a copy is by request ([readiness](archive/reviews/2026-11-06-readiness.md)).
 - PostHog has no event for a workspace created or an invite sent or accepted ([observability plan](archive/plans/2026-11-06-observability.md)).
