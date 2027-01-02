@@ -114,15 +114,15 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     const cookie = sessionCookie(started.headers);
     expect(cookie).not.toContain("dont_remember");
 
-    // A 1-hour session is always due for Better Auth's refresh against a 7-day lifetime.
-    expect((await call(cookie, "/get-session")).status).toBe(200);
+    // A 1-hour session is always due for renewal (the POST) against a 7-day lifetime.
+    expect((await call(cookie, "/get-session", {})).status).toBe(200);
     const [row] = await db
       .select()
       .from(session)
       .where(sql`${session.impersonatedBy} = ${actor.id} and ${session.userId} = ${customer.id}`);
     expect(row!.expiresAt.getTime()).toBeLessThanOrEqual(row!.createdAt.getTime() + HOUR + 1000);
 
-    // A row from before the cap, slid two days ago: due for Better Auth's daily refresh.
+    // A row from before the cap, slid two days ago: due for the daily renewal.
     await db
       .update(session)
       .set({
@@ -130,7 +130,7 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
         expiresAt: new Date(Date.now() + 5 * 24 * HOUR),
       })
       .where(eq(session.id, row!.id));
-    await call(cookie, "/get-session");
+    await call(cookie, "/get-session", {});
     const [capped] = await db.select().from(session).where(eq(session.id, row!.id));
     expect(capped?.expiresAt.getTime() ?? 0).toBeLessThanOrEqual(Date.now());
     expect(await (await call(cookie, "/get-session")).json()).toBeNull();

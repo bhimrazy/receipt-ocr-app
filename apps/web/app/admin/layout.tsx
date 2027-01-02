@@ -1,9 +1,11 @@
 import { SkipLink } from "@/components/skip-link";
 import { Brand } from "@/components/brand";
 import { MobileTopBar } from "@/components/app-nav";
+import { RenewSession } from "@/components/renew-session";
 import { StepUpProvider } from "@/components/step-up/step-up";
 import { AccountSheet, UserMenu, type MenuUser } from "@/components/user-menu";
 import { requireAdmin } from "@/lib/session";
+import { renewalDueIn } from "@/lib/session-renewal";
 import { buttonVariants } from "@receipt-ocr/ui/components/button";
 import { Toaster } from "@receipt-ocr/ui/components/toast";
 import { cn } from "@receipt-ocr/ui/lib/utils";
@@ -37,6 +39,7 @@ function AdminMark() {
  */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await requireAdmin();
+  const renewIn = renewalDueIn(session);
   const user: MenuUser = {
     name: session.user.name ?? null,
     email: session.user.email,
@@ -99,6 +102,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <AdminTabBar />
       </div>
       <StepUpProvider />
+      {renewIn === null ? null : <RenewSession dueInMs={renewIn} />}
     </Toaster>
   );
 }

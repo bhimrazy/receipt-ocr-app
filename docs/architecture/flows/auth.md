@@ -32,7 +32,7 @@ their notices in [`lib/auth-accounts.ts`](../../../apps/web/lib/auth-accounts.ts
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Passwords                     | 8 to 128 characters; all sessions revoked on reset                                                                      |
 | Email verification            | Required in production (`AUTH_REQUIRE_EMAIL_VERIFICATION`, default true there)                                          |
-| Sessions                      | 7 days, refreshed daily; cookie cache off, so every read checks the session row                                         |
+| Sessions                      | 7 days, renewed daily by the browser; cookie cache off, so every read checks the row                                    |
 | Rate limits (database-backed) | Sign-in 5 per minute, sign-up 3 per minute, invite 20 per hour, delete-user and change-email 10 per hour, per client IP |
 | Tokens at rest                | Verification and reset tokens hashed; OAuth tokens encrypted with the auth secret                                       |
 | Social providers              | Google and GitHub, each on only when its ID and secret are both set                                                     |
@@ -96,8 +96,8 @@ sequenceDiagram
   - `device_accounts`: the accounts used in this browser, the new one included, up to 10. They are kept for 400 days in
     `__Host-device-accounts`, encrypted with the auth secret, as short hashes of the user ids under a salt of that
     cookie's own. `hooks.after` adds the account of every sign-up and confirmation link, of most sign-ins (email,
-    Google, GitHub, passkey; with a second factor, once the code is checked), and of a session renewal when the
-    response can set a cookie. Signing out and deleting an account take nothing away, and an admin's impersonation
+    Google, GitHub, passkey; with a second factor, once the code is checked), and of every session renewal.
+    Signing out and deleting an account take nothing away, and an admin's impersonation
     session adds nothing. A cookie that can't be read never fails the request. Every email sign-up sets it, at the same
     size, so the answer stays the same for an address that already has an account. One person can count as 2 or 3: a
     mistyped address, or an unconfirmed sign-up followed by Google with the same address, adds an account.
@@ -260,6 +260,12 @@ flowchart LR
 - Banned users and revoked sessions fail `getSession` on the next request. The cookie cache is off in
   [`lib/auth.ts`](../../../apps/web/lib/auth.ts) (with it on, a revoked session kept working on `/api/auth/*` for the
   cache's lifetime, GHSA-fvxx), and server reads also pass `disableCookieCache: true`.
+- Reading a session never renews it (`deferSessionRefresh`): a page render can't set the cookie, so the row would move on
+  while the cookie ran out 7 days after sign-in. Instead `/app` and `/admin` carry
+  [`RenewSession`](../../../apps/web/components/renew-session.tsx), which sends one `POST /api/auth/get-session` once the
+  session is a day old and the page is on screen, and again each day a page stays open. That POST moves the row and the
+  cookie together. A session that isn't remembered or belongs to an impersonation is never renewed. Public pages send
+  nothing. The renewal is a routine request in the logs.
 - `/admin` additionally requires `user.role = 'admin'` (`requireAdmin`), and answers 404 otherwise. With
   `ADMIN_MFA_ENFORCE` on (production) it also needs a second factor, [below](#admins).
 - Each new session records how it was created in `session.auth_method` (`password`, `mfa`, `oauth`, `email_link`,

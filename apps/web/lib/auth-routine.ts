@@ -2,7 +2,7 @@
  * Read-only endpoints every page and the client poll hit. Only these are
  * routine (sampled when fast and successful); OAuth callbacks, email
  * verification and password resets answer GETs with redirects that can hide a
- * failure, so they are always logged.
+ * failure, so they are always logged. The daily session renewal is the one routine POST.
  */
 const ROUTINE_READS = new Set([
   "get-session",
@@ -15,9 +15,9 @@ const ROUTINE_READS = new Set([
   "organization/list-invitations",
 ]);
 
-/** Whether this auth request is a routine read, for `withRequestEvent`. */
-export function isRoutineAuthRead(request: Request): boolean {
-  if (request.method !== "GET") return false;
+/** Whether this auth request is routine, for `withRequestEvent`. */
+export function isRoutineAuthRequest(request: Request): boolean {
   const endpoint = new URL(request.url).pathname.replace(/^\/api\/auth\//, "").replace(/\/$/, "");
-  return ROUTINE_READS.has(endpoint);
+  if (request.method === "POST") return endpoint === "get-session";
+  return request.method === "GET" && ROUTINE_READS.has(endpoint);
 }

@@ -815,6 +815,53 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     expect(withTotp.response.headers.getSetCookie().join()).not.toContain("session_token=");
   });
 
+  it("only the renewal POST moves a session on, and never one that isn't remembered", async () => {
+    const signIn = async (rememberMe: boolean) => {
+      const { headers } = await auth.api.signInEmail({
+        body: { email, password, rememberMe },
+        returnHeaders: true,
+      });
+      return headers
+        .getSetCookie()
+        .map((c) => c.split(";")[0]!)
+        .join("; ");
+    };
+    const renew = async (sessionCookies: string) => {
+      const response = await auth.handler(
+        new Request(`${origin}/api/auth/get-session`, {
+          method: "POST",
+          headers: { cookie: sessionCookies, origin, "content-type": "application/json" },
+          body: "{}",
+        }),
+      );
+      expect(response.status).toBe(200);
+      return response.headers.getSetCookie().join();
+    };
+    const [remembered, browserOnly] = [await signIn(true), await signIn(false)];
+    const expiresAt = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    await db.update(session).set({ expiresAt }).where(eq(session.userId, userId));
+    const read = async (sessionCookies: string) =>
+      (await auth.api.getSession({
+        headers: new Headers({ cookie: sessionCookies }),
+      })) as import("@/lib/auth").Session | null;
+
+    const due = await read(remembered);
+    expect(due).toMatchObject({ needsRefresh: true, session: { expiresAt } });
+    await auth.api.listSessions({ headers: new Headers({ cookie: remembered }) });
+    expect((await read(remembered))?.session.expiresAt).toEqual(expiresAt);
+
+    const kept = await read(browserOnly);
+    expect(kept?.session.expiresAt).toEqual(expiresAt);
+    expect(kept?.needsRefresh).toBeUndefined();
+    expect(await renew(browserOnly)).not.toContain("session_token=");
+    expect((await read(browserOnly))?.session.expiresAt).toEqual(expiresAt);
+
+    expect(await renew(remembered)).toMatch(/session_token=[^;]+; Max-Age=604800/);
+    expect((await read(remembered))!.session.expiresAt.getTime()).toBeGreaterThan(
+      Date.now() + 6.9 * 24 * 60 * 60 * 1000,
+    );
+  });
+
   it("a revoked session stops working on auth endpoints at once (cookie cache off)", async () => {
     await db.delete(session).where(eq(session.userId, userId));
     const headers = new Headers({ cookie });
