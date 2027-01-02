@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { withStepUp } from "@/components/step-up/step-up";
 import { authClient } from "@/lib/auth-client";
+import { authErrorMessage } from "@/lib/auth-errors";
 import { RoleSelect, inviteUrl, useCopyLink } from "./role-select";
 import type { Role } from "./roles";
 
@@ -30,7 +31,15 @@ export type MemberRoom = {
   canUpgrade: boolean;
 };
 
-export function InviteForm({ organizationId, room }: { organizationId: string; room: MemberRoom }) {
+export function InviteForm({
+  organizationId,
+  room,
+  viewerRole,
+}: {
+  organizationId: string;
+  room: MemberRoom;
+  viewerRole: Role;
+}) {
   const full = room.used >= room.limit;
   const planName = room.plan === "pro" ? "Pro" : "Free";
   const router = useRouter();
@@ -57,7 +66,7 @@ export function InviteForm({ organizationId, room }: { organizationId: string; r
     );
     setInviting(false);
     if (inviteError || !data) {
-      setError(inviteError?.message ?? "Couldn't send the invite. Try again.");
+      setError(authErrorMessage(inviteError));
       return;
     }
     setLink(inviteUrl(data.id));
@@ -103,7 +112,7 @@ export function InviteForm({ organizationId, room }: { organizationId: string; r
           </Field>
           <Field className="sm:w-32">
             <FieldLabel htmlFor="invite-role">Role</FieldLabel>
-            <RoleSelect id="invite-role" onChange={setRole} value={role} />
+            <RoleSelect id="invite-role" onChange={setRole} value={role} viewer={viewerRole} />
           </Field>
           <Button disabled={inviting || full} type="submit">
             {inviting ? (

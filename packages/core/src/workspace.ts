@@ -9,9 +9,11 @@ import {
   member,
   ne,
   organization,
+  receipts,
   sql,
 } from "@receipt-ocr/db";
 import { Effect } from "effect";
+import { LOCK_NAMESPACES } from "./locks";
 import { Db } from "./services";
 import { personalWorkspaceName } from "./workspace-name";
 
@@ -65,6 +67,12 @@ export const pickMembership = (
 ): Membership | null =>
   memberships.find((m) => m.id === preferredOrganizationId) ?? memberships[0] ?? null;
 
+/** Every receipt in the workspace, whatever its status: what deleting the workspace would delete. */
+export const countWorkspaceReceipts = (organizationId: string) =>
+  Effect.flatMap(Db, ({ use }) =>
+    use((db) => db.$count(receipts, eq(receipts.organizationId, organizationId))),
+  );
+
 const slugFor = (userId: string) => userId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
 
 /**
@@ -72,7 +80,8 @@ const slugFor = (userId: string) => userId.toLowerCase().replace(/[^a-z0-9-]/g, 
  * transaction, so a failure can't leave an org without its owner. Idempotent:
  * returns null when the user already belongs to any workspace. If the
  * id-based slug is held by an org the user isn't in, a random suffix keeps
- * self-heal from failing forever.
+ * self-heal from failing forever. The lock makes requests that arrive together
+ * (the first ones after leaving an only workspace) create one, not one each.
  */
 export const ensurePersonalWorkspace = (user: {
   id: string;
@@ -83,6 +92,9 @@ export const ensurePersonalWorkspace = (user: {
     use((db) =>
       db.transaction(async (tx) => {
         const now = new Date();
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(${LOCK_NAMESPACES.user}, hashtext(${user.id}))`,
+        );
         const [existing] = await tx
           .select({ id: member.id })
           .from(member)

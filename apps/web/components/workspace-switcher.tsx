@@ -28,16 +28,9 @@ import { useRouter } from "next/navigation";
 import { confirmLeave } from "@/components/leave-guard";
 import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
+import { WORKSPACE_NAME_MAX, WORKSPACE_NAME_RULE, workspaceNameError } from "@/lib/workspace-name";
 import { pathAfterWorkspaceSwitch } from "@/lib/workspace-switch";
 import type { WorkspaceOption } from "@/lib/workspaces";
-
-// Same rule as packages/core workspace-name.ts: 1–80 characters, no angle brackets or control characters.
-const WORKSPACE_NAME_MAX = 80;
-const WORKSPACE_NAME_RULE = "Up to 80 characters, without < or >.";
-
-function isValidWorkspaceName(name: string) {
-  return name.length <= WORKSPACE_NAME_MAX && !/[<>\u0000-\u001f\u007f-\u009f]/.test(name);
-}
 
 function initialFor(name: string) {
   return (name.trim() || "?").charAt(0).toUpperCase();
@@ -111,12 +104,9 @@ export function CreateWorkspaceDialog({
   async function handleCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = name.trim();
-    if (!trimmed) {
-      setCreateError("Enter a name for the workspace.");
-      return;
-    }
-    if (!isValidWorkspaceName(trimmed)) {
-      setCreateError("Remove < and > from the name.");
+    const nameError = workspaceNameError(trimmed);
+    if (nameError) {
+      setCreateError(nameError);
       return;
     }
     setCreateError(null);

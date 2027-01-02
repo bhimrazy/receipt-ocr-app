@@ -1,3 +1,4 @@
+import { organization } from "better-auth/plugins/organization";
 import { describe, expect, it } from "vitest";
 import {
   authErrorMessage,
@@ -15,6 +16,23 @@ describe("authErrorMessage", () => {
     expect(authErrorMessage({ code: "INVALID_EMAIL_OR_PASSWORD", status: 401 })).toMatch(
       /don't match an account/,
     );
+  });
+
+  it("never shows Better Auth's word for a workspace", () => {
+    for (const code of [
+      "YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_ORGANIZATION",
+      "YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_ORGANIZATION",
+      "YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER",
+      "YOU_ARE_NOT_ALLOWED_TO_INVITE_USER_WITH_THIS_ROLE",
+      "YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER",
+      "YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER",
+      "MEMBER_NOT_FOUND",
+    ] as const) {
+      const { message } = organization().$ERROR_CODES[code];
+      const shown = authErrorMessage({ code, message, status: 403 });
+      expect(shown).not.toBe(message);
+      expect(shown).not.toMatch(/organi[sz]ation/i);
+    }
   });
 
   it("explains captcha failures by code", () => {

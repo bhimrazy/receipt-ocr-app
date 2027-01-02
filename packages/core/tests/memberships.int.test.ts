@@ -104,6 +104,19 @@ describe.skipIf(!enabled)("memberships against Postgres", () => {
     expect(await shared(a.userId, a.organizationId)).toBe(false);
   });
 
+  it("makes one new workspace for someone who left their last, however many requests ask", async () => {
+    // Their old workspace lives on with someone else in it, and keeps the id-based slug.
+    const c = await createUser("carol");
+    await join(c.organizationId, a.userId, "owner");
+    await leave(c.organizationId, c.userId);
+    const user = { id: c.userId, name: "carol", email: `${c.userId}@example.com` };
+    const made = await Promise.all([1, 2, 3].map(() => run(ensurePersonalWorkspace(user))));
+    const ids = made.filter((id) => id !== null);
+    expect(ids).toHaveLength(1);
+    const memberships = await run(listMemberships(c.userId));
+    expect(memberships.map((m) => m.id)).toEqual(ids);
+  });
+
   it("is empty for a user in no workspace", async () => {
     expect(await run(listMemberships(`${tag}-nobody`))).toEqual([]);
     expect(pickMembership([], "anything")).toBeNull();

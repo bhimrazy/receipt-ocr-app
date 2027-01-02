@@ -267,7 +267,8 @@ export function StepUpForm({
       {isEmail && !sent ? (
         <p className="text-sm text-muted-foreground">
           We&apos;ll email a 6-digit code to{" "}
-          <span className="text-foreground">{options.email}</span>. It works once, for 10 minutes.
+          <span className="wrap-anywhere text-foreground">{options.email}</span>. It works once, for
+          10 minutes.
         </p>
       ) : null}
       {notice ? (
@@ -413,7 +414,7 @@ export function StepUpProvider() {
             <ShieldCheck aria-hidden="true" className="size-5 text-primary" />
             Confirm it&apos;s you
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="wrap-anywhere">
             {reason ?? "This is a sensitive change, so we check it's really you."} You won&apos;t be
             asked again for 10 minutes.
           </DialogDescription>

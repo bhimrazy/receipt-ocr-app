@@ -446,6 +446,30 @@ export const setMemberRole = (
     return result;
   });
 
+/**
+ * For an owner about to leave, be removed or change role through Better Auth, which writes that
+ * itself afterwards: makes them a plain member first, under the locks the admin changes use.
+ * Returns false, changing nothing, when nobody else owns the workspace. Anyone who isn't an owner
+ * is left alone.
+ */
+export const giveUpOwnership = (organizationId: string, userId: string) =>
+  transact(async (tx) => {
+    const ownership = and(
+      eq(member.organizationId, organizationId),
+      eq(member.userId, userId),
+      eq(member.role, "owner"),
+    );
+    // Before the lock, so a request about someone who owns nothing here never holds up the workspace.
+    const [owner] = await tx.select({ id: member.id }).from(member).where(ownership).limit(1);
+    if (!owner) return true;
+    const rows = await lockMembers(tx, [organizationId]);
+    const owners = rows.filter((row) => row.role === "owner");
+    if (!owners.some((row) => row.userId === userId)) return true;
+    if (owners.length === 1) return false;
+    await tx.update(member).set({ role: "member" }).where(ownership);
+    return true;
+  });
+
 /** Their receipts stay in the workspace. Sessions pointing at it fall back on the next request. */
 export const removeMember = (organizationId: string, memberId: string, audit: AuditActor) =>
   transact(async (tx) => {

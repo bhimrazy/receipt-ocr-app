@@ -15,11 +15,26 @@ describe("parseWorkspaceName", () => {
     ["a newline", "Acme\nVerify your password"],
     ["a C1 control", "Acme\u0085"],
     ["only whitespace", "   "],
+    ["only a zero-width space", "\u200b"],
+    ["only a Hangul filler", "\u3164"],
+    ["a right-to-left override", "Acme\u202egpj"],
+    ["a direction mark", "Acme\u200f"],
     ["more than 80 characters", "x".repeat(81)],
     ["a 20,000-character name", "x".repeat(20_000)],
     ["a non-string", 42],
   ])("rejects %s", (_label, value) => {
     expect(parseWorkspaceName(value).ok).toBe(false);
+  });
+
+  it("keeps joined emoji and names in any script", () => {
+    for (const name of [
+      "Family \u{1f468}\u200d\u{1f469}\u200d\u{1f467}",
+      "مقهى الركن",
+      "पसल",
+      "街角の店",
+    ]) {
+      expect(parseWorkspaceName(name)).toEqual({ ok: true, name });
+    }
   });
 
   it("allows exactly 80 characters", () => {
@@ -29,7 +44,15 @@ describe("parseWorkspaceName", () => {
 
 describe("personalWorkspaceName", () => {
   it("always produces a valid workspace name", () => {
-    for (const name of ["Ann", "<script>alert(1)</script>", "y".repeat(500), "\n\t", null]) {
+    for (const name of [
+      "Ann",
+      "<script>alert(1)</script>",
+      "y".repeat(500),
+      "\n\t",
+      "\u202eAnn",
+      "\u200b",
+      null,
+    ]) {
       const result = personalWorkspaceName({ name, email: "z@example.com" });
       expect(parseWorkspaceName(result)).toEqual({ ok: true, name: result });
     }
