@@ -76,7 +76,7 @@ sequenceDiagram
   participant DB as receipts row
   participant New as Round 2 (retry)
 
-  Old->>DB: still running after 5 min, row reads as stale
+  Old->>DB: still running after 12 min, row reads as stale
   New->>DB: claimRetry: attempts 1 to 2, processing
   New->>DB: complete WHERE attempts = 2: 1 row
   Old->>DB: complete WHERE attempts = 1: 0 rows, ignored

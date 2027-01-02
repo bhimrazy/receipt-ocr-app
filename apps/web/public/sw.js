@@ -4,7 +4,7 @@
 // plus shared files for at most 10 minutes (see lib/share-target.ts). Bump VERSION whenever this
 // file or a precached file changes.
 // To switch the worker off in production, see "Disable the service worker" in docs/runbook.md.
-const VERSION = "7";
+const VERSION = "8";
 const STATIC_CACHE = `receiptocr-static-v${VERSION}`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/offline.js", "/icon.svg", "/icons/icon-192.png"];
@@ -194,7 +194,7 @@ async function receiveShare(request) {
   if (isForeignWebPage(request.referrer)) return redirect("/app");
   // Checked before the body is read; a missing header is caught by the total check below.
   const declared = Number(request.headers.get("content-length"));
-  if (declared > MAX_BODY_BYTES) return redirect("/app?shared=failed");
+  if (declared > MAX_BODY_BYTES) return redirect("/app/upload?shared=failed");
   try {
     const form = await request.formData();
     const all = form.getAll(SHARE_TARGET_FIELD).filter((value) => typeof value !== "string");
@@ -202,7 +202,7 @@ async function receiveShare(request) {
     const total = files.reduce((sum, file) => sum + file.size, 0);
     // Too many files or too many bytes in all: refuse the whole share rather than trim it.
     if (files.length === 0 || files.length > MAX_SHARED_FILES || total > MAX_SHARED_TOTAL_BYTES) {
-      return redirect("/app?shared=failed");
+      return redirect("/app/upload?shared=failed");
     }
     // Only a usable share replaces an earlier one, so a junk post can't wipe a pending share.
     await caches.delete(SHARED_CACHE);
@@ -226,7 +226,7 @@ async function receiveShare(request) {
     return redirect("/app/upload?shared=1");
   } catch {
     // Quota or a malformed body: the upload page still opens, with nothing waiting.
-    return redirect("/app?shared=failed");
+    return redirect("/app/upload?shared=failed");
   }
 }
 

@@ -71,15 +71,15 @@ describe("public/sw.js share POST", () => {
     expect(foreign.worker.stores.has(SHARED_CACHE)).toBe(false);
   });
 
-  it("redirects to /app?shared=failed when nothing usable was shared", async () => {
+  it("redirects to /app/upload?shared=failed when nothing usable was shared", async () => {
     const text = new File(["hello"], "note.txt", { type: "text/plain" });
     const { location, worker } = await share([text]);
-    expect(location).toBe(`${ORIGIN}/app?shared=failed`);
+    expect(location).toBe(`${ORIGIN}/app/upload?shared=failed`);
     expect(worker.stores.has(SHARED_CACHE)).toBe(false);
-    expect((await share([], "", worker)).location).toBe(`${ORIGIN}/app?shared=failed`);
+    expect((await share([], "", worker)).location).toBe(`${ORIGIN}/app/upload?shared=failed`);
   });
 
-  it("redirects to /app?shared=failed when the body can't be read", async () => {
+  it("redirects to /app/upload?shared=failed when the body can't be read", async () => {
     const worker = loadWorker();
     const request = new Request(`${ORIGIN}/share-target`, {
       method: "POST",
@@ -88,7 +88,7 @@ describe("public/sw.js share POST", () => {
     });
     let response: Promise<Response> | undefined;
     worker.handlers.fetch({ request, respondWith: (r: Promise<Response>) => (response = r) });
-    expect((await response)?.headers.get("location")).toBe(`${ORIGIN}/app?shared=failed`);
+    expect((await response)?.headers.get("location")).toBe(`${ORIGIN}/app/upload?shared=failed`);
   });
 
   it("prunes expired shares on navigation", async () => {
@@ -114,12 +114,12 @@ describe("public/sw.js share POST", () => {
     expect((await share([png], "", worker)).location).toContain("shared=1");
     const pending = [...worker.stores.get(SHARED_CACHE)!.keys()];
     const many = Array.from({ length: 21 }, () => png);
-    expect((await share(many, "", worker)).location).toBe(`${ORIGIN}/app?shared=failed`);
+    expect((await share(many, "", worker)).location).toBe(`${ORIGIN}/app/upload?shared=failed`);
     const big = new File([new Uint8Array(11 * 1024 * 1024)], "big.png", { type: "image/png" });
-    expect((await share([big], "", worker)).location).toBe(`${ORIGIN}/app?shared=failed`);
+    expect((await share([big], "", worker)).location).toBe(`${ORIGIN}/app/upload?shared=failed`);
     const nine = () => new File([new Uint8Array(9 * 1024 * 1024)], "n.png", { type: "image/png" });
     const six = Array.from({ length: 6 }, nine);
-    expect((await share(six, "", worker)).location).toBe(`${ORIGIN}/app?shared=failed`);
+    expect((await share(six, "", worker)).location).toBe(`${ORIGIN}/app/upload?shared=failed`);
     expect([...worker.stores.get(SHARED_CACHE)!.keys()]).toEqual(pending);
   });
 
@@ -134,6 +134,6 @@ describe("public/sw.js share POST", () => {
     };
     let response: Promise<Response> | undefined;
     worker.handlers.fetch({ request, respondWith: (r: Promise<Response>) => (response = r) });
-    expect((await response)?.headers.get("location")).toBe(`${ORIGIN}/app?shared=failed`);
+    expect((await response)?.headers.get("location")).toBe(`${ORIGIN}/app/upload?shared=failed`);
   });
 });
