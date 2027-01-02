@@ -62,7 +62,7 @@ Account checks are often quick; a manual website review takes about 5 to 7 busin
 
 Don't create a live API key or webhook, and leave the `PADDLE_*` values in Vercel alone, until:
 
-- [ ] the planned billing follow-up is merged;
+- [x] the planned billing follow-up is merged ([#464](https://github.com/bhimrazy/receipt-ocr-app/pull/464));
 - [ ] the [sandbox tests](paddle-sandbox-tests.md) pass.
 
 Then follow [section 10c](../production-environment.md#10c-switch-from-sandbox-to-live) from step 5.
