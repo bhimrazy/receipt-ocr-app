@@ -50,7 +50,7 @@ test("temporary: screenshots of the share notices", async ({ page, browser }) =>
       });
       await view.goto("/app/upload?shared=1");
       await expect(
-        view.getByText(name === "limit" ? "weren't added" : "2 files were left out."),
+        view.getByText(name === "limit" ? "weren't added" : "2 files were left out"),
       ).toBeVisible();
       await view.waitForTimeout(500);
       await view.screenshot({ path: test.info().outputPath(`${name}-${width}-${theme}.png`) });
