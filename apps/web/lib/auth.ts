@@ -110,6 +110,7 @@ import {
   assertBuyerStays,
   assertInviterCanInvite,
   assertNoLiveSubscription,
+  assertInviteRoom,
   assertMemberRoom,
   assertWorkspaceRole,
   limitInvitations,
@@ -733,6 +734,7 @@ export const auth = betterAuth({
           current.user.id,
           (ctx.body as { email?: unknown } | undefined)?.email,
         );
+        await assertInviteRoom(current, ctx.body);
         // Without Better Auth's flag a resend is a normal invite: the same checks, a new link, and
         // whoever sends it now as the inviter.
         return { context: { body: { ...ctx.body, resend: false } } };
