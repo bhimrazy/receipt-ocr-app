@@ -379,6 +379,8 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
 - **Free Pro with an old subscription:** an owner given Pro by an admin, whose own subscription is paused or past due, sees no
   Subscription section in Plan and billing.
 - **Admin audit log:** no filter for job actions.
+- **Shared files on a phone:** Home's upload panel is hidden once there are receipts, but it still takes a waiting shared file
+  if Home opens before Add receipts.
 - **Requests without a time limit:** `lib/api-request.ts` waits forever on a stalled connection, which leaves a form busy.
 
 - **Camera and photo review, before the public launch:**
