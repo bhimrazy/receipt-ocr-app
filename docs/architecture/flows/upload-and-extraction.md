@@ -425,20 +425,20 @@ alike.
 
 ## Failure cases
 
-| What went wrong                                | What the user sees                                      | Receipt state                                             |
-| ---------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------- |
-| `Origin` is not the app's own                  | `403` "Cross-origin request rejected"                   | No receipt created                                        |
-| No active workspace                            | `409` "No active workspace…"                            | No receipt created                                        |
-| Over the daily or per-minute limit             | `429` with a message and `Retry-After`                  | No receipt created                                        |
-| No model configured                            | `503` "not configured"                                  | No receipt created                                        |
-| Not an accepted type, empty, over 10 MB        | `400` / `413`                                           | No receipt created                                        |
-| Upload id malformed                            | `400` "Invalid upload id"                               | No receipt created                                        |
-| Upload id held by someone else                 | `409` "This upload can't be retried…"                   | Theirs, untouched                                         |
-| Retry of an upload already accepted            | `200` with the same `receiptId`                         | As it is; not counted or queued again                     |
-| A retryable failure (timeout, 429, 5xx)        | "Reading" while the job retries (up to 4 attempts)      | `processing`; `failed`, retryable, once the job is dead   |
-| A timeout, then a timeout at the longer budget | "Reading this receipt took too long and was stopped…"   | `failed`, retryable (a new round)                         |
-| Not retryable (unreadable image)               | Instant: `200` with `status: failed` and a retry hint   | `failed`, retryable                                       |
-| The function died mid-extraction               | The lease expires; the next drain or poll runs it again | `processing`; read as failed if nothing runs it for 5 min |
-| Receipt deleted while being read               | Nothing to show                                         | Gone; the calls are still recorded                        |
+| What went wrong                                | What the user sees                                      | Receipt state                                              |
+| ---------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
+| `Origin` is not the app's own                  | `403` "Cross-origin request rejected"                   | No receipt created                                         |
+| No active workspace                            | `409` "No active workspace…"                            | No receipt created                                         |
+| Over the daily or per-minute limit             | `429` with a message and `Retry-After`                  | No receipt created                                         |
+| No model configured                            | `503` "not configured"                                  | No receipt created                                         |
+| Not an accepted type, empty, over 10 MB        | `400` / `413`                                           | No receipt created                                         |
+| Upload id malformed                            | `400` "Invalid upload id"                               | No receipt created                                         |
+| Upload id held by someone else                 | `409` "This upload can't be retried…"                   | Theirs, untouched                                          |
+| Retry of an upload already accepted            | `200` with the same `receiptId`                         | As it is; not counted or queued again                      |
+| A retryable failure (timeout, 429, 5xx)        | "Reading" while the job retries (up to 4 attempts)      | `processing`; `failed`, retryable, once the job is dead    |
+| A timeout, then a timeout at the longer budget | "Reading this receipt took too long and was stopped…"   | `failed`, retryable (a new round)                          |
+| Not retryable (unreadable image)               | Instant: `200` with `status: failed` and a retry hint   | `failed`, retryable                                        |
+| The function died mid-extraction               | The lease expires; the next drain or poll runs it again | `processing`; read as failed if nothing runs it for 12 min |
+| Receipt deleted while being read               | Nothing to show                                         | Gone; the calls are still recorded                         |
 
 Retrying is described in [Retry](retry.md).
