@@ -5,6 +5,7 @@ import { passkeyClient } from "@better-auth/passkey/client";
 import { createAuthClient } from "better-auth/react";
 import { NETWORK_ERROR, settle, UNEXPECTED_ERROR } from "./api-request";
 import { authErrorMessage } from "./auth-errors";
+import { withRetryAfter } from "./retry-after";
 import { clearSharedFiles } from "./share-target";
 import { clearSignedInHint } from "./signed-in-hint";
 
@@ -15,6 +16,7 @@ import { clearSignedInHint } from "./signed-in-hint";
 export const authClient = createAuthClient({
   // No twoFactorPage: the sign-in form routes to /sign-in/two-factor itself.
   plugins: [organizationClient(), adminClient(), twoFactorClient(), passkeyClient()],
+  fetchOptions: { onResponse: ({ response }) => withRetryAfter(response) },
 });
 
 /**

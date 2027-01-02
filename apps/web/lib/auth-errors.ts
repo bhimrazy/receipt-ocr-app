@@ -8,6 +8,8 @@ export interface AuthErrorLike {
   code?: string | null;
   message?: string | null;
   status?: number;
+  /** On a 429 whose response said how long to wait (`lib/retry-after.ts`). */
+  retryAfterSeconds?: number;
 }
 
 /** The refusal at sign-up and email change (`lib/throwaway-email.ts`). The forms add `MistakeHelp`. */
@@ -73,17 +75,22 @@ const callbackMessages: Record<string, string> = {
   TOKEN_EXPIRED: "This confirmation link has expired. Sign in and we'll email you a new one.",
 };
 
-const RATE_LIMITED = "Too many attempts. Wait 1 minute and try again.";
+const TOO_MANY = "Too many attempts.";
+
+function waitMessage(seconds: number): string {
+  const minutes = Math.ceil(seconds / 60);
+  const [count, unit] = minutes < 60 ? [minutes, "minute"] : [Math.ceil(minutes / 60), "hour"];
+  return `${TOO_MANY} Wait ${count} ${unit}${count === 1 ? "" : "s"} and try again.`;
+}
 
 /** Copy for an error returned by an `authClient` call. */
 export function authErrorMessage(error: AuthErrorLike | null | undefined): string {
   if (!error) return FALLBACK;
   const code = error.code?.toUpperCase();
-  // The 2FA lockout is a 429 with its own code and a 15-minute wait.
-  if (code === "ACCOUNT_TEMPORARILY_LOCKED") return messages[code]!;
-  if (error.status === 429) return RATE_LIMITED;
+  if (error.status === 429 && error.retryAfterSeconds) return waitMessage(error.retryAfterSeconds);
   if (code && messages[code]) return messages[code];
-  return error.message?.trim() || FALLBACK;
+  const fallback = error.status === 429 ? `${TOO_MANY} Try again later.` : FALLBACK;
+  return error.message?.trim() || fallback;
 }
 
 /**
