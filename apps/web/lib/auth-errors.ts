@@ -28,6 +28,10 @@ const FALLBACK = "Something went wrong. Try again.";
 export const SUSPENDED_MESSAGE =
   "This account is suspended. If you think this is a mistake, contact support.";
 
+const NOT_YOUR_ROLE = "Your role can't make this change. Ask an owner.";
+export const KEEPS_AN_OWNER =
+  "A workspace always keeps an owner, and only an owner can remove another.";
+
 const messages: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD:
     "That email and password don't match an account. Check both and try again.",
@@ -54,6 +58,20 @@ const messages: Record<string, string> = {
   // The session ended (expired, or signed out from another device) while the page stayed open.
   UNAUTHORIZED: "You're signed out in this browser. Reload the page and sign in again.",
   IMPERSONATING: "You can't do this while signed in as another user.",
+  // Workspaces, which Better Auth calls organizations.
+  YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_ORGANIZATION:
+    "Only an owner or manager can rename this workspace.",
+  YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_ORGANIZATION: "Only an owner can delete this workspace.",
+  YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER: NOT_YOUR_ROLE,
+  YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_MEMBER: NOT_YOUR_ROLE,
+  YOU_ARE_NOT_ALLOWED_TO_INVITE_USER_WITH_THIS_ROLE: NOT_YOUR_ROLE,
+  YOU_ARE_NOT_ALLOWED_TO_INVITE_USERS_TO_THIS_ORGANIZATION: NOT_YOUR_ROLE,
+  YOU_ARE_NOT_ALLOWED_TO_CANCEL_THIS_INVITATION: NOT_YOUR_ROLE,
+  YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER: KEEPS_AN_OWNER,
+  YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER: KEEPS_AN_OWNER,
+  MEMBER_NOT_FOUND: "Either you or that person is no longer in this workspace. Reload the page.",
+  USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION: "That person is already in this workspace.",
+  USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION: "You're no longer in this workspace. Reload the page.",
   // Turnstile (Better Auth's captcha plugin).
   MISSING_RESPONSE: "Finish the security check, then try again.",
   VERIFICATION_FAILED: "The security check failed. Reload the page and try again.",

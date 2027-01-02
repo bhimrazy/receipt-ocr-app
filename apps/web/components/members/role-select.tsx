@@ -9,7 +9,7 @@ import {
 } from "@receipt-ocr/ui/components/select";
 import { notify } from "@receipt-ocr/ui/components/toast";
 import { useState } from "react";
-import { ROLE_ITEMS, ROLES, type Role } from "./roles";
+import { rolesFor, type Role } from "./roles";
 
 export function inviteUrl(id: string) {
   return `${window.location.origin}/accept-invitation/${id}`;
@@ -38,22 +38,26 @@ export function useCopyLink() {
 }
 
 export function RoleSelect({
+  viewer,
   value,
   onChange,
   disabled,
   ariaLabel,
   id,
 }: {
+  /** Whoever is choosing: the list holds the roles they may give. */
+  viewer: Role;
   value: Role;
   onChange: (role: Role) => void;
   disabled?: boolean;
   ariaLabel?: string;
   id?: string;
 }) {
+  const roles = rolesFor(viewer);
   return (
     <Select
       disabled={disabled}
-      items={ROLE_ITEMS}
+      items={roles}
       onValueChange={(next) => next && onChange(next as Role)}
       value={value}
     >
@@ -65,7 +69,7 @@ export function RoleSelect({
         alignItemWithTrigger={false}
         className="w-72 max-w-[calc(100vw-2rem)]"
       >
-        {ROLES.map((role) => (
+        {roles.map((role) => (
           <SelectItem key={role.value} value={role.value}>
             <span className="flex flex-col gap-0.5 whitespace-normal">
               <span className="font-medium">{role.label}</span>

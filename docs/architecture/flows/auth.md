@@ -513,7 +513,7 @@ that isn't a string is refused).
 
 ## Invitations
 
-Owners and admins of a workspace invite people from **Settings → Members**
+Owners and managers of a workspace invite people from **Settings → Workspace**
 ([`invite-form.tsx`](../../../apps/web/components/members/invite-form.tsx)).
 
 ```mermaid
@@ -546,9 +546,9 @@ the email are escaped and restricted to plain text (`validateWorkspaceName` in
 [`auth-guards.ts`](../../../apps/web/lib/auth-guards.ts)).
 
 An invitation needs an inviter who can still send it: a member without an active ban, where an owner may invite anyone
-and a manager (`admin`) anyone but an owner. Core's `usableInvitations` decides, on accept and for Settings → Members.
+and a manager (`admin`) anyone but an owner. Core's `usableInvitations` decides, on accept and for Settings → Workspace.
 When it says no, accepting answers 403 `INVITER_CANNOT_INVITE`, the invitation stays pending, and the invitee is told to
-ask an owner for a new one. Members marks such an invite and hides its link; it holds its seat until it is cancelled or
+ask an owner for a new one. The page marks such an invite and hides its link; it holds its seat until it is cancelled or
 the address is invited again. Invitations go with their sender's account when it is deleted.
 
 The hourly caps (`limitInvitations`) count every attempt once, resends included, in `hooks.before`: Better Auth cancels
@@ -565,6 +565,34 @@ Every role that reaches a membership is checked by `assertWorkspaceRole`
 `beforeAcceptInvitation`, `beforeAddMember` and `beforeUpdateMemberRole`. The role must be exactly `owner`, `admin` or
 `member`. Better Auth 1.7.14 accepts comma lists with padding such as `"admin, owner"` (GHSA-c85h), which would let a
 workspace admin create an owner.
+
+### Renaming, leaving and deleting a workspace
+
+All three are on **Settings → Workspace** and call Better Auth's organization endpoints.
+
+|                                      | Member | Manager (`admin`) | Owner                                            |
+| ------------------------------------ | ------ | ----------------- | ------------------------------------------------ |
+| Rename                               | No     | Yes               | Yes                                              |
+| Invite, change or remove a non-owner | No     | Yes               | Yes                                              |
+| Invite, change or remove an owner    | No     | No                | Yes; one must stay                               |
+| Leave                                | Yes    | Yes               | With another owner                               |
+| Delete                               | No     | No                | Yes, after a [step-up](#confirm-its-you-step-up) |
+
+- **Pro:** while the subscription can still charge, its buyer can't leave (`assertBuyerStays`) and nobody can delete the
+  workspace (`assertNoLiveSubscription`). Once a cancel is scheduled, both work.
+- **One owner stays:** before Better Auth writes, core's `giveUpOwnership` takes the workspace's member locks, refuses if
+  nobody else is an owner, and makes the person a plain member (`assertOwnerStays`). It runs after every other check, so
+  a refused request changes no role.
+- **Names:** 1 to 80 characters someone can read, without `<`, `>`, control or text-direction characters
+  ([`workspace-name.ts`](../../../packages/core/src/workspace-name.ts)). Names stored before a rule stay until the next
+  rename, and the delete dialog accepts them as they look.
+- **Before you confirm:** the page reads the same rules and shows what to do instead of a button that would be refused.
+- **Leave:** receipts stay, with the person's name. Invites they sent stop working.
+- **Delete:** see [below](#password-reset-and-account-deletion). A refused delete leaves the workspace open. A failure part
+  way can have deleted some receipts already; deleting again finishes it.
+- **What opens next:** Better Auth clears the session's active workspace, so `pickMembership` takes the oldest remaining
+  one. With none left, `ensurePersonalWorkspace` makes a new one, under the user's advisory lock so requests that arrive
+  together make only one.
 
 Creating extra workspaces is limited by plan: `beforeCreateOrganization` counts workspaces the user **owns** against
 the plan's `workspaces` limit, read fresh from the database. `organizationLimit` is off, because its message can't say why.

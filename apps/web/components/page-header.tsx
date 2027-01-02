@@ -31,7 +31,10 @@ export function PageHeaderTitle({ className, ...props }: React.ComponentProps<"h
 /** A div, so it can hold badges and inline metadata as well as text. */
 export function PageHeaderDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div className={cn("mt-2 max-w-2xl text-sm text-muted-foreground", className)} {...props} />
+    <div
+      className={cn("mt-2 max-w-2xl text-sm wrap-anywhere text-muted-foreground", className)}
+      {...props}
+    />
   );
 }
 

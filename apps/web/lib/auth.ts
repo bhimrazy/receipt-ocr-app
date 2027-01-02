@@ -110,6 +110,7 @@ import {
   assertBuyerStays,
   assertInviterCanInvite,
   assertNoLiveSubscription,
+  assertOwnerStays,
   assertMemberRoom,
   assertWorkspaceRole,
   limitInvitations,
@@ -380,6 +381,7 @@ async function deleteOwnWorkspace(organizationId: string, userId: string) {
       event: "workspace.deleted",
       unit: "log",
       organization_id: organizationId,
+      user_id: userId,
       counts: { receipts: exit.value.receipts, files: exit.value.files },
     });
     track({
@@ -744,6 +746,7 @@ export const auth = betterAuth({
           ?.organizationId;
         if (current && typeof organizationId === "string") {
           await assertBuyerStays(organizationId, current.user.id, current.user.name, "leave");
+          await assertOwnerStays(organizationId, current.user.id, "leave");
         }
         return;
       }
@@ -796,8 +799,15 @@ export const auth = betterAuth({
       await endImpersonationsAfter(ctx.path, ctx.body, ctx.context.session?.user.id);
       if (ctx.path === "/organization/leave") {
         const left = returned as { organizationId?: string; userId?: string };
-        if (left.organizationId && left.userId)
+        if (left.organizationId && left.userId) {
+          logger.info({
+            event: "workspace.left",
+            unit: "log",
+            organization_id: left.organizationId,
+            user_id: left.userId,
+          });
           await releaseGroups(left.organizationId, left.userId);
+        }
         return;
       }
       if (ctx.path === "/delete-user" && returned.message === "User deleted") {
@@ -1006,6 +1016,14 @@ export const auth = betterAuth({
         },
         beforeUpdateOrganization: ({ organization }) =>
           validateWorkspaceName(organization, { required: false }),
+        afterUpdateOrganization: async ({ organization, user }) => {
+          logger.info({
+            event: "workspace.updated",
+            unit: "log",
+            organization_id: organization?.id,
+            user_id: user.id,
+          });
+        },
         beforeCreateInvitation: async ({ invitation }) => {
           assertWorkspaceRole(invitation.role);
           await assertMemberRoom(invitation.organizationId, {
@@ -1026,10 +1044,13 @@ export const auth = betterAuth({
           assertWorkspaceRole(newRole);
           if (newRole !== "owner") {
             await assertBuyerStays(organization.id, member.userId, user.name, "demote");
+            await assertOwnerStays(organization.id, member.userId, "demote");
           }
         },
-        beforeRemoveMember: async ({ member, user, organization }) =>
-          assertBuyerStays(organization.id, member.userId, user.name, "remove"),
+        beforeRemoveMember: async ({ member, user, organization }) => {
+          await assertBuyerStays(organization.id, member.userId, user.name, "remove");
+          await assertOwnerStays(organization.id, member.userId, "remove");
+        },
         // Workspace owners remove members through Better Auth, not the admin path.
         afterRemoveMember: ({ member: removed, organization }) =>
           releaseGroups(organization.id, removed.userId),

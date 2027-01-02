@@ -61,7 +61,8 @@ variant="destructive"`), and are read at once. An error inside an open dialog, s
   state next to the control, add nothing.
 - **An error from a one-click action with no form** is an error toast that stays until dismissed.
 - **Never a toast and inline text for the same event.** A status label on the item is state and may sit beside a toast.
-- **Destructive actions confirm** in `ConfirmDialog`; where the data can be put back, the result toast offers Undo.
+- **Destructive actions confirm** in `ConfirmDialog`; where the data can be put back, the result toast offers Undo. One
+  that asks for text to be typed opens at its title on touch and short screens, so the consequence is read first.
 - **Copy:** success starts with a past-tense verb and names the target ("Deleted 3 receipts"), no full stop after a
   one-line title. Errors give the cause, then the next step ("Couldn't retry the scan" + "Check your connection and try
   again.").

@@ -5,7 +5,10 @@ import { auth } from "./auth";
 import { runtime } from "./runtime";
 
 /** A workspace's members and pending invites, for its members only: anyone else gets FORBIDDEN. */
-export async function loadWorkspaceMembers(organizationId: string, headers: Headers) {
+export async function loadWorkspaceMembers(
+  { organizationId, userId }: { organizationId: string; userId: string },
+  headers: Headers,
+) {
   const org = await auth.api.getFullOrganization({ headers, query: { organizationId } });
   if (!org) return null;
   const pending = org.invitations.filter((i) => i.status === "pending");
@@ -21,6 +24,7 @@ export async function loadWorkspaceMembers(organizationId: string, headers: Head
     })),
     invitations: pending.map((i) => ({
       id: i.id,
+      mine: i.inviterId === userId,
       email: i.email,
       role: toRole(i.role),
       expiresAt: i.expiresAt,

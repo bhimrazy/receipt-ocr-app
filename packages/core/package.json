@@ -14,7 +14,8 @@
     "./interest": "./src/interest.ts",
     "./receipt-fields": "./src/receipt-fields.ts",
     "./review-reasons": "./src/review-reasons.ts",
-    "./extraction-fields": "./src/extraction-fields.ts"
+    "./extraction-fields": "./src/extraction-fields.ts",
+    "./workspace-name": "./src/workspace-name.ts"
   },
   "scripts": {
     "build": "bun check",

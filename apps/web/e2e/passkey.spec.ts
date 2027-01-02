@@ -93,6 +93,6 @@ test("add a passkey, confirm a change with it, sign in with it by autofill, then
   await page.goto("/app/settings/security");
   await page.getByRole("button", { name: "Remove E2E laptop" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove passkey" }).click();
-  await expect(page.getByText("Passkey removed.")).toBeVisible();
+  await expect(page.getByText("Passkey removed.")).toBeFocused();
   await expect(page.getByRole("list", { name: "Your passkeys" })).toHaveCount(0);
 });

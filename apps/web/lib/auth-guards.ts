@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  giveUpOwnership,
   hitRateLimit,
   memberLimitCheck,
   mailboxKey,
@@ -11,7 +12,7 @@ import {
   workspaceHasChargingSubscription,
 } from "@receipt-ocr/core";
 import { APIError } from "better-auth/api";
-import { INVITER_CANNOT_INVITE } from "./auth-errors";
+import { INVITER_CANNOT_INVITE, KEEPS_AN_OWNER } from "./auth-errors";
 import { digestOf } from "./email-limits";
 import { runtime } from "./runtime";
 
@@ -130,11 +131,31 @@ export async function assertBuyerStays(
   if (!(await runtime.runPromise(userPaysForWorkspace(organizationId, userId)))) return;
   const message =
     action === "leave"
-      ? "You pay for Pro on this workspace. Cancel the subscription in Billing, or let it end, before leaving."
-      : `${name} pays for Pro on this workspace. Cancel the subscription in Billing, or let it end, before ${
+      ? "You pay for Pro on this workspace. Cancel the subscription in Plan and billing, or let it end, before leaving."
+      : `${name} pays for Pro on this workspace. Cancel the subscription in Plan and billing, or let it end, before ${
           action === "remove" ? "removing them" : "changing their role"
         }.`;
   throw new APIError("BAD_REQUEST", { message });
+}
+
+/**
+ * Better Auth organization hooks and the leave path: a workspace keeps an owner. Call it after
+ * every other check: `giveUpOwnership` takes the owner role away, which a refused request must
+ * never do. The codes are Better Auth's own.
+ */
+export async function assertOwnerStays(
+  organizationId: string,
+  userId: string,
+  action: "remove" | "demote" | "leave",
+): Promise<void> {
+  if (await runtime.runPromise(giveUpOwnership(organizationId, userId))) return;
+  throw new APIError("BAD_REQUEST", {
+    code:
+      action === "demote"
+        ? "YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER"
+        : "YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER",
+    message: KEEPS_AN_OWNER,
+  });
 }
 
 /**

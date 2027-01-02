@@ -379,7 +379,7 @@ function DangerCard({
         {blockingWorkspaces.length > 0 ? (
           <Alert variant="warning">
             {soleOwnerMessage(blockingWorkspaces, "come back here")} Owners change roles in that
-            workspace&apos;s Settings, under Members.
+            workspace&apos;s Settings, under Workspace.
           </Alert>
         ) : null}
         {subscribedWorkspaces.length > 0 ? (
