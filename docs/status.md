@@ -543,8 +543,9 @@ Carried over from plans and reviews when they were archived, each checked agains
 - Per-receipt "wrong reading" flag with a reason, and an admin view of edit rate per field and model ([review](archive/reviews/2026-11-07-review-state-and-flagging.md)).
 - Bulk "Mark reviewed" and a next-to-check step from a receipt ([design critique](archive/reviews/2026-11-12-design-critique.md)).
 - Receipt search doesn't cover the seller's tax ID ([data review](archive/reviews/2026-11-14-receipt-data-review.md)).
-- Two owners who leave a workspace at the same moment could leave it without one; an admin can make someone else an owner.
 - Nobody is emailed when a shared workspace is deleted; the dialog asks the owner to tell the others first.
+- A suspended owner still counts as an owner when another one leaves or changes role.
+- Workspace page, small follow-ups: say so when a delete is refused after some receipts are gone; check every subscription row, not just the current one; take the name in "You're now in" from the workspace that opened; keep the members list when billing can't be read.
 - Users can't see their signed-in devices or sign one out; only admins can ([passkeys plan](archive/plans/2026-11-06-passkeys-2fa.md)).
 - No self-serve export of original files and account data; a copy is by request ([readiness](archive/reviews/2026-11-06-readiness.md)).
 - PostHog has no event for a workspace created or an invite sent or accepted ([observability plan](archive/plans/2026-11-06-observability.md)).
