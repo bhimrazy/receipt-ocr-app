@@ -4,11 +4,11 @@ import { Alert, AlertDescription, AlertTitle } from "@receipt-ocr/ui/components/
 import { Button } from "@receipt-ocr/ui/components/button";
 import { CircleAlert, Share2 } from "lucide-react";
 import type { RefObject } from "react";
-import { useSharedFiles } from "@/lib/use-shared-files";
+import { useSharedFiles, useShareWaiting } from "@/lib/use-shared-files";
 
 /** Files shared from another app, which wait for Keep or Discard before joining the queue. */
 export function SharedFilesNotice({ input }: { input: RefObject<HTMLInputElement | null> }) {
-  const { files, problem, keep, discard } = useSharedFiles(input);
+  const { files, leftOut, problem, keep, discard } = useSharedFiles(input);
   return (
     <>
       {problem ? (
@@ -33,6 +33,12 @@ export function SharedFilesNotice({ input }: { input: RefObject<HTMLInputElement
                 </li>
               ))}
             </ul>
+            {leftOut > 0 ? (
+              <p className="mt-2">
+                {leftOut === 1 ? "1 file was left out." : `${leftOut} files were left out.`} You can
+                share photos and PDFs up to 10 MB each.
+              </p>
+            ) : null}
             <p className="mt-2 text-muted-foreground">
               They were shared to ReceiptOCR on this device. Keep them only if you shared them.
             </p>
@@ -48,5 +54,16 @@ export function SharedFilesNotice({ input }: { input: RefObject<HTMLInputElement
         </Alert>
       ) : null}
     </>
+  );
+}
+
+/** Where a limit has replaced the upload panel: says the shared files weren't added. */
+export function SharedFilesWaiting({ again }: { again: string }) {
+  if (!useShareWaiting()) return null;
+  return (
+    <Alert className="mb-4 px-4 py-3" variant="warning">
+      <CircleAlert aria-hidden="true" />
+      <p>The files you shared weren&apos;t added. Share them again {again}.</p>
+    </Alert>
   );
 }

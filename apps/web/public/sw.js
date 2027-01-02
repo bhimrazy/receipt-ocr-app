@@ -4,7 +4,7 @@
 // plus shared files for at most 10 minutes (see lib/share-target.ts). Bump VERSION whenever this
 // file or a precached file changes.
 // To switch the worker off in production, see "Disable the service worker" in docs/runbook.md.
-const VERSION = "8";
+const VERSION = "9";
 const STATIC_CACHE = `receiptocr-static-v${VERSION}`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/offline.js", "/icon.svg", "/icons/icon-192.png"];
@@ -29,6 +29,7 @@ const SHARED_CACHE = "receiptocr-shared";
 const SHARED_NAME_HEADER = "x-shared-name";
 const SHARED_TYPE_HEADER = "x-shared-type";
 const SHARED_AT_HEADER = "x-shared-at";
+const SHARED_LEFT_OUT_HEADER = "x-shared-left-out";
 const SHARED_TTL_MS = 10 * 60 * 1000;
 // The upload panel's batch limit, and a per-file cap well above anything it accepts.
 const MAX_SHARED_FILES = 20;
@@ -208,6 +209,7 @@ async function receiveShare(request) {
     await caches.delete(SHARED_CACHE);
     const cache = await caches.open(SHARED_CACHE);
     const sharedAt = String(Date.now());
+    const leftOut = String(all.length - files.length);
     await Promise.all(
       files.map((file, index) =>
         cache.put(
@@ -218,6 +220,7 @@ async function receiveShare(request) {
               // Kept even when empty, so the panel can fall back to the file extension.
               [SHARED_TYPE_HEADER]: sharedType(file),
               [SHARED_AT_HEADER]: sharedAt,
+              [SHARED_LEFT_OUT_HEADER]: leftOut,
             },
           }),
         ),
