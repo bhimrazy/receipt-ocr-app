@@ -2,11 +2,11 @@
 
 Three settings can be changed at runtime from **Admin → Settings**, without a deploy:
 
-| Key         | Holds                                                                                                                                        | Code default                                                                                                             |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `plans`     | Per plan: workspaces a user may own, receipts per UTC day, per minute, images per upload batch (`batchMax`, 1 to 20)                         | `DEFAULT_PLANS` in [`plans.ts`](../../../packages/core/src/plans.ts): Free 1 / 20 / 10 / 10, Pro 5 / 1,000 / 30 / 10     |
-| `ocr`       | The model chain: up to 5 steps, each with a model, on/off and a timeout                                                                      | Claude Haiku 5.5, Gemini 3.5 Flash-Lite, Qwen 3.8 27B on Groq (or only `fixture` when `OCR_PROVIDER=fixture`), 30 s each |
-| `originals` | Whose [original photos](upload-and-extraction.md#original-photos) are kept: `off`, `admins` (workspaces an administrator owns) or `everyone` | `off`                                                                                                                    |
+| Key         | Holds                                                                                                                                                | Code default                                                                                                                 |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `plans`     | Per plan: workspaces a user may own, members, storage, receipts per month, per UTC day and per minute, images per upload batch (`batchMax`, 1 to 20) | `DEFAULT_PLANS` in [`plans.ts`](../../../packages/core/src/plans.ts): Free 50 receipts a month and 20 a day, Pro 500 and 200 |
+| `ocr`       | The model chain: up to 5 steps, each with a model, on/off and a timeout                                                                              | Claude Haiku 5.5, Gemini 3.5 Flash-Lite, Qwen 3.8 27B on Groq (or only `fixture` when `OCR_PROVIDER=fixture`), 30 s each     |
+| `originals` | Whose [original photos](upload-and-extraction.md#original-photos) are kept: `off`, `admins` (workspaces an administrator owns) or `everyone`         | `off`                                                                                                                        |
 
 They are JSON rows in `app_settings`, read and written by the `Settings` service in
 [`settings.ts`](../../../packages/core/src/settings.ts).

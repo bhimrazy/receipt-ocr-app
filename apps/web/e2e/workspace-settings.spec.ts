@@ -29,7 +29,8 @@ const switcher = (page: Page, name: string) =>
 test("an owner renames the workspace, and the switcher follows", async ({ page }) => {
   await signUp(page, uniqueEmail("rename"));
   await openPage(page, PAGE);
-  const name = page.getByLabel("Workspace name");
+  // By role: the "Saved the workspace name" toast matches the label too.
+  const name = page.getByRole("textbox", { name: "Workspace name" });
   await name.fill("<Acme>");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Remove < and > from the name.")).toBeVisible();

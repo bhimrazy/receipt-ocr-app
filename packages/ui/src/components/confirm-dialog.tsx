@@ -65,7 +65,13 @@ function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pendingRef.current && onOpenChange(next)}>
       <AlertDialogContent
-        finalFocus={() => (confirmedRef.current && focusAfterConfirm?.current) || true}
+        finalFocus={() => {
+          const target = confirmedRef.current ? focusAfterConfirm?.current : null;
+          if (!target) return true;
+          // Returned to Base UI, it would give focus to the first link inside the target instead.
+          queueMicrotask(() => target.focus({ preventScroll: true }));
+          return false;
+        }}
         initialFocus={confirmText !== undefined ? inputRef : cancelRef}
       >
         {/* Mounts only while open, so typed text, errors and pending reset on every open. */}

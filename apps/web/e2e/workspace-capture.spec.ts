@@ -26,11 +26,14 @@ type Setup = {
 };
 
 async function team(page: Page, tag: string, setup: Setup) {
-  const email = uniqueEmail(tag);
+  const email = `pat.${tag}.${Math.random().toString(36).slice(2, 6)}@example.com`;
   await signUp(page, email);
   await query(async (sql) => {
     const [me] = await sql`select id from "user" where email = ${email}`;
     const id = uniqueEmail("org");
+    await sql`update "user" set name = 'Pat Tester' where id = ${me!.id}`;
+    await sql`update organization set name = 'Pat''s Workspace' where id in
+              (select organization_id from member where user_id = ${me!.id})`;
     await sql`insert into organization (id, name, slug, created_at)
               values (${id}, ${setup.name ?? "Corner Shop"}, ${id}, now())`;
     if (setup.only) await sql`delete from member where user_id = ${me!.id}`;
@@ -74,8 +77,15 @@ async function look(page: Page, width: number, theme: Theme, height = width === 
 }
 
 async function shoot(page: Page, name: string, fullPage = false) {
+  const before = page.viewportSize()!;
+  // A tall window instead of a stitched page, so the phone's tab bar stays at the bottom.
+  if (fullPage) {
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: before.width, height });
+  }
   await page.waitForTimeout(400);
-  await page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage });
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+  if (fullPage) await page.setViewportSize(before);
   const width = await page.evaluate(() => [
     document.documentElement.scrollWidth,
     document.documentElement.clientWidth,
@@ -117,7 +127,8 @@ async function audit(root: Locator, name: string) {
       const a = light(paint(behind));
       const b = light(paint([...behind, getComputedStyle(parent).color]));
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      if (ratio < 4.5) out.push(`contrast ${ratio.toFixed(2)}: ${text.slice(0, 60)}`);
+      if (ratio < 4.5 || parent.closest("[role=alert], [data-slot=alert]"))
+        out.push(`contrast ${ratio.toFixed(2)}: ${text.slice(0, 60)}`);
     }
     if (window.innerWidth < 500)
       for (const control of element.querySelectorAll("button, input, [role=combobox]")) {
@@ -205,6 +216,11 @@ for (const [scene, setup, dialogs] of scenes) {
       const at = `${scene}@${width}-${theme}`;
       await look(page, width, theme);
       await openPage(page, PAGE);
+      const nudge = page.getByRole("button", { name: "Dismiss for 30 days" });
+      if (await nudge.isVisible()) {
+        await nudge.click();
+        await expect(nudge).toBeHidden();
+      }
       await shoot(page, at, true);
       await audit(page.locator("#main-content"), at);
       if (scene === "manager") {

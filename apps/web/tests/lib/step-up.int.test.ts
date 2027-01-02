@@ -18,6 +18,7 @@ import {
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -136,6 +137,7 @@ describe.skipIf(!enabled)(
 
     // Importing the auth module cold can take a while on a busy runner.
     beforeAll(async () => {
+      await cheapPasswords();
       ({ auth } = await import("@/lib/auth"));
       // These HTTP calls share one client IP; earlier local runs would leave it at its hourly limit.
       await db.delete(rateLimit).where(sql`${rateLimit.key} like ${"%|/delete-user"}`);

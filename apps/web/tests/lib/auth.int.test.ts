@@ -21,6 +21,7 @@ import {
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -45,6 +46,7 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
   let userId: string;
 
   beforeAll(async () => {
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
     const signUp = await auth.api.signUpEmail({
       body: { email, password, name: "<b>Int</b> Tester" },

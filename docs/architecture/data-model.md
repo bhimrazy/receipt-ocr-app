@@ -14,6 +14,7 @@ the full reference.
 - [Billing](#billing)
 - [Background jobs](#background-jobs)
 - [Support messages](#support-messages)
+- [Backup runs](#backup-runs)
 - [What happens on delete](#what-happens-on-delete)
 - [Unique indexes and checks](#unique-indexes-and-checks)
 - [Other indexes](#other-indexes)
@@ -64,7 +65,7 @@ erDiagram
   step_up_events {
     uuid id PK
     text user_id FK
-    text session_id FK "set null"
+    text session_id "no foreign key"
     text action
     text method "totp, backup_code, passkey, email"
     text outcome "sent, verified, failed"
@@ -116,7 +117,7 @@ erDiagram
 `two_factor` is the twoFactor plugin's table: the secret and backup codes are sealed with the auth secret
 (XChaCha20-Poly1305, versioned with `BETTER_AUTH_SECRETS`), never hashed, because the plugin must read them back.
 `step_up_events` is the "confirm it's you" audit trail and also feeds the lockout and TOTP replay checks; it keeps rows
-when the session ends (`session_id` set null) and goes with the user. It holds the client IP of each check. There is
+when the session ends (`session_id` is a plain column) and goes with the user. It holds the client IP of each check. There is
 `maintenance.purge` deletes them after 90 days. `step_up_codes` holds only an HMAC of each
 emailed code; `step_up_codes_expires_idx` (`expires_at`) serves deleting expired codes.
 
@@ -557,6 +558,26 @@ erDiagram
   message isn't deleted that night) (`SUPPORT_RETENTION_MONTHS`); the privacy page states the period. Any status
   change stamps `updated_at`, so marking a message open or reopening it restarts the period; `/admin/support` says so
   beside those buttons. The scan uses `support_messages_retention_idx`, built on the purge's expression exactly.
+
+## Backup runs
+
+```mermaid
+erDiagram
+  user |o--o{ backup_runs : "requested_by, deleted_by, set null"
+  backup_runs {
+    uuid id PK
+    text trigger "what started it"
+    text status
+    timestamptz requested_at
+    text object_key "the encrypted file in the backup bucket"
+    text drill_result "the restore test"
+    text failed_stage "short code"
+    text error_code "short code, never a message"
+  }
+```
+
+One row per database backup. `backup_runs_one_live_idx` allows one run in flight, so **Back up now** and the schedule
+never overlap. The steps are in [Database backups](flows/backups.md).
 
 ## What happens on delete
 

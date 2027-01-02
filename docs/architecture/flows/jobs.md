@@ -327,7 +327,7 @@ they go with the rest. The run's event has `counts` per table. A table whose pur
 timeout) doesn't stop the others: the run goes on, names the failed ones in `failed_tables`, and then fails so the
 retry runs them again. Two tables failing in a row (the database is likely down) end the run there, and no batch
 starts after 30 s, so a run ends inside the 60 s a drain leaves its last job and the 120 s lease; tables not reached are missing
-from `counts`. Some purge columns have no index yet, so those deletes scan; the failure handling above covers a slow one.
+from `counts`.
 
 It runs once a day. The app has no scheduler of its own, so `drainQueue` (the drain route) first inserts the next day's
 run, due 00:00 UTC by the database clock and keyed `maintenance.purge:<that day>`; the key dedupes against the queued

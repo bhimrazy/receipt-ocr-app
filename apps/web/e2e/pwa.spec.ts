@@ -134,7 +134,7 @@ test("without a service worker, a share lands on the app with a notice", async (
     maxRedirects: 0,
   });
   expect(response.status()).toBe(303);
-  expect(response.headers().location).toBe("/app?shared=unavailable");
+  expect(response.headers().location).toBe("/app/upload?shared=unavailable");
 });
 
 test("the worker registers in the app, never stores API or page responses, and serves the offline page", async ({
@@ -275,11 +275,11 @@ test("a share made while signed out waits for sign-in, and sign-out clears a wai
 
 test("the upload page explains a share that didn't come through", async ({ page }) => {
   await signUp(page, uniqueEmail("share-failed"));
-  await page.goto("/app?shared=unavailable");
+  await page.goto("/app/upload?shared=unavailable");
   await expect(
     page.getByText("Sharing to ReceiptOCR isn't ready on this device yet"),
   ).toBeVisible();
-  await expect(page).toHaveURL(/\/app$/);
-  await page.goto("/app?shared=failed");
+  await expect(page).toHaveURL(/\/app\/upload$/);
+  await page.goto("/app/upload?shared=failed");
   await expect(page.getByText("The shared files didn't come through")).toBeVisible();
 });

@@ -21,6 +21,7 @@ import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { hotp, base32Decode, totpStep } from "@/lib/totp";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -68,6 +69,7 @@ describe.skipIf(!enabled)("two-factor sign-in and step-up against Postgres", () 
   let check: typeof import("@/lib/step-up-check");
 
   beforeAll(async () => {
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
     stepUp = await import("@/lib/step-up");
     check = await import("@/lib/step-up-check");
