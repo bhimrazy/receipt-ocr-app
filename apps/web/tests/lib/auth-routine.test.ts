@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isRoutineAuthRead } from "@/lib/auth-routine";
+import { isRoutineAuthRequest } from "@/lib/auth-routine";
 
 const get = (path: string, method = "GET") => new Request(`https://app.example${path}`, { method });
 
-describe("isRoutineAuthRead", () => {
+describe("isRoutineAuthRequest", () => {
   it("samples only read-only session and list endpoints", () => {
-    expect(isRoutineAuthRead(get("/api/auth/get-session"))).toBe(true);
-    expect(isRoutineAuthRead(get("/api/auth/organization/list"))).toBe(true);
+    expect(isRoutineAuthRequest(get("/api/auth/get-session"))).toBe(true);
+    expect(isRoutineAuthRequest(get("/api/auth/organization/list"))).toBe(true);
   });
 
   it("never treats a callback, verification or reset as routine, whatever the query", () => {
@@ -19,11 +19,14 @@ describe("isRoutineAuthRead", () => {
       "/api/auth/get-session/extra",
       "/api/auth/organization/accept-invitation",
     ]) {
-      expect(isRoutineAuthRead(get(path)), path).toBe(false);
+      expect(isRoutineAuthRequest(get(path)), path).toBe(false);
     }
   });
 
-  it("never treats a POST as routine", () => {
-    expect(isRoutineAuthRead(get("/api/auth/get-session", "POST"))).toBe(false);
+  it("counts the session renewal as routine, and no other POST", () => {
+    expect(isRoutineAuthRequest(get("/api/auth/get-session", "POST"))).toBe(true);
+    for (const path of ["/api/auth/sign-in/email", "/api/auth/organization/list"]) {
+      expect(isRoutineAuthRequest(get(path, "POST")), path).toBe(false);
+    }
   });
 });

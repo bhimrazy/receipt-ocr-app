@@ -144,6 +144,7 @@ import { refuseThrowawayEmail } from "./throwaway-email";
 import { queueWelcomeEmail, welcomeAtCreation } from "./welcome";
 import { CHANGE_EMAIL_PAGE, safeRedirect } from "./redirect";
 import { runtime } from "./runtime";
+import { SESSION_RENEW_AFTER_SECONDS, SESSION_SECONDS } from "./session-renewal";
 import { wantsProductUpdates, requestProductUpdates } from "./newsletter";
 import { noteCaller, signUpMethod, track } from "./telemetry/analytics";
 import { noteLeaver, planBeforeDelete, trackAccountDeleted } from "./telemetry/deletions";
@@ -643,8 +644,11 @@ export const auth = betterAuth({
   // upgrade writes one through a path the hooks don't see.
   account: { encryptOAuthTokens: true, updateAccountOnSignIn: false, accountLinking },
   session: {
-    expiresIn: 60 * 60 * 24 * 7, // 7 days
-    updateAge: 60 * 60 * 24, // refresh daily
+    expiresIn: SESSION_SECONDS,
+    updateAge: SESSION_RENEW_AFTER_SECONDS,
+    // Only a POST to /get-session renews a session (components/renew-session.tsx). Reads in a page
+    // render would move the row on without being able to set the cookie.
+    deferSessionRefresh: true,
     // Off: our step-up (hooks.before) is the freshness control. Better Auth's check would refuse
     // a passkey registration that already passed step-up in an older session; unlink-account,
     // its only other guarded write, needs step-up instead.
@@ -1092,5 +1096,6 @@ export const auth = betterAuth({
   ],
 });
 
-export type Session = typeof auth.$Infer.Session;
+/** `needsRefresh` comes with `deferSessionRefresh`; Better Auth's own type leaves it out. */
+export type Session = typeof auth.$Infer.Session & { needsRefresh?: boolean };
 export type SessionUser = typeof auth.$Infer.Session.user;

@@ -6,6 +6,7 @@ import { Brand } from "@/components/brand";
 import { NoWorkspace } from "@/components/no-workspace";
 import { OfflineBar } from "@/components/offline-bar";
 import { RefreshOnReturn } from "@/components/refresh-on-return";
+import { RenewSession } from "@/components/renew-session";
 import { ImpersonationBanner } from "@/components/impersonation-banner";
 import { UsageMeter, type Usage } from "@/components/usage-meter";
 import { AccountSheet, UserMenu, WorkspaceNameButton, type MenuUser } from "@/components/user-menu";
@@ -25,6 +26,7 @@ import type { UpgradeOffer } from "@/lib/upgrade-level";
 import { errorFields, logger } from "@/lib/log";
 import { getCurrentPlan, getPlanTable } from "@/lib/plan-limits";
 import { getActiveScope, isAdmin, requireSession } from "@/lib/session";
+import { renewalDueIn } from "@/lib/session-renewal";
 import { productEventsOn } from "@/lib/telemetry/analytics";
 import { getWorkspaceAllowance, isSharedWorkspace, listWorkspaces } from "@/lib/workspaces";
 import { Toaster } from "@receipt-ocr/ui/components/toast";
@@ -164,6 +166,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const owner = scope.role === "owner";
   const manages = canManageAnyReceipt(scope.role);
   const showAdmin = isAdmin(session);
+  const renewIn = renewalDueIn(session);
   const user: MenuUser = {
     name: session.user.name ?? null,
     email: session.user.email,
@@ -263,6 +266,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
       <StepUpProvider />
       <RefreshOnReturn />
+      {renewIn === null ? null : <RenewSession dueInMs={renewIn} />}
       {productEventsOn() && !scope.impersonatedBy ? <AppOpened /> : null}
       <SupportWidget inApp />
       <UpgradeModal offer={ownerOffer} plan={plan} />

@@ -135,10 +135,9 @@ export const signedUpHere = (ctx: AfterHookContext) =>
 
 /**
  * For `hooks.after`: adds the account a request created or gave a session to (a sign-up, a
- * sign-in, a confirmation link, a session renewal whose response can set a cookie) to the
- * browser's cookie. An admin's impersonation session adds nothing. An email sign-up always sets
- * the cookie, unchanged when the address already had an account, so its response has the same
- * headers either way.
+ * sign-in, a confirmation link, a session renewal) to the browser's cookie. An admin's
+ * impersonation session adds nothing. An email sign-up always sets the cookie, unchanged when the
+ * address already had an account, so its response has the same headers either way.
  */
 export async function rememberDeviceAccount(ctx: AfterHookContext): Promise<void> {
   try {

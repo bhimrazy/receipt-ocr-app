@@ -1,7 +1,7 @@
 import { toNextJsHandler } from "better-auth/next-js";
 import { NextResponse } from "next/server";
 import { auth, authEnabled } from "@/lib/auth";
-import { isRoutineAuthRead } from "@/lib/auth-routine";
+import { isRoutineAuthRequest } from "@/lib/auth-routine";
 import { jsonError, withRequestEvent } from "@/lib/http";
 import { readCapped } from "@/lib/json-body";
 import type { WideEvent } from "@/lib/log";
@@ -45,7 +45,7 @@ async function capped(request: Request): Promise<Request | Response> {
 }
 
 export const GET = withRequestEvent(
-  { event: "auth.request", route: ROUTE, routine: isRoutineAuthRead },
+  { event: "auth.request", route: ROUTE, routine: isRoutineAuthRequest },
   (request, _context, event) => {
     annotate(request, event);
     if (!authEnabled) return notConfigured();
@@ -55,7 +55,12 @@ export const GET = withRequestEvent(
 
 // Rate-limited sign-ins, sign-ups and resets are the credential-stuffing signal: never sampled.
 export const POST = withRequestEvent(
-  { event: "auth.request", route: ROUTE, keepRateLimited: true },
+  {
+    event: "auth.request",
+    route: ROUTE,
+    routine: isRoutineAuthRequest,
+    keepRateLimited: true,
+  },
   async (request, _context, event) => {
     annotate(request, event);
     if (!authEnabled) return notConfigured();
