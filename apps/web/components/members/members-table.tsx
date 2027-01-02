@@ -18,8 +18,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { withStepUp } from "@/components/step-up/step-up";
 import { authClient } from "@/lib/auth-client";
+import { authErrorMessage } from "@/lib/auth-errors";
 import { RoleSelect } from "./role-select";
-import { RANK, roleLabel, type Role, type WorkspaceMember } from "./roles";
+import { canChangeMember, RANK, roleLabel, type Role, type WorkspaceMember } from "./roles";
 
 type PendingConfirm =
   | { kind: "remove"; member: WorkspaceMember }
@@ -30,13 +31,13 @@ export function MembersTable({
   workspaceName,
   members,
   currentUserId,
-  canManage,
+  viewerRole,
 }: {
   organizationId: string;
   workspaceName: string;
   members: WorkspaceMember[];
   currentUserId: string;
-  canManage: boolean;
+  viewerRole: Role;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +60,7 @@ export function MembersTable({
       "workspace.transfer_ownership",
     );
     setBusyMemberId(null);
-    if (updateError) return updateError.message ?? "Couldn't change the role. Try again.";
+    if (updateError) return authErrorMessage(updateError);
     router.refresh();
   }
 
@@ -77,7 +78,7 @@ export function MembersTable({
     const { error: removeError } = await settle(
       authClient.organization.removeMember({ memberIdOrEmail: member.id, organizationId }),
     );
-    if (removeError) return removeError.message ?? "Couldn't remove this member. Try again.";
+    if (removeError) return authErrorMessage(removeError);
     // The row goes away and focus with it, so say what happened.
     notify.success(`Removed ${member.email}`);
     router.refresh();
@@ -100,7 +101,7 @@ export function MembersTable({
       title: `Change your role to ${label}?`,
       description:
         confirm.role === "member"
-          ? `You won't be able to invite or remove members in ${workspaceName}. Only an owner or admin can change it back.`
+          ? `You won't be able to rename ${workspaceName}, or invite or remove members. Only an owner or manager can change it back.`
           : `You won't be able to manage owners in ${workspaceName}. Only an owner can change it back.`,
       confirmLabel: `Become ${label.toLowerCase()}`,
       cancelLabel: "Keep my role",
@@ -116,7 +117,9 @@ export function MembersTable({
           <Users aria-hidden="true" className="size-5 text-primary" />
           Members
         </CardTitle>
-        <CardDescription>People with access to {workspaceName}.</CardDescription>
+        <CardDescription className="wrap-anywhere">
+          People with access to {workspaceName}.
+        </CardDescription>
       </CardHeader>
       <CardContent className="p-0">
         {error ? (
@@ -129,7 +132,7 @@ export function MembersTable({
             const isSelf = m.userId === currentUserId;
             const isLastOwner = m.role === "owner" && ownerCount <= 1;
             const busy = busyMemberId === m.id;
-            const editable = canManage && !isLastOwner;
+            const editable = canChangeMember(viewerRole, m.role) && !isLastOwner;
             return (
               <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5" key={m.id}>
                 <div className="flex min-w-48 flex-1 items-center gap-3">
@@ -164,13 +167,14 @@ export function MembersTable({
                       disabled={busy}
                       onChange={(role) => void onRoleSelect(m, role)}
                       value={m.role}
+                      viewer={viewerRole}
                     />
                   ) : (
                     <Badge variant={m.role === "owner" ? "default" : "secondary"}>
                       {roleLabel(m.role)}
                     </Badge>
                   )}
-                  {canManage && !isSelf && !isLastOwner ? (
+                  {editable && !isSelf ? (
                     <Button
                       aria-label={`Remove ${m.email}`}
                       disabled={busy}

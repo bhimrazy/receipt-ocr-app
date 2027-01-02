@@ -487,7 +487,7 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
         return error instanceof APIError ? String(error.body?.message) : String(error);
       }
     };
-    const cancelHint = "Cancel the subscription in Billing, or let it end, before";
+    const cancelHint = "Cancel the subscription in Plan and billing, or let it end, before";
     expect(
       await message(
         auth.api.updateMemberRole({

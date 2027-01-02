@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { notify } from "@receipt-ocr/ui/components/toast";
 import { authClient } from "@/lib/auth-client";
+import { authErrorMessage } from "@/lib/auth-errors";
 import { formatDate } from "@/lib/format";
 import { inviteUrl, useCopyLink } from "./role-select";
 import { roleLabel, type WorkspaceInvitation } from "./roles";
@@ -31,7 +32,7 @@ export function PendingInvites({ invitations }: { invitations: WorkspaceInvitati
     const { error } = await settle(
       authClient.organization.cancelInvitation({ invitationId: invitation.id }),
     );
-    if (error) return error.message ?? "Couldn't cancel the invite. Try again.";
+    if (error) return authErrorMessage(error);
     // The row goes away and focus with it, so say what happened.
     notify.success(`Cancelled the invite for ${invitation.email}`);
     router.refresh();

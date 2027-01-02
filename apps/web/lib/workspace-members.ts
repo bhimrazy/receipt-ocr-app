@@ -21,6 +21,7 @@ export async function loadWorkspaceMembers(organizationId: string, headers: Head
     })),
     invitations: pending.map((i) => ({
       id: i.id,
+      inviterId: i.inviterId,
       email: i.email,
       role: toRole(i.role),
       expiresAt: i.expiresAt,

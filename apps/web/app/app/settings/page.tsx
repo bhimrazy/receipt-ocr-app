@@ -8,6 +8,7 @@ import { hasStrongFactor, workspacesBlockingDeletion } from "@receipt-ocr/core";
 import { AccountSettings } from "@/components/account-settings";
 import { ContactButton } from "@/components/contact-button";
 import { InstallAppSettings } from "@/components/install-offer";
+import { canManageWorkspace, roleLabel, toRole } from "@/components/members/roles";
 import { SettingsList } from "@/components/settings-list";
 import { SettingsSection } from "@/components/settings-section";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -61,6 +62,7 @@ export default async function SettingsPage({
     runtime.runPromise(hasStrongFactor(session.user.id)),
   ]);
 
+  const role = toRole(scope.role);
   const planSummary = `${plan === "pro" ? "Pro" : "Free"} · ${usage.used} / ${usage.limit} scans`;
 
   return (
@@ -126,15 +128,15 @@ export default async function SettingsPage({
             <p className="truncate text-sm font-medium select-none">{workspace.name}</p>
             <p className="text-xs text-muted-foreground">
               {workspace.members} {workspace.members === 1 ? "member" : "members"} · Your role:{" "}
-              {scope.role.charAt(0).toUpperCase()}
-              {scope.role.slice(1)}
+              {roleLabel(role)}
             </p>
           </div>
           <Link
+            aria-label={canManageWorkspace(role) ? "Manage workspace" : "View workspace"}
             className={buttonVariants({ variant: "outline", size: "sm" })}
             href="/app/settings/members"
           >
-            Members
+            {canManageWorkspace(role) ? "Manage" : "View"}
             <ChevronRight aria-hidden="true" />
           </Link>
         </Card>

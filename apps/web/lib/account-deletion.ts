@@ -57,6 +57,6 @@ export function cancelSubscriptionFirst(workspaces: readonly string[]): string {
 
 /** The server's refusal, without the settings link the UI adds. */
 export const subscriptionMessage = (workspaces: readonly string[]) =>
-  `${cancelSubscriptionFirst(workspaces)}, in that workspace's Settings, under Billing.`;
+  `${cancelSubscriptionFirst(workspaces)}, in that workspace's Settings, under Plan and billing.`;
 
 export const WORKSPACE_HAS_SUBSCRIPTION = "WORKSPACE_HAS_SUBSCRIPTION";

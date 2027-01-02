@@ -4,6 +4,7 @@
  * request that is only malformed can't pass for a refusal.
  */
 import {
+  billingSubscriptions,
   createDb,
   eq,
   inArray,
@@ -27,6 +28,13 @@ vi.mock("@receipt-ocr/email", async (importOriginal) => ({
     sent.push(input);
     return { delivered: true };
   },
+}));
+
+/** Whose request `lib/session` reads, for the one test that loads a page's scope. */
+let visitor = new Headers();
+vi.mock("next/headers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/headers")>()),
+  headers: async () => visitor,
 }));
 
 const tag = `int-orgaccess-${Date.now()}`;
@@ -400,6 +408,61 @@ describe("workspace endpoints", () => {
         before,
       );
     }
+  });
+
+  it("let a manager rename the workspace", async () => {
+    const rename = { path: "update", method: "POST" } as const;
+    const response = await call("manager", rename, { ...here(), data: { name: " Books & Co " } });
+    expect(response.status).toBe(200);
+    expect((await stored()).workspace[0]!.name).toBe("Books & Co");
+  });
+
+  it("keep everything, and the workspace open, when Pro has to be cancelled before a delete", async () => {
+    await open("owner", orgId);
+    await db.insert(billingSubscriptions).values({
+      organizationId: orgId,
+      userId: people.owner.id,
+      provider: "paddle",
+      providerSubscriptionId: `sub_${orgId}`,
+      providerCustomerId: `ctm_${orgId}`,
+      status: "active",
+      plan: "pro",
+      providerUpdatedAt: new Date(),
+    });
+    const before = await stored();
+    await expectRefused(call("owner", DELETE, here()), before);
+    expect(await openWorkspace("owner")).toBe(orgId);
+  });
+
+  it("leave someone who left their only workspace with a new, empty one", async () => {
+    const [own] = await db
+      .select({ id: member.organizationId })
+      .from(member)
+      .where(eq(member.userId, people.invitee.id));
+    await db.delete(organization).where(eq(organization.id, own!.id));
+    await db.insert(member).values({
+      id: crypto.randomUUID(),
+      organizationId: orgId,
+      userId: people.invitee.id,
+      role: "member",
+      createdAt: new Date(),
+    });
+    await open("invitee", orgId);
+    const { getActiveScope } = await import("@/lib/session");
+    visitor = new Headers({ cookie: people.invitee.cookie });
+    expect(await getActiveScope()).toMatchObject({ organizationId: orgId, role: "member" });
+
+    const leave = endpoints.find(({ path }) => path === "leave")!;
+    expect((await call("invitee", leave, here())).status).toBe(200);
+    const scope = await getActiveScope();
+    expect(scope).toMatchObject({ userId: people.invitee.id, role: "owner" });
+    expect(scope!.organizationId).not.toBe(orgId);
+    const moved = await db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(eq(receipts.organizationId, scope!.organizationId));
+    expect(moved).toEqual([]);
+    expect((await stored()).receipts).toHaveLength(1);
   });
 
   it("show a plain member no invitations, whose ids are the links to accept them", async () => {

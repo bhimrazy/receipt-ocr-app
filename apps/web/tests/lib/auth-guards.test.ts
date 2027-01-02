@@ -128,7 +128,7 @@ describe("assertBuyerStays (M-A)", () => {
 
   it("refuses the buyer, saying what to do", async () => {
     buyers.add("o1:u1");
-    const tail = "Cancel the subscription in Billing, or let it end, before";
+    const tail = "Cancel the subscription in Plan and billing, or let it end, before";
     expect(await messageOf("remove")).toBe(
       `Pat pays for Pro on this workspace. ${tail} removing them.`,
     );

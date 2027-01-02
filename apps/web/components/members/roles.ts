@@ -11,6 +11,7 @@ export type WorkspaceMember = {
 
 export type WorkspaceInvitation = {
   id: string;
+  inviterId: string;
   email: string;
   role: Role;
   expiresAt: Date;
@@ -28,7 +29,8 @@ export const ROLES: { value: Role; label: string; description: string }[] = [
   {
     value: "admin",
     label: "Manager",
-    description: "Everything a member can do, plus invites and removes people.",
+    description:
+      "Everything a member can do, plus renames the workspace, and invites and removes people.",
   },
   {
     value: "owner",
@@ -36,7 +38,6 @@ export const ROLES: { value: Role; label: string; description: string }[] = [
     description: "Full control of the workspace and everyone in it.",
   },
 ];
-export const ROLE_ITEMS = ROLES.map(({ value, label }) => ({ value, label }));
 export const RANK: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 
 /** Better Auth stores roles as text; anything unknown is treated as the least-privileged role. */
@@ -47,3 +48,14 @@ export function toRole(role: string | null | undefined): Role {
 export function roleLabel(role: Role) {
   return ROLES.find((r) => r.value === role)?.label ?? "Member";
 }
+
+/** Renames the workspace, and invites and manages people in it. */
+export const canManageWorkspace = (viewer: Role) => viewer !== "member";
+
+/** The roles `viewer` may give someone: only an owner makes owners. */
+export const rolesFor = (viewer: Role) =>
+  viewer === "owner" ? ROLES : ROLES.filter((role) => role.value !== "owner");
+
+/** Whether `viewer` may change or remove someone with the role `target`: owners are an owner's to manage. */
+export const canChangeMember = (viewer: Role, target: Role) =>
+  viewer === "owner" || (viewer === "admin" && target !== "owner");
