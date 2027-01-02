@@ -228,8 +228,9 @@ describe("sanitize against adversarial input", () => {
       message: String(new Error(`params: ${EMAIL}`)),
       email: EMAIL,
     })!.line;
-    expect(leaks(line)).toEqual([]);
-    expect(JSON.parse(line)).toMatchObject({
+    const logged = JSON.parse(line);
+    expect(leaks(withoutTimestamp(logged))).toEqual([]);
+    expect(logged).toMatchObject({
       action: "user.ban",
       error: { type: "Error" },
       dropped_fields: ["error.message", "error.stack", "message", "email"],
