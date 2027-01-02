@@ -19,6 +19,7 @@ import {
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError } from "better-auth/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -106,6 +107,7 @@ describe.skipIf(!enabled)("sign-in methods", { timeout: 30_000 }, () => {
     auth.api.unlinkAccount({ headers: new Headers({ cookie: who.cookie }), body: { accountId } });
 
   beforeAll(async () => {
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
   }, 60_000);
 

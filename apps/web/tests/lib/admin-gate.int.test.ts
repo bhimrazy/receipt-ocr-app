@@ -5,6 +5,7 @@
 import { createDb, eq, session, sql, user } from "@receipt-ocr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ADMIN_PANEL_ONLY } from "@/lib/admin-http";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const tag = `int-admingate-${Date.now()}`;
@@ -26,6 +27,7 @@ describe.skipIf(!enabled)("admin endpoints need a proved second factor", () => {
   beforeAll(async () => {
     // Read once when lib/env.ts loads, so it is set before the first import.
     vi.stubEnv("ADMIN_MFA_ENFORCE", "true");
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
   }, 60_000);
 

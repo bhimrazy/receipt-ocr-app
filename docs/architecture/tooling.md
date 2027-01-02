@@ -155,6 +155,9 @@ test:int` is every `*.int.test.ts` found by glob (no file list to keep in sync),
   worker gets [its own migrated database](../../packages/db/tests/int-databases.ts), dropped at the end. A file that
   changes the whole Postgres server goes in the `int-alone` project, which runs after the rest. Browser tests are
   `bun run test:e2e`. `scripts/test.sh` runs all three, as CI does.
+- Integration tests that only need an account call `cheapPasswords()`
+  ([`cheap-passwords.ts`](../../apps/web/tests/cheap-passwords.ts)) before the first sign-up. `password-upgrade.int.test.ts`
+  and `password.test.ts` keep the real hashing cost.
 - Unit tests: one Vitest run takes 60 to 95 s on a runner, about two thirds of it imports, so pool settings are left at
   the defaults.
 - E2E tests make their accounts through the API (`signUp` in [`helpers.ts`](../../apps/web/e2e/helpers.ts)); specs about

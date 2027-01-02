@@ -5,6 +5,7 @@
 import { account, createDb, eq, rateLimit, session, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -62,6 +63,7 @@ describe.skipIf(!enabled)("first confirmation hands the account to the inbox own
     );
     vi.stubEnv("GOOGLE_CLIENT_ID", "test-client");
     vi.stubEnv("GOOGLE_CLIENT_SECRET", "test-secret");
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
     proof = await import("@/lib/signup-proof");
   }, 60_000);

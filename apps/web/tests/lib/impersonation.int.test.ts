@@ -6,6 +6,7 @@
 import { createDb, eq, inArray, session, sql, user } from "@receipt-ocr/db";
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -86,6 +87,7 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     (await db.select({ id: session.id }).from(session).where(eq(session.id, id))).length === 1;
 
   beforeAll(async () => {
+    await cheapPasswords();
     ({ auth } = await import("@/lib/auth"));
     ({ runtime } = await import("@/lib/runtime"));
     core = await import("@receipt-ocr/core");

@@ -7,6 +7,7 @@ import { createDb, eq, session, sql, user, verification } from "@receipt-ocr/db"
 import type { SendEmailInput } from "@receipt-ocr/email";
 import { APIError, createEmailVerificationToken } from "better-auth/api";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cheapPasswords } from "../cheap-passwords";
 
 const enabled = process.env.INTEGRATION === "1";
 const sent: SendEmailInput[] = [];
@@ -62,6 +63,7 @@ const load = async (required: boolean) => {
   vi.resetModules();
   vi.stubEnv("AUTH_REQUIRE_EMAIL_VERIFICATION", String(required));
   vi.stubEnv("ADMIN_EMAILS", newAdminAddress);
+  await cheapPasswords();
   ({ auth } = await import("@/lib/auth"));
   ({ inspectEmailChange } = await import("@/lib/change-email"));
   ({ changeEmailAction } = await import("@/app/change-email/actions"));

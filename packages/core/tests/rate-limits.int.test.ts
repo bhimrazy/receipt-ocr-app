@@ -7,7 +7,7 @@ import { Effect, ManagedRuntime } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { AppLayer, type AppServices } from "../src/index";
 import { Db } from "../src/services";
-import { hitRateLimit, purgeRateLimits } from "../src/workspace";
+import { clearRateLimit, hitRateLimit, purgeRateLimits } from "../src/workspace";
 
 const enabled = process.env.INTEGRATION === "1";
 const runtime = ManagedRuntime.make(AppLayer);
@@ -37,6 +37,17 @@ describe.skipIf(!enabled)("app rate limits against Postgres", () => {
         .where(eq(appRateLimits.key, key)),
     );
     expect(await run(hitRateLimit(key, DAY, 1))).toMatchObject({ allowed: true, count: 1 });
+  });
+
+  it("clearRateLimit resets a counter, and hitRateLimit never admits more than max concurrently", async () => {
+    const key = `${tag}-clear`;
+    const burst = await Promise.all(
+      Array.from({ length: 15 }, () => run(hitRateLimit(key, 60_000, 10))),
+    );
+    expect(burst.filter((hit) => hit.allowed)).toHaveLength(10);
+    await run(clearRateLimit(key));
+    expect((await run(hitRateLimit(key, 60_000, 10))).allowed).toBe(true);
+    await run(clearRateLimit(key));
   });
 
   it("purges counters two days past their start and keeps a day-old one", async () => {

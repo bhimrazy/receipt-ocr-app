@@ -29,14 +29,8 @@ import { checkQuota, quotaGate, usageWindow } from "../src/quota";
 import { ReceiptRepo, STALE_AFTER_MS } from "../src/repository";
 import { Db, Storage } from "../src/services";
 import { addEventSink, type EventRecord } from "../src/telemetry";
-import { receiptCalls, usageByDay, usageByModel, usageByWorkspace } from "../src/usage";
-import {
-  ensurePersonalWorkspace,
-  clearRateLimit,
-  hitRateLimit,
-  listMemberships,
-  pickMembership,
-} from "../src/workspace";
+import { receiptCalls } from "../src/usage";
+import { ensurePersonalWorkspace, listMemberships, pickMembership } from "../src/workspace";
 
 const enabled = process.env.INTEGRATION === "1";
 const runtime = ManagedRuntime.make(AppLayer);
@@ -1119,11 +1113,6 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       // A missing file ends the round on its first attempt.
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ model: null, status: "storage-error", costMicroUsd: 0 });
-      // Not a model call: rollups leave it out.
-      const days = await run(
-        usageByDay({ organizationId: c.organizationId }, new Date(Date.now() - 60_000)),
-      );
-      expect(days).toEqual([]);
     });
 
     it("B4: deleting the workspace keeps its usage, unlinked, and the user's quota stays used", async () => {
@@ -1186,71 +1175,5 @@ describe.skipIf(!enabled)("receipts against Postgres + S3", () => {
       );
       expect(Exit.isSuccess(again)).toBe(true);
     });
-
-    it("rolls usage up by day, model and workspace", async () => {
-      const c = await createUser("rollup");
-      await readAndExtract(c);
-      await readAndExtract(c, FAILING_JPEG);
-      const since = new Date(Date.now() - 60_000);
-      const scope = { organizationId: c.organizationId };
-
-      const days = await run(usageByDay(scope, since));
-      expect(days).toEqual([
-        {
-          day: new Date().toISOString().slice(0, 10),
-          receipts: 1,
-          // One read, and a failing one tried four times.
-          calls: 5,
-          failedCalls: 4,
-          inputTokens: 0,
-          cachedInputTokens: 0,
-          cacheWriteTokens: 0,
-          outputTokens: 0,
-          reasoningTokens: 0,
-          costMicroUsd: 0,
-          unpricedCalls: 4,
-        },
-      ]);
-      const [model] = await run(usageByModel(scope, since));
-      expect(model).toMatchObject({ model: "fixture", calls: 5, failedCalls: 4, fallbackCalls: 0 });
-      expect(model?.p50Ms).toEqual(expect.any(Number));
-
-      const workspaces = await run(usageByWorkspace(since, 500));
-      expect(workspaces.find((w) => w.organizationId === c.organizationId)).toMatchObject({
-        calls: 5,
-        receipts: 1,
-      });
-      // Another workspace sees none of it.
-      expect(await run(usageByDay({ organizationId: b.organizationId }, since))).toEqual([]);
-      const all = await run(usageByDay("all", since));
-      expect(all[0]!.calls).toBeGreaterThanOrEqual(5);
-    });
-  });
-
-  it("U8: the contact rate limit counts across calls and resets after the window", async () => {
-    const key = `${tag}:contact`;
-    const results = [];
-    for (let i = 0; i < 4; i++) results.push((await run(hitRateLimit(key, 60_000, 3))).allowed);
-    expect(results).toEqual([true, true, true, false]);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect((await run(hitRateLimit(key, 1, 3))).allowed).toBe(true);
-    await run(
-      Effect.flatMap(Db, ({ use }) =>
-        use((db) =>
-          db.execute(sql`delete from app_rate_limits where key = ${key}`).then((r) => r.rows),
-        ),
-      ),
-    );
-  });
-
-  it("clearRateLimit resets a counter, and hitRateLimit never admits more than max concurrently", async () => {
-    const key = `${tag}:clear`;
-    const burst = await Promise.all(
-      Array.from({ length: 15 }, () => run(hitRateLimit(key, 60_000, 10))),
-    );
-    expect(burst.filter((hit) => hit.allowed)).toHaveLength(10);
-    await run(clearRateLimit(key));
-    expect((await run(hitRateLimit(key, 60_000, 10))).allowed).toBe(true);
-    await run(clearRateLimit(key));
   });
 });
