@@ -354,7 +354,8 @@ const soloWorkspacesToDelete = async (tx: Tx, userId: string, decided: string[] 
 /**
  * The checks run once before the solo workspaces' receipts are deleted in batches, and again
  * under lock in the transaction that deletes the workspaces. The returned `receipts` leaves out any
- * that arrived during the delete.
+ * that arrived during the delete. In shared workspaces the user ends as a plain member, so if Better
+ * Auth then fails to delete them, trying again still works.
  */
 export const prepareUserDeletion = (userId: string, audit?: AuditActor) =>
   Effect.gen(function* () {
@@ -395,6 +396,11 @@ const finishUserDeletion = (
       // Again, for one that arrived since the batches: once the user is gone, nothing links it to them.
       (await deleteOriginalBatchOfUser(tx, userId));
     if (solo.length > 0) await tx.delete(organization).where(inArray(organization.id, solo));
+    // As `giveUpOwnership`: Better Auth deletes the user next, and their memberships with it.
+    await tx
+      .update(member)
+      .set({ role: "member" })
+      .where(and(eq(member.userId, userId), eq(member.role, "owner")));
     const [target] = await tx
       .select({ email: user.email })
       .from(user)
