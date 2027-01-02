@@ -580,6 +580,12 @@ All three are on **Settings → Workspace** and call Better Auth's organization 
 
 - **Pro:** while the subscription can still charge, its buyer can't leave (`assertBuyerStays`) and nobody can delete the
   workspace (`assertNoLiveSubscription`). Once a cancel is scheduled, both work.
+- **One owner stays:** before Better Auth writes, core's `giveUpOwnership` takes the workspace's member locks, refuses if
+  nobody else is an owner, and makes the person a plain member (`assertOwnerStays`). It runs after every other check, so
+  a refused request changes no role.
+- **Names:** 1 to 80 characters someone can read, without `<`, `>`, control or text-direction characters
+  ([`workspace-name.ts`](../../../packages/core/src/workspace-name.ts)). Names stored before a rule stay until the next
+  rename, and the delete dialog accepts them as they look.
 - **Before you confirm:** the page reads the same rules and shows what to do instead of a button that would be refused.
 - **Leave:** receipts stay, with the person's name. Invites they sent stop working.
 - **Delete:** see [below](#password-reset-and-account-deletion). A refused delete leaves the workspace open. A failure part

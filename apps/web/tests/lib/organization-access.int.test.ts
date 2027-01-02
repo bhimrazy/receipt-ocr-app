@@ -219,6 +219,55 @@ const open = (name: Name, organizationId: string) =>
     .set({ activeOrganizationId: organizationId })
     .where(eq(session.userId, people[name].id));
 
+const paidBy = (name: Name) =>
+  db.insert(billingSubscriptions).values({
+    organizationId: orgId,
+    userId: people[name].id,
+    provider: "paddle",
+    providerSubscriptionId: `${tag}-${orgId}`,
+    providerCustomerId: `${tag}-${orgId}`,
+    status: "active",
+    plan: "pro",
+    providerUpdatedAt: new Date(),
+  });
+const makeOwner = (name: "manager" | "plain") =>
+  db.update(member).set({ role: "owner" }).where(eq(member.id, memberId[name]));
+const leave = (name: Name) => call(name, { path: "leave", method: "POST" }, here());
+const remove = (by: Name, target: keyof typeof memberId) =>
+  call(
+    by,
+    { path: "remove-member", method: "POST" },
+    { ...here(), memberIdOrEmail: memberId[target] },
+  );
+const setRole = (by: Name, target: keyof typeof memberId, role: string) =>
+  call(
+    by,
+    { path: "update-member-role", method: "POST" },
+    { ...here(), memberId: memberId[target], role },
+  );
+
+/** Sends these together: each is held at the workspace's lock until all of them have reached it. */
+async function together(send: (() => Promise<Response>)[]) {
+  let responses: Promise<Response[]> | undefined;
+  await db.transaction(async (tx) => {
+    await tx.select().from(organization).where(eq(organization.id, orgId)).for("update");
+    responses = Promise.all(send.map((request) => request()));
+    await expect
+      .poll(
+        async () => {
+          const { rows } = await db.execute<{ waiting: number }>(
+            sql`select count(*)::int as waiting from pg_stat_activity
+                where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          return rows[0]!.waiting;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(send.length);
+  });
+  return responses!;
+}
+
 /** Refused for who is asking (400, 401 or 403: Better Auth uses all three), with nothing changed. */
 async function expectRefused(
   response: Promise<Response>,
@@ -303,6 +352,9 @@ describe("workspace endpoints", () => {
 
   afterAll(async () => {
     await db.delete(jobs).where(sql`${jobs.payload}::text like ${`%${tag}%`}`);
+    await db
+      .delete(billingSubscriptions)
+      .where(sql`${billingSubscriptions.providerSubscriptionId} like ${`${tag}%`}`);
     await db.delete(organization).where(sql`${organization.slug} like ${`${tag}%`}`);
     const ids = sql`(select id from "user" where email like ${`${tag}%`})`;
     await db.execute(sql`delete from jobs where user_id in ${ids}`);
@@ -421,19 +473,64 @@ describe("workspace endpoints", () => {
 
   it("keep everything, and the workspace open, when Pro has to be cancelled before a delete", async () => {
     await open("owner", orgId);
-    await db.insert(billingSubscriptions).values({
-      organizationId: orgId,
-      userId: people.owner.id,
-      provider: "paddle",
-      providerSubscriptionId: `sub_${orgId}`,
-      providerCustomerId: `ctm_${orgId}`,
-      status: "active",
-      plan: "pro",
-      providerUpdatedAt: new Date(),
-    });
+    await paidBy("owner");
     const before = await stored();
     await expectRefused(call("owner", DELETE, here()), before);
     expect(await openWorkspace("owner")).toBe(orgId);
+  });
+
+  it.each([
+    ["two owners leave", () => [() => leave("owner"), () => leave("manager")]],
+    [
+      "one leaves and one steps down",
+      () => [() => leave("owner"), () => setRole("manager", "manager", "member")],
+    ],
+    [
+      "two owners step down",
+      () => [
+        () => setRole("owner", "owner", "admin"),
+        () => setRole("manager", "manager", "member"),
+      ],
+    ],
+    [
+      "one is removed and one leaves",
+      () => [() => remove("owner", "manager"), () => leave("owner")],
+    ],
+    [
+      "two owners remove each other",
+      () => [() => remove("owner", "manager"), () => remove("manager", "owner")],
+    ],
+  ])("keep one owner when %s together", async (_name, requests) => {
+    await makeOwner("manager");
+    const responses = await together(requests());
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 400]);
+    const refused = (await responses.find(({ status }) => status === 400)!.json()) as {
+      code: string;
+    };
+    expect(refused.code).toMatch(/^YOU_CANNOT_LEAVE_THE_ORGANIZATION_/);
+    expect((await stored()).members.filter(({ role }) => role === "owner")).toHaveLength(1);
+  });
+
+  it("let an owner go, or change role, while another stays", async () => {
+    await makeOwner("manager");
+    await makeOwner("plain");
+    const role = async (name: keyof typeof memberId) =>
+      (await stored()).members.find(({ id }) => id === memberId[name])?.role;
+    expect((await setRole("owner", "manager", "owner")).status).toBe(200);
+    expect(await role("manager")).toBe("owner");
+    expect((await setRole("owner", "manager", "admin")).status).toBe(200);
+    expect(await role("manager")).toBe("admin");
+    expect((await leave("plain")).status).toBe(200);
+    expect(await role("plain")).toBeUndefined();
+  });
+
+  it("keep a paying owner's role when they can't go yet", async () => {
+    await makeOwner("manager");
+    await paidBy("owner");
+    const before = await stored();
+    await expectRefused(leave("owner"), before);
+    await expectRefused(setRole("manager", "owner", "member"), before);
+    await expectRefused(remove("manager", "owner"), before);
   });
 
   it("leave someone who left their only workspace with a new, empty one", async () => {
@@ -451,8 +548,7 @@ describe("workspace endpoints", () => {
     visitor = new Headers({ cookie: people.invitee.cookie });
     expect(await getActiveScope()).toMatchObject({ organizationId: orgId, role: "member" });
 
-    const leave = endpoints.find(({ path }) => path === "leave")!;
-    expect((await call("invitee", leave, here())).status).toBe(200);
+    expect((await leave("invitee")).status).toBe(200);
     const scope = await getActiveScope();
     expect(scope).toMatchObject({ userId: people.invitee.id, role: "owner" });
     expect(scope!.organizationId).not.toBe(orgId);

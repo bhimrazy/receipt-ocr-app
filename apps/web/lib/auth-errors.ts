@@ -29,7 +29,8 @@ export const SUSPENDED_MESSAGE =
   "This account is suspended. If you think this is a mistake, contact support.";
 
 const NOT_YOUR_ROLE = "Your role can't make this change. Ask an owner.";
-const KEEPS_AN_OWNER = "A workspace always keeps an owner, and only an owner can remove another.";
+export const KEEPS_AN_OWNER =
+  "A workspace always keeps an owner, and only an owner can remove another.";
 
 const messages: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD:
@@ -68,7 +69,7 @@ const messages: Record<string, string> = {
   YOU_ARE_NOT_ALLOWED_TO_CANCEL_THIS_INVITATION: NOT_YOUR_ROLE,
   YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER: KEEPS_AN_OWNER,
   YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER: KEEPS_AN_OWNER,
-  MEMBER_NOT_FOUND: "That person is no longer in this workspace. Reload the page.",
+  MEMBER_NOT_FOUND: "Either you or that person is no longer in this workspace. Reload the page.",
   USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION: "That person is already in this workspace.",
   USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION: "You're no longer in this workspace. Reload the page.",
   // Turnstile (Better Auth's captcha plugin).
