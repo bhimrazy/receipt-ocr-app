@@ -37,14 +37,20 @@ describe("LeaveWorkspaceCard", () => {
   });
 
   it("says what to do about each reason", () => {
-    const both = text(render(["only-owner", "you-pay"]));
-    expect(both).toContain("Make someone else an owner under Members above");
-    expect(both).toContain("Cancel it in Plan and billing, then come back here.");
+    expect(text(render(["only-owner"]))).toContain(
+      "You're the only owner. Make someone else an owner",
+    );
+    expect(text(render(["you-pay"]))).toContain(
+      "Cancel it in Plan and billing, then come back here.",
+    );
+    expect(text(render(["only-owner", "you-pay"]))).toContain(
+      "Before you can leave: make someone else an owner under Members above, and cancel Pro in Plan and billing.",
+    );
   });
 });
 
 describe("DeleteWorkspaceCard", () => {
-  const render = (subscription: WorkspaceSubscription) =>
+  const render = (subscription: WorkspaceSubscription, receipts = 3) =>
     renderToStaticMarkup(
       <DeleteWorkspaceCard
         free={false}
@@ -52,11 +58,19 @@ describe("DeleteWorkspaceCard", () => {
         next={null}
         organizationId="o1"
         others={1}
-        receipts={3}
+        receipts={receipts}
         subscription={subscription}
       />,
     );
   const offers = (html: string) => button(html, "Delete workspace");
+
+  it("offers a CSV of the receipts, without promising the photos", () => {
+    const some = text(render({ payer: null, paidUntil: null }));
+    expect(some).toContain(
+      "You can export a CSV of the receipt details first, but it doesn't include the photos.",
+    );
+    expect(text(render({ payer: null, paidUntil: null }, 0))).not.toContain("CSV");
+  });
 
   it("offers the button, with what ends early when Pro is already cancelled", () => {
     expect(offers(render({ payer: null, paidUntil: null }))).toBe(true);

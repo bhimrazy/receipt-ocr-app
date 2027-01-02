@@ -11,7 +11,8 @@ export type WorkspaceMember = {
 
 export type WorkspaceInvitation = {
   id: string;
-  inviterId: string;
+  /** The viewer sent it. */
+  mine: boolean;
   email: string;
   role: Role;
   expiresAt: Date;

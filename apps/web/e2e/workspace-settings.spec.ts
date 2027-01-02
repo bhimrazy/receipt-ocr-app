@@ -96,7 +96,9 @@ test("an owner deletes their only workspace with the keyboard on a phone", async
   const button = page.getByRole("button", { name: "Delete workspace" });
   const dialog = page.getByRole("alertdialog");
   await button.press("Enter");
-  await expect(dialog.getByText("This deletes 1 receipt with its photo.")).toBeVisible();
+  await expect(
+    dialog.getByText("This deletes 1 receipt and its photo. You can't undo this."),
+  ).toBeVisible();
   await expect(dialog.getByText("This is your only workspace")).toBeVisible();
   await expect(dialog.getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -130,3 +132,31 @@ test("an owner deletes their only workspace with the keyboard on a phone", async
   );
   expect(names.map((row) => row.name)).toEqual([OWN]);
 });
+
+for (const [screen, use] of [
+  ["a short screen", { viewport: { width: 390, height: 400 } }],
+  ["a touch screen", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
+] as const) {
+  test.describe(`on ${screen}`, () => {
+    test.use(use);
+
+    test("a dialog that asks for text opens at the top", async ({ page }) => {
+      const email = uniqueEmail("dialog-top");
+      await signUp(page, email);
+      await seedReceipts(email, ["Corner Shop"]);
+      for (const [path, label, title] of [
+        [PAGE, "Delete workspace", `Delete ${OWN}?`],
+        ["/app/settings", "Delete account", "Delete your account?"],
+      ] as const) {
+        await openPage(page, path);
+        await page.getByRole("button", { name: label }).click();
+        const dialog = page.getByRole("alertdialog");
+        const heading = dialog.getByRole("heading", { name: title });
+        await expect(heading).toBeFocused();
+        await expect(heading).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press("Tab");
+        await expect(dialog.getByRole("textbox")).toBeFocused();
+      }
+    });
+  });
+}

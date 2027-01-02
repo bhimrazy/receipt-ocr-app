@@ -11,6 +11,7 @@ import {
 } from "@receipt-ocr/ui/components/card";
 import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
 import { notify } from "@receipt-ocr/ui/components/toast";
+import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -19,12 +20,7 @@ import { needsStepUp, withStepUp } from "@/components/step-up/step-up";
 import { settle } from "@/lib/api-request";
 import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "@/lib/auth-errors";
-import {
-  deleteConsequences,
-  landedLine,
-  nextWorkspaceLine,
-  type WorkspaceSubscription,
-} from "@/lib/workspace-exit";
+import { deleteConsequences, landedLine, type WorkspaceSubscription } from "@/lib/workspace-exit";
 import { PlanAndBillingLink } from "./plan-and-billing-link";
 import { useGoHome } from "./use-go-home";
 
@@ -106,14 +102,20 @@ export function DeleteWorkspaceCard({
         <CardTitle>Delete workspace</CardTitle>
         <CardDescription>
           Permanently deletes this workspace for everyone in it, with its receipts, photos and
-          groups. You can&apos;t undo this. To keep a copy,{" "}
-          <Link
-            className="rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            href="/app/receipts"
-          >
-            export your receipts
-          </Link>{" "}
-          first.
+          groups. You can&apos;t undo this.
+          {receipts > 0 ? (
+            <>
+              {" "}
+              You can{" "}
+              <Link
+                className="rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                href="/app/receipts"
+              >
+                export a CSV
+              </Link>{" "}
+              of the receipt details first, but it doesn&apos;t include the photos.
+            </>
+          ) : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -141,8 +143,11 @@ export function DeleteWorkspaceCard({
         confirmText={name}
         description={
           <>
-            {deleteConsequences({ receipts, others, free })}
-            <span className="mt-2 block">{nextWorkspaceLine(next)}</span>
+            {deleteConsequences({ receipts, others, next, free, paidUntil }).map((line, index) => (
+              <span className={cn("block", index === 0 ? "text-foreground" : "mt-2")} key={line}>
+                {line}
+              </span>
+            ))}
           </>
         }
         destructive

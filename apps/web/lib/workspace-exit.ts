@@ -41,31 +41,36 @@ export const leaveConsequences = (invitesWaiting: boolean) =>
     invitesWaiting ? " Invites you sent that are still waiting stop working." : ""
   }`;
 
+/** What the delete dialog says, a paragraph each, the most important first. */
 export function deleteConsequences({
   receipts,
   others,
+  next,
   free,
+  paidUntil,
 }: {
   receipts: number;
   /** Members besides the viewer. */
   others: number;
+  /** As in `nextWorkspaceLine`. */
+  next: string | null;
   /** On Free, scans are counted per owner, so deleting a workspace doesn't give them back. */
   free: boolean;
-}): string {
-  const sentences: string[] = [];
-  if (receipts > 0) {
-    sentences.push(
-      receipts === 1
-        ? "This deletes 1 receipt with its photo."
-        : `This deletes ${receipts.toLocaleString("en")} receipts with their photos.`,
-    );
-  }
+  paidUntil: WorkspaceSubscription["paidUntil"];
+}): string[] {
+  const deleted =
+    receipts === 0
+      ? "the workspace"
+      : receipts === 1
+        ? "1 receipt and its photo"
+        : `${receipts.toLocaleString("en")} receipts and their photos`;
+  const lines = [`This deletes ${deleted}. You can't undo this.`];
   if (others > 0) {
-    sentences.push(
-      `${others === 1 ? "1 other person loses" : `${others} other people lose`} access now, and we don't email them, so tell them first.`,
-    );
+    const people = others === 1 ? "1 other person" : `${others} other people`;
+    lines.push(`${people} will lose access. We don't email them, so tell them first.`);
   }
-  sentences.push("You can't undo this.");
-  if (free) sentences.push("Free scans already used this month still count.");
-  return sentences.join(" ");
+  if (paidUntil) lines.push(`Pro is paid until ${paidUntil}. It ends now.`);
+  const scans = free ? " Free scans you used this month still count." : "";
+  lines.push(`${nextWorkspaceLine(next)}${scans}`);
+  return lines;
 }

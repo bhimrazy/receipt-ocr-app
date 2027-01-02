@@ -89,14 +89,25 @@ describe("wording", () => {
   });
 
   it("counts receipts and people, leaving out what there is none of", () => {
-    expect(deleteConsequences({ receipts: 0, others: 0, free: false })).toBe(
-      "You can't undo this.",
-    );
-    expect(deleteConsequences({ receipts: 1, others: 1, free: false })).toBe(
-      "This deletes 1 receipt with its photo. 1 other person loses access now, and we don't email them, so tell them first. You can't undo this.",
-    );
-    expect(deleteConsequences({ receipts: 1234, others: 3, free: true })).toBe(
-      "This deletes 1,234 receipts with their photos. 3 other people lose access now, and we don't email them, so tell them first. You can't undo this. Free scans already used this month still count.",
-    );
+    const only = { receipts: 0, others: 0, next: null, free: false, paidUntil: null };
+    expect(deleteConsequences(only)).toEqual([
+      "This deletes the workspace. You can't undo this.",
+      nextWorkspaceLine(null),
+    ]);
+    expect(
+      deleteConsequences({ ...only, receipts: 1, others: 1, paidUntil: "22 Jan 2027" }),
+    ).toEqual([
+      "This deletes 1 receipt and its photo. You can't undo this.",
+      "1 other person will lose access. We don't email them, so tell them first.",
+      "Pro is paid until 22 Jan 2027. It ends now.",
+      nextWorkspaceLine(null),
+    ]);
+    expect(
+      deleteConsequences({ ...only, receipts: 1234, others: 3, next: "Home", free: true }),
+    ).toEqual([
+      "This deletes 1,234 receipts and their photos. You can't undo this.",
+      "3 other people will lose access. We don't email them, so tell them first.",
+      "You'll go to Home next. Free scans you used this month still count.",
+    ]);
   });
 });

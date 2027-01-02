@@ -28,7 +28,7 @@ export const metadata: Metadata = { title: "Workspace" };
 async function loadWorkspace(scope: ActiveScope) {
   try {
     const [workspace, exit] = await Promise.all([
-      loadWorkspaceMembers(scope.organizationId, await headers()),
+      loadWorkspaceMembers(scope, await headers()),
       loadWorkspaceExit(scope),
     ]);
     return workspace && { ...workspace, ...exit };
@@ -43,7 +43,7 @@ const ROLE_NOTE: Record<Role, string> = {
   owner: "",
   admin: " Only an owner can add, change or remove owners, or delete the workspace.",
   member:
-    " Ask an owner or manager to rename it, or to invite or remove people. Only an owner can delete it.",
+    " Owners and managers can rename it, and invite or remove people. Only an owner can delete it.",
 };
 
 export default async function WorkspacePage() {
@@ -63,7 +63,7 @@ export default async function WorkspacePage() {
           <SettingsBreadcrumb current="Workspace" />
           <PageHeaderTitle>Workspace</PageHeaderTitle>
           <PageHeaderDescription>
-            Everyone here shares its receipts.{ROLE_NOTE[role]}
+            Everyone in this workspace can see all its receipts.{ROLE_NOTE[role]}
           </PageHeaderDescription>
         </PageHeaderContent>
       </PageHeader>
@@ -104,7 +104,7 @@ export default async function WorkspacePage() {
                 owners: workspace.members.filter((m) => m.role === "owner").length,
                 subscription: workspace.subscription,
               })}
-              invitesWaiting={waiting.some((i) => i.usable && i.inviterId === userId)}
+              invitesWaiting={waiting.some((i) => i.usable && i.mine)}
               name={workspace.name}
               next={workspace.next}
               organizationId={organizationId}

@@ -11,7 +11,7 @@ describe("PendingInvites", () => {
         invitations={[
           {
             id: "i1",
-            inviterId: "u1",
+            mine: true,
             email: "pat@example.com",
             role: "member",
             expiresAt: new Date("2027-01-05"),

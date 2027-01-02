@@ -13,6 +13,7 @@ import {
 } from "@receipt-ocr/ui/components/card";
 import { ConfirmDialog } from "@receipt-ocr/ui/components/confirm-dialog";
 import { notify } from "@receipt-ocr/ui/components/toast";
+import { cn } from "@receipt-ocr/ui/lib/utils";
 import { Loader2, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -154,7 +155,7 @@ export function MembersTable({
                     <p className="truncate text-xs text-muted-foreground">{m.email}</p>
                   </div>
                 </div>
-                <div className="ml-11 flex items-center gap-2 sm:ml-0">
+                <div className={cn("flex items-center gap-2", editable && "ml-11 sm:ml-0")}>
                   {busy ? (
                     <Loader2
                       aria-label="Saving"

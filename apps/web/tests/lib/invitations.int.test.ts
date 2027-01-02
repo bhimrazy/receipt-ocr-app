@@ -232,8 +232,10 @@ describe.skipIf(!enabled)("workspace invitations and leaving", () => {
     await pending("owner-by-manager", manager.id, "owner");
     await pending("by-former-member", guest.id, "member");
     await pending("cancelled", owner.id, "member", "canceled");
+    const load = (who: typeof owner) =>
+      loadWorkspaceMembers({ organizationId: orgId, userId: who.id }, who.headers);
     const usable = async () => {
-      const workspace = await loadWorkspaceMembers(orgId, owner.headers);
+      const workspace = await load(owner);
       return Object.fromEntries(workspace!.invitations.map((i) => [i.email, i.usable]));
     };
     const now = {
@@ -243,11 +245,13 @@ describe.skipIf(!enabled)("workspace invitations and leaving", () => {
       [to("by-former-member")]: false,
     };
     expect(await usable()).toEqual(now);
+    const sent = (await load(owner))!.invitations.filter((i) => i.mine).map((i) => i.email);
+    expect(sent).toEqual([to("by-owner")]);
     await ban(manager, inAnHour());
     expect(await usable()).toEqual({ ...now, [to("by-manager")]: false });
     await ban(manager, anHourAgo());
     expect(await usable()).toEqual(now);
-    await expect(loadWorkspaceMembers(orgId, guest.headers)).rejects.toMatchObject({
+    await expect(load(guest)).rejects.toMatchObject({
       status: "FORBIDDEN",
     });
   });

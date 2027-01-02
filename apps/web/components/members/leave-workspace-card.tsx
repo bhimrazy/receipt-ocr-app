@@ -25,6 +25,11 @@ import {
 import { PlanAndBillingLink } from "./plan-and-billing-link";
 import { useGoHome } from "./use-go-home";
 
+const ONLY_OWNER = new Set([
+  "YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER",
+  "YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER",
+]);
+
 export function LeaveWorkspaceCard({
   organizationId,
   name,
@@ -42,11 +47,16 @@ export function LeaveWorkspaceCard({
 }) {
   const [open, setOpen] = useState(false);
   const { focusRef, goHome } = useGoHome();
+  const onlyOwner = blockers.includes("only-owner");
+  const youPay = blockers.includes("you-pay");
 
   async function leave(): Promise<string | void> {
     const { error } = await settle(authClient.organization.leave({ organizationId }));
     if (error?.code === "MEMBER_NOT_FOUND") {
       notify.info(`You're no longer in ${name}`);
+    } else if (error?.code && ONLY_OWNER.has(error.code)) {
+      // The other owner left or changed role while this page was open.
+      return "You're the only owner now. Make someone else an owner first.";
     } else if (error) {
       return authErrorMessage(error);
     } else {
@@ -64,17 +74,25 @@ export function LeaveWorkspaceCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {blockers.includes("only-owner") ? (
-          <Alert variant="warning">
-            You&apos;re the only owner. Make someone else an owner under Members above, then come
-            back here.
-          </Alert>
-        ) : null}
-        {blockers.includes("you-pay") ? (
+        {onlyOwner || youPay ? (
           <Alert variant="warning">
             <p>
-              You pay for Pro on this workspace. Cancel it in <PlanAndBillingLink />, then come back
-              here.
+              {onlyOwner && youPay ? (
+                <>
+                  Before you can leave: make someone else an owner under Members above, and cancel
+                  Pro in <PlanAndBillingLink />.
+                </>
+              ) : onlyOwner ? (
+                <>
+                  You&apos;re the only owner. Make someone else an owner under Members above, then
+                  come back here.
+                </>
+              ) : (
+                <>
+                  You pay for Pro on this workspace. Cancel it in <PlanAndBillingLink />, then come
+                  back here.
+                </>
+              )}
             </p>
           </Alert>
         ) : null}
