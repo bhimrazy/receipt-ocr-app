@@ -10,8 +10,15 @@ How the system is built (every app and package, the main flows and the data mode
 
 - Database backups and one restore check (CTO review 2026-12-05 P1-1). Built in #349
   ([plan](archive/plans/2026-12-06-database-backups.md), [how it works](architecture/flows/backups.md)); done when the owner
-  has run migration `0014_backup_runs`, done the set-up ([section 11](production-environment.md#11-database-backups)),
-  a Back up now passed, the owner-key check passed once and scheduled backups are on.
+  has done the set-up ([section 11](production-environment.md#11-database-backups)), a Back up now passed, the owner-key
+  check passed once and scheduled backups are on.
+- Live Paddle account: website review and account verification
+  ([steps](runbooks/paddle-live-setup.md)), then the switch from sandbox.
+- Paid hosting and email plans: Vercel Pro before the first charge, a paid Resend plan before launch.
+- An uptime check on `/api/health/ready`, and one Sentry alert that emails the owner
+  ([section 9e](production-environment.md#9e-provider-privacy-and-alert-settings)).
+- Legal details in the terms: the seller and the governing law.
+- A check on real phones: the camera and the installed app on an iPhone and a cheap Android.
 
 ## Production to-dos (owner)
 
@@ -29,7 +36,7 @@ Steps are in [deployment.md](deployment.md).
   changes.
 - Paddle stays the payment provider, checked again on 2027-01-01 ([research](research/2027-01-01-payment-providers.md)).
   The live account is being set up ([steps](runbooks/paddle-live-setup.md)). Keep Vercel's Production `PADDLE_*` values on sandbox until the
-  steps below are done and the planned billing follow-up has merged.
+  steps below are done. The billing follow-up it waited for is merged ([#464](https://github.com/bhimrazy/receipt-ocr-app/pull/464)).
 - Before Paddle goes live ([10c](production-environment.md#10c-switch-from-sandbox-to-live)):
   1. In each Paddle account, set the **default payment link** (Checkout → Checkout settings; without it every checkout
      fails with `transaction_default_checkout_url_not_set`), the sales tax mode (exclusive), the API key's permissions
@@ -46,7 +53,7 @@ Steps are in [deployment.md](deployment.md).
      (the plan is recorded when a subscription links). There is no automated email for this yet.
 - Check Preview and staging for a saved Plan limits row (Admin → Settings): a saved row keeps its own numbers, so
   reset it to the defaults there after the 2026-11-14 limits ship. No saved row exists in production.
-- Set `OCR_DAILY_CAP` to `1000` in production, the all-plans fuse (the Free pool is 300 a day; 200 would let Free
+- Check that `OCR_DAILY_CAP` is `1000` in production, the all-plans fuse (the Free pool is 300 a day; 200 would let Free
   traffic alone stop Pro).
 - Support inbox: delete the contact notification emails from before 2026-11-14 (they hold the full message text) from
   the support mailbox, and confirm or change the "usually within 2 business days" promise in the contact auto-reply.
@@ -76,9 +83,7 @@ Older owner to-dos and rollout steps: [handoff of 2026-11-14](archive/plans/2026
 A full review ran on 2026-12-29 (security, architecture, database, operations, OCR, product, design, UX). Its first fixes
 are merged and the rest follows in small batches.
 
-Open PRs (2027-01-02):
-
-- [#476](https://github.com/bhimrazy/receipt-ocr-app/pull/476): Vercel CLI update (Dependabot).
+Open PRs: see [GitHub](https://github.com/bhimrazy/receipt-ocr-app/pulls). Waiting on the owner: the new home page design.
 
 Merged since 2026-12-19, by area:
 
@@ -99,7 +104,11 @@ Merged since 2026-12-19, by area:
 - Sign-up and sign-in: the first email confirmation finishes the account, and Google and GitHub connect from Settings ([#392](https://github.com/bhimrazy/receipt-ocr-app/pull/392)).
 - Line items: names, quantities, prices and amounts can be corrected, added and removed on the receipt page ([#490](https://github.com/bhimrazy/receipt-ocr-app/pull/490), [#491](https://github.com/bhimrazy/receipt-ocr-app/pull/491)),
   and quantities can have decimals ([#487](https://github.com/bhimrazy/receipt-ocr-app/pull/487), migration `0019`).
-- Tests: faster, steadier e2e ([#488](https://github.com/bhimrazy/receipt-ocr-app/pull/488)), and more cover for storage deletion, workspace access and impersonation ([#486](https://github.com/bhimrazy/receipt-ocr-app/pull/486)).
+- Workspaces: rename, leave or delete one from Settings ([#495](https://github.com/bhimrazy/receipt-ocr-app/pull/495)).
+- Sessions: people who use the app are no longer signed out 7 days after signing in ([#497](https://github.com/bhimrazy/receipt-ocr-app/pull/497)).
+- Payments: each Paddle customer stays with one account ([#464](https://github.com/bhimrazy/receipt-ocr-app/pull/464)).
+- Phones: a failed share says why ([#492](https://github.com/bhimrazy/receipt-ocr-app/pull/492)); the site header docks at the top ([#465](https://github.com/bhimrazy/receipt-ocr-app/pull/465), [#467](https://github.com/bhimrazy/receipt-ocr-app/pull/467)).
+- Tests: cheaper integration tests ([#493](https://github.com/bhimrazy/receipt-ocr-app/pull/493)), faster, steadier e2e ([#488](https://github.com/bhimrazy/receipt-ocr-app/pull/488)), and more cover for storage deletion, workspace access and impersonation ([#486](https://github.com/bhimrazy/receipt-ocr-app/pull/486)).
 - Receipts: exports that open correctly in Excel, and search by total, bill number and group ([#413](https://github.com/bhimrazy/receipt-ocr-app/pull/413)); a receipt screen that
   helps with reviewing ([#414](https://github.com/bhimrazy/receipt-ocr-app/pull/414)); the list on phones and tablets ([#424](https://github.com/bhimrazy/receipt-ocr-app/pull/424)); international dates ([#407](https://github.com/bhimrazy/receipt-ocr-app/pull/407)).
 - Originals of edited photos, behind an admin switch that is off by default ([#429](https://github.com/bhimrazy/receipt-ocr-app/pull/429)).
@@ -292,7 +301,8 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
    multi-part receipts: [long receipt capture](plans/2026-11-07-long-receipt-capture.md).
    Two-tier OCR (LiteParse, OCRia-1, open-weight OCR models): cheap model first, escalate on arithmetic checks; no
    OCR-first parser ([two-tier OCR review](archive/reviews/2026-11-07-two-tier-ocr.md)).
-5. Providers: Anthropic, Groq and OpenAI are wired in (#59, #106, #110) and benchmarked (#85). Next: per-model options
+5. Providers: Anthropic, Groq and OpenAI are wired in (#59, #106, #110). Anthropic and Gemini are benchmarked (#85); Groq and OpenAI
+   have no committed results yet. Next: per-model options
    and limits on the model table, effort per step (#111), then key source (BYOK).
 6. ~~Passkeys and two-factor~~ (#95): TOTP, backup codes, passkeys, step-up and admin enforcement.
 7. Members, seats and per-workspace quota; monthly limits and billing after decisions.
@@ -456,9 +466,8 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
   purge's scan. Still to do: the Resend bounce webhook and suppression table (PR 4, owner: later).
 - Retention: the daily `maintenance.purge` job deletes support messages, expired sessions (1 day after expiry, with
   their step-up codes), `step_up_events` (90 days), invitations (30 days after expiry), finished jobs (30 days; dead or
-  cancelled 90) and the admin audit log (2 years); the privacy page gives the ones for personal data in general terms. The purges of `session.expires_at`,
-  `invitation.expires_at` and `step_up_events.created_at` have no index; fine at batches of 500 a day, add them before
-  scale.
+  cancelled 90) and the admin audit log (2 years); the privacy page gives the ones for personal data in general terms. The columns it
+  scans are indexed since migration `0015`.
 
 - Share target: a cross-site form can plant a share in a visitor's cache (the referrer can be hidden). The Keep and
   Discard prompt, the 10-minute expiry and the size caps are the guard.
@@ -533,7 +542,7 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
 
 Carried over from plans and reviews when they were archived, each checked against the code on 2026-12-29:
 
-- Decided 2026-11-14, not built: the Settings Usage page ([spec](reviews/2026-11-14-usage-and-pricing-design.md)), line editing ([spec](reviews/2026-11-14-receipt-review-design.md)), and the VAT purchase book ([plan](plans/2026-11-14-vat-purchase-book.md)); listed in the [handoff](archive/plans/2026-11-14-handoff.md).
+- Decided 2026-11-14, not built: the Settings Usage page ([spec](reviews/2026-11-14-usage-and-pricing-design.md)) and the VAT purchase book ([plan](plans/2026-11-14-vat-purchase-book.md)); listed in the [handoff](archive/plans/2026-11-14-handoff.md).
 - `/receipt-to-csv` launch gate: the owner sets the pass bar for guesses (suggested: a wrong total on at most 1 of 23), and the phone test also covers portrait photos, a second visit and the CSV download on iOS ([second opinion](archive/design/receipt-to-csv-spec-review.md)).
 - `/receipt-to-csv` targets, suggested and not decided: 5% of completed reads lead to a sign-up within 8 weeks of indexing; drop the page under 2% and under 10 sign-ups ([plan](archive/plans/2026-12-04-try-it-and-photo-check.md)).
 - `/receipt-to-csv` v1.1 is specified in the archived [spec](archive/design/receipt-to-csv-spec.md) and its [decisions](archive/design/receipt-to-csv-decisions.md).
@@ -546,7 +555,7 @@ Carried over from plans and reviews when they were archived, each checked agains
 - Nobody is emailed when a shared workspace is deleted; the dialog asks the owner to tell the others first.
 - A suspended owner still counts as an owner when another one leaves or changes role.
 - Workspace page, small follow-ups: say so when a delete is refused after some receipts are gone; check every subscription row, not just the current one; take the name in "You're now in" from the workspace that opened; keep the members list when billing can't be read.
-- Users can't see their signed-in devices or sign one out; only admins can ([passkeys plan](archive/plans/2026-11-06-passkeys-2fa.md)).
+- Users can sign out all other devices at once, but can't see a list or sign one out; only admins can ([passkeys plan](archive/plans/2026-11-06-passkeys-2fa.md)).
 - No self-serve export of original files and account data; a copy is by request ([readiness](archive/reviews/2026-11-06-readiness.md)).
 - PostHog has no event for a workspace created or an invite sent or accepted ([observability plan](archive/plans/2026-11-06-observability.md)).
 - No admin view of subscriptions and unmatched billing events; they are read from the database ([billing review](archive/reviews/2026-11-13-billing-cto.md)).
