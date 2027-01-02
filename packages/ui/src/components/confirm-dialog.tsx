@@ -24,10 +24,10 @@ type ConfirmDialogProps = {
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
-  /** When set, the confirm button stays disabled until this exact text is typed. */
+  /** When set, the confirm button stays disabled until this text is typed (`confirmTextMatches`). */
   confirmText?: string;
   /**
-   * Gets the text typed for `confirmText` (empty without it), so the server can
+   * Gets `confirmText` once it was typed (empty without it), so the server can
    * check it too. Rejecting (or returning an error string) keeps the dialog open.
    */
   onConfirm: (typed: string) => Promise<string | void> | string | void;
@@ -37,6 +37,12 @@ type ConfirmDialogProps = {
    */
   focusAfterConfirm?: React.RefObject<HTMLElement | null>;
 };
+
+const straightQuotes = (text: string) => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+
+/** Phone keyboards type curly quotes, so "Pat’s" counts as "Pat's". */
+export const confirmTextMatches = (typed: string, confirmText: string) =>
+  straightQuotes(typed.trim()) === straightQuotes(confirmText);
 
 /**
  * Confirmation for destructive or privileged actions. Focus starts on Cancel
@@ -121,7 +127,7 @@ function ConfirmBody({
     setPending(true);
     setError(null);
     try {
-      const result = await onConfirm(typed);
+      const result = await onConfirm(confirmText ?? "");
       if (typeof result === "string") {
         setError(result);
         setPending(false);
@@ -136,7 +142,7 @@ function ConfirmBody({
     }
   }
 
-  const blocked = confirmText !== undefined && typed.trim() !== confirmText;
+  const blocked = confirmText !== undefined && !confirmTextMatches(typed, confirmText);
 
   return (
     <>
@@ -147,14 +153,20 @@ function ConfirmBody({
       {confirmText !== undefined ? (
         <div className="flex flex-col gap-2">
           <Label className="block text-xs leading-5 text-muted-foreground" htmlFor={inputId}>
-            Type <span className="font-mono break-all text-foreground">{confirmText}</span> to
-            confirm
+            Type{" "}
+            <span className="font-mono break-all whitespace-pre-wrap text-foreground">
+              {confirmText}
+            </span>{" "}
+            to confirm
           </Label>
           <Input
+            autoCapitalize="none"
             autoComplete="off"
+            autoCorrect="off"
             id={inputId}
             onChange={(event) => setTyped(event.target.value)}
             ref={inputRef}
+            spellCheck={false}
             value={typed}
           />
         </div>
