@@ -382,6 +382,62 @@ describe("workspace endpoints", () => {
 
   it("don't let the owner of another workspace reach a member here by naming their own", async () => {
     const before = await stored();
+    const [own] = await db
+      .select({ organizationId: member.organizationId })
+      .from(member)
+      .where(eq(member.userId, people.outsider.id));
+    for (const [path, params] of [
+      ["remove-member", { memberIdOrEmail: memberId.plain }],
+      ["update-member-role", { memberId: memberId.plain, role: "admin" }],
+    ] as const) {
+      await expectRefused(
+        call("outsider", { path, method: "POST" }, { ...own, ...params }),
+        before,
+      );
+    }
+  });
+
+  it("don't let an admin take over from the owner", async () => {
+    const before = await stored();
+    for (const [path, params] of [
+      ["remove-member", { memberIdOrEmail: memberId.owner }],
+      ["update-member-role", { memberId: memberId.owner, role: "member" }],
+      ["update-member-role", { memberId: memberId.manager, role: "owner" }],
+      ["invite-member", { email: `${tag}-friend@example.com`, role: "owner" }],
+    ] as const) {
+      await expectRefused(
+        call("manager", { path, method: "POST" }, { ...here(), ...params }),
+        before,
+      );
+    }
+  });
+
+  it("let a manager rename the workspace", async () => {
+    const rename = { path: "update", method: "POST" } as const;
+    const response = await call("manager", rename, { ...here(), data: { name: " Books & Co " } });
+    expect(response.status).toBe(200);
+    expect((await stored()).workspace[0]!.name).toBe("Books & Co");
+  });
+
+  it("keep everything, and the workspace open, when Pro has to be cancelled before a delete", async () => {
+    await open("owner", orgId);
+    await db.insert(billingSubscriptions).values({
+      organizationId: orgId,
+      userId: people.owner.id,
+      provider: "paddle",
+      providerSubscriptionId: `sub_${orgId}`,
+      providerCustomerId: `ctm_${orgId}`,
+      status: "active",
+      plan: "pro",
+      providerUpdatedAt: new Date(),
+    });
+    const before = await stored();
+    await expectRefused(call("owner", DELETE, here()), before);
+    expect(await openWorkspace("owner")).toBe(orgId);
+  });
+
+  it("leave someone who left their only workspace with a new, empty one", async () => {
+    // Earlier tests left them in other workspaces.
     await db.delete(member).where(eq(member.userId, people.invitee.id));
     await db.insert(member).values({
       id: crypto.randomUUID(),
