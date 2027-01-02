@@ -77,7 +77,7 @@ checks). The Bikram Sambat calendar is its own package, [`packages/calendar`](..
 | Quota       | `quotaLimits`, `allowanceKeys`, `mailboxKey`, `checkQuota`, `enforceQuota`, `quotaGate`, `decideQuota`, `quotaMessage`                                                                        |
 | Usage       | `countUsage`, `lockQuota`, `receiptCalls`, `receiptsReadSince`                                                                                                                                |
 | Workspace   | `listMemberships`, `pickMembership`, `ensurePersonalWorkspace`, `countWorkspaceReceipts`, `hitRateLimit`, `parseWorkspaceName`, `personalWorkspaceName`                                       |
-| Admin       | `deleteWorkspace`, `prepareUserDeletion`, `setMemberRole`, `removeMember`, `cancelInvitation`, `setUserPlan`, `recordAudit`                                                                   |
+| Admin       | `deleteWorkspace`, `prepareUserDeletion`, `setMemberRole`, `removeMember`, `giveUpOwnership`, `cancelInvitation`, `setUserPlan`, `recordAudit`                                                |
 | Admin reads | `adminOverview`, `listUsers`, `userDetail`, `listWorkspaces`, `workspaceDetail`, `listAudit`, `findUser`, `findWorkspace`                                                                     |
 | Settings    | `Settings`, `providerAvailability`, `planTableSchema`, `ocrRoutingSchema`                                                                                                                     |
 | Connections | `checkConnections`, `checkAiProviders`, `checkStorage`, `checkChainProviders`: on-demand status checks for Admin → Settings → Connections (statuses only, rate-limited, audited)              |
