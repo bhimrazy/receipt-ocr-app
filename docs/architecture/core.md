@@ -75,7 +75,7 @@ checks). The Bikram Sambat calendar is its own package, [`packages/calendar`](..
 | Jobs        | `JobQueue`, `enqueueJob`, `tick`, `drainOnce`, `runWorkerLoop`, `cancelJob`, `JOB_REGISTRY`, `receiptExtract`, `backoffMs`, job errors                                                        |
 | Billing     | `Billing`, `workspacePlan`, `accountPlan`, `workspaceCreationCheck`, `isEntitled`, `workspaceBilling`, `loadCheckoutConfig`, `applyBillingEvent`, `verifyPaddleSignature`, `parsePaddleEvent` |
 | Quota       | `quotaLimits`, `allowanceKeys`, `mailboxKey`, `checkQuota`, `enforceQuota`, `quotaGate`, `decideQuota`, `quotaMessage`                                                                        |
-| Usage       | `countUsage`, `lockQuota`, `usageByDay`, `usageByModel`, `usageByWorkspace`, `receiptCalls`, `receiptsReadSince`                                                                              |
+| Usage       | `countUsage`, `lockQuota`, `receiptCalls`, `receiptsReadSince`                                                                                                                                |
 | Workspace   | `listMemberships`, `pickMembership`, `ensurePersonalWorkspace`, `hitRateLimit`, `parseWorkspaceName`, `personalWorkspaceName`                                                                 |
 | Admin       | `deleteWorkspace`, `prepareUserDeletion`, `setMemberRole`, `removeMember`, `cancelInvitation`, `setUserPlan`, `recordAudit`                                                                   |
 | Admin reads | `adminOverview`, `listUsers`, `userDetail`, `listWorkspaces`, `workspaceDetail`, `listAudit`, `findUser`, `findWorkspace`                                                                     |
