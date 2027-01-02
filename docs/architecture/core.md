@@ -126,7 +126,7 @@ stateDiagram-v2
   [*] --> processing: ingestUpload (round 1)
   processing --> completed: complete() by the current attempt
   processing --> failed: its job is dead or cancelled (settleFailure)
-  processing --> failed: no live job after 5 min (read as stale)
+  processing --> failed: no live job after 12 min (read as stale)
   failed --> processing: claimRetry (round 2 or 3)
   completed --> [*]
   failed --> [*]: 3 rounds used

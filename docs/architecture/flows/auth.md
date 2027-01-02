@@ -566,8 +566,8 @@ Every role that reaches a membership is checked by `assertWorkspaceRole`
 `member`. Better Auth 1.7.14 accepts comma lists with padding such as `"admin, owner"` (GHSA-c85h), which would let a
 workspace admin create an owner.
 
-Creating extra workspaces is limited by plan: `organizationLimit` counts workspaces the user **owns** against the
-plan's `workspaces` limit, read fresh from the database.
+Creating extra workspaces is limited by plan: `beforeCreateOrganization` counts workspaces the user **owns** against
+the plan's `workspaces` limit, read fresh from the database. `organizationLimit` is off, because its message can't say why.
 
 ## Password reset and account deletion
 
@@ -634,7 +634,7 @@ sequenceDiagram
   participant M as Resend
 
   B->>BA: deleteUser({}) after typing the account email
-  BA->>H: hooks.before: stepUpGate (factor check, or a sign-in under 10 minutes old)
+  BA->>H: hooks.before: stepUpGate (a check passed in the last 10 minutes; a recent sign-in doesn't count)
   H-->>B: no: 403 STEP_UP_REQUIRED, the dialog asks to confirm
   BA->>DB: verification row delete-account-{token}, 1 hour (hashed)
   BA->>H: sendDeleteAccountVerification (3 per hour per address)

@@ -142,7 +142,7 @@ Preview addresses change on each deploy, so they can't have a policy.
 
 ## 2. AI keys
 
-**Unlocks:** reading receipts. Gemini is the default; Claude is an optional second choice the app falls back to.
+**Unlocks:** reading receipts. Claude Haiku 5.5 is the default; the app falls back to Gemini, then Groq, for each key that is set.
 
 ### Gemini
 

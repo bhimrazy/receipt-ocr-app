@@ -170,8 +170,8 @@ const PLACEHOLDER_SECRET = "auth-disabled-placeholder-secret-do-not-use-0000";
 const db = createDb(authEnv.databaseUrl ?? PLACEHOLDER_DATABASE_URL);
 
 /**
- * In production an undelivered reset/verification/invite mail fails the
- * request: a silent success would leave the user waiting for nothing.
+ * In production, throws when a mail isn't delivered. Better Auth logs that for the mail it sends itself
+ * (verification, reset, invitation) and answers as usual; our own callers see the error.
  */
 async function deliver(input: SendEmailInput) {
   const result = await sendEmail(mailer, input);

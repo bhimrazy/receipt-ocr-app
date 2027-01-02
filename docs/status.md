@@ -258,7 +258,7 @@ refined emerald (the current one; light-context tile `#047857` with a white glyp
 **Next up (ordered, 2026-11-08):** [plans/2026-11-08-next-up.md](archive/plans/2026-11-08-next-up.md). The list below is the
 longer-term roadmap.
 
-**Shipped (#184):** upgrade call-to-action for Free workspaces (Home card, meter button, account menu, at-limit banner, all
+**Shipped (#184):** upgrade call-to-action for Free workspaces (Home card, meter button, at-limit banner, all
 opening an in-app upgrade modal with Paddle's overlay checkout):
 [plans/2026-11-08-upgrade-cta.md](archive/plans/2026-11-08-upgrade-cta.md), owner took every default. Hidden on production
 for everyone but platform admins until live Paddle keys replace the sandbox ones.
@@ -371,6 +371,17 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
   R2, which stay as they are) when traffic or billing makes it necessary.
 
 ## Known follow-ups
+
+- **Invites whose email fails:** the inviter sees success, because Better Auth only logs the failure. Tell them, or mark the
+  invite as not sent.
+- **Shipping on invoices:** a shipping line printed under the subtotal has no field. When the model leaves it out, the
+  receipt is marked as not adding up although it was read right (1 of 3 reads in a test on made-up invoices).
+- **Free Pro with an old subscription:** an owner given Pro by an admin, whose own subscription is paused or past due, sees no
+  Subscription section in Plan and billing.
+- **Admin audit log:** no filter for job actions.
+- **Shared files on a phone:** Home's upload panel is hidden once there are receipts, but it still takes a waiting shared file
+  if Home opens before Add receipts.
+- **Requests without a time limit:** `lib/api-request.ts` waits forever on a stalled connection, which leaves a form busy.
 
 - **Camera and photo review, before the public launch:**
   - A switch to turn edge detection off without a deploy: off, admins, everyone.

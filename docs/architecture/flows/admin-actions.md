@@ -18,6 +18,8 @@ a row in `admin_audit_log`, shown at `/admin/audit`.
 - [`proxy.ts`](../../../apps/web/proxy.ts) redirects visitors with no session cookie to sign-in.
 - [`app/admin/layout.tsx`](../../../apps/web/app/admin/layout.tsx) calls `requireAdmin()`; a signed-in non-admin gets
   a 404, so the panel's existence isn't revealed. The layout is `force-dynamic`, so no admin page is cached.
+- `requireAdmin()` also needs two-step sign-in: an admin without it is sent to set it up, and one whose session hasn't
+  passed it is sent to confirm.
 - Every action calls `requireAdmin()` again through `context()`. The browser is never trusted to have checked.
 - The first admin comes from `ADMIN_EMAILS` (after verification) or a SQL update
   ([deployment.md, First admin](../../deployment.md#6-first-admin)).
@@ -82,6 +84,7 @@ Errors returned to the browser are safe messages only: Zod's first issue, a core
 | `revokeUserSessionsAction` (`user.sessions_revoke`)                       | Better Auth            | Sign out of every device, forget their trusted devices and end a sign-in waiting for its code                                                   |
 | `revokeUserSessionAction` (`user.session_revoke`)                         | Better Auth            | Sign out of one session                                                                                                                         |
 | `resendVerificationAction` (`user.verification_resend`)                   | Better Auth            | Send a new verification email                                                                                                                   |
+| `resetTwoFactorAction` (`user.two_factor_reset`)                          | core                   | Clear a user's authenticator app, passkeys, trusted devices and sessions, with a reason, and email them                                         |
 | `deleteUserAction` (`user.delete`)                                        | core, then Better Auth | `prepareUserDeletion` with its audit row, then `removeUser`; a failure adds `user.delete_failed`                                                |
 | `impersonateUserAction` (`user.impersonate_start`)                        | Better Auth            | Sign in as the user, with a reason of at least 10 characters                                                                                    |
 | `setMemberRoleAction` (`workspace.member_role`)                           | core                   | Change a member's workspace role; keeps at least one owner                                                                                      |
@@ -106,14 +109,15 @@ Core writes are in [`packages/core/src/admin.ts`](../../../packages/core/src/adm
 
 ## Guards
 
-| Guard                                                               | Where                                                                                                                                   |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Can't act on yourself (role, ban, delete, impersonate)              | `notSelf` in `actions.ts`                                                                                                               |
-| Admins can't be banned, deleted or impersonated; demote first       | `notAdmin` in `actions.ts`                                                                                                              |
-| Deleting a user or workspace requires typing its email or name      | `confirm` field, checked on the server                                                                                                  |
-| Ban and impersonation need a written reason                         | Zod, stored in `admin_audit_log.reason`                                                                                                 |
-| A workspace keeps at least one owner                                | `setMemberRole`, `removeMember`, `prepareUserDeletion`, under `FOR UPDATE` on all its member rows                                       |
-| A deleted workspace's files are removed if and only if the rows are | `deleteWorkspace` locks the organization row so no receipt is added meanwhile, and queues `storage.delete` jobs in the same transaction |
+| Guard                                                                  | Where                                                                                                                                   |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Every change needs a "confirm it's you" check from the last 10 minutes | `requireStepUp` in `run`                                                                                                                |
+| Can't act on yourself (role, ban, delete, impersonate)                 | `notSelf` in `actions.ts`                                                                                                               |
+| Admins can't be banned, deleted or impersonated; demote first          | `notAdmin` in `actions.ts`                                                                                                              |
+| Deleting a user or workspace requires typing its email or name         | `confirm` field, checked on the server                                                                                                  |
+| Ban and impersonation need a written reason                            | Zod, stored in `admin_audit_log.reason`                                                                                                 |
+| A workspace keeps at least one owner                                   | `setMemberRole`, `removeMember`, `prepareUserDeletion`, under `FOR UPDATE` on all its member rows                                       |
+| A deleted workspace's files are removed if and only if the rows are    | `deleteWorkspace` locks the organization row so no receipt is added meanwhile, and queues `storage.delete` jobs in the same transaction |
 
 Every audit row stores the actor's id and email, the target's id and a label (email or workspace name), optional
 reason and metadata (for example `from` and `to`), and the client IP resolved like the auth rate limiter.
