@@ -54,23 +54,23 @@ flowchart LR
   web -. "portal links" .-> paddle
 ```
 
-| External service      | What the app uses it for                                            | Configured by                                                                   |
-| --------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Postgres              | Every table: auth, workspaces, receipts, usage ledger, admin        | `DATABASE_URL` (app), `DIRECT_URL` (migrations)                                 |
-| S3-compatible storage | The uploaded receipt files; the bucket stays private                | `S3_*`                                                                          |
-| Google Gemini         | Reading the receipt into the extraction schema                      | `GOOGLE_GENERATIVE_AI_API_KEY`, Admin → Settings                                |
-| Anthropic Claude      | First step of the default chain (Sonnet 5.5); other models optional | `ANTHROPIC_API_KEY`, Admin → Settings                                           |
-| Groq                  | Optional OCR model (Qwen 3.8 27B, free tier) in the chain           | `GROQ_API_KEY`, Admin → Settings                                                |
-| OpenAI                | Optional OCR models (GPT-6 Luna, GPT-6.1 Terra) in the chain        | `OPENAI_API_KEY`, Admin → Settings                                              |
-| Resend                | Verification, password reset, invitation and support mail           | `RESEND_API_KEY`, `EMAIL_FROM`, `SUPPORT_EMAIL`                                 |
-| Google, GitHub OAuth  | Optional social sign-in                                             | `GOOGLE_CLIENT_ID`/`_SECRET`, `GITHUB_CLIENT_ID`/`_SECRET`                      |
-| Paddle Billing        | Subscriptions for Pro: checkout, payment, tax, invoices, portal     | `PADDLE_*`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` (see [billing](flows/billing.md)) |
-| Google Analytics 4    | Optional visit counts on public pages, only after consent           | `NEXT_PUBLIC_GA_MEASUREMENT_ID` (see [web](web.md))                             |
-| Vercel Web Analytics  | Cookie-free page counts on Vercel builds only                       | automatic when `VERCEL=1`                                                       |
-| Axiom (any OTLP host) | Optional copy of the wide-event logs, as OTLP log records           | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`                     |
-| Sentry                | Optional error reports (server and browser), errors only            | `SENTRY_DSN`                                                                    |
-| PostHog               | Optional product events, and visit counts on public pages           | `POSTHOG_KEY`, `POSTHOG_HOST`                                                   |
-| Backup bucket, GitHub | Daily encrypted database backups, run by a GitHub Actions workflow  | `BACKUP_S3_*`, `BACKUP_GITHUB_*` (see [backups](flows/backups.md))              |
+| External service      | What the app uses it for                                           | Configured by                                                                   |
+| --------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Postgres              | Every table: auth, workspaces, receipts, usage ledger, admin       | `DATABASE_URL` (app), `DIRECT_URL` (migrations)                                 |
+| S3-compatible storage | The uploaded receipt files; the bucket stays private               | `S3_*`                                                                          |
+| Google Gemini         | Reading the receipt into the extraction schema                     | `GOOGLE_GENERATIVE_AI_API_KEY`, Admin → Settings                                |
+| Anthropic Claude      | First step of the default chain (Haiku 5.5); other models optional | `ANTHROPIC_API_KEY`, Admin → Settings                                           |
+| Groq                  | Optional OCR model (Qwen 3.8 27B, free tier) in the chain          | `GROQ_API_KEY`, Admin → Settings                                                |
+| OpenAI                | Optional OCR models (GPT-6 Luna, GPT-6.1 Terra) in the chain       | `OPENAI_API_KEY`, Admin → Settings                                              |
+| Resend                | Verification, password reset, invitation and support mail          | `RESEND_API_KEY`, `EMAIL_FROM`, `SUPPORT_EMAIL`                                 |
+| Google, GitHub OAuth  | Optional social sign-in                                            | `GOOGLE_CLIENT_ID`/`_SECRET`, `GITHUB_CLIENT_ID`/`_SECRET`                      |
+| Paddle Billing        | Subscriptions for Pro: checkout, payment, tax, invoices, portal    | `PADDLE_*`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` (see [billing](flows/billing.md)) |
+| Google Analytics 4    | Optional visit counts on public pages, only after consent          | `NEXT_PUBLIC_GA_MEASUREMENT_ID` (see [web](web.md))                             |
+| Vercel Web Analytics  | Cookie-free page counts on Vercel builds only                      | automatic when `VERCEL=1`                                                       |
+| Axiom (any OTLP host) | Optional copy of the wide-event logs, as OTLP log records          | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`                     |
+| Sentry                | Optional error reports (server and browser), errors only           | `SENTRY_DSN`                                                                    |
+| PostHog               | Optional product events, and visit counts on public pages          | `POSTHOG_KEY`, `POSTHOG_HOST`                                                   |
+| Backup bucket, GitHub | Daily encrypted database backups, run by a GitHub Actions workflow | `BACKUP_S3_*`, `BACKUP_GITHUB_*` (see [backups](flows/backups.md))              |
 
 Every service except Postgres and auth is optional at runtime: without a Gemini key the app still serves history and
 exports, and without Resend mail is logged instead of sent. The full variable list is in
