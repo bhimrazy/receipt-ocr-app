@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   cancelInvitation,
   deleteWorkspace,
+  giveUpOwnership,
   prepareUserDeletion,
   removeMember,
   setMemberRole,
@@ -223,6 +224,45 @@ describe.skipIf(!enabled)("admin deletion against Postgres + S3", () => {
     expect(result.workspacesDeleted).toBe(1);
     expect(await workspaceExists(ivan.organizationId)).toBe(true);
     expect(await workspaceExists(hana.organizationId)).toBe(false);
+  });
+
+  const owners = (organizationId: string) =>
+    db((d) =>
+      d
+        .select({ userId: member.userId })
+        .from(member)
+        .where(and(eq(member.organizationId, organizationId), eq(member.role, "owner"))),
+    );
+
+  it.each(["self", "admin"])("keeps an owner when an account is deleted by %s", async (by) => {
+    const audit = by === "admin" ? auditor : undefined;
+    const leaver = await createUser(`leaver-${by}`);
+    const other = await createUser(`other-${by}`);
+    await join(leaver.userId, other.organizationId, "owner");
+    await run(prepareUserDeletion(leaver.userId, audit));
+    expect(await owners(other.organizationId)).toEqual([{ userId: other.userId }]);
+    expect(await run(giveUpOwnership(other.organizationId, other.userId))).toBe(false);
+
+    // Better Auth's delete may fail; asking again finishes it.
+    expect(await run(prepareUserDeletion(leaver.userId, audit))).toMatchObject({
+      workspacesDeleted: 0,
+    });
+    await db((d) => d.delete(user).where(eq(user.id, leaver.userId)));
+    expect(await owners(other.organizationId)).toEqual([{ userId: other.userId }]);
+  });
+
+  it("keeps an owner when an account is deleted while another owner leaves", async () => {
+    const first = await createUser("overlap-first");
+    const second = await createUser("overlap-second");
+    await join(first.userId, second.organizationId, "owner");
+    const [deletion, left] = await Promise.all([
+      runExit(prepareUserDeletion(first.userId)),
+      run(giveUpOwnership(second.organizationId, second.userId)),
+    ]);
+    expect(Exit.isSuccess(deletion)).toBe(!left);
+    expect(await owners(second.organizationId)).toEqual([
+      { userId: left ? first.userId : second.userId },
+    ]);
   });
 
   it("deleting a workspace removes its rows, writes the audit row and queues its files' deletion", async () => {

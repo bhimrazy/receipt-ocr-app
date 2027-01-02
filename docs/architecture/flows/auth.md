@@ -627,8 +627,9 @@ the plan's `workspaces` limit, read fresh from the database. `organizationLimit`
 - **Delete own account** (Settings): confirmed by an emailed link (see
   [below](#sensitive-account-changes)). The deletion runs the `beforeDelete` hook, which calls core's
   `prepareUserDeletion`. Workspaces where the user is the only member are deleted with their files; deletion is
-  refused while they are the only owner of a workspace with other members. Receipts they uploaded to shared
-  workspaces stay, with no uploader.
+  refused while they are the only owner of a workspace with other members. In those that stay, the last transaction makes
+  them a plain member, as leaving does, before Better Auth deletes the user; if that delete fails, asking again works.
+  Receipts they uploaded to shared workspaces stay, with no uploader.
 - **Delete a workspace** (owner): the `beforeDeleteOrganization` hook runs core's `deleteWorkspace`, which deletes
   the workspace (the cascade removes members, invitations and receipts) and queues `storage.delete` jobs for its files
   in the same transaction. Better Auth's own delete then finds nothing left. Account deletion queues the files of the
