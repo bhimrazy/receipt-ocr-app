@@ -816,9 +816,12 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
   });
 
   it("only the renewal POST moves a session on, and never one that isn't remembered", async () => {
+    const own = `${tag}-renewal@example.com`;
+    const created = await auth.api.signUpEmail({ body: { email: own, password, name: "Renewal" } });
+    const ownId = created.user.id;
     const signIn = async (rememberMe: boolean) => {
       const { headers } = await auth.api.signInEmail({
-        body: { email, password, rememberMe },
+        body: { email: own, password, rememberMe },
         returnHeaders: true,
       });
       return headers
@@ -839,7 +842,7 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     };
     const [remembered, browserOnly] = [await signIn(true), await signIn(false)];
     const expiresAt = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
-    await db.update(session).set({ expiresAt }).where(eq(session.userId, userId));
+    await db.update(session).set({ expiresAt }).where(eq(session.userId, ownId));
     const read = async (sessionCookies: string) =>
       (await auth.api.getSession({
         headers: new Headers({ cookie: sessionCookies }),
@@ -860,6 +863,7 @@ describe.skipIf(!enabled)("Better Auth hardening against Postgres", () => {
     expect((await read(remembered))!.session.expiresAt.getTime()).toBeGreaterThan(
       Date.now() + 6.9 * 24 * 60 * 60 * 1000,
     );
+    await db.delete(user).where(eq(user.id, ownId));
   });
 
   it("a revoked session stops working on auth endpoints at once (cookie cache off)", async () => {
