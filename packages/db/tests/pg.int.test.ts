@@ -190,20 +190,41 @@ describe.skipIf(!enabled)("pg pool (integration)", () => {
     }
   });
 
-  it("bounds the wait for a free client too", async () => {
+  it("waits 10 s for a connection and 15 s for an answer unless told otherwise", () => {
+    expect(open(direct, {}).options).toMatchObject({
+      connectionTimeoutMillis: 10_000,
+      query_timeout: 15_000,
+    });
+  });
+
+  it("bounds the wait for a free client too, and works again once one is free", async () => {
     const pool = open(direct, { max: 1, queryTimeoutMs: 5_000 });
+    // pg reads the limit on each connect, so the test needn't wait out the real 10 s.
+    pool.options.connectionTimeoutMillis = 300;
     const db = drizzle(pool);
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let held!: () => void;
+    const holds = new Promise<void>((resolve) => (held = resolve));
     const holding = db.transaction(async (tx) => {
       await tx.execute(sql`select 1`);
-      await pause(11_000);
+      held();
+      await released;
     });
-    await pause(50);
-    const started = Date.now();
+    await holds;
+    const started = performance.now();
     const error = await db.execute(sql`select 2`).catch((e: unknown) => e);
+    const waited = performance.now() - started;
+    release();
+    await holding;
     expect(String((cause(error) as Error).message)).toMatch(
       /timeout exceeded when trying to connect/,
     );
-    expect(Date.now() - started).toBeLessThan(11_000);
-    await holding;
-  }, 20_000);
+    // Node's timers can fire a hair early.
+    expect(waited).toBeGreaterThan(290);
+    expect(waited).toBeLessThan(2_000);
+    await expect(db.execute<{ n: number }>(sql`select ${3}::int as n`)).resolves.toMatchObject({
+      rows: [{ n: 3 }],
+    });
+  });
 });
