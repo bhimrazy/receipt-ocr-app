@@ -1,7 +1,7 @@
 # Status and handoff
 
 Where the project stands, what is in flight, and what needs a decision. Read this first when picking the work up on a
-new machine; keep it current when something merges or a decision is made. Last updated 2027-01-01.
+new machine; keep it current when something merges or a decision is made. Last updated 2027-01-02.
 
 How the system is built (every app and package, the main flows and the data model) is in
 [architecture](architecture/README.md).
@@ -76,7 +76,7 @@ Older owner to-dos and rollout steps: [handoff of 2026-11-14](archive/plans/2026
 A full review ran on 2026-12-29 (security, architecture, database, operations, OCR, product, design, UX). Its first fixes
 are merged and the rest follows in small batches.
 
-Open PRs (2027-01-01):
+Open PRs (2027-01-02):
 
 - [#476](https://github.com/bhimrazy/receipt-ocr-app/pull/476): Vercel CLI update (Dependabot).
 
@@ -94,8 +94,12 @@ Merged since 2026-12-19, by area:
   refuse throwaway addresses ([#443](https://github.com/bhimrazy/receipt-ocr-app/pull/443)).
 - Analytics: visits to the public pages with a cookie notice ([#423](https://github.com/bhimrazy/receipt-ocr-app/pull/423)), accounts per browser and network at sign-up ([#436](https://github.com/bhimrazy/receipt-ocr-app/pull/436)),
   visits linked to the account they led to ([#438](https://github.com/bhimrazy/receipt-ocr-app/pull/438)), accurate product events ([#404](https://github.com/bhimrazy/receipt-ocr-app/pull/404)), approximate location ([#381](https://github.com/bhimrazy/receipt-ocr-app/pull/381)).
+  Receipt, workspace and account deletions are counted ([#489](https://github.com/bhimrazy/receipt-ocr-app/pull/489)).
   Alerts by email for several accounts on one device, repeat sign-ups from one network and a busy sign-up day.
 - Sign-up and sign-in: the first email confirmation finishes the account, and Google and GitHub connect from Settings ([#392](https://github.com/bhimrazy/receipt-ocr-app/pull/392)).
+- Line items: names, quantities, prices and amounts can be corrected, added and removed on the receipt page ([#490](https://github.com/bhimrazy/receipt-ocr-app/pull/490), [#491](https://github.com/bhimrazy/receipt-ocr-app/pull/491)),
+  and quantities can have decimals ([#487](https://github.com/bhimrazy/receipt-ocr-app/pull/487), migration `0019`).
+- Tests: faster, steadier e2e ([#488](https://github.com/bhimrazy/receipt-ocr-app/pull/488)), and more cover for storage deletion, workspace access and impersonation ([#486](https://github.com/bhimrazy/receipt-ocr-app/pull/486)).
 - Receipts: exports that open correctly in Excel, and search by total, bill number and group ([#413](https://github.com/bhimrazy/receipt-ocr-app/pull/413)); a receipt screen that
   helps with reviewing ([#414](https://github.com/bhimrazy/receipt-ocr-app/pull/414)); the list on phones and tablets ([#424](https://github.com/bhimrazy/receipt-ocr-app/pull/424)); international dates ([#407](https://github.com/bhimrazy/receipt-ocr-app/pull/407)).
 - Originals of edited photos, behind an admin switch that is off by default ([#429](https://github.com/bhimrazy/receipt-ocr-app/pull/429)).
@@ -313,7 +317,7 @@ From the [combined plan](archive/plans/2026-11-06-combined-plan.md):
     number, tax id, discount, service charge, nullable merchant/total/currency; synthetic Nepal bench fixtures.
     Benchmarked 2026-11-13: no loss on the core fields, Nepal stored date 67% → 100% on Haiku and 17% → 100% on
     Flash-Lite, Haiku +30% cost per receipt). Shipped: migration `0004` validating
-    the `0003` CHECKs, "Copy JSON" from the row, list badges from `review_reasons`. Next: Nepal fiscal-year and
+    the `0003` CHECKs, list badges from `review_reasons`. Next: Nepal fiscal-year and
     BS-month presets ([research](archive/reviews/2026-11-12-dates-and-fields-research.md),
     [dual-calendar dates](archive/plans/2026-11-07-dual-calendar-dates.md)). Also not built: the `receipt.redate` job that
     re-resolves BS-dated receipts after a correction to the month table (same plan, section 5.4).

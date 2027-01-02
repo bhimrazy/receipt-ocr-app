@@ -388,8 +388,12 @@ describe("lineNeedsCheck", () => {
   it("uses the currency's minor unit", () => {
     expect(lineNeedsCheck(line(1, "500", "501"), "JPY")).toBe(true);
     expect(lineNeedsCheck(line(1, "500", "500"), "JPY")).toBe(false);
-    expect(lineNeedsCheck(line(1, "1.000", "1.001"), "KWD")).toBe(true);
     expect(lineNeedsCheck(line(1, "1.00", "1.004"), null)).toBe(false);
+  });
+
+  it("allows for the two decimals amounts are stored with, in a currency that prints three", () => {
+    expect(lineNeedsCheck(line(1.5, "0.33", "0.50"), "KWD")).toBe(false);
+    expect(lineNeedsCheck(line(1, "0.33", "0.34"), "KWD")).toBe(true);
   });
 
   it("marks a missing total but not a missing unit price", () => {

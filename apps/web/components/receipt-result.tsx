@@ -23,15 +23,23 @@ import {
   Loader2,
   FileText,
   ReceiptText,
-  TriangleAlert,
   Upload,
 } from "lucide-react";
 import Link from "next/link";
 import { formatLocalDateTime, formatReceiptMoney } from "@/lib/format";
-import { checksFor, fieldMarks, fileNoun, totalsView } from "@/lib/receipt-checks";
+import { lineMark } from "@/lib/line-draft";
+import {
+  checksFor,
+  fieldMarks,
+  fileNoun,
+  linesOffSubtotal,
+  linesSum,
+  totalsView,
+} from "@/lib/receipt-checks";
 import { onlyTheyCan } from "@/lib/receipt-permissions";
 import { ReceiptDate } from "@/components/receipt-date";
 import { InstallOfferCard } from "@/components/install-offer";
+import { lineRowClass, LineText, WARNING_ROW } from "@/components/line-text";
 import { ProcessingPoller } from "@/components/processing-poller";
 import {
   ReceiptActions,
@@ -59,9 +67,6 @@ const FAILED_FALLBACK = {
 /** Stored messages are written for someone who can retry; drop that advice for anyone who can't. */
 const withoutRetryAdvice = (message: string) =>
   message.replace("Try again, or upload", "You can upload").replace(/ Try again\.$/, "");
-
-/** A row to check: tinted, with a bar at its edge. */
-const WARNING_ROW = "bg-warning/5 shadow-[inset_3px_0_0_var(--warning)]";
 
 function NotFound() {
   return <span className="text-muted-foreground">Not found</span>;
@@ -337,11 +342,9 @@ export function ReceiptResult({
     );
   }
 
-  // Line items can't be edited, so a review is the only way to clear their warnings.
   const reviewed = receipt.reviewedAt !== null;
-  const isLowLine = (item: ReceiptWithItems["items"][number]) =>
-    !reviewed && item.needsCheck === true;
-  const lowLines = receipt.items.filter(isLowLine);
+  const lines = receipt.items;
+  const check = linesOffSubtotal(receipt, money);
   const marks = reviewed ? {} : flagged;
   const totals = reviewed ? null : totalsView(receipt, money);
   // Printed on some receipts only, so the optional amounts and numbers show only when read.
@@ -413,58 +416,39 @@ export function ReceiptResult({
 
   const items = (
     <Card className="overflow-hidden">
-      <div className="flex items-baseline justify-between gap-3 border-b border-border px-5 py-4">
-        <div className="min-w-0">
-          <h2 className="text-sm font-medium">Line items</h2>
-          {marks.items ? <Mark>{marks.items}</Mark> : null}
-        </div>
-        <span className="font-mono text-xs text-muted-foreground tabular-nums">
-          {receipt.items.length} {receipt.items.length === 1 ? "line" : "lines"}
-        </span>
+      <div className={cn("border-b border-border py-4 pl-5", canEdit ? "pr-28" : "pr-5")}>
+        <h2 className="text-sm font-medium">Line items</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {lines.length} {lines.length === 1 ? "line" : "lines"}
+        </p>
+        {marks.items ? <Mark>{marks.items}</Mark> : null}
       </div>
-      {receipt.items.length > 0 ? (
-        <table className="w-full text-sm">
-          <thead className="sr-only">
-            <tr>
-              <th scope="col">Item</th>
-              <th scope="col">Quantity</th>
-              <th scope="col">Price</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {receipt.items.map((item) => {
-              const low = isLowLine(item);
+      {lines.length > 0 ? (
+        <>
+          <ul className="@container divide-y divide-border">
+            {lines.map((item) => {
+              const mark =
+                reviewed || !item.needsCheck
+                  ? null
+                  : item.totalPrice === null
+                    ? "No amount was read."
+                    : lineMark(item, currency);
               return (
-                <tr className={cn(low && WARNING_ROW)} key={item.id}>
-                  <td className="py-3 pr-3 pl-5 align-top">
-                    <span className="block break-words">{item.name}</span>
-                    {low ? (
-                      <span className="mt-1 flex items-center gap-1 text-xs text-warning">
-                        <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-                        Check this line against the {source}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-3 text-right align-top font-mono whitespace-nowrap text-muted-foreground tabular-nums">
-                    × {item.quantity}
-                  </td>
-                  <td className="py-3 pr-5 pl-3 text-right align-top font-mono whitespace-nowrap tabular-nums">
-                    {money(item.totalPrice) ?? "—"}
-                  </td>
-                </tr>
+                <li className={cn(lineRowClass(false), mark && WARNING_ROW)} key={item.id}>
+                  <LineText currency={currency} mark={mark} values={item} />
+                </li>
               );
             })}
-          </tbody>
-        </table>
+          </ul>
+          <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
+            {linesSum(lines, money)}.{check ? ` ${check}` : null}
+          </p>
+        </>
       ) : (
-        <p className="px-5 py-6 text-sm text-muted-foreground">
-          No line items were found on this receipt. The totals above can still be corrected.
+        <p className="p-5 text-sm text-muted-foreground">
+          No line items were found on this receipt.
         </p>
       )}
-      <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
-        {lowLines.length > 0 ? "Marked lines don't add up. " : null}
-        Line items can&apos;t be edited yet.
-      </p>
     </Card>
   );
 

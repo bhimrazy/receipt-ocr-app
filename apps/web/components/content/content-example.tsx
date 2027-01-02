@@ -2,11 +2,13 @@ import { Card } from "@receipt-ocr/ui/components/card";
 import { cn } from "@receipt-ocr/ui/lib/utils";
 import { ReceiptText, TriangleAlert } from "lucide-react";
 import { CodeBlock } from "@/components/content/code-block";
+import { Mark } from "@/components/receipt-mark";
 import { ConfidenceBadge } from "@/components/receipt-status";
 import { exampleCsv } from "@/lib/content/example-csv";
 import type { ContentExample } from "@/lib/content/types";
-import { lineNeedsCheck, reviewReasons } from "@receipt-ocr/core/review-reasons";
+import { reviewReasons } from "@receipt-ocr/core/review-reasons";
 import { formatDate, formatMoney } from "@/lib/format";
+import { lineMark } from "@/lib/line-draft";
 import { checksFor } from "@/lib/receipt-checks";
 
 function Field({
@@ -59,7 +61,6 @@ export function ContentExampleView({ example }: { example: ContentExample }) {
   const receipt = example.extraction;
   const money = (n: number | null) =>
     n === null ? "—" : (formatMoney(n, receipt.currency) ?? "—");
-  const noun = example.fileName.toLowerCase().endsWith(".pdf") ? "PDF" : "photo";
   const checks = exampleChecks(receipt, example.fileName);
   const exportLabel = "Receipts CSV export";
   const exportText = exampleCsv(example);
@@ -142,7 +143,7 @@ export function ContentExampleView({ example }: { example: ContentExample }) {
             </thead>
             <tbody className="divide-y divide-border">
               {receipt.items.map((item) => {
-                const low = lineNeedsCheck(
+                const mark = lineMark(
                   {
                     ...item,
                     unitPrice: String(item.unitPrice),
@@ -152,17 +153,12 @@ export function ContentExampleView({ example }: { example: ContentExample }) {
                 );
                 return (
                   <tr
-                    className={cn(low && "bg-warning/5 shadow-[inset_3px_0_0_var(--warning)]")}
+                    className={cn(mark && "bg-warning/5 shadow-[inset_3px_0_0_var(--warning)]")}
                     key={item.name}
                   >
                     <td className="py-3 pr-3 pl-5 align-top">
                       <span className="block break-words">{item.name}</span>
-                      {low ? (
-                        <span className="mt-1 flex items-center gap-1 text-xs text-warning">
-                          <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-                          Check this line against the {noun}
-                        </span>
-                      ) : null}
+                      {mark ? <Mark>{mark}</Mark> : null}
                     </td>
                     <td className="px-3 py-3 text-right align-top font-mono whitespace-nowrap text-muted-foreground tabular-nums">
                       × {item.quantity}

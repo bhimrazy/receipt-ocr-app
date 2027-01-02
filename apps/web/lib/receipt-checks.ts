@@ -1,5 +1,11 @@
 import type { ReceiptWithItems } from "@receipt-ocr/core";
-import { totalsGap, type TotalsGap, type TotalsPart } from "@receipt-ocr/core/review-reasons";
+import { AMOUNT_FIELDS, type AmountField } from "@receipt-ocr/core/receipt-fields";
+import {
+  linesCheck,
+  totalsGap,
+  type TotalsGap,
+  type TotalsPart,
+} from "@receipt-ocr/core/review-reasons";
 import { formatConfidence } from "@/lib/format";
 
 type CheckedReceipt = Pick<
@@ -118,6 +124,120 @@ export function stillOff(gap: TotalsGap | null, money: Money): string | null {
     : `The total is still ${by} off the other amounts.`;
 }
 
+export type Verdict = {
+  /** `idle`: nothing is wrong, and nothing can be said to match either. */
+  kind: "ok" | "warn" | "idle";
+  /** What to look at. */
+  about: "lines" | "total" | null;
+  title: string;
+  /** The numbers behind it. */
+  detail: string;
+  /** Said after a save that leaves it this way; null when nothing is off. */
+  still: string | null;
+};
+
+export type TotalsInput = Record<AmountField, string | null> & {
+  items: readonly { totalPrice: string | null }[];
+};
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** "7 lines add up to £90.17" */
+export function linesSum(items: TotalsInput["items"], money: Money): string {
+  const sum = items.reduce(
+    (total, { totalPrice }) => total + Math.round(Number(totalPrice ?? 0) * 100),
+    0,
+  );
+  const n = items.length;
+  return n === 0
+    ? "No lines"
+    : `${n} ${plural(n, "line adds", "lines add")} up to ${money((sum / 100).toFixed(2))}`;
+}
+
+/**
+ * Whether the numbers add up, and if not, where to look: the lines first, because the total may be right. It names a
+ * difference only when one comparison is possible. `totalsGap` picks the closest of several sums, which is right for a
+ * warning but misleads someone who is fixing the numbers.
+ */
+export function totalsVerdict(amounts: TotalsInput, money: Money): Verdict {
+  const lines = linesCheck({ merchant: null, receiptDate: null, currency: null, ...amounts });
+  const { match, off, unpriced } = lines;
+  const n = amounts.items.length;
+  const sum = linesSum(amounts.items, money);
+  /** Adds how many lines have no amount, as a sentence of its own. */
+  const counted = (detail: string) =>
+    unpriced > 0
+      ? `${detail.replace(/\.$/, "")}. ${unpriced} ${plural(unpriced, "line isn't", "lines aren't")} counted.`
+      : detail;
+  const plain = { about: null, detail: counted(sum), still: null };
+
+  if (match === null) {
+    const title = n > 0 ? "No subtotal or total to compare with" : "Nothing to add up yet";
+    return { ...plain, kind: "idle", title };
+  }
+  if (off) {
+    const by = money(Math.abs(off.by).toFixed(2));
+    const than = `${by} ${off.by > 0 ? "more" : "less"} than the ${off.field}`;
+    return {
+      kind: "warn",
+      about: "lines",
+      title: `${plural(n, "The line is", "Lines are")} ${than}`,
+      detail: counted(`${sum}, ${off.field} says ${money(off.amount.toFixed(2))}`),
+      still: `${plural(n, "The line is", "The lines are")} still ${than}.`,
+    };
+  }
+  if (!match) {
+    return {
+      ...plain,
+      kind: "warn",
+      about: "lines",
+      title: "Lines don't match the total yet",
+      still: "The lines still don't match the total.",
+    };
+  }
+  const gap = totalsGap({ merchant: null, receiptDate: null, currency: null, ...amounts });
+  if (gap) {
+    const named = EXTRAS.filter((key) => Number(amounts[key]) !== 0).map((key) =>
+      AMOUNT_FIELDS[key].label.toLowerCase(),
+    );
+    const check = [named.join(", "), "total"].filter(Boolean).join(" and ");
+    return {
+      kind: "warn",
+      about: "total",
+      title: "The total doesn't match yet",
+      detail: counted(`${n > 0 ? "Lines match the subtotal. " : ""}Check the ${check}.`),
+      still: stillOff(gap, money),
+    };
+  }
+  if (amounts.total === null) {
+    const title = n > 0 ? "Lines match the subtotal. No total yet" : "No total yet";
+    return { ...plain, kind: "idle", title };
+  }
+  if (n === 0 && amounts.subtotal === null)
+    return { ...plain, kind: "idle", title: "No lines to compare with the total", detail: "" };
+  // A whole amount may have been rounded, so the check lets a small difference pass. Show it: it can be a slip too.
+  const base = amounts.subtotal === null ? "total" : "subtotal";
+  const by = Math.abs(lines.sum - Number(amounts[base]));
+  if (n > 0 && by > 0.001 && by < 1 && (base === "subtotal" || !hasExtras(amounts)))
+    return {
+      ...plain,
+      kind: "ok",
+      title: "Totals match after rounding",
+      detail: counted(`${sum}, ${base} says ${money(amounts[base])}`),
+    };
+  return { ...plain, kind: "ok", title: "Totals match" };
+}
+
+const EXTRAS = ["discount", "serviceCharge", "tax", "tip"] as const;
+const hasExtras = (amounts: TotalsInput) => EXTRAS.some((key) => Number(amounts[key]) !== 0);
+
+/** "That is £9.25 more than the subtotal.": said under the lines, which no warning mentions. Null when they match. */
+export function linesOffSubtotal(amounts: TotalsInput, money: Money): string | null {
+  const { off } = linesCheck({ merchant: null, receiptDate: null, currency: null, ...amounts });
+  if (off?.field !== "subtotal") return null;
+  return `That is ${money(Math.abs(off.by).toFixed(2))} ${off.by > 0 ? "more" : "less"} than the subtotal.`;
+}
+
 const MISSING: readonly string[] = [
   "no_merchant",
   "no_date",
@@ -152,12 +272,22 @@ export function fieldMarks(receipt: CheckedReceipt): Partial<Record<MarkedField,
 
 export const TOTALS_MARK = "Doesn't match the other amounts";
 
-/** The edit form's input to start at: the first one a reason is about, in the form's order. */
-export function firstToCorrect(receipt: CheckedReceipt) {
+/** Where "Correct details" starts in the edit form: a field, the list of lines, or one line's amount. */
+export type FirstToCorrect = Exclude<MarkedField, "items"> | "items" | { line: string } | undefined;
+
+/**
+ * The first thing a reason is about, in the form's order. When the total doesn't match, a line whose own numbers
+ * disagree is the likelier mistake, so it comes first; a total that is missing or zero comes before it.
+ */
+export function firstToCorrect(receipt: CheckedReceipt): FirstToCorrect {
   const marks = fieldMarks(receipt);
-  // Line items can't be edited, and their check is whether the total is right.
-  if (marks.items) marks.total ??= marks.items;
-  return (["merchant", "receiptDate", "currency", "total"] as const).find((key) => marks[key]);
+  const field = (["merchant", "receiptDate", "currency"] as const).find((key) => marks[key]);
+  if (field) return field;
+  if (receipt.reviewReasons.some((reason) => reason === "no_total" || reason === "zero_total"))
+    return "total";
+  const line = receipt.items.find((item) => item.needsCheck);
+  if (line) return { line: line.id };
+  return marks.items ? "items" : marks.total ? "total" : undefined;
 }
 
 function markFor(reason: string, receipt: CheckedReceipt): [MarkedField, string] | null {
@@ -218,7 +348,7 @@ export function checksFor(receipt: CheckedReceipt, money: Money, source = fileNo
         return `The amounts add up to ${money(gap.sum.toFixed(2))}, but the total says ${money(receipt.total)}. ${Number(gapSize(gap)) < 1 ? "Rounding can explain a gap this small; otherwise check" : "Check"} the numbers against the ${source}.`;
       }
       case "repeated_items":
-        return `The same line items are listed many times in a row, which can happen when the ${fileNoun(receipt)} is misread. Line items can't be edited, so check that the total matches the ${source}.`;
+        return `The same line items are listed many times in a row, which can happen when the ${fileNoun(receipt)} is misread. Check them against the ${source}.`;
       case "date_ambiguous":
         return `The date could be read more than one way, or is a long time ago. Check it against the ${source}.`;
       case "date_conflict":

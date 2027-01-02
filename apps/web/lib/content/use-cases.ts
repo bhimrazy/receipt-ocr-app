@@ -233,7 +233,7 @@ export const useCasePages: UseCasePage[] = [
       {
         heading: "Checking before it reaches the books",
         paragraphs: [
-          'The Receipts list has a Needs review filter for receipts with something to check: a missing merchant, date, total or currency, amounts that do not add up, or a date that can be read more than one way. On the receipt page, lines whose numbers do not add up are marked, and a note says when the amounts disagree, for example "The amounts add up to €104.20, but the total says €104.75". You correct the header fields (merchant, date, category, currency, bill number, seller tax ID, subtotal, discount, service charge, tax, tip and total) and the corrected values are what gets exported. Line items cannot be edited yet.',
+          'The Receipts list has a Needs review filter for receipts with something to check: a missing merchant, date, total or currency, amounts that do not add up, or a date that can be read more than one way. On the receipt page, lines whose numbers do not add up are marked, and a note says when the amounts disagree, for example "The amounts add up to €104.20, but the total says €104.75". You correct the header fields (merchant, date, category, currency, bill number, seller tax ID, subtotal, discount, service charge, tax, tip and total) and the line items, and the corrected values are what gets exported.',
           "The confidence column is in the export too, so you can sort by it in a spreadsheet and look at the lowest first.",
         ],
       },

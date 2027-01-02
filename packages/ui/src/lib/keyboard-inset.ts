@@ -14,6 +14,16 @@ export function keyboardInset(layoutHeight: number, viewport: VisualViewportLike
   return hidden >= 1 ? Math.round(hidden) : 0;
 }
 
+/** Below this something other than a keyboard covers the page's end, such as the browser's own bar. */
+const KEYBOARD_PX = 80;
+
+/** The on-screen keyboard's height, 0 when it is down. Unlike the inset it holds while iOS pans the page behind it. */
+export function keyboardHeight(layoutHeight: number, viewport: VisualViewportLike): number {
+  const { height, scale } = viewport;
+  const hidden = keyboardInset(layoutHeight, { height, scale, offsetTop: 0 });
+  return hidden > KEYBOARD_PX ? hidden : 0;
+}
+
 function subscribe(onChange: () => void) {
   const viewport = window.visualViewport;
   if (!viewport) return () => {};
@@ -25,12 +35,24 @@ function subscribe(onChange: () => void) {
   };
 }
 
-function snapshot() {
+const layoutHeight = () => document.documentElement.clientHeight;
+
+function insetNow() {
   const viewport = window.visualViewport;
-  return viewport ? keyboardInset(document.documentElement.clientHeight, viewport) : 0;
+  return viewport ? keyboardInset(layoutHeight(), viewport) : 0;
+}
+
+function heightNow() {
+  const viewport = window.visualViewport;
+  return viewport ? keyboardHeight(layoutHeight(), viewport) : 0;
 }
 
 /** The current keyboardInset in px, kept live while the calling component is mounted. */
 export function useKeyboardInset(): number {
-  return useSyncExternalStore(subscribe, snapshot, () => 0);
+  return useSyncExternalStore(subscribe, insetNow, () => 0);
+}
+
+/** The current keyboardHeight in px, kept live while the calling component is mounted. */
+export function useKeyboardHeight(): number {
+  return useSyncExternalStore(subscribe, heightNow, () => 0);
 }

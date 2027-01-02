@@ -7,7 +7,7 @@ import {
   parseCurrencyField,
   type AmountField,
 } from "@receipt-ocr/core/receipt-fields";
-import { totalsGap, type TotalsGap } from "@receipt-ocr/core/review-reasons";
+import { typedAmount } from "@/lib/line-draft";
 
 /** The edit form's values, as typed. */
 export type ReceiptDraft = {
@@ -26,6 +26,7 @@ export type ReceiptDraft = {
 export const AMOUNT_KEYS = Object.keys(AMOUNT_FIELDS) as AmountField[];
 
 export function draftFrom(receipt: ReceiptWithItems): ReceiptDraft {
+  const typed = (value: string | null | undefined) => typedAmount(value ?? null, receipt.currency);
   const bs = receipt.receiptDate ? adToBs(receipt.receiptDate) : null;
   return {
     merchant: receipt.merchant ?? "",
@@ -38,12 +39,12 @@ export function draftFrom(receipt: ReceiptWithItems): ReceiptDraft {
     currency: receipt.currency ?? "",
     invoiceNumber: receipt.invoiceNumber ?? "",
     merchantTaxId: receipt.merchantTaxId ?? "",
-    subtotal: receipt.subtotal ?? "",
-    discount: receipt.discount ?? "",
-    serviceCharge: receipt.serviceCharge ?? "",
-    tax: receipt.tax ?? "",
-    tip: receipt.tip ?? "",
-    total: receipt.total ?? "",
+    subtotal: typed(receipt.subtotal),
+    discount: typed(receipt.discount),
+    serviceCharge: typed(receipt.serviceCharge),
+    tax: typed(receipt.tax),
+    tip: typed(receipt.tip),
+    total: typed(receipt.total),
   };
 }
 
@@ -81,15 +82,14 @@ export function draftChanges(draft: ReceiptDraft, initial: ReceiptDraft, latest:
   ) as Partial<Omit<ReceiptDraft, "receiptDateBs">>;
 }
 
-/** The totals check on the amounts as typed; null when they add up or one of them can't be read yet. */
-export function draftGap(draft: ReceiptDraft, items: ReceiptWithItems["items"]): TotalsGap | null {
+/** The amounts as typed, for the totals check; null for one that is empty or can't be read yet. */
+export function draftAmounts(draft: ReceiptDraft): Record<AmountField, string | null> {
   const amounts = {} as Record<AmountField, string | null>;
   for (const key of AMOUNT_KEYS) {
     const parsed = parseAmountField(key, draft[key]);
-    if ("error" in parsed) return null;
-    amounts[key] = parsed.value;
+    amounts[key] = "value" in parsed ? parsed.value : null;
   }
-  return totalsGap({ merchant: null, receiptDate: null, currency: null, ...amounts, items });
+  return amounts;
 }
 
 export type CheckedInput = AmountField | "currency";

@@ -26,6 +26,12 @@ import { refuseOverLimit } from "@/lib/user-rate-limit";
 type Params = { params: Promise<{ id: string }> };
 
 const notFound = () => jsonError(404, "Receipt not found");
+/** For someone with the edit form open. */
+const goneWhileEditing = () =>
+  jsonError(
+    404,
+    "This receipt was deleted, or you can no longer change it. Your changes weren't saved.",
+  );
 
 /** Room for a kicked job's attempt (OCR deadline 50 s) and its writes. */
 export const maxDuration = 120;
@@ -171,7 +177,7 @@ async function update(request: Request, { params }: Params, event: WideEvent) {
       const version = yield* repo.update(id, scope, patch, save);
       return version && { version, ...(yield* withNext(id, scope)) };
     }),
-    (saved) => (saved ? NextResponse.json({ ok: true, ...saved }) : notFound()),
+    (saved) => (saved ? NextResponse.json({ ok: true, ...saved }) : goneWhileEditing()),
     event,
   );
 }

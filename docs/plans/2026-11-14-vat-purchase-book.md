@@ -170,8 +170,7 @@ Following the footer note's lump-sum rule:
 - **One line item:** its name, and its quantity when the quantity is a plain number.
 - **Otherwise:** "विविध सामान" (miscellaneous goods), with the quantity left empty.
 
-Decimal quantities depend on the line-editing track (`quantity_exact`). Before it ships, use the integer `quantity`
-or leave the cell empty. Both columns sit behind the layout table, so they can be dropped (§1).
+`quantity` has had up to three decimals since migration `0019`, so it can be used as it is. Both columns sit behind the layout table, so they can be dropped (§1).
 
 ### 3.4 Workspace PAN
 
@@ -295,8 +294,7 @@ contained.
 | C: `vat_exports`            | `vat_exports`, `vat_export_rows` (PK `(export_id, receipt_id)`), index `(organization_id, period_from)`, RLS        | New tables                                    |
 
 - **Order with other tracks.** `main` has `0009`, and `0010` is #275's (Data API grants). The storage-cap track adds
-  `receipts.file_bytes` and drops `user_credentials`. Line editing adds `quantity_exact`, and later contracts
-  `quantity`. All are numbered only when generated just before merge, and regenerated on rebase so the snapshot
+  `receipts.file_bytes` and drops `user_credentials`. All are numbered only when generated just before merge, and regenerated on rebase so the snapshot
   `prevId` chain stays linear and the journal `when` keeps increasing (drizzle silently skips an older `when`).
   Since this track is last in the build order, A to C will very likely follow both of those tracks.
 - **One migration or three?** A and B could share one, as both are additive. They stay separate so each PR is
