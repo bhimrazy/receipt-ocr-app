@@ -433,6 +433,8 @@ test("on a phone the save bar and the keyboard leave the field and the page alon
   await openPage(page, `/app/receipts/${id}`);
   await page.getByRole("button", { name: "Receipt actions" }).click();
   await page.getByRole("button", { name: "Edit details" }).click();
+  // The form takes focus once the sheet has slid away; going on before that loses it later.
+  await expect(page.getByLabel("Merchant", { exact: true })).toBeFocused();
   const total = page.getByLabel("Total", { exact: true });
   const bar = page.getByRole("group", { name: "Save changes" });
   const top = async (target: Locator) => (await target.boundingBox())!.y;
@@ -736,6 +738,7 @@ test("unsaved changes hold a link in the phone account sheet's usage card, and s
   await openPage(page, `/app/receipts/${id}`);
   await page.getByRole("button", { name: "Receipt actions" }).click();
   await page.getByRole("button", { name: "Edit details" }).click();
+  await expect(page.getByLabel("Merchant", { exact: true })).toBeFocused();
   const total = page.getByLabel("Total", { exact: true });
   await total.fill("99");
 
